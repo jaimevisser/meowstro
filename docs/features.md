@@ -64,7 +64,7 @@ Legend: `[ ]` planned · `[~]` in progress · `[x]` done. Milestone tags refer t
 - [ ] Procedural cartoon-cat avatars (colors, markings, eyes) from seed (M1)
 - [ ] Center: chat view for agents/Purrvisors (M2)
 - [ ] Center: infinite canvas for projects (M5)
-- [ ] Usage/credit monitoring widget pinned at bottom of right pane (M4)
+- [ ] Usage/credit monitoring widget pinned at bottom of left pane (M4)
 - [ ] Right pane: diff / changed files for agents and feed items (M2)
 - [ ] Feed: answer questions, approve, view images (M4)
 - [ ] Node switcher / status badges (docker mode, online) (M3)

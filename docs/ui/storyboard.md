@@ -12,13 +12,14 @@ Interactive version: [prototype/index.html](prototype/index.html) (open in a bro
 │ PROJECTS       │                                      │  selected feed item   │
 │ PURRVISORS     │                                      │                       │
 │ WORKING AGENTS │                                      │                       │
+│ ▂▂▂ usage ▂▂▂  │                                      │                       │
 └────────────────┴──────────────────────────────────────┴───────────────────────┘
  Title bar: node badges  ● macbook   ● lab-box · docker: isolated   ○ nas offline
 ```
 
-Panes are resizable. The right pane is always present: it shows the diff/changed files when the selection has open changes (empty state otherwise) and a compact **usage widget** pinned to its bottom.
+Panes are resizable. The right pane shows the diff/changed files when the selection has open changes and is hidden otherwise. A compact **usage widget** is pinned to the bottom of the left pane.
 
-### Usage (credit) widget
+### Usage (credit) widget — bottom of the left pane
 
 One row per logged-in account: name, then two thin bars (short window, long window) coloured green → amber at 75% → red at 90%, with a tooltip/caption showing reset time (e.g. Claude 5h and weekly windows, Copilot premium requests per month). Click the header gear to choose which accounts show. Data comes from `account_usage` (sampled by the node that runs the account; synced to peers). A feed item is raised when an account crosses 90% or is rate-limited, offering to switch agents to another account.
 
@@ -43,7 +44,7 @@ Sheet: pick provider + protocol, label ("personal"), pick node. A terminal embed
 ### 3. Add project
 Sheet with tabs: **GitHub** (searchable repo list via `gh`), **From node** (list projects on a peer), **Empty**. Choosing creates the replica and an empty canvas.
 
-### 4. Project canvas (center)
+### 4. Project canvas (center pane)
 Infinite dotted canvas: notes, Mermaid diagrams, file views, live agent terminals, edges. Pan by drag, zoom with ⌘+scroll, "Fit" button. Toolbar adds items. Dragging an agent from the left list onto the canvas places its terminal card.
 
 Detailed prototype: [prototype/canvas.html](prototype/canvas.html) — draggable/resizable cards (note, diagram, file, agent terminal, image), connecting edges (select a card, shift-click another), snap-to-grid, minimap, fit, pan/zoom, add/delete.

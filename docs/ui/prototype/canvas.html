@@ -34,6 +34,7 @@
   #mini{position:absolute;left:14px;bottom:14px;width:190px;height:120px;background:rgba(27,30,36,.9);border:1px solid var(--line);border-radius:8px;overflow:hidden}
   #mini i{position:absolute;background:#5a6272;border-radius:2px}#mini u{position:absolute;border:1.5px solid var(--accent);border-radius:2px}
   .hint{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;color:var(--dim);font-size:11px;background:rgba(27,30,36,.85);padding:3px 10px;border-radius:10px}
+  body.embed .top{display:none}
 </style>
 </head>
 <body>
@@ -60,6 +61,7 @@ function cat(id,size=18){const r=rng(hash(id)),pick=a=>a[Math.floor(r()*a.length
  return `<svg width="${size}" height="${size}" viewBox="0 0 100 100"><path d="M14 46L18 8l30 18z" fill="${fur}"/><path d="M86 46L82 8L52 26z" fill="${fur}"/><ellipse cx="50" cy="56" rx="38" ry="34" fill="${fur}"/><clipPath id="${k}"><ellipse cx="50" cy="56" rx="38" ry="34"/></clipPath><g clip-path="url(#${k})">${m}</g><ellipse cx="35" cy="52" rx="7" ry="8" fill="${eye}"/><ellipse cx="65" cy="52" rx="7" ry="8" fill="${eye}"/><ellipse cx="35" cy="52" rx="2.6" ry="6" fill="#111"/><ellipse cx="65" cy="52" rx="2.6" ry="6" fill="#111"/><path d="M45 66h10l-5 6z" fill="${ei}"/></svg>`}
 
 const $=id=>document.getElementById(id);
+if(new URLSearchParams(location.search).has('embed'))document.body.classList.add('embed');
 let items=[
  {id:'n1',type:'note',x:60,y:60,w:250,h:150,t:'Goal',d:'Node mesh MVP\n• pair via OIDC\n• oplog sync\n• failover for agents'},
  {id:'d1',type:'diagram',x:380,y:40,w:380,h:230,t:'Architecture'},

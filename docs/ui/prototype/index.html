@@ -20,9 +20,11 @@
   .pill.off::before { content: "● "; color: var(--bad); }
   .main { flex: 1; display: flex; min-height: 0; }
   .pane { min-width: 0; display: flex; flex-direction: column; }
-  #left { width: 280px; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; }
+  #left { width: 280px; background: var(--panel); border-right: 1px solid var(--line); }
+  #left .scroll { flex: 1; overflow-y: auto; min-height: 0; }
   #center { flex: 1; background: var(--bg); position: relative; }
   #right { width: 400px; background: var(--panel); border-left: 1px solid var(--line); }
+  #right.hidden { display: none; }
   .usage { border-top: 1px solid var(--line); padding: 8px 12px 10px; background: var(--panel); flex: none; }
   .usage h5 { margin: 0 0 6px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); display: flex; justify-content: space-between; font-weight: 500; }
   .u { display: grid; grid-template-columns: 92px 1fr 1fr; gap: 6px; align-items: center; margin: 4px 0; font-size: 11px; }
@@ -108,7 +110,7 @@
 <div class="main">
   <div class="pane" id="left"></div>
   <div class="pane" id="center"></div>
-  <div class="pane" id="right"></div>
+  <div class="pane hidden" id="right"></div>
 </div>
 
 <script>
@@ -173,7 +175,7 @@ const $=id=>document.getElementById(id);
 
 function rowCat(o,extra=''){return `<div class="row ${S.sel===o.id?'sel':''}" data-id="${o.id}" ${extra}>${cat(o.id,30)}<div class="t"><div>${o.name}</div><div class="sub">${o.sub}</div></div><span class="status ${o.st||''}"></span></div>`}
 function renderLeft(){
-  $('left').innerHTML=`
+  $('left').innerHTML=`<div class="scroll">
   <div class="search"><span>🔍 Search projects, agents, chats…</span><span>⌘K</span></div>
   <h4>Needs you <b>${feed.length}</b></h4>
   ${feed.map(f=>`<div class="needs" data-feed="${f.id}">${cat(f.from,28)}<div class="t"><div>${f.title}</div><div class="sub">${f.sub}</div></div></div>`).join('')}
@@ -181,7 +183,7 @@ function renderLeft(){
   ${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div></div>`).join('')}
   <h4>Purrvisors</h4>${purrvisors.map(p=>rowCat(p)).join('')}
   <h4>Working agents</h4>${agents.map(a=>rowCat(a)).join('')}
-  <div style="padding:14px"><button style="width:100%">＋ New Purrvisor / agent</button></div>`;
+  <div style="padding:14px"><button style="width:100%">＋ New Purrvisor / agent</button></div></div>${usageHTML()}`;
   document.querySelectorAll('#left [data-id]').forEach(e=>e.onclick=()=>select(e.dataset.id));
   document.querySelectorAll('#left [data-feed]').forEach(e=>e.onclick=()=>openFeed(e.dataset.feed));
 }
@@ -208,39 +210,11 @@ function chatHTML(o){
     <div class="chat">${msgs}</div><div class="composer"><span>Message ${o.name}… (⏎ send, ⇧⏎ newline)</span><span>📎 ⏎</span></div>`;
 }
 
-/* ---------- canvas ---------- */
-const CARDS=[
- {k:'note',x:60,y:60,w:240,h:130,t:'Note',b:'Goal: node mesh.\n• nodes pair with token\n• git over HTTP between nodes\n• offload agents by capability'},
- {k:'diagram',x:380,y:40,w:360,h:210,t:'Diagram · architecture'},
- {k:'file',x:60,y:260,w:300,h:170,t:'📄 store.go',b:'func Open(path string) (*DB, error) {\n  db, err := sql.Open("sqlite", path)\n  …\n}'},
- {k:'term',x:420,y:310,w:320,h:150,t:'🐱 Biscuit · terminal',b:'$ go test ./...\nok  store  0.4s\n$ claude --resume\n▌'},
- {k:'term',x:790,y:120,w:300,h:150,t:'🐱 Pixel · terminal',b:'$ flutter run -d macos\nLaunching lib/main.dart…\n✓ Built Meowstro.app'},
-];
-const EDGES=[[0,1],[1,3],[1,4],[2,3]];
+/* ---------- canvas (center pane; full prototype lives in canvas.html) ---------- */
 function canvasHTML(p){
-  const cards=CARDS.map((c,i)=>{
-    let body='';
-    if(c.k==='diagram') body=`<svg width="${c.w}" height="${c.h-28}" viewBox="0 0 360 182"><g fill="#22262e" stroke="#555" ><rect x="10" y="10" width="110" height="40" rx="8"/><rect x="230" y="10" width="110" height="40" rx="8"/><rect x="120" y="120" width="120" height="40" rx="8"/></g><g stroke="#ff9f43" fill="none" stroke-width="2"><path d="M120 30h110"/><path d="M65 50v50q0 20 55 20"/><path d="M285 50v50q0 20-45 20"/></g><g fill="#e6e8ec" font-size="12" text-anchor="middle"><text x="65" y="35">Flutter UI</text><text x="285" y="35">Node A (Mac)</text><text x="180" y="145">Node B (lab)</text></g></svg>`;
-    else if(c.k==='note') body=`<div class="body">${c.b.replace(/\n/g,'<br>')}</div>`;
-    else body=`<div class="body ${c.k==='term'?'':'code'}">${c.b}</div>`;
-    return `<div class="card ${c.k==='note'?'note':''} ${c.k==='term'?'term':''}" data-i="${i}" style="left:${c.x}px;top:${c.y}px;width:${c.w}px;height:${c.h}px"><header>${c.t}</header>${body}</div>`;
-  }).join('');
-  const edges=EDGES.map(([a,b])=>{const A=CARDS[a],B=CARDS[b];const x1=A.x+A.w/2,y1=A.y+A.h/2,x2=B.x+B.w/2,y2=B.y+B.h/2;return `<path d="M${x1} ${y1}C${x1+80} ${y1} ${x2-80} ${y2} ${x2} ${y2}" stroke="#5a6272" stroke-width="2" fill="none" stroke-dasharray="5 4"/>`}).join('');
   return `<div class="tabs"><span class="folder">📁</span><span class="title">${p.name} · canvas</span><span class="pill">${p.sub}</span>
     <span class="actions"><button>Sessions</button><button>Files</button></span></div>
-  <div class="viewport" id="vp"><div class="world" id="world"><svg class="edges" width="1" height="1">${edges}</svg>${cards}</div>
-    <div class="toolbar"><button>＋ Note</button><button>＋ Diagram</button><button>＋ File</button><button>＋ Agent terminal</button></div>
-    <div class="hud"><button id="zo">−</button><span class="pill" id="zl">100%</span><button id="zi">＋</button><button id="zf">Fit</button></div></div>`;
-}
-function wireCanvas(){
-  const vp=$('vp'),w=$('world');if(!vp)return;
-  let x=40,y=20,z=1;const ap=()=>{w.style.transform=`translate(${x}px,${y}px) scale(${z})`;$('zl').textContent=Math.round(z*100)+'%'};ap();
-  let drag=null;
-  vp.onmousedown=e=>{if(e.target.closest('header')){const c=e.target.closest('.card');drag={c,sx:e.clientX,sy:e.clientY,ox:c.offsetLeft,oy:c.offsetTop}}else drag={pan:1,sx:e.clientX,sy:e.clientY,ox:x,oy:y}};
-  window.onmousemove=e=>{if(!drag)return;const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;if(drag.pan){x=drag.ox+dx;y=drag.oy+dy;ap()}else{drag.c.style.left=drag.ox+dx/z+'px';drag.c.style.top=drag.oy+dy/z+'px'}};
-  window.onmouseup=()=>drag=null;
-  vp.onwheel=e=>{e.preventDefault();if(e.ctrlKey||e.metaKey){const f=e.deltaY<0?1.08:.92,r=vp.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;x=mx-(mx-x)*f;y=my-(my-y)*f;z*=f}else{x-=e.deltaX;y-=e.deltaY}ap()};
-  $('zi').onclick=()=>{z*=1.2;ap()};$('zo').onclick=()=>{z/=1.2;ap()};$('zf').onclick=()=>{x=40;y=20;z=1;ap()};
+  <iframe src="canvas.html?embed=1&project=${p.id}" style="flex:1;border:0;width:100%"></iframe>`;
 }
 
 /* ---------- diff ---------- */
@@ -255,9 +229,8 @@ function renderAll(){
   renderLeft();
   const o=[...projects,...purrvisors,...agents].find(x=>x.id===S.sel);
   $('center').innerHTML=!o?`<div class="empty"><div style="font-size:42px">🐈</div>Select a project, Purrvisor or agent</div>`:S.sel.startsWith('p-')?canvasHTML(o):chatHTML(o);
-  const r=$('right');r.innerHTML=(S.right==='diff'?diffHTML():`<div class="empty" style="flex:1;display:flex;flex-direction:column;justify-content:center">No changes to show<br><span class="sub">Select an agent or feed item with a diff</span></div>`)+usageHTML();
+  const r=$('right');r.classList.toggle('hidden',S.right!=='diff');r.innerHTML=S.right==='diff'?diffHTML():'';
   const c=$('closeR');if(c)c.onclick=()=>{S.right=null;renderAll()};
-  wireCanvas();
 }
 S.sel='ag-biscuit';S.right='diff';renderAll();
 </script>
