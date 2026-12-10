@@ -1,0 +1,120 @@
+name: macOS app
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths: ["backend/**", "frontend/**", "ci/**", ".github/workflows/macos.yml"]
+  pull_request:
+    paths: ["backend/**", "frontend/**", "ci/**", ".github/workflows/macos.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to attach the build to a GitHub release on tags
+
+jobs:
+  build:
+    runs-on: macos-15
+    env:
+      VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('0.0.0-{0}', github.run_number) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Build node (universal, with menu-bar tray)
+        working-directory: backend
+        run: |
+          for arch in arm64 amd64; do
+            CGO_ENABLED=1 GOARCH=$arch CGO_CFLAGS="-mmacosx-version-min=12.0" CGO_LDFLAGS="-mmacosx-version-min=12.0" \
+              go build -tags tray -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "../meowstro-$arch" ./cmd/meowstro
+          done
+          lipo -create -output ../meowstro-universal ../meowstro-arm64 ../meowstro-amd64
+          lipo -info ../meowstro-universal
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build Flutter app
+        working-directory: frontend
+        run: |
+          flutter config --enable-macos-desktop
+          flutter pub get
+          flutter build macos --release --build-name "${VERSION#v}" --build-number "${{ github.run_number }}"
+
+      - name: Import signing certificate (optional)
+        id: cert
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [ -z "$MACOS_CERT_P12" ]; then echo "identity=-" >> "$GITHUB_OUTPUT"; exit 0; fi
+          KC="$RUNNER_TEMP/build.keychain-db"; PW="$(uuidgen)"
+          security create-keychain -p "$PW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$PW" "$KC"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$PW" "$KC"
+          security list-keychains -d user -s "$KC" login.keychain-db
+          ID="$(security find-identity -v -p codesigning "$KC" | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
+          echo "identity=$ID" >> "$GITHUB_OUTPUT"
+
+      - name: Embed node helper and sign
+        run: ci/package-mac.sh frontend/build/macos/Build/Products/Release/Meowstro.app meowstro-universal "${VERSION#v}" "${{ steps.cert.outputs.identity }}"
+
+      - name: Create DMG and zip
+        run: |
+          APP=frontend/build/macos/Build/Products/Release/Meowstro.app
+          mkdir -p dist
+          ditto -c -k --keepParent "$APP" "dist/Meowstro-${VERSION}-macos.zip"
+          hdiutil create -volname Meowstro -srcfolder "$APP" -ov -format UDZO "dist/Meowstro-${VERSION}-macos.dmg"
+
+      - name: Notarize (optional)
+        if: ${{ steps.cert.outputs.identity != '-' }}
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [ -z "$APPLE_ID" ]; then echo "no notarization credentials; skipping"; exit 0; fi
+          xcrun notarytool submit "dist/Meowstro-${VERSION}-macos.dmg" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple "dist/Meowstro-${VERSION}-macos.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Meowstro-macos
+          path: dist/*
+
+      - name: Attach to release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+
+  node-binaries:
+    # Standalone node binaries (no UI) for Linux/macOS, e.g. for bare-metal homelab nodes.
+    runs-on: ubuntu-latest
+    if: github.ref_type == 'tag'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Build
+        working-directory: backend
+        run: |
+          mkdir -p ../dist
+          for t in linux/amd64 linux/arm64 darwin/arm64 darwin/amd64; do
+            os=${t%/*}; arch=${t#*/}
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=${{ github.ref_name }}" -o "../dist/meowstro-node-$os-$arch" ./cmd/meowstro
+          done
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

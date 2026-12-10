@@ -2,7 +2,7 @@
 
 An agent orchestration tool. Run coding agents (Claude, and anything that speaks ACP) across your machines, each in its own git worktree, supervised by **Purrvisors** that can spawn and manage other agents. Every project gets an infinite canvas; everything that needs *you* lands in one feed.
 
-> Status: **design phase.** Docs, DB schema and a clickable UI prototype exist; no runnable code yet.
+> Status: **early implementation.** The Go node (store, git worktrees, Claude headless + scripted providers, background tasks, MCP server, HTTP/WS API) is built and tested; the Flutter app exists but has not yet been run against the node. Node mesh sync/failover is designed but not implemented. See [docs/features.md](docs/features.md) for exactly what is done and verified.
 
 ## Highlights
 
@@ -14,12 +14,32 @@ An agent orchestration tool. Run coding agents (Claude, and anything that speaks
 - **Everything in one SQLite file** per node — portable and easy to back up.
 - **Flutter frontend** (macOS first, Android and others later) with a three-pane layout and randomly generated cartoon-cat avatars.
 
+## Quick start
+
+```sh
+# Node (needs git; gh and the claude CLI for real work)
+cd backend && go run ./cmd/meowstro serve          # listens on 127.0.0.1:7777, data in the OS app-data dir
+go run ./cmd/meowstro token                        # local token the app uses
+
+# Docker node (homelab)
+docker compose -f deploy/docker-compose.yml up -d
+
+# App
+cd frontend && flutter run -d macos                # reads the local token automatically
+```
+
+Try it without an LLM: add an account with provider `fake` in Settings, create an empty project, spawn an agent and send `tool task_start {"command":"echo hi"}`. The `fake` provider executes scripted directives (`say`, `tool <name> <json>`, `sleep`).
+
+CI (GitHub Actions): `ci.yml` (Go + Flutter checks), `docker.yml` (multi-arch image to `ghcr.io/<owner>/meowstro-node`), `macos.yml` (builds the all-in-one `Meowstro.app` with the node embedded as a menu-bar helper, DMG + zip; optional Developer ID signing and notarization via secrets `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`).
+
 ## Repo layout
 
 ```
 backend/            Go node (API, orchestrator, git, providers, SQLite store)
   internal/store/migrations/   SQL schema (source of truth)
-frontend/           Flutter app (not yet created)
+frontend/           Flutter app (macOS first; web/Android targets compile)
+deploy/             docker-compose example
+ci/                 packaging scripts (macOS app assembly)
 docs/
   architecture.md   components, node mesh, git, docker, providers
   features.md       planned features with status checkboxes

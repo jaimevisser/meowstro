@@ -25,6 +25,7 @@ func (m *Manager) scheduler() {
 			}
 			if n++; n%15 == 0 {
 				m.upsertSelf()
+				go m.pollPeers()
 			}
 		}
 	}

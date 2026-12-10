@@ -26,6 +26,7 @@ class ConnectionNotifier extends AsyncNotifier<ApiClient> {
     final prefs = await SharedPreferences.getInstance();
     var url = prefs.getString('server_url') ?? defaultServerUrl;
     var token = prefs.getString('server_token') ?? '';
+    await ensureLocalNode(url);
     if (token.isEmpty) token = await readLocalToken() ?? '';
     lastConfig = ConnectionConfig(url, token);
     final c = ApiClient(url, token);

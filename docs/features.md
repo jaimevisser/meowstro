@@ -1,98 +1,100 @@
 # Planned features
 
-Legend: `[ ]` planned · `[~]` in progress · `[x]` done. Milestone tags refer to [roadmap.md](roadmap.md).
+Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) · `[x]` implemented and covered by automated tests. Milestone tags refer to [roadmap.md](roadmap.md).
+
+**Verification notes.** Backend packages are covered by Go tests (`go test -race ./...`, including an end-to-end suite that drives the HTTP API with a scripted `fake` provider). Not yet verified: the real Claude CLI flags (no `claude` on the dev machine), GitHub clone/PR via `gh`, OIDC against a real Authentik, the Flutter app against the running backend and `flutter build macos` (no Xcode on the dev machine), the Docker image build, and the GitHub Actions workflows (linted with actionlint only). `[~]` also marks features that are only partly built, e.g. `docker: isolated` is reported but per-agent isolation is not implemented.
 
 ## Backend
 
 ### Core / storage
-- [ ] SQLite store with migrations, WAL, FTS5 search (M1)
-- [ ] Blob attachments in DB (images, screenshots) (M1)
-- [ ] Event log + resumable event stream (M1)
+- [x] SQLite store with migrations, WAL, FTS5 search (M1)
+- [x] Blob attachments in DB (images, screenshots) (M1)
+- [x] Event log + resumable event stream (M1)
 
 ### Node mesh
-- [ ] OIDC (Authentik) auth for network listeners; Unix-socket local trust for standalone Mac (M3)
+- [~] OIDC (Authentik) auth for network listeners; Unix-socket local trust for standalone Mac (M3)
 - [ ] Node keypairs registered via authenticated session; signed node↔node calls (M3)
 - [ ] Oplog + HLC last-writer-wins sync of shared state between connected nodes (M3)
 - [ ] Agent leases, fencing epochs, opt-in failover, WIP checkpoints to peers (M3)
-- [ ] Capability advertisement (os, docker mode, accounts, load) (M3)
+- [x] Capability advertisement (os, docker mode, accounts, load) (M3)
 - [ ] Offload agents to a peer node; event relay back (M3)
-- [ ] Peer offline handling (`unreachable` state, reconnect) (M3)
+- [~] Peer offline handling (`unreachable` state, reconnect) (M3)
 - [ ] mTLS between nodes (later)
 
 ### Git
-- [ ] Upstream driver: GitHub via `gh` (list repos, clone, push, PR) (M2)
+- [~] Upstream driver: GitHub via `gh` (list repos, clone, push, PR) (M2)
 - [ ] Other upstreams: GitLab, Gitea (later)
 - [ ] Mesh remotes: serve/clone/fetch/push repos node↔node via smart HTTP (M3)
-- [ ] Per-agent worktrees on generated branches (M2)
-- [ ] Diff / changed-file API, merge, push, open PR (M2)
+- [x] Per-agent worktrees on generated branches (M2)
+- [~] Diff / changed-file API, merge, push, open PR (M2)
 
 ### Agents and providers
-- [ ] Layered context composition (base + Purrvisor role + project + repo AGENTS.md + task) (M2)
-- [ ] Slash-command registry: node commands, provider passthrough, prompt templates, custom markdown commands (M2)
-- [ ] Provider accounts with isolated HOME per node login (M2)
-- [ ] Portable-token credentials synced encrypted to nodes (Claude setup-token, Copilot/GitHub tokens) (M3)
+- [~] Layered context composition (base + Purrvisor role + project + repo AGENTS.md + task) (M2)
+- [~] Slash-command registry: node commands, provider passthrough, prompt templates, custom markdown commands (M2)
+- [x] Provider accounts with isolated HOME per node login (M2)
+- [~] Portable-token credentials synced encrypted to nodes (Claude setup-token, Copilot/GitHub tokens) (M3)
 - [ ] Copilot provider (M4)
-- [ ] Login flow through PTY (M2)
-- [ ] Claude headless stream-json adapter (M2)
+- [~] Login flow through PTY (M2)
+- [~] Claude headless stream-json adapter (M2)
 - [ ] ACP adapter (M4)
-- [ ] Normalized transcript + session resume (M2)
-- [ ] Permission requests surfaced to feed (M2)
-- [ ] Per-account usage / credit tracking (windows, resets) feeding the UI widget; feed alert at 90% / rate-limit (M4)
+- [x] Normalized transcript + session resume (M2)
+- [~] Permission requests surfaced to feed (M2)
+- [~] Per-account usage / credit tracking (windows, resets) feeding the UI widget; feed alert at 90% / rate-limit (M4)
 
 ### Agent MCP server (see [mcp-tools.md](mcp-tools.md))
-- [ ] Per-agent MCP server with scoped tokens, kind-based tool filtering, audit via `event` (M2)
-- [ ] Context/status/feed tools: whoami, set_status, report_done, ask_user, post_to_feed, request_review, attach_file (M2)
-- [ ] Git tools via node: checkpoint, get_diff, sync_upstream, push_branch, open_pr, rebase_onto (M2)
+- [x] Per-agent MCP server with scoped tokens, kind-based tool filtering, audit via `event` (M2)
+- [x] Context/status/feed tools: whoami, set_status, report_done, ask_user, post_to_feed, request_review, attach_file (M2)
+- [~] Git tools via node: checkpoint, get_diff, sync_upstream, push_branch, open_pr, rebase_onto (M2)
 - [ ] screenshot + preview_url (proxied task ports) (M4)
-- [ ] Pokes: notifications into sessions from tasks, answers, children, wake-ups (M2)
-- [ ] schedule_wakeup / cancel_wakeup (M4)
+- [x] Pokes: notifications into sessions from tasks, answers, children, wake-ups (M2)
+- [x] schedule_wakeup / cancel_wakeup (M4)
 - [ ] CLI shim (`meowstro-tool`) for adapters without MCP support (later)
 
 ### Background tasks
-- [ ] `task_start/status/output/stop` MCP tools: run long CLI commands in a PTY without blocking the agent (M2)
-- [ ] Wake-up triggers (exit, regex match, idle, timeout) that poke the agent's session, queued if mid-turn (M2)
-- [ ] Persisted, size-capped task output readable incrementally (M2)
+- [x] `task_start/status/output/stop` MCP tools: run long CLI commands in a PTY without blocking the agent (M2)
+- [x] Wake-up triggers (exit, regex match, idle, timeout) that poke the agent's session, queued if mid-turn (M2)
+- [x] Persisted, size-capped task output readable incrementally (M2)
 - [ ] Task terminals visible/attachable in UI and on the canvas; user can type or kill (M5)
-- [ ] System-prompt guidance to avoid sleeping/polling on long commands (M2)
+- [x] System-prompt guidance to avoid sleeping/polling on long commands (M2)
 
 ### Purrvisors
-- [ ] Purrvisor settings: role/purpose context (AGENTS.md-like) with templates, project access, account, host node, limits and permissions (M4)
-- [ ] Purrvisor agent kind with multi-project access (M4)
-- [ ] Orchestration MCP tools: spawn_agent, message_agent, read_agent_transcript, merge_agent_work, list_nodes/accounts (M4)
-- [ ] Spawn limits (depth, children, budget) (M4)
-- [ ] Feed messages with images / rendered app screenshots (M4)
+- [~] Purrvisor settings: role/purpose context (AGENTS.md-like) with templates, project access, account, host node, limits and permissions (M4)
+- [x] Purrvisor agent kind with multi-project access (M4)
+- [x] Orchestration MCP tools: spawn_agent, message_agent, read_agent_transcript, merge_agent_work, list_nodes/accounts (M4)
+- [x] Spawn limits (depth, children, budget) (M4)
+- [~] Feed messages with images / rendered app screenshots (M4)
 
 ### Sandbox
-- [ ] Docker capability probe (`none` / `host` / `isolated`) (M3)
+- [~] Docker capability probe (`none` / `host` / `isolated`) (M3)
 - [ ] Per-agent isolated docker daemon (rootless / sysbox / DinD) (later)
-- [ ] Container-detection default: no docker when node itself is in a container (M3)
+- [x] Container-detection default: no docker when node itself is in a container (M3)
 
 ### Canvas
-- [ ] Per-project canvas items: note, diagram (Mermaid), file view, agent terminal, image (M5)
-- [ ] Edges between items (M5)
-- [ ] Agents can add/modify canvas items via MCP (M5)
+- [~] Per-project canvas items: note, diagram (Mermaid), file view, agent terminal, image (M5)
+- [~] Edges between items (M5)
+- [~] Agents can add/modify canvas items via MCP (M5)
 
 ### Packaging
-- [ ] Docker image + compose example (M1)
-- [ ] All-in-one Meowstro.app: Flutter UI + Go node as login-item helper with tray icon (M6)
+- [~] Docker image + compose example (M1)
+- [~] All-in-one Meowstro.app: Flutter UI + Go node as login-item helper with tray icon (M6)
 
 ## Frontend (Flutter)
 
-- [ ] Project settings (cog on each project row): context, upstream/replicas, agent defaults, setup/test commands (M2)
-- [ ] ＋ buttons on Projects / Purrvisors / Working agents headers: add project, new Purrvisor, spawn agent (M2)
-- [ ] Composer with slash-command autocomplete, `@` mentions and `!` shell; custom commands from markdown (M2)
+- [~] Project settings (cog on each project row): context, upstream/replicas, agent defaults, setup/test commands (M2)
+- [~] ＋ buttons on Projects / Purrvisors / Working agents headers: add project, new Purrvisor, spawn agent (M2)
+- [~] Composer with slash-command autocomplete, `@` mentions and `!` shell; custom commands from markdown (M2)
 
-- [ ] macOS app shell with three-pane layout (resizable) (M1)
-- [ ] Left pane: search, "Needs you" feed, projects, Purrvisors, working agents (M1)
-- [ ] Procedural cartoon-cat avatars (colors, markings, eyes) from seed (M1)
-- [ ] Center: chat view for agents/Purrvisors (M2)
-- [ ] Center: infinite canvas for projects (M5)
-- [ ] Usage/credit monitoring widget pinned at bottom of left pane (M4)
-- [ ] Right pane: diff / changed files for agents and feed items (M2)
-- [ ] Feed: answer questions, approve, view images (M4)
-- [ ] Node switcher / status badges (docker mode, online) (M3)
-- [ ] Settings (⚙ top-left of left pane): Accounts (add, log in per node, tokens) and Nodes (add via OIDC, capabilities, docker mode) (M2/M3)
-- [ ] Account management and login terminal (M2)
+- [~] macOS app shell with three-pane layout (resizable) (M1)
+- [~] Left pane: search, "Needs you" feed, projects, Purrvisors, working agents (M1)
+- [~] Procedural cartoon-cat avatars (colors, markings, eyes) from seed (M1)
+- [~] Center: chat view for agents/Purrvisors (M2)
+- [~] Center: infinite canvas for projects (M5)
+- [~] Usage/credit monitoring widget pinned at bottom of left pane (M4)
+- [~] Right pane: diff / changed files for agents and feed items (M2)
+- [~] Feed: answer questions, approve, view images (M4)
+- [~] Node switcher / status badges (docker mode, online) (M3)
+- [~] Settings (⚙ top-left of left pane): Accounts (add, log in per node, tokens) and Nodes (add via OIDC, capabilities, docker mode) (M2/M3)
+- [~] Account management and login terminal (M2)
 - [ ] Android layout (single pane + bottom nav) (later)
 - [ ] Windows / Linux / iOS / web (later)
 

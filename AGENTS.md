@@ -23,6 +23,12 @@ Meowstro: agent orchestration tool. Go backend ("node"), Flutter frontend. Read 
 - **UI**: changes to screens should update `docs/ui/storyboard.md` and the prototype in `docs/ui/prototype/`.
 - Don't commit secrets, tokens, or provider home directories.
 
+## Commands
+
+- Backend: `cd backend && gofmt -l . && go vet ./... && go test -race ./...`; run with `go run ./cmd/meowstro serve`; menu-bar build with `-tags tray` (macOS, cgo).
+- Frontend: `cd frontend && flutter analyze && flutter test`; `flutter build web` is the compile check when Xcode is unavailable.
+- API contract: [docs/api.md](docs/api.md). Backend and frontend must stay in sync with it; add an e2e test in `backend/internal/api/e2e_test.go` for new endpoints. The `fake` provider (`provider.Fake`) scripts agent behaviour for tests.
+
 ## Workflow
 
 - Small, focused commits; conventional-commit style messages (`feat:`, `fix:`, `docs:`).

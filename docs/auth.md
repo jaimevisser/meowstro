@@ -1,5 +1,7 @@
 # Authentication
 
+> **Implementation status:** the node accepts a local bearer token (file in the data dir) and/or OIDC JWTs (`--oidc-issuer/--oidc-client-id/--oidc-group`). The local listener is loopback TCP rather than a Unix socket. Node keys and signed node↔node calls are not implemented; peers are added with a URL and a bearer token (`POST /nodes`).
+
 ## Principles
 
 - A node is either **local-trust** (only reachable by the local user) or **authenticated** (reachable over the network). A node may be both: a Mac node serves a Unix socket without login *and* optionally a network listener that requires auth.

@@ -1,0 +1,23 @@
+# Meowstro node for an always-on homelab machine.
+#   docker compose up -d
+#   docker compose exec meowstro meowstro token     # local token for the app (if not using OIDC)
+services:
+  meowstro:
+    image: ghcr.io/jaimevisser/meowstro-node:latest
+    container_name: meowstro
+    restart: unless-stopped
+    ports:
+      - "7777:7777"          # put a TLS reverse proxy (Traefik, Caddy, ...) in front of this
+    volumes:
+      - meowstro-data:/data  # SQLite, repos, worktrees, provider account homes
+    environment:
+      MEOWSTRO_NAME: lab-box
+      # Authentik (or any OIDC provider): the node validates JWTs from this issuer.
+      # MEOWSTRO_OIDC_ISSUER: https://authentik.example.net/application/o/meowstro/
+      # MEOWSTRO_OIDC_CLIENT_ID: meowstro
+      # MEOWSTRO_OIDC_GROUP: meowstro-users
+      # MEOWSTRO_NO_LOCAL_TOKEN: "1"   # OIDC only
+      # Agents cannot start containers from inside this container (docker mode "none").
+      # MEOWSTRO_DOCKER: none
+volumes:
+  meowstro-data:

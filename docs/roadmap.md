@@ -2,7 +2,7 @@
 
 | Milestone | Goal | Exit criteria |
 |---|---|---|
-| **M0 Design** (now) | Docs, schema, UI prototype | Reviewed and agreed |
+| **M0 Design** (done) | Docs, schema, UI prototype | Reviewed and agreed |
 | **M1 Skeleton** | Go node serves API on SQLite; Flutter shell with panes, cat avatars, mocked data from the real API; Docker image | `docker run` node; app lists projects/agents from DB |
 | **M2 One agent, one node** | GitHub import, worktrees, Claude account login + headless adapter, chat, diff pane | Spawn an agent on a GitHub project, chat, see diff, open PR |
 | **M3 Mesh** | OIDC auth, node keys, oplog sync, failover leases, capabilities, offload, mesh git remotes, docker capability probe | Spawn on lab box from Mac; project with no upstream cloned between nodes |
@@ -18,3 +18,9 @@ Open questions are tracked at the bottom of [architecture.md](architecture.md) a
 - Diagram format beyond Mermaid (Excalidraw-compatible JSON?).
 
 Decided: Mac app embeds the node as a background login-item process ([architecture.md](architecture.md#packaging)); OIDC for humans + node keys for mesh ([auth.md](auth.md)).
+
+## Implementation status (see [features.md](features.md) for detail)
+
+- **Done in code:** M1 skeleton, most of M2 (worktrees, accounts, Claude headless adapter, chat, diff, tasks, MCP), the Purrvisor tools of M4 (without ACP), canvas API, usage tracking, Docker image, macOS packaging pipeline.
+- **Not started:** node mesh beyond peer registration and health polling (oplog sync, offload, mesh git remotes, node keys, failover), ACP adapter, per-agent isolated Docker, preview URLs, CLI shim.
+- **Deviations from the design:** the local listener is loopback TCP with a token file instead of a Unix socket; agent turns spawn one provider process per turn (session resumed by id) instead of a long-lived process; unknown slash commands are forwarded to the provider.

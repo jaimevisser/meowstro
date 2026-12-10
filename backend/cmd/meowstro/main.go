@@ -84,7 +84,7 @@ func main() {
 	}
 	switch cmd {
 	case "serve":
-		if err := serve(o); err != nil {
+		if err := runApp(o); err != nil {
 			slog.Error("fatal", "err", err)
 			os.Exit(1)
 		}
@@ -105,7 +105,8 @@ func main() {
 	}
 }
 
-func serve(o options) error {
+// serve runs the node until interrupted. started (optional) is called with the listen address.
+func serve(o options, started func(addr string)) error {
 	if err := os.MkdirAll(o.data, 0o755); err != nil {
 		return err
 	}
@@ -146,6 +147,9 @@ func serve(o options) error {
 	slog.Info("meowstro node started", "version", version, "name", o.name, "node_id", m.NodeID, "listen", ln.Addr().String(), "data", o.data,
 		"docker", m.Caps.Docker.Mode, "oidc", o.oidcIssuer != "", "local_token_file", filepath.Join(o.data, "local-token"))
 
+	if started != nil {
+		started(ln.Addr().String())
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errc := make(chan error, 1)

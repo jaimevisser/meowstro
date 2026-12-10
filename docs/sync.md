@@ -1,5 +1,7 @@
 # State sync and failover
 
+> **Implementation status:** design only. The node registers peers and polls their health/capabilities; oplog sync, leases/failover and checkpoints are not implemented. Purrvisors currently run on the node they were created on.
+
 Supersedes the "owned by the node it was created on" idea in earlier drafts: connected nodes **converge on shared state**, and work survives a node going away.
 
 ## Data classes

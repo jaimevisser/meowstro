@@ -15,7 +15,7 @@ Typed in the chat composer of an agent or Purrvisor. Typing `/` opens an autocom
 3. **Provider** — passed through to the provider session when its adapter supports it (e.g. Claude's own `/compact`, `/model`); unsupported ones are hidden from the menu for that account.
 4. **Prompt** — expands to a prompt template sent to the agent (e.g. `/finish`, `/plan`).
 
-Commands that destroy state (`/new`, `/handoff`, `/stop` on a task) ask for confirmation. Unknown `/x` is sent as plain text after a "did you mean…" hint.
+Commands that destroy state (`/new`, `/handoff`, `/stop` on a task) ask for confirmation. Unknown `/x` is forwarded to the provider unchanged (so provider-native commands and skills keep working). Custom markdown commands are not implemented yet.
 
 ## Both agents and Purrvisors
 
