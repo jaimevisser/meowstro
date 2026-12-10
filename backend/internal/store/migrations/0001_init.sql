@@ -16,16 +16,41 @@ CREATE TABLE node (                -- this node and every peer we know
   created_at    INTEGER NOT NULL
 );
 
-CREATE TABLE provider_account (    -- one logged-in subscription of one provider
+CREATE TABLE provider_account (    -- logical account: one subscription of one provider
   id          TEXT PRIMARY KEY,
-  provider    TEXT NOT NULL,       -- claude | codex | gemini | acp:<name> ...
+  provider    TEXT NOT NULL,       -- claude | copilot | codex | gemini | acp:<name> ...
   protocol    TEXT NOT NULL,       -- acp | claude-headless
   label       TEXT NOT NULL,       -- "claude · personal"
-  home_path   TEXT NOT NULL,       -- isolated HOME for this account
   command     TEXT NOT NULL,       -- executable to launch
-  env         TEXT NOT NULL DEFAULT '{}', -- extra env (JSON); HOME etc. are set by the node
-  status      TEXT NOT NULL DEFAULT 'logged_out', -- logged_out | ready | error
+  env         TEXT NOT NULL DEFAULT '{}', -- extra non-secret env (JSON)
   created_at  INTEGER NOT NULL
+);
+
+CREATE TABLE account_node (        -- per-node login of an account (node-local, not synced)
+  account_id  TEXT NOT NULL REFERENCES provider_account(id) ON DELETE CASCADE,
+  node_id     TEXT NOT NULL REFERENCES node(id) ON DELETE CASCADE,
+  home_path   TEXT NOT NULL,       -- isolated HOME on that node
+  status      TEXT NOT NULL DEFAULT 'logged_out', -- logged_out | ready | error
+  PRIMARY KEY (account_id, node_id)
+);
+
+CREATE TABLE account_secret (      -- portable tokens, ciphertext wrapped to each node key
+  account_id  TEXT NOT NULL REFERENCES provider_account(id) ON DELETE CASCADE,
+  node_id     TEXT NOT NULL REFERENCES node(id) ON DELETE CASCADE,
+  env_name    TEXT NOT NULL,       -- e.g. CLAUDE_CODE_OAUTH_TOKEN
+  ciphertext  BLOB NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (account_id, node_id, env_name)
+);
+
+CREATE TABLE account_usage (      -- latest usage sample per account window (feeds the usage widget)
+  account_id  TEXT NOT NULL REFERENCES provider_account(id) ON DELETE CASCADE,
+  window      TEXT NOT NULL,       -- 5h | week | month | premium_requests ...
+  used        REAL NOT NULL,
+  quota       REAL,                -- NULL when unknown
+  resets_at   INTEGER,
+  sampled_at  INTEGER NOT NULL,
+  PRIMARY KEY (account_id, window)
 );
 
 CREATE TABLE project (
@@ -54,9 +79,11 @@ CREATE TABLE agent (
   avatar_seed TEXT NOT NULL,             -- deterministic cat face
   project_id  TEXT REFERENCES project(id),  -- NULL for purrvisors (multi-project)
   parent_id   TEXT REFERENCES agent(id),    -- spawned by this purrvisor
-  node_id     TEXT NOT NULL REFERENCES node(id),   -- where it runs
+  node_id     TEXT NOT NULL REFERENCES node(id),   -- owner node (where it runs)
   account_id  TEXT NOT NULL REFERENCES provider_account(id),
   status      TEXT NOT NULL DEFAULT 'idle',  -- idle | working | waiting | done | failed
+  epoch       INTEGER NOT NULL DEFAULT 0,    -- fencing counter, bumped on failover
+  failover    INTEGER NOT NULL DEFAULT 0,    -- may another node take over if owner vanishes
   system_prompt TEXT,
   created_at  INTEGER NOT NULL,
   ended_at    INTEGER

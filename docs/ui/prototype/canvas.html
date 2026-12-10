@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meowstro – project canvas prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#14161a; --panel:#1b1e24; --panel2:#22262e; --line:#2d323c; --text:#e6e8ec; --dim:#8b93a1; --accent:#ff9f43; --ok:#4ac98a;
+    font-family:-apple-system,"SF Pro Text",Inter,system-ui,sans-serif; font-size:13px; }
+  *{box-sizing:border-box} body{margin:0;height:100vh;background:var(--bg);color:var(--text);display:flex;flex-direction:column;overflow:hidden}
+  .top{height:42px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 14px}
+  .top b{font-size:14px}.pill{padding:2px 8px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);color:var(--dim);font-size:11px}
+  button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:4px 10px;cursor:pointer;font:inherit}
+  button:hover{border-color:var(--accent)} button.on{border-color:var(--accent);color:var(--accent)}
+  .spacer{flex:1}
+  #vp{flex:1;position:relative;overflow:hidden;cursor:grab;background-color:var(--bg);background-image:radial-gradient(#2a2f38 1px,transparent 1px)}
+  #world{position:absolute;left:0;top:0;transform-origin:0 0}
+  svg#edges{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+  .card{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 22px rgba(0,0,0,.35);display:flex;flex-direction:column;overflow:hidden}
+  .card.sel{border-color:var(--accent);box-shadow:0 0 0 2px rgba(255,159,67,.35),0 6px 22px rgba(0,0,0,.35)}
+  .card.link{outline:2px dashed #7fb2ff}
+  .card header{padding:5px 9px;background:var(--panel2);border-bottom:1px solid var(--line);font-size:11px;color:var(--dim);display:flex;gap:6px;align-items:center;cursor:move;flex:none;user-select:none}
+  .card header .x{margin-left:auto;cursor:pointer;opacity:.6}.card header .x:hover{opacity:1}
+  .card .body{padding:9px;flex:1;overflow:auto;font-size:12px;line-height:1.45;cursor:text}
+  .note{background:#3a3420;border-color:#6b5f2d}.note header{background:#4a4226;color:#d8c98f}
+  .term{background:#0b0d10}.term .body{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:#b8f0c8;white-space:pre-wrap;cursor:default}
+  .code .body{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;white-space:pre;color:#c8d1e0;cursor:default}
+  .kw{color:#c792ea}.fn{color:#7fb2ff}.str{color:#a5e075}
+  .img .body{padding:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#243b55,#141e30);color:var(--dim)}
+  .rs{position:absolute;right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,#5a6272 50%)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);animation:p 1.2s infinite}@keyframes p{50%{opacity:.3}}
+  .tools{position:absolute;left:14px;top:14px;display:flex;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px}
+  .hud{position:absolute;right:14px;bottom:14px;display:flex;gap:6px;align-items:center}
+  #mini{position:absolute;left:14px;bottom:14px;width:190px;height:120px;background:rgba(27,30,36,.9);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  #mini i{position:absolute;background:#5a6272;border-radius:2px}#mini u{position:absolute;border:1.5px solid var(--accent);border-radius:2px}
+  .hint{position:absolute;left:50%;transform:translateX(-50%);bottom:14px;color:var(--dim);font-size:11px;background:rgba(27,30,36,.85);padding:3px 10px;border-radius:10px}
+</style>
+</head>
+<body>
+<div class="top"><span>📁</span><b>meowstro · canvas</b><span class="pill">github · 3 agents</span><span class="spacer"></span><span class="pill" id="count"></span></div>
+<div id="vp">
+  <div id="world"><svg id="edges" width="1" height="1"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7a8394"/></marker></defs><g id="elines"></g></svg><div id="cards"></div></div>
+  <div class="tools">
+    <button data-add="note">📝 Note</button><button data-add="diagram">🔷 Diagram</button><button data-add="file">📄 File</button>
+    <button data-add="term">🐱 Agent terminal</button><button data-add="img">🖼 Image</button><button id="snap" class="on">Snap</button>
+  </div>
+  <div id="mini"></div>
+  <div class="hint">drag header = move · drag background = pan · ⌘/ctrl+scroll = zoom · shift-click a second card = connect · ⌫ = delete</div>
+  <div class="hud"><button id="zo">−</button><span class="pill" id="zl"></span><button id="zi">＋</button><button id="zf">Fit</button></div>
+</div>
+<script>
+function hash(s){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
+function rng(seed){let a=seed;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const FUR=['#e8a35c','#9aa0a8','#2f2f35','#f4ede2','#c9794a','#7a5b45','#b9c3cf','#d9b38c'],EYE=['#7ed957','#ffd23f','#5ec8ff','#ff9f43','#c792ea'],MARK=['none','patch','stripes','mask','bicolor','tuxedo','star'];
+function cat(id,size=18){const r=rng(hash(id)),pick=a=>a[Math.floor(r()*a.length)];const fur=pick(FUR),alt=pick(FUR.filter(c=>c!==fur)),eye=pick(EYE),mark=pick(MARK),ei='#f2a0b0';let m='';
+ if(mark==='patch')m=`<ellipse cx="38" cy="38" rx="11" ry="12" fill="${alt}"/>`;if(mark==='stripes')m=`<path d="M50 20v12M42 21l2 10M58 21l-2 10" stroke="${alt}" stroke-width="3.5" stroke-linecap="round"/>`;
+ if(mark==='mask')m=`<path d="M18 42q32-14 64 0v8q-32-10-64 0z" fill="${alt}"/>`;if(mark==='bicolor')m=`<path d="M50 16a30 28 0 0 1 0 60z" fill="${alt}"/>`;
+ if(mark==='tuxedo')m=`<path d="M50 54l-16 22h32z" fill="${alt}"/>`;if(mark==='star')m=`<path d="M50 20l3 7h7l-5.5 4.5 2 7L50 34l-6.5 4.5 2-7L40 27h7z" fill="${alt}"/>`;
+ const k='c'+hash(id)+Math.floor(r()*1e6);
+ return `<svg width="${size}" height="${size}" viewBox="0 0 100 100"><path d="M14 46L18 8l30 18z" fill="${fur}"/><path d="M86 46L82 8L52 26z" fill="${fur}"/><ellipse cx="50" cy="56" rx="38" ry="34" fill="${fur}"/><clipPath id="${k}"><ellipse cx="50" cy="56" rx="38" ry="34"/></clipPath><g clip-path="url(#${k})">${m}</g><ellipse cx="35" cy="52" rx="7" ry="8" fill="${eye}"/><ellipse cx="65" cy="52" rx="7" ry="8" fill="${eye}"/><ellipse cx="35" cy="52" rx="2.6" ry="6" fill="#111"/><ellipse cx="65" cy="52" rx="2.6" ry="6" fill="#111"/><path d="M45 66h10l-5 6z" fill="${ei}"/></svg>`}
+
+const $=id=>document.getElementById(id);
+let items=[
+ {id:'n1',type:'note',x:60,y:60,w:250,h:150,t:'Goal',d:'Node mesh MVP\n• pair via OIDC\n• oplog sync\n• failover for agents'},
+ {id:'d1',type:'diagram',x:380,y:40,w:380,h:230,t:'Architecture'},
+ {id:'f1',type:'file',x:60,y:260,w:320,h:190,t:'store.go',d:'func Open(path string) (*DB, error) {\n  db, err := sql.Open("sqlite", path)\n  if err != nil {\n    return nil, err\n  }\n  return &DB{db}, nil\n}'},
+ {id:'t1',type:'term',x:440,y:320,w:320,h:160,t:'Biscuit',agent:'ag-biscuit',d:'$ go test ./internal/store\nok  0.4s\n'},
+ {id:'t2',type:'term',x:830,y:110,w:320,h:160,t:'Pixel',agent:'ag-pixel',d:'$ flutter run -d macos\nBuilding…\n'},
+ {id:'i1',type:'img',x:830,y:320,w:260,h:170,t:'screenshot · feed layout'},
+];
+let edges=[['n1','d1'],['d1','t1'],['d1','t2'],['f1','t1']];
+let sel=null,snapOn=true,x=40,y=20,z=1,seq=10;
+const vp=$('vp'),world=$('world');
+const SNAP=(v)=>snapOn?Math.round(v/24)*24:v;
+const esc=s=>(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const hl=s=>esc(s).replace(/\b(func|return|if|nil)\b/g,'<span class="kw">$1</span>').replace(/("[^"]*")/g,'<span class="str">$1</span>').replace(/\b(Open|sql\.Open)\b/g,'<span class="fn">$1</span>');
+const icon={note:'📝',diagram:'🔷',file:'📄',term:'',img:'🖼'};
+
+function diagramSVG(w,h){return `<svg width="${w}" height="${h}" viewBox="0 0 380 190"><g fill="#22262e" stroke="#556"><rect x="10" y="10" width="110" height="40" rx="8"/><rect x="250" y="10" width="120" height="40" rx="8"/><rect x="130" y="130" width="120" height="40" rx="8"/></g><g stroke="#ff9f43" fill="none" stroke-width="2"><path d="M120 30h130"/><path d="M65 50v60q0 30 65 30"/><path d="M310 50v60q0 30-60 30"/></g><g fill="#e6e8ec" font-size="12" text-anchor="middle"><text x="65" y="35">Flutter UI</text><text x="310" y="35">Node A (Mac)</text><text x="190" y="155">Node B (lab)</text></g></svg>`}
+function bodyOf(it){
+  if(it.type==='note')return `<div class="body" contenteditable spellcheck="false" data-id="${it.id}">${esc(it.d).replace(/\n/g,'<br>')}</div>`;
+  if(it.type==='diagram')return `<div class="body">${diagramSVG(it.w-20,it.h-50)}</div>`;
+  if(it.type==='file')return `<div class="body">${hl(it.d)}</div>`;
+  if(it.type==='term')return `<div class="body" id="b-${it.id}">${esc(it.d)}</div>`;
+  return `<div class="body">📷 ${esc(it.t)}</div>`;
+}
+function render(){
+  $('cards').innerHTML=items.map(it=>`<div class="card ${it.type} ${sel===it.id?'sel':''}" data-id="${it.id}" style="left:${it.x}px;top:${it.y}px;width:${it.w}px;height:${it.h}px">
+   <header>${it.agent?cat(it.agent,18)+'<span class="dot"></span>':icon[it.type]} ${esc(it.t)}<span class="x" data-del="${it.id}">✕</span></header>${bodyOf(it)}<div class="rs"></div></div>`).join('');
+  drawEdges();mini();$('count').textContent=items.length+' items · '+edges.length+' links';
+}
+function anchor(a,b){const cx=a.x+a.w/2,cy=a.y+a.h/2,dx=(b.x+b.w/2)-cx,dy=(b.y+b.h/2)-cy,s=Math.min(a.w/2/Math.abs(dx||1e-9),a.h/2/Math.abs(dy||1e-9));return[cx+dx*s,cy+dy*s]}
+function drawEdges(){
+  $('elines').innerHTML=edges.map(([a,b])=>{const A=items.find(i=>i.id===a),B=items.find(i=>i.id===b);if(!A||!B)return'';
+   const[p1x,p1y]=anchor(A,B),[p2x,p2y]=anchor(B,A),mx=(p1x+p2x)/2;
+   return `<path d="M${p1x} ${p1y}C${mx} ${p1y} ${mx} ${p2y} ${p2x} ${p2y}" stroke="#7a8394" stroke-width="2" fill="none" stroke-dasharray="6 4" marker-end="url(#ah)"/>`}).join('');
+}
+function apply(){world.style.transform=`translate(${x}px,${y}px) scale(${z})`;vp.style.backgroundSize=24*z+'px '+24*z+'px';vp.style.backgroundPosition=x+'px '+y+'px';$('zl').textContent=Math.round(z*100)+'%';mini()}
+function mini(){
+  const m=$('mini');if(!items.length){m.innerHTML='';return}
+  const x0=Math.min(...items.map(i=>i.x))-80,y0=Math.min(...items.map(i=>i.y))-80,x1=Math.max(...items.map(i=>i.x+i.w))+80,y1=Math.max(...items.map(i=>i.y+i.h))+80;
+  const s=Math.min(190/(x1-x0),120/(y1-y0));
+  const vx=-x/z,vy=-y/z,vw=vp.clientWidth/z,vh=vp.clientHeight/z;
+  m.innerHTML=items.map(i=>`<i style="left:${(i.x-x0)*s}px;top:${(i.y-y0)*s}px;width:${i.w*s}px;height:${i.h*s}px"></i>`).join('')+`<u style="left:${(vx-x0)*s}px;top:${(vy-y0)*s}px;width:${vw*s}px;height:${vh*s}px"></u>`;
+}
+let drag=null;
+vp.addEventListener('mousedown',e=>{
+  if(e.target.closest('.tools,.hud,#mini'))return;
+  const c=e.target.closest('.card');
+  if(c){const id=c.dataset.id;
+    if(e.shiftKey&&sel&&sel!==id){if(!edges.some(([a,b])=>(a===sel&&b===id)||(a===id&&b===sel)))edges.push([sel,id]);sel=id;render();return}
+    sel=id;document.querySelectorAll('.card').forEach(n=>n.classList.toggle('sel',n.dataset.id===id));
+    const it=items.find(i=>i.id===id);
+    if(e.target.classList.contains('rs'))drag={k:'rs',it,sx:e.clientX,sy:e.clientY,ow:it.w,oh:it.h,c};
+    else if(e.target.closest('header')&&!e.target.dataset.del)drag={k:'mv',it,sx:e.clientX,sy:e.clientY,ox:it.x,oy:it.y,c};
+  } else {sel=null;document.querySelectorAll('.card.sel').forEach(n=>n.classList.remove('sel'));drag={k:'pan',sx:e.clientX,sy:e.clientY,ox:x,oy:y}}
+});
+addEventListener('mousemove',e=>{if(!drag)return;const dx=(e.clientX-drag.sx),dy=(e.clientY-drag.sy);
+  if(drag.k==='pan'){x=drag.ox+dx;y=drag.oy+dy;apply()}
+  else if(drag.k==='mv'){drag.it.x=SNAP(drag.ox+dx/z);drag.it.y=SNAP(drag.oy+dy/z);drag.c.style.left=drag.it.x+'px';drag.c.style.top=drag.it.y+'px';drawEdges();mini()}
+  else{drag.it.w=Math.max(140,SNAP(drag.ow+dx/z));drag.it.h=Math.max(80,SNAP(drag.oh+dy/z));drag.c.style.width=drag.it.w+'px';drag.c.style.height=drag.it.h+'px';drawEdges();mini()}});
+addEventListener('mouseup',()=>{if(drag&&drag.k==='rs'&&drag.it.type==='diagram')render();drag=null});
+vp.addEventListener('wheel',e=>{if(e.target.closest('.body')&&!(e.ctrlKey||e.metaKey))return;e.preventDefault();
+  if(e.ctrlKey||e.metaKey){const f=e.deltaY<0?1.08:.92,r=vp.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;x=mx-(mx-x)*f;y=my-(my-y)*f;z=Math.min(3,Math.max(.2,z*f))}else{x-=e.deltaX;y-=e.deltaY}apply()},{passive:false});
+vp.addEventListener('input',e=>{const id=e.target.dataset&&e.target.dataset.id;const it=items.find(i=>i.id===id);if(it)it.d=e.target.innerText});
+vp.addEventListener('click',e=>{const id=e.target.dataset&&e.target.dataset.del;if(id){items=items.filter(i=>i.id!==id);edges=edges.filter(([a,b])=>a!==id&&b!==id);render()}});
+addEventListener('keydown',e=>{if((e.key==='Backspace'||e.key==='Delete')&&sel&&!e.target.isContentEditable){items=items.filter(i=>i.id!==sel);edges=edges.filter(([a,b])=>a!==sel&&b!==sel);sel=null;render()}});
+document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{
+  const t=b.dataset.add,cx=SNAP((vp.clientWidth/2-x)/z-130),cy=SNAP((vp.clientHeight/2-y)/z-80);
+  const base={note:{w:240,h:140,t:'Note',d:'New note…'},diagram:{w:380,h:230,t:'Diagram'},file:{w:300,h:170,t:'file.go',d:'// file view'},term:{w:300,h:150,t:'Mochi',agent:'ag-mochi-'+seq,d:'$ '},img:{w:240,h:160,t:'image'}}[t];
+  const it={id:'x'+(seq++),type:t,x:cx,y:cy,...base};items.push(it);sel=it.id;render()});
+$('snap').onclick=e=>{snapOn=!snapOn;e.target.classList.toggle('on',snapOn)};
+$('zi').onclick=()=>{z=Math.min(3,z*1.2);apply()};$('zo').onclick=()=>{z=Math.max(.2,z/1.2);apply()};
+$('zf').onclick=()=>{const x0=Math.min(...items.map(i=>i.x)),y0=Math.min(...items.map(i=>i.y)),x1=Math.max(...items.map(i=>i.x+i.w)),y1=Math.max(...items.map(i=>i.y+i.h));
+  z=Math.min(vp.clientWidth/(x1-x0+120),vp.clientHeight/(y1-y0+120),1.5);x=(vp.clientWidth-(x1-x0)*z)/2-x0*z;y=(vp.clientHeight-(y1-y0)*z)/2-y0*z;apply()};
+/* simulated agent output */
+const lines={t1:['ok  store 0.4s','$ git add -A','$ git commit -m "feat: store"','[agent/biscuit] 1 commit ahead'],t2:['✓ Built Meowstro.app','Syncing files…','Reloaded 2 libraries','▌']};
+const n={t1:0,t2:0};
+setInterval(()=>{for(const id of['t1','t2']){const it=items.find(i=>i.id===id),b=$('b-'+id);if(!it||!b||n[id]>=lines[id].length)continue;it.d+=lines[id][n[id]++]+'\n';b.textContent=it.d;b.scrollTop=1e5}},1800);
+render();apply();
+</script>
+</body>
+</html>

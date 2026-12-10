@@ -2,7 +2,7 @@
 
 ## Account model
 
-`provider_account` = `{provider, protocol, command, home_path, env}`. The node creates `<data>/accounts/<id>/home` and launches every process for that account with:
+`provider_account` = `{provider, protocol, command, env}`, plus one `account_node` row per node (`home_path`, `status`). See [Credential sync](#credential-sync). The node creates `<data>/accounts/<id>/home` and launches every process for that account with:
 
 ```
 HOME=<home_path>
@@ -36,6 +36,26 @@ type Session interface {
 ## Login
 
 `meowstro login <provider> --label personal` (or the UI "Add account") creates the home dir and runs the provider's login command inside a PTY under that home (e.g. `claude /login`, `codex login`); the UI shows the PTY so you can open the OAuth URL. Status flips to `ready` after a probe command succeeds. Accounts live on the node where they were logged in; a node can only run agents for accounts it holds (capability `accounts`).
+
+## Credential sync
+
+Question: log in once and sync to every node, or log in per node? **It depends on the credential type; the model supports both.**
+
+An account is *logical* (`provider_account`: "claude · personal"). Per node it has an `account_node` row (home dir, login status). Credentials come in two kinds, declared by the adapter:
+
+| Kind | Examples | Strategy |
+|---|---|---|
+| **Portable token** | Claude long-lived token from `claude setup-token` (`CLAUDE_CODE_OAUTH_TOKEN`), API keys, GitHub tokens/PAT with Copilot access (`GH_TOKEN`/`GITHUB_TOKEN`), non-expiring GitHub OAuth tokens | **Log in once.** The secret is stored encrypted (`account_secret`), wrapped to each node's public key, synced to nodes that are allowed to use the account, and injected as env vars. No browser login on headless nodes. |
+| **Rotating OAuth session** | Interactive `claude /login` credentials (refresh tokens that rotate, macOS Keychain storage), other device-flow logins | **Log in per node**, as separate `account_node` logins of the same logical account. Copying these between machines risks the rotating refresh token invalidating one side. |
+
+Default recommendation: use portable tokens wherever the provider offers them (Claude: `setup-token`; Copilot: token via `gh`/PAT), so the lab node never needs a browser. Fall back to per-node login otherwise. An account can mix: portable token on the lab node, interactive login on the Mac.
+
+Rules:
+- Secrets never go into the feed, logs, MCP responses or transcripts; they are decrypted only when launching the provider process.
+- Each node decides which accounts it accepts (`allow_accounts`); the Docker lab node can refuse work accounts.
+- The mac node keeps provider homes in its own Application Support dir; macOS Keychain-backed logins only work for the user session that created them.
+
+> ⚠️ To verify in a spike before M2 (provider behaviour changes): exact env vars and scopes for `claude setup-token`, whether Copilot CLI supports ACP and env-token auth, and whether Claude login with `CLAUDE_CONFIG_DIR` stores credentials in a file or the Keychain on macOS.
 
 ## Usage / limits (later)
 

@@ -10,7 +10,10 @@ Legend: `[ ]` planned · `[~]` in progress · `[x]` done. Milestone tags refer t
 - [ ] Event log + resumable event stream (M1)
 
 ### Node mesh
-- [ ] Pairing with one-time code and bearer tokens (M3)
+- [ ] OIDC (Authentik) auth for network listeners; Unix-socket local trust for standalone Mac (M3)
+- [ ] Node keypairs registered via authenticated session; signed node↔node calls (M3)
+- [ ] Oplog + HLC last-writer-wins sync of shared state between connected nodes (M3)
+- [ ] Agent leases, fencing epochs, opt-in failover, WIP checkpoints to peers (M3)
 - [ ] Capability advertisement (os, docker mode, accounts, load) (M3)
 - [ ] Offload agents to a peer node; event relay back (M3)
 - [ ] Peer offline handling (`unreachable` state, reconnect) (M3)
@@ -24,13 +27,15 @@ Legend: `[ ]` planned · `[~]` in progress · `[x]` done. Milestone tags refer t
 - [ ] Diff / changed-file API, merge, push, open PR (M2)
 
 ### Agents and providers
-- [ ] Provider accounts with isolated HOME per login (M2)
+- [ ] Provider accounts with isolated HOME per node login (M2)
+- [ ] Portable-token credentials synced encrypted to nodes (Claude setup-token, Copilot/GitHub tokens) (M3)
+- [ ] Copilot provider (M4)
 - [ ] Login flow through PTY (M2)
 - [ ] Claude headless stream-json adapter (M2)
 - [ ] ACP adapter (M4)
 - [ ] Normalized transcript + session resume (M2)
 - [ ] Permission requests surfaced to feed (M2)
-- [ ] Per-account usage / rate-limit tracking (later)
+- [ ] Per-account usage / credit tracking (windows, resets) feeding the UI widget; feed alert at 90% / rate-limit (M4)
 
 ### Purrvisors
 - [ ] Purrvisor agent kind with multi-project access (M4)
@@ -50,7 +55,7 @@ Legend: `[ ]` planned · `[~]` in progress · `[x]` done. Milestone tags refer t
 
 ### Packaging
 - [ ] Docker image + compose example (M1)
-- [ ] macOS menu-bar app (systray wrapper), launch at login (M6)
+- [ ] All-in-one Meowstro.app: Flutter UI + Go node as login-item helper with tray icon (M6)
 
 ## Frontend (Flutter)
 
@@ -59,6 +64,7 @@ Legend: `[ ]` planned · `[~]` in progress · `[x]` done. Milestone tags refer t
 - [ ] Procedural cartoon-cat avatars (colors, markings, eyes) from seed (M1)
 - [ ] Center: chat view for agents/Purrvisors (M2)
 - [ ] Center: infinite canvas for projects (M5)
+- [ ] Usage/credit monitoring widget pinned at bottom of right pane (M4)
 - [ ] Right pane: diff / changed files for agents and feed items (M2)
 - [ ] Feed: answer questions, approve, view images (M4)
 - [ ] Node switcher / status badges (docker mode, online) (M3)

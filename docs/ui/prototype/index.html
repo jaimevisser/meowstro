@@ -23,7 +23,14 @@
   #left { width: 280px; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; }
   #center { flex: 1; background: var(--bg); position: relative; }
   #right { width: 400px; background: var(--panel); border-left: 1px solid var(--line); }
-  #right.hidden { display: none; }
+  .usage { border-top: 1px solid var(--line); padding: 8px 12px 10px; background: var(--panel); flex: none; }
+  .usage h5 { margin: 0 0 6px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); display: flex; justify-content: space-between; font-weight: 500; }
+  .u { display: grid; grid-template-columns: 92px 1fr 1fr; gap: 6px; align-items: center; margin: 4px 0; font-size: 11px; }
+  .u span.n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar { height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; position: relative; }
+  .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ok); }
+  .bar.warn i { background: var(--warn); } .bar.hot i { background: var(--bad); }
+  .bl { font-size: 9.5px; color: var(--dim); margin-top: 1px; }
   .search { margin: 10px; padding: 7px 10px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; color: var(--dim); display: flex; justify-content: space-between; }
   h4 { margin: 14px 12px 4px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); display: flex; justify-content: space-between; }
   h4 b { background: var(--accent); color: #000; border-radius: 9px; padding: 0 6px; }
@@ -101,7 +108,7 @@
 <div class="main">
   <div class="pane" id="left"></div>
   <div class="pane" id="center"></div>
-  <div class="pane hidden" id="right"></div>
+  <div class="pane" id="right"></div>
 </div>
 
 <script>
@@ -151,6 +158,15 @@ const feed=[
 ];
 const DIFF=[['hunk','@@ backend/internal/store/migrations/0001_init.sql @@'],['ln',' CREATE TABLE project ('],['add','+  upstream_kind TEXT NOT NULL DEFAULT \'none\','],['add','+  upstream_url  TEXT,'],['del','-  remote TEXT,'],['ln','   name TEXT NOT NULL'],['ln',' );'],['hunk','@@ backend/internal/store/store.go @@'],['add','+func Open(path string) (*DB, error) {'],['add','+    db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)")'],['del','-    db, err := sql.Open("sqlite3", path)'],['ln','     return &DB{db}, err'],['ln',' }']];
 
+const usage=[
+ {acct:'claude · personal',a:{l:'5h',p:62,r:'resets 2h 10m'},b:{l:'week',p:41,r:'resets Mon'}},
+ {acct:'claude · work',a:{l:'5h',p:12,r:'resets 4h 02m'},b:{l:'week',p:88,r:'resets Mon'}},
+ {acct:'copilot',a:{l:'premium',p:77,r:'231/300'},b:{l:'month',p:100,r:'resets in 9d'},hide:true},
+];
+function usageHTML(){
+  const bar=m=>`<div><div class="bar ${m.p>=90?'hot':m.p>=75?'warn':''}" title="${m.l} ${m.p}% · ${m.r}"><i style="width:${m.p}%"></i></div><div class="bl">${m.l} ${m.p}% · ${m.r}</div></div>`;
+  return `<div class="usage"><h5><span>Usage</span><span>⚙</span></h5>${usage.filter(u=>!u.hide).map(u=>`<div class="u"><span class="n">${u.acct}</span>${bar(u.a)}${bar(u.b)}</div>`).join('')}</div>`;
+}
 /* ---------- state ---------- */
 const S={sel:null,right:null,view:'chat'};
 const $=id=>document.getElementById(id);
@@ -239,7 +255,7 @@ function renderAll(){
   renderLeft();
   const o=[...projects,...purrvisors,...agents].find(x=>x.id===S.sel);
   $('center').innerHTML=!o?`<div class="empty"><div style="font-size:42px">🐈</div>Select a project, Purrvisor or agent</div>`:S.sel.startsWith('p-')?canvasHTML(o):chatHTML(o);
-  const r=$('right');r.classList.toggle('hidden',S.right!=='diff');r.innerHTML=S.right==='diff'?diffHTML():'';
+  const r=$('right');r.innerHTML=(S.right==='diff'?diffHTML():`<div class="empty" style="flex:1;display:flex;flex-direction:column;justify-content:center">No changes to show<br><span class="sub">Select an agent or feed item with a diff</span></div>`)+usageHTML();
   const c=$('closeR');if(c)c.onclick=()=>{S.right=null;renderAll()};
   wireCanvas();
 }

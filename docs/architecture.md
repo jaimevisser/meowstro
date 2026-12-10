@@ -10,7 +10,7 @@
                      agent processes (ACP / claude headless)         agent processes
 ```
 
-A **node** is one backend instance. The UI connects to one or more nodes; nodes also connect to each other. Each node owns its own SQLite file and is authoritative for the agents, worktrees and sessions it runs. Shared concepts (projects, feed, canvas) are owned by the node the user created them on and replicated to peers on demand (see [Mesh](#node-mesh)).
+A **node** is one backend instance. The UI connects to one or more nodes; nodes also connect to each other. Each node owns its own SQLite file and is authoritative for the agents, worktrees and sessions it runs. Connected nodes converge on shared state (projects, canvas, feed, agent metadata) and agents can fail over when a node disappears; see [sync.md](sync.md).
 
 ## Backend packages (planned)
 
@@ -32,7 +32,7 @@ A **node** is one backend instance. The UI connects to one or more nodes; nodes 
 
 ## Node mesh
 
-- **Pairing**: `meowstro pair` prints a one-time code on node A; node B runs `meowstro pair <url> <code>`. They exchange long-lived bearer tokens (stored in `node.auth_token`). Transport is HTTPS/WSS; plain HTTP is allowed only on loopback or behind Tailscale/WireGuard (documented). mTLS is a later hardening step.
+- **Auth**: OIDC (Authentik) for humans, signed node keys for node↔node, Unix-socket local trust for a standalone Mac node. See [auth.md](auth.md).
 - **Capabilities** are advertised and refreshed on connect (`node.capabilities` JSON):
   ```json
   { "os": "linux", "arch": "arm64", "in_container": true,
@@ -86,8 +86,7 @@ Single SQLite file per node, WAL mode, `foreign_keys=ON`. Images and other blobs
 ## Packaging
 
 - **Docker**: multi-stage build → distroless/alpine image with `git`, `gh`, provider CLIs optional; volume `/data` holds the DB, repos, worktrees, account homes. `docker compose` example in `deploy/`.
-- **Mac app**: the same Go binary, built with a `tray` tag using `fyne.io/systray` for a menu-bar icon (status, open UI, pair, quit), packaged as `Meowstro.app` with `LSUIElement=true`, launch-at-login via `SMAppService`/launchd. Data in `~/Library/Application Support/Meowstro`.
-- The Flutter macOS app can either connect to the local tray node or embed/launch it.
+- **Mac app (all-in-one)**: a single `Meowstro.app` containing the Flutter UI and, as a nested login-item helper (`Contents/Library/LoginItems/MeowstroNode.app`), the Go node with a menu-bar icon (`fyne.io/systray`). The helper is registered with `SMAppService` so the node keeps running after the UI is closed or the user logs in; the tray menu has *Open Meowstro*, node status, pair, quit. The UI talks to it over a Unix socket (local trust). The node is a separate process, not linked into Flutter via FFI, so its lifetime is independent of the window. Distribution is outside the Mac App Store (the App Sandbox would block spawning agents); the bundle is Developer-ID signed and notarized, helper included, and updated as a unit (Sparkle) with a UI↔node version handshake. Data in `~/Library/Application Support/Meowstro`.
 
 ## Frontend
 
