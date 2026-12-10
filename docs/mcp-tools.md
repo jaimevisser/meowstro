@@ -1,0 +1,112 @@
+# MCP tools
+
+Every agent session gets a **`meowstro` MCP server** injected by the node (stdio proxy or loopback HTTP; see [providers.md](providers.md#protocols) for how each adapter registers it). It is how agents talk to Meowstro instead of to the user's terminal. Tools are identified by name, e.g. `mcp__meowstro__ask_user` in Claude.
+
+Status: **design, not final.** Parameter lists show intent, not a frozen schema.
+
+## Scope and security
+
+- **A** = every agent. **P** = Purrvisors only (agent kind `purrvisor`). The tool list a session sees is filtered by kind; calls outside scope return `forbidden`.
+- A per-agent random token binds each connection to one agent, its project set (`agent_project`) and worktree; it is valid only while the agent runs ([auth.md](auth.md#agents--node)). Project, worktree and task arguments are checked against that binding.
+- Policy limits apply server-side: `max_children`, `max_depth`, concurrent tasks, output sizes, attachment sizes, rate limits.
+- Every call is written to `event` (audit + UI stream). Tools never return secrets (account tokens, node keys).
+- Errors are structured `{code, message, hint}` so agents can recover (`not_found`, `forbidden`, `limit_reached`, `node_unreachable`, `needs_user`).
+
+## Notifications ("ppokes")
+
+Agents should **not** block, sleep or poll. Instead the node *pokes* an idle agent by sending a short message into its session (Claude headless: stream-json user message; ACP: `session/prompt`), or queues it until the next turn boundary if the agent is mid-turn. Pokes are generated for:
+
+| Source | Poke |
+|---|---|
+| background task trigger | "Task `tests` exited 1 after 4m12s. Last 40 lines: …" |
+| user answered a feed question | "User answered: Approve" |
+| child agent changed state (Purrvisor) | "Biscuit finished: summary …" / "Pixel is asking: …" |
+| scheduled wake-up | "Wake-up: check CI on PR #12" |
+| peer node lost / failover | "lab-box unreachable; tasks lost: dev-server" |
+
+Pokes are truncated; the agent pulls details with the read tools below.
+
+## Context and status (A)
+
+| Tool | Purpose |
+|---|---|
+| `whoami()` | own id/name/kind, project(s), worktree path + branch, node, account, node capabilities (docker mode, browser available), limits, pending tasks |
+| `set_status(text, state?)` | short status line shown under the agent in the left pane (`working`/`waiting`/`blocked`) |
+| `report_done(summary, branch?, needs_review?)` | declare the work finished; creates a feed message (and a diff item if there are changes), marks agent `done`, pokes the parent Purrvisor |
+| `list_agents(project?)` | other agents on the same project (name, branch, status, files touched) to avoid collisions |
+
+## Talking to the user (A)
+
+| Tool | Purpose |
+|---|---|
+| `ask_user(question, options?, attachments?, blocking?)` | creates a feed item `question`; returns immediately — the answer arrives as a poke (`blocking: true` only for short waits) |
+| `post_to_feed(markdown, attachments?, kind?)` | message with optional images; `kind: message \| approval \| diff` |
+| `request_review(message?)` | feed `diff` item for the current worktree changes; user can approve, comment, discard (comments are poked back) |
+| `attach_file(path, mime?)` | store an image/file from the worktree as an `attachment`, returns `attachment_id` for use in the tools above |
+| `screenshot(target, wait?)` | capture a rendered page/app: `target` is a URL, a task port (`task:<id>:3000`) or a window; returns an `attachment_id`. Needs a headless browser; capability-gated |
+| `preview_url(task_id, port)` | proxy a port of a background task through the node and return a URL the user can open (works across nodes) |
+
+## Background tasks (A)
+
+Long-running CLI work that must not block the agent. Behaviour and wake-up semantics: [architecture.md](architecture.md#background-tasks-non-blocking-terminals).
+
+| Tool | Purpose |
+|---|---|
+| `task_start(name, command, cwd?, env?, wake_on?, detached?)` | run in a PTY in the worktree, return immediately with `task_id`. `wake_on`: `{exit, match: regex, idle_secs, timeout_secs}` |
+| `task_list()` | the agent's tasks with state, exit code, runtime |
+| `task_status(task_id)` | state, exit code, runtime, last N lines |
+| `task_output(task_id, since?, tail?, grep?)` | cursor-based incremental read; returns the next cursor |
+| `task_send_input(task_id, text)` | answer a prompt, send Ctrl-C |
+| `task_stop(task_id, signal?)` | terminate |
+| `task_wait(task_id, timeout)` | bounded wait (capped; discouraged) |
+
+## Git and worktree (A)
+
+Agents use plain `git` in their worktree for everyday work. These tools cover what needs the node (credentials, mesh, upstream drivers) so agents never see upstream tokens.
+
+| Tool | Purpose |
+|---|---|
+| `checkpoint(message?)` | WIP commit + push to the mesh checkpoint ref so work survives node loss ([sync.md](sync.md#agent-ownership-leases-and-failover)) |
+| `get_diff(base?, paths?)` | unified diff / changed-file summary of the worktree vs base (also for another agent's worktree if Purrvisor) |
+| `sync_upstream()` | fetch from the upstream or a mesh peer and report divergence |
+| `push_branch(remote?)` | push the agent's branch via the node's upstream driver |
+| `open_pr(title, body, base?, draft?)` | open a PR through the upstream driver (`gh` for GitHub); returns URL. Policy may require user approval first |
+| `rebase_onto(ref)` | rebase the worktree onto a ref, reporting conflicts rather than leaving a half-done state |
+
+## Canvas and project knowledge (A)
+
+| Tool | Purpose |
+|---|---|
+| `canvas_list(project?)` | items and edges |
+| `canvas_add(type, data, x?, y?, w?, h?)` | add `note` / `diagram` (Mermaid) / `file` (path+ref) / `image` (attachment) / `terminal` (task or agent) |
+| `canvas_update(id, data?, pos?)`, `canvas_remove(id)` | edit or remove items |
+| `canvas_link(from, to, label?)` | add an edge |
+| `project_info(project?)` | upstream, default branch, replicas per node, recent agents; canvas notes tagged `memory` are returned as project knowledge |
+| `search(query, scope?)` | FTS across transcripts, feed, canvas for the agent's projects |
+
+## Time (A)
+
+| Tool | Purpose |
+|---|---|
+| `schedule_wakeup(in_secs\|at, note)` | poke me later without sleeping (e.g. re-check CI). Cancelable with `cancel_wakeup(id)` |
+
+## Orchestration (P)
+
+| Tool | Purpose |
+|---|---|
+| `list_projects()` | projects the Purrvisor may access, with replicas and open agents |
+| `list_nodes()` | peers with status, capabilities (docker mode, browser), load, accounts available |
+| `list_accounts()` | provider accounts usable on each node, with current usage/headroom ([providers.md](providers.md)) |
+| `spawn_agent(project, task, node?, account?, branch?, failover?, notify_on?)` | create an agent in its own worktree on a chosen/auto-selected node; `notify_on: done \| question \| all` controls pokes back to the Purrvisor |
+| `list_agents(filter?)` | all agents it spawned (or any in its projects) |
+| `message_agent(agent_id, text)` | send a message into a child's session (queued if mid-turn) |
+| `read_agent_transcript(agent_id, since?, tail?)` | read a child's chat |
+| `stop_agent(agent_id, reason?)` | cancel a child |
+| `merge_agent_work(agent_id, strategy?)` | merge or open a PR for a child's branch (policy: may require user approval) |
+| `add_project(upstream\|node_project)` | import a project (always raises a feed approval first) |
+
+## Delivery notes
+
+- The server is stateless per call; state lives in SQLite. A tool call for a remote agent/node is forwarded over the mesh, so Purrvisors on the homelab can drive agents on the Mac.
+- `ask_user`/`post_to_feed` also fire OS notifications through the UI when configured.
+- Adapters that cannot take MCP servers can use the same operations through a small CLI shim (`meowstro-tool <name> <json>`) placed on the agent's PATH; same auth, same scopes.

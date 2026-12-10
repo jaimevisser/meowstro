@@ -37,6 +37,15 @@ Legend: `[ ]` planned · `[~]` in progress · `[x]` done. Milestone tags refer t
 - [ ] Permission requests surfaced to feed (M2)
 - [ ] Per-account usage / credit tracking (windows, resets) feeding the UI widget; feed alert at 90% / rate-limit (M4)
 
+### Agent MCP server (see [mcp-tools.md](mcp-tools.md))
+- [ ] Per-agent MCP server with scoped tokens, kind-based tool filtering, audit via `event` (M2)
+- [ ] Context/status/feed tools: whoami, set_status, report_done, ask_user, post_to_feed, request_review, attach_file (M2)
+- [ ] Git tools via node: checkpoint, get_diff, sync_upstream, push_branch, open_pr, rebase_onto (M2)
+- [ ] screenshot + preview_url (proxied task ports) (M4)
+- [ ] Pokes: notifications into sessions from tasks, answers, children, wake-ups (M2)
+- [ ] schedule_wakeup / cancel_wakeup (M4)
+- [ ] CLI shim (`meowstro-tool`) for adapters without MCP support (later)
+
 ### Background tasks
 - [ ] `task_start/status/output/stop` MCP tools: run long CLI commands in a PTY without blocking the agent (M2)
 - [ ] Wake-up triggers (exit, regex match, idle, timeout) that poke the agent's session, queued if mid-turn (M2)
@@ -46,7 +55,7 @@ Legend: `[ ]` planned · `[~]` in progress · `[x]` done. Milestone tags refer t
 
 ### Purrvisors
 - [ ] Purrvisor agent kind with multi-project access (M4)
-- [ ] MCP tool server: spawn_agent, message_agent, ask_user, post_to_feed, canvas_add, … (M4)
+- [ ] Orchestration MCP tools: spawn_agent, message_agent, read_agent_transcript, merge_agent_work, list_nodes/accounts (M4)
 - [ ] Spawn limits (depth, children, budget) (M4)
 - [ ] Feed messages with images / rendered app screenshots (M4)
 

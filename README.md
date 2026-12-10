@@ -25,6 +25,7 @@ docs/
   features.md       planned features with status checkboxes
   data-model.md     SQLite design notes
   api.md            frontend<->node and node<->node protocol sketch
+  mcp-tools.md      MCP tools agents and Purrvisors use to talk to Meowstro
   roadmap.md        milestones
   ui/storyboard.md  UI storyboard (screens + flows)
   ui/prototype/     clickable HTML prototype: open index.html in a browser

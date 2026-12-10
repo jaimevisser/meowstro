@@ -33,6 +33,6 @@ Used by the Flutter client and by peer nodes (peers authenticate with a node tok
 - `GET/POST /git/{project}.git/…` — git smart HTTP (mesh remote).
 - `POST /mesh/spawn` — run an agent here on behalf of another node; returns agent id, events relayed via `/ws/events`.
 
-## Purrvisor MCP
+## Agent MCP
 
-Per-agent MCP server; tool list in [architecture.md](architecture.md#purrvisors).
+Per-agent MCP server; full tool catalog in [mcp-tools.md](mcp-tools.md).

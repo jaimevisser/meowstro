@@ -23,7 +23,8 @@ A **node** is one backend instance. The UI connects to one or more nodes; nodes 
 | `internal/upstream` | `github` (via `gh`), `mesh` (peer node), later gitlab/gitea |
 | `internal/provider` | provider accounts, home dirs, login flows, ACP + claude-headless adapters |
 | `internal/agent` | agent lifecycle, sessions, transcript normalization, scheduling |
-| `internal/purrvisor` | MCP tool server handed to Purrvisors (spawn, feed, projects) |
+| `internal/mcp` | per-agent MCP server and tool implementations ([mcp-tools.md](mcp-tools.md)) |
+| `internal/purrvisor` | orchestration logic behind the Purrvisor-only tools (spawn trees, limits, pokes) |
 | `internal/task` | background task PTYs, output ring, wake-up triggers, poke into sessions |
 | `internal/canvas` | canvas item/edge CRUD, terminal attach |
 | `internal/sandbox` | docker capability detection and per-agent container isolation |
@@ -70,26 +71,13 @@ See [providers.md](providers.md). Summary: a `provider_account` = provider + pro
 
 ## Purrvisors
 
-A Purrvisor is an agent of kind `purrvisor` with access to several projects (`agent_project`). On start the node injects an MCP server (stdio or loopback HTTP, per-agent token) exposing:
-
-`list_projects`, `list_nodes`, `spawn_agent(project, task, node?, account?)`, `message_agent`, `read_agent_transcript`, `get_diff`, `ask_user(question, options?, attachments?)`, `post_to_feed(markdown, attachments?)`, `screenshot(url|app)`, `canvas_add(...)`.
-
-Plain agents get only the project-scoped subset (`ask_user`, `post_to_feed`, `canvas_add`). All agents, Purrvisors included, also get the [background task tools](#background-tasks-non-blocking-terminals). Spawn depth and concurrency are capped by policy (`max_children`, `max_depth`) to avoid runaway trees.
+A Purrvisor is an agent of kind `purrvisor` with access to several projects (`agent_project`) and, by default, hosted on the always-on node ([sync.md](sync.md#agent-ownership-leases-and-failover)). On start the node injects the `meowstro` MCP server; Purrvisors additionally get the orchestration tools (spawn, message, merge, list nodes/accounts). The full tool catalog, scopes and security rules are in [mcp-tools.md](mcp-tools.md). Spawn depth and concurrency are capped by policy (`max_children`, `max_depth`) to avoid runaway trees.
 
 ## Background tasks (non-blocking terminals)
 
 Agents tend to burn time and tokens waiting on long commands (builds, test suites, dev servers). Meowstro gives every agent a **task terminal**, similar to the VS Code task terminal, that runs in the background and **pokes the agent when it reaches a notable state**, so the agent starts something, carries on (or ends its turn), and reads the result later.
 
-MCP tools (served by the node to every agent, scoped to its worktree):
-
-| Tool | Purpose |
-|---|---|
-| `task_start(name, command, cwd?, wake_on?, detached?)` | run in a PTY, return immediately with `task_id` |
-| `task_status(task_id?)` | state, exit code, runtime, last output lines; no id = list the agent's tasks |
-| `task_output(task_id, since?, tail?, grep?)` | read back output incrementally (cursor-based) without re-reading everything |
-| `task_send_input(task_id, text)` | answer a prompt / send Ctrl-C |
-| `task_stop(task_id)` | terminate |
-| `task_wait(task_id, timeout)` | optional bounded wait; discouraged by the system prompt |
+Tools (`task_start`, `task_status`, `task_output`, `task_send_input`, `task_stop`, …) are listed in [mcp-tools.md](mcp-tools.md#background-tasks-a).
 
 **Wake-ups** (`wake_on`): process exit (default), output matching a regex (e.g. "listening on", "FAIL"), idle for N seconds, or timeout. When a trigger fires the node delivers a short notification into the agent's session as a user-turn message ("Task `tests` exited with code 1 after 4m12s. Last 40 lines: …"). If the agent is idle it resumes immediately (Claude headless: stream-json input message; ACP: `session/prompt`); if it is mid-turn the notification is queued and delivered at the next turn boundary. Output is truncated in the notification; the agent fetches more with `task_output`.
 
@@ -102,7 +90,7 @@ Behaviour:
 
 ## Canvas
 
-Per-project infinite canvas of typed items (note, diagram, file view, agent terminal, image) plus edges. Stored in `canvas_item` / `canvas_edge`. Terminals attach to an agent's PTY through the node (`/ws/pty/<agent>`). Diagrams are stored as Mermaid source (v1) rendered client-side; a freeform drawing type can follow. Agents may add items through the MCP `canvas_add` tool.
+Per-project infinite canvas of typed items (note, diagram, file view, agent terminal, image) plus edges. Stored in `canvas_item` / `canvas_edge`. Terminals attach to an agent's PTY through the node (`/ws/pty/<agent>`). Diagrams are stored as Mermaid source (v1) rendered client-side; a freeform drawing type can follow. Agents may add items through the MCP canvas tools ([mcp-tools.md](mcp-tools.md#canvas-and-project-knowledge-a)).
 
 ## Storage
 
