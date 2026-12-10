@@ -1,0 +1,123 @@
+package store
+
+import (
+	"context"
+	"testing"
+)
+
+func setup(t *testing.T) (*DB, Node, Account, Project) {
+	t.Helper()
+	db, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	ctx := context.Background()
+	n := Node{ID: NewID(), Name: "test", IsSelf: true, LastSeenAt: Now()}
+	if err := db.UpsertNode(ctx, n); err != nil {
+		t.Fatal(err)
+	}
+	a, err := db.CreateAccount(ctx, Account{Provider: "fake", Protocol: "fake", Label: "fake · test", Command: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := db.CreateProject(ctx, Project{Name: "proj"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db, n, a, p
+}
+
+func TestAgentMessagesFeed(t *testing.T) {
+	db, n, a, p := setup(t)
+	ctx := context.Background()
+	ag, err := db.CreateAgent(ctx, Agent{Name: "Biscuit", Kind: "agent", ProjectID: p.ID, NodeID: n.ID, AccountID: a.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetAgent(ctx, ag.ID)
+	if err != nil || got.NodeName != "test" || got.AccountLabel != "fake · test" || len(got.ProjectIDs) != 1 {
+		t.Fatalf("agent %+v err %v", got, err)
+	}
+	s1, _ := db.CreateSession(ctx, ag.ID)
+	m1, err := db.AddMessage(ctx, s1.ID, "user", []map[string]string{{"type": "text", "text": "hi"}})
+	if err != nil || m1.Seq != 1 || m1.AgentID != ag.ID {
+		t.Fatalf("m1 %+v %v", m1, err)
+	}
+	s2, _ := db.CreateSession(ctx, ag.ID)
+	m2, _ := db.AddMessage(ctx, s2.ID, "assistant", []map[string]string{{"type": "text", "text": "yo"}})
+	if m2.Seq != 2 {
+		t.Fatalf("seq across sessions = %d", m2.Seq)
+	}
+	msgs, _ := db.ListMessages(ctx, ag.ID, 1, 0)
+	if len(msgs) != 1 || msgs[0].Seq != 2 {
+		t.Fatalf("after_seq: %+v", msgs)
+	}
+	f, err := db.CreateFeedItem(ctx, FeedItem{AgentID: ag.ID, Kind: "question", Title: "ok?"})
+	if err != nil || f.AgentName != "Biscuit" || f.State != "open" {
+		t.Fatalf("feed %+v %v", f, err)
+	}
+	if err := db.ResolveFeed(ctx, f.ID, "answered", "yes"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ResolveFeed(ctx, f.ID, "answered", "again"); err != ErrNotFound {
+		t.Fatalf("double resolve should fail, got %v", err)
+	}
+	open, _ := db.ListFeed(ctx, "open")
+	if len(open) != 0 {
+		t.Fatal("feed not resolved")
+	}
+}
+
+func TestCanvasTasksSearchUsage(t *testing.T) {
+	db, n, a, p := setup(t)
+	ctx := context.Background()
+	it, _ := db.CreateCanvasItem(ctx, CanvasItem{ProjectID: p.ID, Type: "note", W: 10, H: 10})
+	it2, _ := db.CreateCanvasItem(ctx, CanvasItem{ProjectID: p.ID, Type: "note"})
+	if _, err := db.CreateCanvasEdge(ctx, CanvasEdge{ProjectID: p.ID, From: it.ID, To: it2.ID}); err != nil {
+		t.Fatal(err)
+	}
+	items, edges, _ := db.Canvas(ctx, p.ID)
+	if len(items) != 2 || len(edges) != 1 {
+		t.Fatal("canvas", len(items), len(edges))
+	}
+	db.DeleteCanvasItem(ctx, it.ID)
+	_, edges, _ = db.Canvas(ctx, p.ID)
+	if len(edges) != 0 {
+		t.Fatal("edge should cascade")
+	}
+	ag, _ := db.CreateAgent(ctx, Agent{Name: "A", Kind: "agent", ProjectID: p.ID, NodeID: n.ID, AccountID: a.ID})
+	tk, _ := db.CreateTask(ctx, Task{AgentID: ag.ID, Name: "t", Command: "echo", Cwd: "/"})
+	db.AppendTaskOutput(ctx, tk.ID, []byte("hello "))
+	db.AppendTaskOutput(ctx, tk.ID, []byte("world"))
+	out, cur, _ := db.TaskOutput(ctx, tk.ID, 0)
+	if string(out) != "hello world" || cur != 2 {
+		t.Fatalf("%q %d", out, cur)
+	}
+	out, _, _ = db.TaskOutput(ctx, tk.ID, 1)
+	if string(out) != "world" {
+		t.Fatal(string(out))
+	}
+	code := 3
+	db.FinishTask(ctx, tk.ID, "failed", &code)
+	got, _ := db.GetTask(ctx, tk.ID)
+	if got.State != "failed" || got.ExitCode == nil || *got.ExitCode != 3 {
+		t.Fatalf("%+v", got)
+	}
+	db.Index(ctx, "agent", ag.ID, "Biscuit", "writes the sqlite store")
+	hits, err := db.Search(ctx, "sqli", 5)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("search %v %v", hits, err)
+	}
+	db.PutUsage(ctx, a.ID, "5h", 62, 100, 0)
+	u, _ := db.ListUsage(ctx)
+	if len(u) != 1 || len(u[0].Windows) != 1 || u[0].Windows[0].Percent != 62 {
+		t.Fatalf("%+v", u)
+	}
+	e1, _ := db.AddEvent(ctx, "x", "", "", map[string]int{"a": 1})
+	e2, _ := db.AddEvent(ctx, "y", "", "", nil)
+	evs, _ := db.ListEvents(ctx, e1.ID, 10)
+	if len(evs) != 1 || evs[0].ID != e2.ID {
+		t.Fatal("events")
+	}
+}

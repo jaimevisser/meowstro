@@ -1,0 +1,215 @@
+package store
+
+import "encoding/json"
+
+// JSON shapes follow docs/api.md.
+
+type Capabilities struct {
+	OS          string `json:"os"`
+	Arch        string `json:"arch"`
+	InContainer bool   `json:"in_container"`
+	Docker      struct {
+		Mode   string `json:"mode"`
+		Detail string `json:"detail,omitempty"`
+	} `json:"docker"`
+	Git     bool `json:"git"`
+	GH      bool `json:"gh"`
+	Browser bool `json:"browser"`
+}
+
+type Node struct {
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	IsSelf       bool            `json:"is_self"`
+	URL          string          `json:"url"`
+	Status       string          `json:"status"`
+	Capabilities json.RawMessage `json:"capabilities"`
+	LastSeenAt   int64           `json:"last_seen_at"`
+	AuthToken    string          `json:"-"`
+}
+
+type AccountNode struct {
+	NodeID   string `json:"node_id"`
+	NodeName string `json:"node_name"`
+	Status   string `json:"status"`
+	HomePath string `json:"-"`
+}
+
+type Account struct {
+	ID             string          `json:"id"`
+	Provider       string          `json:"provider"`
+	Protocol       string          `json:"protocol"`
+	Label          string          `json:"label"`
+	Command        string          `json:"command"`
+	CredentialKind string          `json:"credential_kind"`
+	Env            json.RawMessage `json:"env,omitempty"`
+	Nodes          []AccountNode   `json:"nodes"`
+	CreatedAt      int64           `json:"created_at"`
+}
+
+type UsageWindow struct {
+	Window   string  `json:"window"`
+	Used     float64 `json:"used"`
+	Quota    float64 `json:"quota"`
+	Percent  float64 `json:"percent"`
+	ResetsAt int64   `json:"resets_at"`
+}
+
+type Usage struct {
+	AccountID string        `json:"account_id"`
+	Label     string        `json:"label"`
+	Windows   []UsageWindow `json:"windows"`
+}
+
+type Replica struct {
+	NodeID   string `json:"node_id"`
+	NodeName string `json:"node_name"`
+	SyncedAt int64  `json:"synced_at"`
+	RepoPath string `json:"-"`
+	IsOrigin bool   `json:"is_origin"`
+}
+
+type Project struct {
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
+	UpstreamKind  string          `json:"upstream_kind"`
+	UpstreamURL   string          `json:"upstream_url"`
+	DefaultBranch string          `json:"default_branch"`
+	Context       string          `json:"context"`
+	Settings      json.RawMessage `json:"settings"`
+	AgentCount    int             `json:"agent_count"`
+	Replicas      []Replica       `json:"replicas"`
+	CreatedAt     int64           `json:"created_at"`
+}
+
+type Changes struct {
+	Files   int `json:"files"`
+	Added   int `json:"added"`
+	Removed int `json:"removed"`
+}
+
+type Agent struct {
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	Kind         string          `json:"kind"`
+	AvatarSeed   string          `json:"avatar_seed"`
+	ProjectID    string          `json:"project_id"`
+	ProjectIDs   []string        `json:"project_ids"`
+	ParentID     string          `json:"parent_id"`
+	NodeID       string          `json:"node_id"`
+	NodeName     string          `json:"node_name"`
+	AccountID    string          `json:"account_id"`
+	AccountLabel string          `json:"account_label"`
+	Status       string          `json:"status"`
+	StatusText   string          `json:"status_text"`
+	Branch       string          `json:"branch"`
+	WorktreePath string          `json:"worktree_path"`
+	Context      string          `json:"context"`
+	Settings     json.RawMessage `json:"settings"`
+	Changes      Changes         `json:"changes"`
+	TasksRunning int             `json:"tasks_running"`
+	Epoch        int             `json:"epoch"`
+	CreatedAt    int64           `json:"created_at"`
+	EndedAt      int64           `json:"ended_at,omitempty"`
+}
+
+type Worktree struct {
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id"`
+	AgentID   string `json:"agent_id"`
+	NodeID    string `json:"node_id"`
+	Path      string `json:"path"`
+	Branch    string `json:"branch"`
+	BaseRef   string `json:"base_ref"`
+	State     string `json:"state"`
+}
+
+type Session struct {
+	ID                string
+	AgentID           string
+	ProviderSessionID string
+	StartedAt         int64
+}
+
+type Message struct {
+	ID        string          `json:"id"`
+	SessionID string          `json:"session_id"`
+	AgentID   string          `json:"agent_id"`
+	Seq       int             `json:"seq"`
+	Role      string          `json:"role"`
+	Content   json.RawMessage `json:"content"`
+	CreatedAt int64           `json:"created_at"`
+}
+
+type FeedItem struct {
+	ID          string          `json:"id"`
+	AgentID     string          `json:"agent_id"`
+	AgentName   string          `json:"agent_name"`
+	AvatarSeed  string          `json:"avatar_seed"`
+	Kind        string          `json:"kind"`
+	Title       string          `json:"title"`
+	Body        string          `json:"body"`
+	Options     json.RawMessage `json:"options"`
+	DiffRef     json.RawMessage `json:"diff_ref"`
+	Attachments []string        `json:"attachments"`
+	State       string          `json:"state"`
+	Answer      string          `json:"answer"`
+	CreatedAt   int64           `json:"created_at"`
+	ResolvedAt  int64           `json:"resolved_at,omitempty"`
+}
+
+type Attachment struct {
+	ID   string
+	Mime string
+	Data []byte
+}
+
+type CanvasItem struct {
+	ID        string          `json:"id"`
+	ProjectID string          `json:"project_id"`
+	Type      string          `json:"type"`
+	X         float64         `json:"x"`
+	Y         float64         `json:"y"`
+	W         float64         `json:"w"`
+	H         float64         `json:"h"`
+	Z         int             `json:"z"`
+	Data      json.RawMessage `json:"data"`
+}
+
+type CanvasEdge struct {
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id"`
+	From      string `json:"from_item"`
+	To        string `json:"to_item"`
+	Label     string `json:"label"`
+}
+
+type Task struct {
+	ID        string          `json:"id"`
+	AgentID   string          `json:"agent_id"`
+	Name      string          `json:"name"`
+	Command   string          `json:"command"`
+	Cwd       string          `json:"cwd"`
+	State     string          `json:"state"`
+	ExitCode  *int            `json:"exit_code"`
+	WakeOn    json.RawMessage `json:"wake_on"`
+	Detached  bool            `json:"detached"`
+	StartedAt int64           `json:"started_at"`
+	EndedAt   int64           `json:"ended_at,omitempty"`
+}
+
+type Event struct {
+	ID        int64           `json:"id"`
+	At        int64           `json:"at"`
+	Type      string          `json:"type"`
+	AgentID   string          `json:"agent_id"`
+	ProjectID string          `json:"project_id"`
+	Payload   json.RawMessage `json:"payload"`
+}
+
+type SearchHit struct {
+	Kind    string `json:"kind"`
+	RefID   string `json:"ref_id"`
+	Title   string `json:"title"`
+	Snippet string `json:"snippet"`
+}

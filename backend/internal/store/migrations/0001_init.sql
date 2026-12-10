@@ -5,6 +5,11 @@
 
 PRAGMA foreign_keys = ON;
 
+CREATE TABLE setting (             -- node-local key/value (node id, versions, ...)
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
 CREATE TABLE node (                -- this node and every peer we know
   id            TEXT PRIMARY KEY,
   name          TEXT NOT NULL,
@@ -21,6 +26,7 @@ CREATE TABLE provider_account (    -- logical account: one subscription of one p
   provider    TEXT NOT NULL,       -- claude | copilot | codex | gemini | acp:<name> ...
   protocol    TEXT NOT NULL,       -- acp | claude-headless
   label       TEXT NOT NULL,       -- "claude · personal"
+  credential_kind TEXT NOT NULL DEFAULT 'login', -- token | login
   command     TEXT NOT NULL,       -- executable to launch
   env         TEXT NOT NULL DEFAULT '{}', -- extra non-secret env (JSON)
   created_at  INTEGER NOT NULL
@@ -84,6 +90,7 @@ CREATE TABLE agent (
   node_id     TEXT NOT NULL REFERENCES node(id),   -- owner node (where it runs)
   account_id  TEXT NOT NULL REFERENCES provider_account(id),
   status      TEXT NOT NULL DEFAULT 'idle',  -- idle | working | waiting | done | failed
+  status_text TEXT NOT NULL DEFAULT '',
   epoch       INTEGER NOT NULL DEFAULT 0,    -- fencing counter, bumped on failover
   failover    INTEGER NOT NULL DEFAULT 0,    -- may another node take over if owner vanishes
   context     TEXT,                -- role/purpose markdown (AGENTS.md-like); mainly for Purrvisors
