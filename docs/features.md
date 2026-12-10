@@ -27,6 +27,8 @@ Legend: `[ ]` planned · `[~]` in progress · `[x]` done. Milestone tags refer t
 - [ ] Diff / changed-file API, merge, push, open PR (M2)
 
 ### Agents and providers
+- [ ] Layered context composition (base + Purrvisor role + project + repo AGENTS.md + task) (M2)
+- [ ] Slash-command registry: node commands, provider passthrough, prompt templates, custom markdown commands (M2)
 - [ ] Provider accounts with isolated HOME per node login (M2)
 - [ ] Portable-token credentials synced encrypted to nodes (Claude setup-token, Copilot/GitHub tokens) (M3)
 - [ ] Copilot provider (M4)
@@ -54,6 +56,7 @@ Legend: `[ ]` planned · `[~]` in progress · `[x]` done. Milestone tags refer t
 - [ ] System-prompt guidance to avoid sleeping/polling on long commands (M2)
 
 ### Purrvisors
+- [ ] Purrvisor settings: role/purpose context (AGENTS.md-like) with templates, project access, account, host node, limits and permissions (M4)
 - [ ] Purrvisor agent kind with multi-project access (M4)
 - [ ] Orchestration MCP tools: spawn_agent, message_agent, read_agent_transcript, merge_agent_work, list_nodes/accounts (M4)
 - [ ] Spawn limits (depth, children, budget) (M4)
@@ -74,6 +77,10 @@ Legend: `[ ]` planned · `[~]` in progress · `[x]` done. Milestone tags refer t
 - [ ] All-in-one Meowstro.app: Flutter UI + Go node as login-item helper with tray icon (M6)
 
 ## Frontend (Flutter)
+
+- [ ] Project settings (cog on each project row): context, upstream/replicas, agent defaults, setup/test commands (M2)
+- [ ] ＋ buttons on Projects / Purrvisors / Working agents headers: add project, new Purrvisor, spawn agent (M2)
+- [ ] Composer with slash-command autocomplete, `@` mentions and `!` shell; custom commands from markdown (M2)
 
 - [ ] macOS app shell with three-pane layout (resizable) (M1)
 - [ ] Left pane: search, "Needs you" feed, projects, Purrvisors, working agents (M1)

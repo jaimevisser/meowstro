@@ -31,13 +31,22 @@ One row per logged-in account: name, then two thin bars (short window, long wind
 
 1. **Search** — FTS across projects, agents, transcripts, feed. ⌘K focuses.
 2. **Needs you** — feed cards (cat avatar of the asker, title, source). Click → center shows that agent's chat scrolled to the message; right shows the diff if the item carries one. Badge shows count.
-3. **Projects** — folder icon, name, upstream kind (github / mesh), agent count.
-4. **Purrvisors** — cat icon at left, name, projects covered, status dot.
-5. **Working agents** — cat icon, name, `project · branch`, status dot (pulsing green = working, orange = waiting on you, grey = idle).
+3. **Projects** (header has ＋ to add a project) — folder icon, name, upstream kind (github / mesh), agent count; a ⚙ appears on hover at the right and opens **Project settings** in the centre pane.
+4. **Purrvisors** (header ＋ creates one; ⚙ on hover opens its settings) — cat icon at left, name, projects covered, status dot.
+5. **Working agents** (header ＋ opens the spawn form) — cat icon, name, `project · branch`, status dot (pulsing green = working, orange = waiting on you, grey = idle).
 
 Avatars are deterministic from `avatar_seed`: fur colour, marking (patch, stripes, mask, bicolour, tuxedo, star, none), eye colour, ear/nose tint. Same seed → same cat on every device.
 
 ## Storyboard
+
+### Project settings
+Cog on a project row (or the canvas header): general (name, default branch), upstream and per-node replica sync state, **project context** (instructions for every agent on the project), agent defaults (account, node, branch prefix, auto-checkpoint, approval before PR/push, docker allowed), worktree setup and test commands, archive/remove.
+
+### Purrvisor settings / new Purrvisor
+Identity (name, re-roll cat), **role & context** markdown that works like an AGENTS.md giving the Purrvisor its purpose (with templates: project lead, reviewer, release manager…), project access, account, host node (defaults to the always-on node), limits (max children, depth), permissions (spawn, message, merge/PR without asking, add projects) and notification level. Reachable from the ⚙ on its row or the chat header.
+
+### Slash commands in the composer
+Typing `/` shows a filtered menu (commands differ for agents and Purrvisors); `@` mentions files/agents/nodes; `!` runs a shell command as a visible task. Full list in [slash-commands.md](slash-commands.md).
 
 ### 0. Settings (⚙)
 Accounts and Nodes tabs as described above; this is also where first-run "Add provider account" and "Pair another node" lead.

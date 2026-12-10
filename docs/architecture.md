@@ -73,6 +73,18 @@ See [providers.md](providers.md). Summary: a `provider_account` = provider + pro
 
 A Purrvisor is an agent of kind `purrvisor` with access to several projects (`agent_project`) and, by default, hosted on the always-on node ([sync.md](sync.md#agent-ownership-leases-and-failover)). On start the node injects the `meowstro` MCP server; Purrvisors additionally get the orchestration tools (spawn, message, merge, list nodes/accounts). The full tool catalog, scopes and security rules are in [mcp-tools.md](mcp-tools.md). Spawn depth and concurrency are capped by policy (`max_children`, `max_depth`) to avoid runaway trees.
 
+### Agent context
+
+Each session's instructions are composed in layers (later layers can refine, not override, earlier safety rules):
+
+1. **Meowstro base prompt**: how to use the MCP tools, don't block on long commands (use tasks), ask via the feed, report done.
+2. **Purrvisor role** (`agent.context`, edited in the Purrvisor's settings): its purpose and general role, like an AGENTS.md.
+3. **Project context** (`project.context`, edited in the project's settings) for every project the agent works on.
+4. **Repo files**: the repository's own `AGENTS.md` / `CLAUDE.md`, loaded natively by the provider from the worktree.
+5. **Task**: the spawn prompt.
+
+`/context` shows the composed result ([slash-commands.md](slash-commands.md)). Settings that are not prose (limits, permissions, defaults) live in `agent.settings` / `project.settings` JSON.
+
 ## Background tasks (non-blocking terminals)
 
 Agents tend to burn time and tokens waiting on long commands (builds, test suites, dev servers). Meowstro gives every agent a **task terminal**, similar to the VS Code task terminal, that runs in the background and **pokes the agent when it reaches a notable state**, so the agent starts something, carries on (or ends its turn), and reads the result later.

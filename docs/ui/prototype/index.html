@@ -66,7 +66,7 @@
   .tool { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; color: var(--dim); background: #101216; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin-top: 6px; display: block; }
   .tool.spawn { color: var(--accent); }
   .shot { margin-top: 8px; width: 320px; height: 190px; border-radius: 8px; border: 1px solid var(--line); background: linear-gradient(135deg,#243b55,#141e30); display: flex; align-items: center; justify-content: center; color: var(--dim); }
-  .composer { margin: 0 24px 16px; padding: 10px 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; color: var(--dim); display: flex; justify-content: space-between; }
+  .composer { padding: 10px 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; color: var(--dim); display: flex; justify-content: space-between; }
   .askbar { margin: 8px 0 0; display: flex; gap: 6px; flex-wrap: wrap; }
   /* canvas */
   .viewport { flex: 1; position: relative; overflow: hidden; cursor: grab;
@@ -113,6 +113,18 @@
   .form input[type=text], .form select { width: 100%; padding: 6px 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; color: var(--text); font: inherit; }
   .form .opt { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0; color: var(--text); font-size: 12px; }
   .form .opt small { display: block; color: var(--dim); }
+  .plus, .cog { background: none; border: 0; color: var(--dim); cursor: pointer; padding: 0 4px; font-size: 14px; line-height: 1; }
+  .plus:hover, .cog:hover { color: var(--accent); }
+  .cog { opacity: 0; } .row:hover .cog, .row.sel .cog { opacity: 1; }
+  .form textarea { width: 100%; min-height: 130px; padding: 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; color: var(--text); font: 12px/1.45 ui-monospace, Menlo, monospace; resize: vertical; }
+  .form .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .repo { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); } .repo:last-child { border-bottom: 0; } .repo .t { flex: 1; }
+  .cwrap { position: relative; margin: 0 24px 16px; }
+  .cwrap .composer { margin: 0; }
+  .composer input { flex: 1; background: none; border: 0; outline: 0; color: var(--text); font: inherit; }
+  .slash { position: absolute; left: 0; right: 0; bottom: 100%; margin-bottom: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; max-height: 260px; overflow-y: auto; box-shadow: 0 8px 26px rgba(0,0,0,.5); display: none; }
+  .slash div { padding: 6px 12px; display: flex; gap: 10px; cursor: pointer; } .slash div:hover, .slash div.hl { background: var(--panel2); }
+  .slash b { min-width: 120px; color: var(--accent); font-weight: 500; } .slash span { color: var(--dim); } .slash small { margin-left: auto; color: var(--dim); font-size: 10px; }
   .sh { margin: 18px 0 8px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
 </style>
 </head>
@@ -192,19 +204,20 @@ function usageHTML(){
 const S={sel:null,right:null,view:'chat'};
 const $=id=>document.getElementById(id);
 
-function rowCat(o,extra=''){return `<div class="row ${S.sel===o.id?'sel':''}" data-id="${o.id}" ${extra}>${cat(o.id,30)}<div class="t"><div>${o.name}</div><div class="sub">${o.sub}</div></div><span class="status ${o.st||''}"></span></div>`}
+function rowCat(o,extra='',cog=false){return `<div class="row ${S.sel===o.id?'sel':''}" data-id="${o.id}" ${extra}>${cat(o.id,30)}<div class="t"><div>${o.name}</div><div class="sub">${o.sub}</div></div>${cog?`<button class="cog" data-go="set:${o.id}" title="Purrvisor settings">⚙</button>`:''}<span class="status ${o.st||''}"></span></div>`}
 function renderLeft(){
   $('left').innerHTML=`<div class="lefttop"><button class="gear ${S.sel==='settings'?'on':''}" id="gear" title="Settings">⚙</button><b>Meowstro</b></div><div class="scroll">
   <div class="search"><span>🔍 Search projects, agents, chats…</span><span>⌘K</span></div>
   <h4>Needs you <b>${feed.length}</b></h4>
   ${feed.map(f=>`<div class="needs" data-feed="${f.id}">${cat(f.from,28)}<div class="t"><div>${f.title}</div><div class="sub">${f.sub}</div></div></div>`).join('')}
-  <h4>Projects</h4>
-  ${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div></div>`).join('')}
-  <h4>Purrvisors</h4>${purrvisors.map(p=>rowCat(p)).join('')}
-  <h4>Working agents</h4>${agents.map(a=>rowCat(a)).join('')}
-  <div style="padding:14px"><button style="width:100%">＋ New Purrvisor / agent</button></div></div>${usageHTML()}`;
+  <h4>Projects<button class="plus" data-go="new:project" title="Add project">＋</button></h4>
+  ${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div><button class="cog" data-go="set:${p.id}" title="Project settings">⚙</button></div>`).join('')}
+  <h4>Purrvisors<button class="plus" data-go="new:purrvisor" title="New Purrvisor">＋</button></h4>${purrvisors.map(p=>rowCat(p,'',true)).join('')}
+  <h4>Working agents<button class="plus" data-go="new:agent" title="Spawn agent">＋</button></h4>${agents.map(a=>rowCat(a)).join('')}
+  <div style="height:10px"></div></div>${usageHTML()}`;
   $('gear').onclick=()=>{S.sel='settings';S.right=null;renderAll()};
   document.querySelectorAll('#left [data-id]').forEach(e=>e.onclick=()=>select(e.dataset.id));
+  document.querySelectorAll('[data-go]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();S.sel=e.dataset.go;S.right=null;renderAll()});
   document.querySelectorAll('#left [data-feed]').forEach(e=>e.onclick=()=>openFeed(e.dataset.feed));
 }
 function select(id){S.sel=id;const a=agents.find(x=>x.id===id);S.right=a&&a.diff?'diff':null;renderAll()}
@@ -226,14 +239,14 @@ function chatHTML(o){
      <span class="tool">✎ edit backend/internal/store/store.go (+42 −3)</span>
      <span class="tool">▶ go test ./internal/store … ok (0.4s)</span></div></div>`;
   return `<div class="tabs">${cat(o.id,28)}<span class="title">${o.name}</span><span class="pill">${o.acct||o.node||''}</span><span class="pill">${o.sub}</span>
-    <span class="actions"><button>Terminal</button><button>${S.right?'Hide':'Show'} changes</button></span></div>
-    <div class="chat">${msgs}</div><div class="composer"><span>Message ${o.name}… (⏎ send, ⇧⏎ newline)</span><span>📎 ⏎</span></div>`;
+    <span class="actions">${isPv?`<button data-go="set:${o.id}">⚙ Settings</button>`:'<button>Terminal</button>'}<button>${S.right?'Hide':'Show'} changes</button></span></div>
+    <div class="chat">${msgs}</div><div class="cwrap"><div class="slash" id="slash"></div><div class="composer"><input id="cmp" placeholder="Message ${o.name}…  (/ commands · @ mention · ! shell)" autocomplete="off"><span>📎 ⏎</span></div></div>`;
 }
 
 /* ---------- canvas (center pane; full prototype lives in canvas.html) ---------- */
 function canvasHTML(p){
   return `<div class="tabs"><span class="folder">📁</span><span class="title">${p.name} · canvas</span><span class="pill">${p.sub}</span>
-    <span class="actions"><button>Sessions</button><button>Files</button></span></div>
+    <span class="actions"><button>Sessions</button><button>Files</button><button data-go="set:${p.id}">⚙ Settings</button></span></div>
   <iframe src="canvas.html?embed=1&project=${p.id}" style="flex:1;border:0;width:100%"></iframe>`;
 }
 
@@ -296,6 +309,104 @@ function settingsHTML(){
   <div class="settings"><div class="stabs"><button data-tab="accounts" class="${S.tab==='accounts'?'on':''}">Accounts</button><button data-tab="nodes" class="${S.tab==='nodes'?'on':''}">Nodes</button></div>${S.tab==='accounts'?acc:nodes}</div>`;
 }
 
+/* ---------- slash commands (see docs/slash-commands.md) ---------- */
+const CMD={
+ common:[['help','','Show commands'],['status','','Agent state, tasks, usage'],['stop','','Cancel the current turn'],['new','','Fresh session, same worktree/context'],['compact','[focus]','Summarize history to free context'],['resume','','Pick a previous session'],['model','[name]','Switch model'],['account','[name]','Switch provider account'],['tasks','','List/attach/kill background tasks'],['context','','Show or edit the context in use'],['attach','<file>','Attach a file or image'],['pin','','Pin last reply to the project canvas'],['fork','[task]','Branch this conversation into a new agent'],['usage','','Account credit/limits'],['rename','<name>','Rename'],['reroll','','New cat face']],
+ agent:[['diff','','Open changes in the right pane'],['checkpoint','[msg]','WIP commit + push to a peer'],['review','','Send changes to the feed for review'],['pr','[title]','Open a pull request'],['sync','','Fetch upstream / mesh'],['terminal','','Open a shell in the worktree'],['handoff','<node>','Move this agent to another node'],['finish','','Ask the agent to wrap up and report']],
+ purrvisor:[['spawn','<project> <task>','Spawn an agent (@node, @account)'],['agents','','List agents it manages'],['tell','<agent> <msg>','Message a child agent'],['nodes','','Nodes, capabilities, load'],['projects','','Grant/revoke project access'],['summary','','Status report of all agents to the feed'],['schedule','<when> <note>','Wake me later'],['plan','<goal>','Draft a plan before spawning']]
+};
+function wireComposer(){
+  const i=$('cmp'),m=$('slash');if(!i)return;const pv=S.sel.startsWith('pv-');
+  const all=[...CMD.common.map(c=>[...c,'']),...(pv?CMD.purrvisor:CMD.agent).map(c=>[...c,pv?'Purrvisor':'agent'])];
+  i.oninput=()=>{const v=i.value;if(!v.startsWith('/')||v.includes(' ')){m.style.display='none';return}
+    const q=v.slice(1),r=all.filter(c=>c[0].startsWith(q));
+    m.innerHTML=r.map(c=>`<div data-c="${c[0]}"><b>/${c[0]} ${c[1]}</b><span>${c[2]}</span><small>${c[3]}</small></div>`).join('');m.style.display=r.length?'block':'none';
+    m.querySelectorAll('[data-c]').forEach(e=>e.onmousedown=ev=>{ev.preventDefault();i.value='/'+e.dataset.c+' ';m.style.display='none';i.focus()})};
+  i.onblur=()=>m.style.display='none';
+}
+
+/* ---------- project / Purrvisor / new-thing forms ---------- */
+function accOpts(){return '<option>claude · personal</option><option>claude · work</option><option>copilot</option>'}
+function nodeOpts(){return '<option>lab-box (always on · docker isolated)</option><option>macbook (docker none)</option>'}
+function projectSettingsHTML(id){
+  const p=projects.find(x=>x.id===id)||projects[0];
+  return `<div class="tabs"><span class="folder">📁</span><span class="title">${p.name} · settings</span><span class="actions"><button data-go="${p.id}">← Canvas</button></span></div>
+  <div class="settings">
+  <div class="sh">General</div><div class="scard form"><div class="two"><div><label>Name</label><input type="text" value="${p.name}"></div><div><label>Default branch</label><input type="text" value="main"></div></div></div>
+  <div class="sh">Upstream &amp; replicas</div><div class="scard form">
+    <div class="meta">github · jaimevisser/${p.name}</div>
+    <div class="meta"><span class="chip ok">macbook · in sync</span><span class="chip ok">lab-box · in sync</span><span class="chip warn">nas · not cloned</span></div>
+    <div class="btns"><button>Sync now</button><button>Clone to node…</button><button>Change upstream</button></div></div>
+  <div class="sh">Project context</div><div class="scard form">
+    <div class="meta">Instructions given to every agent working on this project, on top of the repo's own AGENTS.md. Purrvisors see it too.</div>
+    <textarea>Go backend, Flutter frontend. Run go test ./... before finishing.
+Schema changes need a new migration; never edit applied ones.
+Use task_start for anything that takes longer than ~20s.</textarea></div>
+  <div class="sh">Agent defaults</div><div class="scard form"><div class="two">
+    <div><label>Default account</label><select>${accOpts()}</select></div><div><label>Default node</label><select><option>Auto (capabilities + load)</option>${nodeOpts()}</select></div>
+    <div><label>Branch prefix</label><input type="text" value="agent/"></div><div><label>Auto-checkpoint every</label><select><option>10 min</option><option>30 min</option><option>Off</option></select></div></div>
+    <div class="opt"><input type="checkbox" checked> Require my approval before open_pr / push</div>
+    <div class="opt"><input type="checkbox"> Allow Docker (needs a node with docker: isolated)</div>
+    <label>Worktree setup command</label><input type="text" value="go mod download">
+    <label>Test command</label><input type="text" value="go test ./..."></div>
+  <div class="sh">Danger zone</div><div class="scard"><div class="btns" style="margin:0"><button>Archive project</button><button>Remove from this node</button></div></div>
+  <div class="btns"><button class="primary">Save</button></div></div>`;
+}
+const ROLE=`# Role
+You are Whiskers, the lead Purrvisor for my side projects.
+
+# Purpose
+- Break down goals into tasks for agents and run them in parallel in separate worktrees.
+- Review diffs before asking me; only ping me for decisions, not progress.
+- Prefer the lab-box node; use the Mac only for macOS/Flutter work.
+
+# Style
+Short status updates. Include a screenshot when UI changed.`;
+function purrvisorSettingsHTML(id){
+  const pv=purrvisors.find(x=>x.id===id),isNew=!pv,seed=pv?pv.id:'pv-new-'+(S.seed||1);
+  return `<div class="tabs">${cat(seed,28)}<span class="title">${isNew?'New Purrvisor':pv.name+' · settings'}</span>
+    <span class="actions">${isNew?'':`<button data-go="${pv.id}">← Chat</button>`}</span></div>
+  <div class="settings">
+  <div class="sh">Identity</div><div class="scard form"><div style="display:flex;gap:14px;align-items:flex-end">${cat(seed,64)}<div style="flex:1"><label>Name</label><input type="text" value="${isNew?'':pv.name}" placeholder="Whiskers"></div><button id="reroll">🎲 Re-roll cat</button></div></div>
+  <div class="sh">Role &amp; context</div><div class="scard form">
+    <div class="meta">Works like an AGENTS.md for this Purrvisor: its purpose and general role. Markdown. Injected into every session, before project contexts.</div>
+    <label>Start from template</label><select><option>Blank</option><option>Project lead</option><option>Reviewer</option><option>Release manager</option><option>Research assistant</option></select>
+    <label>Context</label><textarea style="min-height:220px">${isNew?'':ROLE}</textarea></div>
+  <div class="sh">Access</div><div class="scard form">
+    <label>Projects</label>${projects.map((p,i)=>`<div class="opt"><input type="checkbox" ${i<2?'checked':''}> ${p.name}</div>`).join('')}
+    <div class="two"><div><label>Account</label><select>${accOpts()}</select></div><div><label>Hosted on</label><select>${nodeOpts()}</select></div></div>
+    <div class="meta">Purrvisors are hosted on your always-on node so they keep working when the Mac sleeps.</div></div>
+  <div class="sh">Limits &amp; permissions</div><div class="scard form"><div class="two"><div><label>Max child agents</label><input type="text" value="4"></div><div><label>Max spawn depth</label><input type="text" value="1"></div></div>
+    <div class="opt"><input type="checkbox" checked> Can spawn agents</div><div class="opt"><input type="checkbox" checked> Can message / stop its agents</div>
+    <div class="opt"><input type="checkbox"> Can merge agent work without asking me</div><div class="opt"><input type="checkbox"> Can open PRs without asking me</div><div class="opt"><input type="checkbox"> Can add projects (always asks first)</div>
+    <label>Notify me about</label><select><option>Questions and finished work only</option><option>Everything</option><option>Only blockers</option></select></div>
+  <div class="btns"><button class="primary">${isNew?'Create Purrvisor':'Save'}</button>${isNew?'':'<button>Archive</button>'}</div></div>`;
+}
+function newProjectHTML(){
+  const repo=(n,d)=>`<div class="repo">📁<div class="t"><div>${n}</div><div class="sub" style="color:var(--dim)">${d}</div></div><button class="primary">Import</button></div>`;
+  return `<div class="tabs"><span class="title">Add project</span></div><div class="settings">
+  <div class="stabs"><button class="on">GitHub</button><button>From node</button><button>Empty</button></div>
+  <div class="scard form"><input type="text" placeholder="Search your GitHub repositories (gh)…"></div>
+  <div class="scard">${repo('jaimevisser/meowstro','private · updated today')}${repo('jaimevisser/lab-site','public · 3 days ago')}${repo('jaimevisser/dotfiles','private · 2 weeks ago')}</div>
+  <div class="meta">Cloned onto: <span class="chip ok">lab-box</span><span class="chip">macbook</span> — change under Project settings.</div></div>`;
+}
+function newAgentHTML(){
+  const seed='ag-new-'+(S.seed||1);
+  return `<div class="tabs">${cat(seed,28)}<span class="title">Spawn agent</span></div><div class="settings"><div class="scard form">
+   <div style="display:flex;gap:14px;align-items:flex-end">${cat(seed,64)}<div style="flex:1"><label>Name</label><input type="text" placeholder="auto (Biscuit, Pixel…)"></div><button id="reroll">🎲 Re-roll cat</button></div>
+   <div class="two"><div><label>Project</label><select>${projects.map(p=>`<option>${p.name}</option>`).join('')}</select></div><div><label>Branch</label><input type="text" placeholder="agent/<name>/<slug>"></div>
+   <div><label>Account</label><select>${accOpts()}</select></div><div><label>Node</label><select><option>Auto</option>${nodeOpts()}</select></div></div>
+   <label>Task</label><textarea placeholder="What should this agent do?"></textarea>
+   <div class="opt"><input type="checkbox"> Allow failover to another node</div>
+   <div class="opt"><input type="checkbox" checked> Report to Purrvisor: Whiskers</div>
+   <div class="btns"><button class="primary">Spawn</button></div></div></div>`;
+}
+function specialHTML(){const s=S.sel;
+  if(s==='settings')return settingsHTML();
+  if(s.startsWith('set:')){const id=s.slice(4);return id.startsWith('p-')?projectSettingsHTML(id):purrvisorSettingsHTML(id)}
+  if(s==='new:project')return newProjectHTML();if(s==='new:purrvisor')return purrvisorSettingsHTML(null);if(s==='new:agent')return newAgentHTML();
+  return null}
+
 /* ---------- diff ---------- */
 function diffHTML(){
   return `<div class="tabs"><span class="title">Changes</span><span class="pill">feat/sqlite-store · 3 files · +58 −9</span><span class="actions"><button id="closeR">✕</button></span></div>
@@ -307,8 +418,11 @@ function diffHTML(){
 function renderAll(){
   renderLeft();
   const o=[...projects,...purrvisors,...agents].find(x=>x.id===S.sel);
-  $('center').innerHTML=S.sel==='settings'?settingsHTML():!o?`<div class="empty"><div style="font-size:42px">🐈</div>Select a project, Purrvisor or agent</div>`:S.sel.startsWith('p-')?canvasHTML(o):chatHTML(o);
+  const sp=specialHTML();$('center').innerHTML=sp?sp:!o?`<div class="empty"><div style="font-size:42px">🐈</div>Select a project, Purrvisor or agent</div>`:S.sel.startsWith('p-')?canvasHTML(o):chatHTML(o);
   const r=$('right');r.classList.toggle('hidden',S.right!=='diff');r.innerHTML=S.right==='diff'?diffHTML():'';
+  const rr=$('reroll');if(rr)rr.onclick=()=>{S.seed=(S.seed||1)+1;renderAll()};
+  wireComposer();
+  document.querySelectorAll('#center [data-go]').forEach(e=>e.onclick=()=>{S.sel=e.dataset.go;S.right=null;renderAll()});
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;renderAll()});
   const c=$('closeR');if(c)c.onclick=()=>{S.right=null;renderAll()};
 }

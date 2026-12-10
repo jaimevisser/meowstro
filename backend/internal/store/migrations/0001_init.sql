@@ -59,6 +59,8 @@ CREATE TABLE project (
   upstream_kind TEXT NOT NULL DEFAULT 'none',  -- none | github | (gitlab | gitea ...)
   upstream_url  TEXT,
   default_branch TEXT NOT NULL DEFAULT 'main',
+  context       TEXT,              -- instructions given to every agent on this project
+  settings      TEXT NOT NULL DEFAULT '{}', -- JSON: default account/node, branch prefix, checkpoint interval, setup/test commands, approvals
   created_at    INTEGER NOT NULL
 );
 
@@ -84,7 +86,8 @@ CREATE TABLE agent (
   status      TEXT NOT NULL DEFAULT 'idle',  -- idle | working | waiting | done | failed
   epoch       INTEGER NOT NULL DEFAULT 0,    -- fencing counter, bumped on failover
   failover    INTEGER NOT NULL DEFAULT 0,    -- may another node take over if owner vanishes
-  system_prompt TEXT,
+  context     TEXT,                -- role/purpose markdown (AGENTS.md-like); mainly for Purrvisors
+  settings    TEXT NOT NULL DEFAULT '{}',  -- JSON: limits (max_children, max_depth), permissions, notify prefs
   created_at  INTEGER NOT NULL,
   ended_at    INTEGER
 );

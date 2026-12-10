@@ -12,6 +12,8 @@ Used by the Flutter client and by peer nodes (peers authenticate with a node tok
 | `GET/POST /projects`, `POST /projects/import` | projects; import from upstream (`github`) or mesh peer |
 | `GET /projects/{id}/canvas`, `PUT /canvas/items/{id}` | canvas read/update |
 | `GET/POST /agents`, `GET /agents/{id}` | list/spawn agents (`kind`, `project`, `node`, `account`, `task`) |
+| `PATCH /agents/{id}`, `PATCH /projects/{id}` | edit name, `context`, `settings` (Purrvisor role, limits, project defaults) |
+| `GET /commands?agent=` | slash commands available to a chat ([slash-commands.md](slash-commands.md)) |
 | `GET /agents/{id}/messages?after=` | transcript |
 | `POST /agents/{id}/messages` | send user message |
 | `POST /agents/{id}/cancel` | interrupt |

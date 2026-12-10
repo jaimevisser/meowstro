@@ -26,6 +26,7 @@ docs/
   data-model.md     SQLite design notes
   api.md            frontend<->node and node<->node protocol sketch
   mcp-tools.md      MCP tools agents and Purrvisors use to talk to Meowstro
+  slash-commands.md chat composer commands for agents and Purrvisors
   roadmap.md        milestones
   ui/storyboard.md  UI storyboard (screens + flows)
   ui/prototype/     clickable HTML prototype: open index.html in a browser
