@@ -18,6 +18,7 @@ Used by the Flutter client and by peer nodes (peers authenticate with a node tok
 | `GET /agents/{id}/changes`, `GET /agents/{id}/diff?path=` | files changed / unified diff in worktree |
 | `POST /agents/{id}/merge` | merge, push, or open PR |
 | `GET /feed?state=open`, `POST /feed/{id}/answer` | "needs you" feed |
+| `GET /agents/{id}/tasks`, `GET /tasks/{id}/output?since=`, `POST /tasks/{id}/input`, `POST /tasks/{id}/stop` | background tasks (also exposed to agents as MCP tools) |
 | `GET /attachments/{id}` | image bytes |
 | `GET /search?q=` | FTS search |
 
@@ -25,6 +26,7 @@ Used by the Flutter client and by peer nodes (peers authenticate with a node tok
 
 - `WS /ws/events?after=<event_id>` — typed events: `agent.status`, `message.delta`, `feed.created`, `canvas.changed`, `node.status`.
 - `WS /ws/pty/{agent_id}` — raw terminal bytes for canvas terminal cards.
+- `WS /ws/task/{task_id}` — live output of a background task.
 
 ## Peer-only
 

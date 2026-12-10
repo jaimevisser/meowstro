@@ -18,6 +18,7 @@ node ─┬─< project_replica >─ project ─┬─< canvas_item >─< canvas
       │                               ├─< agent_project >─ agent (purrvisor: many projects)
       └─< agent >── provider_account  └─< worktree >── agent
 agent ─< session ─< message ;  agent ─< feed_item ─< feed_attachment >─ attachment
+agent ─< task ─< task_output   (background terminal tasks)
 agent.parent_id → agent (Purrvisor spawn tree)
 ```
 

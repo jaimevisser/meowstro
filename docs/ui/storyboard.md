@@ -25,6 +25,10 @@ One row per logged-in account: name, then two thin bars (short window, long wind
 
 ## Left pane, top to bottom
 
+0. **⚙ Settings** icon at the very top-left, above search. Opens Settings in the centre pane with two tabs:
+   - **Accounts**: list of provider accounts with per-node login status and credential kind (portable token vs interactive login); *Add account* form (provider, protocol, label, credential type, allowed nodes) that starts the login terminal.
+   - **Nodes**: list of nodes (this device, homelab, offline ones) with docker mode, agents, accounts; *Add node* flow (URL → sign in with OIDC → review capabilities, pairing code as fallback); settings for this node (docker mode, max agents, listener auth).
+
 1. **Search** — FTS across projects, agents, transcripts, feed. ⌘K focuses.
 2. **Needs you** — feed cards (cat avatar of the asker, title, source). Click → center shows that agent's chat scrolled to the message; right shows the diff if the item carries one. Badge shows count.
 3. **Projects** — folder icon, name, upstream kind (github / mesh), agent count.
@@ -34,6 +38,9 @@ One row per logged-in account: name, then two thin bars (short window, long wind
 Avatars are deterministic from `avatar_seed`: fur colour, marking (patch, stripes, mask, bicolour, tuxedo, star, none), eye colour, ear/nose tint. Same seed → same cat on every device.
 
 ## Storyboard
+
+### 0. Settings (⚙)
+Accounts and Nodes tabs as described above; this is also where first-run "Add provider account" and "Pair another node" lead.
 
 ### 1. First run
 Empty left pane except buttons: "Add provider account", "Add project", "Pair another node". Center shows 🐈 empty state with a 3-step checklist (account → project → first Purrvisor).
@@ -51,6 +58,9 @@ Detailed prototype: [prototype/canvas.html](prototype/canvas.html) — draggable
 
 ### 5. Chat with an agent
 Header: cat, name, account and node chips, branch. Transcript with tool calls collapsed to one-liners; permission requests render inline with Allow/Deny and also appear in the feed. Composer at the bottom. Right pane: changed files + unified diff + **Approve & commit / Comment / Discard**.
+
+### 5b. Background tasks
+When an agent starts a long command (`task_start`) a task chip appears in its chat header (● running → ✓/✗ exited) and a terminal card on the project canvas. The agent keeps working or ends its turn; when the task exits (or matches a trigger) the chat shows a "Task `tests` exited 1 · 4m12s" system line and the agent resumes on its own. The user can click the chip to attach, type input, or kill.
 
 ### 6. Chat with a Purrvisor
 Same chat, but `spawn_agent` calls render as orange cards that link to the spawned agent. Questions use option buttons and may include images (rendered app screenshots) inline.

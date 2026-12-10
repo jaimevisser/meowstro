@@ -156,6 +156,30 @@ CREATE TABLE feed_attachment (
   PRIMARY KEY (feed_item_id, attachment_id)
 );
 
+CREATE TABLE task (               -- long-running CLI task started by an agent (background terminal)
+  id          TEXT PRIMARY KEY,
+  agent_id    TEXT NOT NULL REFERENCES agent(id) ON DELETE CASCADE,
+  worktree_id TEXT REFERENCES worktree(id),
+  name        TEXT NOT NULL,       -- "tests", "dev-server"
+  command     TEXT NOT NULL,
+  cwd         TEXT NOT NULL,
+  state       TEXT NOT NULL DEFAULT 'running',  -- running | exited | failed | killed | timeout
+  exit_code   INTEGER,
+  wake_on     TEXT NOT NULL DEFAULT '{"exit":true}', -- JSON: exit, match (regex), idle_secs, timeout_secs
+  woke_at     INTEGER,             -- when the agent was poked
+  detached    INTEGER NOT NULL DEFAULT 0, -- survives agent end (e.g. dev server)
+  started_at  INTEGER NOT NULL,
+  ended_at    INTEGER
+);
+CREATE INDEX task_agent ON task(agent_id, state);
+
+CREATE TABLE task_output (         -- chunked, size-capped terminal output (ring: oldest chunks pruned)
+  task_id     TEXT NOT NULL REFERENCES task(id) ON DELETE CASCADE,
+  seq         INTEGER NOT NULL,
+  data        BLOB NOT NULL,
+  PRIMARY KEY (task_id, seq)
+);
+
 CREATE TABLE canvas_item (         -- project canvas contents
   id          TEXT PRIMARY KEY,
   project_id  TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,

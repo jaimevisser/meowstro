@@ -24,6 +24,7 @@ A **node** is one backend instance. The UI connects to one or more nodes; nodes 
 | `internal/provider` | provider accounts, home dirs, login flows, ACP + claude-headless adapters |
 | `internal/agent` | agent lifecycle, sessions, transcript normalization, scheduling |
 | `internal/purrvisor` | MCP tool server handed to Purrvisors (spawn, feed, projects) |
+| `internal/task` | background task PTYs, output ring, wake-up triggers, poke into sessions |
 | `internal/canvas` | canvas item/edge CRUD, terminal attach |
 | `internal/sandbox` | docker capability detection and per-agent container isolation |
 | `internal/feed` | "needs you" feed, attachments |
@@ -73,7 +74,31 @@ A Purrvisor is an agent of kind `purrvisor` with access to several projects (`ag
 
 `list_projects`, `list_nodes`, `spawn_agent(project, task, node?, account?)`, `message_agent`, `read_agent_transcript`, `get_diff`, `ask_user(question, options?, attachments?)`, `post_to_feed(markdown, attachments?)`, `screenshot(url|app)`, `canvas_add(...)`.
 
-Plain agents get only the project-scoped subset (`ask_user`, `post_to_feed`, `canvas_add`). Spawn depth and concurrency are capped by policy (`max_children`, `max_depth`) to avoid runaway trees.
+Plain agents get only the project-scoped subset (`ask_user`, `post_to_feed`, `canvas_add`). All agents, Purrvisors included, also get the [background task tools](#background-tasks-non-blocking-terminals). Spawn depth and concurrency are capped by policy (`max_children`, `max_depth`) to avoid runaway trees.
+
+## Background tasks (non-blocking terminals)
+
+Agents tend to burn time and tokens waiting on long commands (builds, test suites, dev servers). Meowstro gives every agent a **task terminal**, similar to the VS Code task terminal, that runs in the background and **pokes the agent when it reaches a notable state**, so the agent starts something, carries on (or ends its turn), and reads the result later.
+
+MCP tools (served by the node to every agent, scoped to its worktree):
+
+| Tool | Purpose |
+|---|---|
+| `task_start(name, command, cwd?, wake_on?, detached?)` | run in a PTY, return immediately with `task_id` |
+| `task_status(task_id?)` | state, exit code, runtime, last output lines; no id = list the agent's tasks |
+| `task_output(task_id, since?, tail?, grep?)` | read back output incrementally (cursor-based) without re-reading everything |
+| `task_send_input(task_id, text)` | answer a prompt / send Ctrl-C |
+| `task_stop(task_id)` | terminate |
+| `task_wait(task_id, timeout)` | optional bounded wait; discouraged by the system prompt |
+
+**Wake-ups** (`wake_on`): process exit (default), output matching a regex (e.g. "listening on", "FAIL"), idle for N seconds, or timeout. When a trigger fires the node delivers a short notification into the agent's session as a user-turn message ("Task `tests` exited with code 1 after 4m12s. Last 40 lines: …"). If the agent is idle it resumes immediately (Claude headless: stream-json input message; ACP: `session/prompt`); if it is mid-turn the notification is queued and delivered at the next turn boundary. Output is truncated in the notification; the agent fetches more with `task_output`.
+
+Behaviour:
+- Output goes to `task_output` (chunked, size-capped ring) so it survives restarts and is viewable by the user; `task` rows carry state and exit code.
+- The UI shows tasks as terminal cards on the project canvas and in the agent's chat header (running/exited badge); the user can attach, type, or kill.
+- Tasks run in the agent's worktree and environment (same account home, same sandbox/docker mode). They are killed when the agent ends unless `detached`. They die with their node; a failover agent is told which tasks were lost.
+- The default agent system prompt tells agents *not* to sleep/poll or block on long commands, but to `task_start` and continue or end their turn.
+- Limits: max concurrent tasks per agent/node, output cap per task, inactivity timeout.
 
 ## Canvas
 

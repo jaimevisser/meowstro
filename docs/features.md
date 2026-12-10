@@ -37,6 +37,13 @@ Legend: `[ ]` planned · `[~]` in progress · `[x]` done. Milestone tags refer t
 - [ ] Permission requests surfaced to feed (M2)
 - [ ] Per-account usage / credit tracking (windows, resets) feeding the UI widget; feed alert at 90% / rate-limit (M4)
 
+### Background tasks
+- [ ] `task_start/status/output/stop` MCP tools: run long CLI commands in a PTY without blocking the agent (M2)
+- [ ] Wake-up triggers (exit, regex match, idle, timeout) that poke the agent's session, queued if mid-turn (M2)
+- [ ] Persisted, size-capped task output readable incrementally (M2)
+- [ ] Task terminals visible/attachable in UI and on the canvas; user can type or kill (M5)
+- [ ] System-prompt guidance to avoid sleeping/polling on long commands (M2)
+
 ### Purrvisors
 - [ ] Purrvisor agent kind with multi-project access (M4)
 - [ ] MCP tool server: spawn_agent, message_agent, ask_user, post_to_feed, canvas_add, … (M4)
@@ -68,6 +75,7 @@ Legend: `[ ]` planned · `[~]` in progress · `[x]` done. Milestone tags refer t
 - [ ] Right pane: diff / changed files for agents and feed items (M2)
 - [ ] Feed: answer questions, approve, view images (M4)
 - [ ] Node switcher / status badges (docker mode, online) (M3)
+- [ ] Settings (⚙ top-left of left pane): Accounts (add, log in per node, tokens) and Nodes (add via OIDC, capabilities, docker mode) (M2/M3)
 - [ ] Account management and login terminal (M2)
 - [ ] Android layout (single pane + bottom nav) (later)
 - [ ] Windows / Linux / iOS / web (later)
