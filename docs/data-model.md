@@ -1,0 +1,30 @@
+# Data model
+
+Source of truth: [`backend/internal/store/migrations/0001_init.sql`](../backend/internal/store/migrations/0001_init.sql). Validated with `sqlite3`.
+
+## Principles
+
+- One SQLite file per node, WAL, foreign keys on. Copying the file (plus the `repos/` folder if you want history without upstream) moves a node.
+- ULID text IDs, so rows can originate on any node without collisions.
+- Blobs (screenshots) in `attachment`, deduplicated by sha256.
+- Transcripts are normalized (`message.content` is JSON blocks) so the UI doesn't care whether ACP or Claude produced them.
+- `event` is an append-only log driving the live UI stream and audit; the UI reconnects by asking for events after `id > N`.
+- `search_index` (FTS5) backs the left-pane search across projects, agents, messages, feed.
+
+## Entities
+
+```
+node ─┬─< project_replica >─ project ─┬─< canvas_item >─< canvas_edge
+      │                               ├─< agent_project >─ agent (purrvisor: many projects)
+      └─< agent >── provider_account  └─< worktree >── agent
+agent ─< session ─< message ;  agent ─< feed_item ─< feed_attachment >─ attachment
+agent.parent_id → agent (Purrvisor spawn tree)
+```
+
+## Not in SQLite
+
+Git object stores (`repos/*.git`, worktrees), account home directories (provider credentials), and the node's own TLS/identity key. Config that must exist before the DB opens (data dir, listen address) lives in a small TOML/flag set.
+
+## Migrations
+
+Numbered `NNNN_name.sql`, applied in order inside a transaction, tracked via `PRAGMA user_version`. Never edit an applied migration.

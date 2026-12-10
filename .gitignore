@@ -1,0 +1,10 @@
+.DS_Store
+*.db
+*.db-wal
+*.db-shm
+/data/
+/backend/bin/
+.claude/settings.local.json
+# flutter
+frontend/.dart_tool/
+frontend/build/

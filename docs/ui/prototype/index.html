@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meowstro – UI prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #14161a; --panel: #1b1e24; --panel2: #22262e; --line: #2d323c;
+    --text: #e6e8ec; --dim: #8b93a1; --accent: #ff9f43; --ok: #4ac98a; --warn: #f2c14e; --bad: #ef6b6b;
+    font-family: -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; font-size: 13px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; background: var(--bg); color: var(--text); display: flex; flex-direction: column; overflow: hidden; }
+  .titlebar { height: 38px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 12px; gap: 8px; }
+  .dots i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; }
+  .titlebar .node { margin-left: auto; display: flex; gap: 6px; }
+  .pill { padding: 2px 8px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); color: var(--dim); font-size: 11px; }
+  .pill.ok::before { content: "● "; color: var(--ok); }
+  .pill.off::before { content: "● "; color: var(--bad); }
+  .main { flex: 1; display: flex; min-height: 0; }
+  .pane { min-width: 0; display: flex; flex-direction: column; }
+  #left { width: 280px; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; }
+  #center { flex: 1; background: var(--bg); position: relative; }
+  #right { width: 400px; background: var(--panel); border-left: 1px solid var(--line); }
+  #right.hidden { display: none; }
+  .search { margin: 10px; padding: 7px 10px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; color: var(--dim); display: flex; justify-content: space-between; }
+  h4 { margin: 14px 12px 4px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); display: flex; justify-content: space-between; }
+  h4 b { background: var(--accent); color: #000; border-radius: 9px; padding: 0 6px; }
+  .row { display: flex; align-items: center; gap: 9px; padding: 6px 12px; cursor: pointer; border-left: 3px solid transparent; }
+  .row:hover { background: var(--panel2); }
+  .row.sel { background: var(--panel2); border-left-color: var(--accent); }
+  .row .t { flex: 1; min-width: 0; }
+  .row .t div:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .sub { color: var(--dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+  .status.working { background: var(--ok); animation: pulse 1.2s infinite; }
+  .status.waiting { background: var(--accent); }
+  .status.idle { background: var(--dim); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .needs { margin: 4px 8px; padding: 8px; background: #2a2218; border: 1px solid #5a4222; border-radius: 8px; cursor: pointer; display: flex; gap: 9px; }
+  .needs:hover { border-color: var(--accent); }
+  .needs .sub { color: #c9b08a; }
+  .folder { font-size: 15px; width: 26px; text-align: center; }
+  .tabs { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .tabs .title { font-weight: 600; font-size: 14px; }
+  .tabs .actions { margin-left: auto; display: flex; gap: 6px; }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; cursor: pointer; font: inherit; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #000; border-color: var(--accent); }
+  /* chat */
+  .chat { flex: 1; overflow-y: auto; padding: 18px 24px; display: flex; flex-direction: column; gap: 14px; }
+  .msg { display: flex; gap: 10px; max-width: 760px; }
+  .msg.user { align-self: flex-end; flex-direction: row-reverse; }
+  .bubble { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; line-height: 1.45; }
+  .msg.user .bubble { background: #2b3a52; border-color: #3b4f6e; }
+  .tool { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; color: var(--dim); background: #101216; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin-top: 6px; display: block; }
+  .tool.spawn { color: var(--accent); }
+  .shot { margin-top: 8px; width: 320px; height: 190px; border-radius: 8px; border: 1px solid var(--line); background: linear-gradient(135deg,#243b55,#141e30); display: flex; align-items: center; justify-content: center; color: var(--dim); }
+  .composer { margin: 0 24px 16px; padding: 10px 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; color: var(--dim); display: flex; justify-content: space-between; }
+  .askbar { margin: 8px 0 0; display: flex; gap: 6px; flex-wrap: wrap; }
+  /* canvas */
+  .viewport { flex: 1; position: relative; overflow: hidden; cursor: grab;
+    background-color: var(--bg); background-image: radial-gradient(#2a2f38 1px, transparent 1px); background-size: 24px 24px; }
+  .viewport:active { cursor: grabbing; }
+  .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .card { position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 22px rgba(0,0,0,.35); overflow: hidden; cursor: default; }
+  .card header { padding: 6px 10px; background: var(--panel2); border-bottom: 1px solid var(--line); font-size: 11px; color: var(--dim); display: flex; gap: 6px; align-items: center; cursor: move; }
+  .card .body { padding: 10px; font-size: 12px; line-height: 1.45; }
+  .note { background: #3a3420; border-color: #6b5f2d; }
+  .note header { background: #4a4226; }
+  .term { background: #0b0d10; font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; }
+  .term .body { color: #b8f0c8; white-space: pre; }
+  .code { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; white-space: pre; color: #c8d1e0; }
+  svg.edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  .hud { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 6px; align-items: center; }
+  .toolbar { position: absolute; left: 14px; top: 14px; display: flex; gap: 6px; }
+  /* diff */
+  .diff { flex: 1; overflow: auto; font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; }
+  .files { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .files div { padding: 2px 0; color: var(--dim); }
+  .files .sel { color: var(--text); }
+  .hunk { background: #1d2a3a; color: #7fb2ff; padding: 2px 12px; }
+  .ln { padding: 0 12px; white-space: pre; }
+  .ln.add { background: #12301f; color: #8be3b0; }
+  .ln.del { background: #3a1a1c; color: #f09a9a; }
+  .empty { margin: auto; color: var(--dim); text-align: center; }
+  .cat { flex: none; }
+</style>
+</head>
+<body>
+<div class="titlebar">
+  <span class="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></span>
+  <b>Meowstro</b>
+  <span class="node">
+    <span class="pill ok">macbook (local)</span>
+    <span class="pill ok">lab-box · docker: isolated</span>
+    <span class="pill off">nas · offline</span>
+  </span>
+</div>
+<div class="main">
+  <div class="pane" id="left"></div>
+  <div class="pane" id="center"></div>
+  <div class="pane hidden" id="right"></div>
+</div>
+
+<script>
+/* ---------- seeded cat avatar generator ---------- */
+function hash(s){let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
+function rng(seed){let a=seed;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const FUR=['#e8a35c','#9aa0a8','#2f2f35','#f4ede2','#c9794a','#7a5b45','#b9c3cf','#d9b38c'];
+const EYE=['#7ed957','#ffd23f','#5ec8ff','#ff9f43','#c792ea'];
+const MARK=['none','patch','stripes','mask','bicolor','tuxedo','star'];
+function cat(id,size=30){
+  const r=rng(hash(id)), pick=a=>a[Math.floor(r()*a.length)];
+  const fur=pick(FUR), alt=pick(FUR.filter(c=>c!==fur)), eye=pick(EYE), mark=pick(MARK);
+  const earIn='#f2a0b0', dark=(fur==='#2f2f35');
+  let m='';
+  if(mark==='patch')   m=`<ellipse cx="38" cy="38" rx="11" ry="12" fill="${alt}"/>`;
+  if(mark==='stripes') m=`<path d="M50 20v12M42 21l2 10M58 21l-2 10" stroke="${alt}" stroke-width="3.5" stroke-linecap="round"/>`;
+  if(mark==='mask')    m=`<path d="M18 42q32-14 64 0v8q-32-10-64 0z" fill="${alt}"/>`;
+  if(mark==='bicolor') m=`<path d="M50 16a30 28 0 0 1 0 60z" fill="${alt}"/>`;
+  if(mark==='tuxedo')  m=`<path d="M50 54l-16 22h32z" fill="${alt}" opacity=".95"/>`;
+  if(mark==='star')    m=`<path d="M50 20l3 7h7l-5.5 4.5 2 7L50 34l-6.5 4.5 2-7L40 27h7z" fill="${alt}"/>`;
+  return `<svg class="cat" width="${size}" height="${size}" viewBox="0 0 100 100">
+    <path d="M14 46L18 8l30 18z" fill="${fur}"/><path d="M86 46L82 8L52 26z" fill="${fur}"/>
+    <path d="M22 36L24 18l14 9z" fill="${earIn}"/><path d="M78 36L76 18l-14 9z" fill="${earIn}"/>
+    <ellipse cx="50" cy="56" rx="38" ry="34" fill="${fur}"/>
+    <clipPath id="c${hash(id)}"><ellipse cx="50" cy="56" rx="38" ry="34"/></clipPath>
+    <g clip-path="url(#c${hash(id)})">${m}</g>
+    <ellipse cx="35" cy="52" rx="7" ry="8" fill="${eye}"/><ellipse cx="65" cy="52" rx="7" ry="8" fill="${eye}"/>
+    <ellipse cx="35" cy="52" rx="2.6" ry="6" fill="#111"/><ellipse cx="65" cy="52" rx="2.6" ry="6" fill="#111"/>
+    <path d="M45 66h10l-5 6z" fill="${earIn}"/>
+    <path d="M50 72q-5 7-11 4M50 72q5 7 11 4" stroke="${dark?'#999':'#333'}" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <path d="M12 62l16 3M12 72l16-3M88 62l-16 3M88 72l-16-3" stroke="${dark?'#999':'#555'}" stroke-width="1.5" stroke-linecap="round"/>
+  </svg>`;
+}
+
+/* ---------- mock data ---------- */
+const projects=[{id:'p-meowstro',name:'meowstro',sub:'github · 3 agents'},{id:'p-labsite',name:'lab-site',sub:'github · 1 agent'},{id:'p-homeauto',name:'home-automation',sub:'mesh (no upstream)'}];
+const purrvisors=[{id:'pv-whiskers',name:'Whiskers',sub:'meowstro, lab-site · working',st:'working',acct:'claude · personal'},{id:'pv-mochi',name:'Mochi',sub:'home-automation · idle',st:'idle',acct:'claude · work'}];
+const agents=[
+ {id:'ag-biscuit',name:'Biscuit',sub:'meowstro · feat/sqlite-store',st:'working',node:'macbook',diff:true},
+ {id:'ag-pixel',name:'Pixel',sub:'meowstro · feat/flutter-shell',st:'working',node:'lab-box',diff:true},
+ {id:'ag-tofu',name:'Tofu',sub:'lab-site · fix/nav-bug',st:'waiting',node:'lab-box',diff:true},
+];
+const feed=[
+ {id:'f1',from:'pv-whiskers',title:'Approve schema migration?',sub:'Whiskers · asks a question',diff:true},
+ {id:'f2',from:'ag-tofu',title:'Needs permission: run docker compose up',sub:'Tofu · lab-box',diff:false},
+ {id:'f3',from:'pv-whiskers',title:'Screenshot: new feed layout',sub:'Whiskers · message with image',diff:false},
+];
+const DIFF=[['hunk','@@ backend/internal/store/migrations/0001_init.sql @@'],['ln',' CREATE TABLE project ('],['add','+  upstream_kind TEXT NOT NULL DEFAULT \'none\','],['add','+  upstream_url  TEXT,'],['del','-  remote TEXT,'],['ln','   name TEXT NOT NULL'],['ln',' );'],['hunk','@@ backend/internal/store/store.go @@'],['add','+func Open(path string) (*DB, error) {'],['add','+    db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)")'],['del','-    db, err := sql.Open("sqlite3", path)'],['ln','     return &DB{db}, err'],['ln',' }']];
+
+/* ---------- state ---------- */
+const S={sel:null,right:null,view:'chat'};
+const $=id=>document.getElementById(id);
+
+function rowCat(o,extra=''){return `<div class="row ${S.sel===o.id?'sel':''}" data-id="${o.id}" ${extra}>${cat(o.id,30)}<div class="t"><div>${o.name}</div><div class="sub">${o.sub}</div></div><span class="status ${o.st||''}"></span></div>`}
+function renderLeft(){
+  $('left').innerHTML=`
+  <div class="search"><span>🔍 Search projects, agents, chats…</span><span>⌘K</span></div>
+  <h4>Needs you <b>${feed.length}</b></h4>
+  ${feed.map(f=>`<div class="needs" data-feed="${f.id}">${cat(f.from,28)}<div class="t"><div>${f.title}</div><div class="sub">${f.sub}</div></div></div>`).join('')}
+  <h4>Projects</h4>
+  ${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div></div>`).join('')}
+  <h4>Purrvisors</h4>${purrvisors.map(p=>rowCat(p)).join('')}
+  <h4>Working agents</h4>${agents.map(a=>rowCat(a)).join('')}
+  <div style="padding:14px"><button style="width:100%">＋ New Purrvisor / agent</button></div>`;
+  document.querySelectorAll('#left [data-id]').forEach(e=>e.onclick=()=>select(e.dataset.id));
+  document.querySelectorAll('#left [data-feed]').forEach(e=>e.onclick=()=>openFeed(e.dataset.feed));
+}
+function select(id){S.sel=id;const a=agents.find(x=>x.id===id);S.right=a&&a.diff?'diff':null;renderAll()}
+function openFeed(id){const f=feed.find(x=>x.id===id);S.sel=f.from;S.right=f.diff?'diff':null;S.focusFeed=id;renderAll()}
+
+function chatHTML(o){
+  const isPv=o.id.startsWith('pv-');
+  const msgs=isPv?`
+   <div class="msg user"><div class="bubble">Split the storage work and the Flutter shell between two agents, then ping me when the schema needs a decision.</div></div>
+   <div class="msg">${cat(o.id,32)}<div class="bubble">On it. Spawning two agents in separate worktrees.
+     <span class="tool spawn">🐾 spawn_agent(project=meowstro, task="SQLite store", node=macbook)</span>
+     <span class="tool spawn">🐾 spawn_agent(project=meowstro, task="Flutter shell", node=lab-box)</span></div></div>
+   <div class="msg">${cat(o.id,32)}<div class="bubble">Biscuit changed <code>project.remote</code> into upstream_kind/upstream_url. Okay to migrate?
+     <div class="shot">📷 rendered app screenshot</div>
+     <div class="askbar"><button class="primary">Approve</button><button>Request changes</button><button>Show diff →</button></div></div></div>`:`
+   <div class="msg user"><div class="bubble">Implement the SQLite store with migrations.</div></div>
+   <div class="msg">${cat(o.id,32)}<div class="bubble">Reading the schema, then writing the store package.
+     <span class="tool">⚙ read_file backend/internal/store/migrations/0001_init.sql</span>
+     <span class="tool">✎ edit backend/internal/store/store.go (+42 −3)</span>
+     <span class="tool">▶ go test ./internal/store … ok (0.4s)</span></div></div>`;
+  return `<div class="tabs">${cat(o.id,28)}<span class="title">${o.name}</span><span class="pill">${o.acct||o.node||''}</span><span class="pill">${o.sub}</span>
+    <span class="actions"><button>Terminal</button><button>${S.right?'Hide':'Show'} changes</button></span></div>
+    <div class="chat">${msgs}</div><div class="composer"><span>Message ${o.name}… (⏎ send, ⇧⏎ newline)</span><span>📎 ⏎</span></div>`;
+}
+
+/* ---------- canvas ---------- */
+const CARDS=[
+ {k:'note',x:60,y:60,w:240,h:130,t:'Note',b:'Goal: node mesh.\n• nodes pair with token\n• git over HTTP between nodes\n• offload agents by capability'},
+ {k:'diagram',x:380,y:40,w:360,h:210,t:'Diagram · architecture'},
+ {k:'file',x:60,y:260,w:300,h:170,t:'📄 store.go',b:'func Open(path string) (*DB, error) {\n  db, err := sql.Open("sqlite", path)\n  …\n}'},
+ {k:'term',x:420,y:310,w:320,h:150,t:'🐱 Biscuit · terminal',b:'$ go test ./...\nok  store  0.4s\n$ claude --resume\n▌'},
+ {k:'term',x:790,y:120,w:300,h:150,t:'🐱 Pixel · terminal',b:'$ flutter run -d macos\nLaunching lib/main.dart…\n✓ Built Meowstro.app'},
+];
+const EDGES=[[0,1],[1,3],[1,4],[2,3]];
+function canvasHTML(p){
+  const cards=CARDS.map((c,i)=>{
+    let body='';
+    if(c.k==='diagram') body=`<svg width="${c.w}" height="${c.h-28}" viewBox="0 0 360 182"><g fill="#22262e" stroke="#555" ><rect x="10" y="10" width="110" height="40" rx="8"/><rect x="230" y="10" width="110" height="40" rx="8"/><rect x="120" y="120" width="120" height="40" rx="8"/></g><g stroke="#ff9f43" fill="none" stroke-width="2"><path d="M120 30h110"/><path d="M65 50v50q0 20 55 20"/><path d="M285 50v50q0 20-45 20"/></g><g fill="#e6e8ec" font-size="12" text-anchor="middle"><text x="65" y="35">Flutter UI</text><text x="285" y="35">Node A (Mac)</text><text x="180" y="145">Node B (lab)</text></g></svg>`;
+    else if(c.k==='note') body=`<div class="body">${c.b.replace(/\n/g,'<br>')}</div>`;
+    else body=`<div class="body ${c.k==='term'?'':'code'}">${c.b}</div>`;
+    return `<div class="card ${c.k==='note'?'note':''} ${c.k==='term'?'term':''}" data-i="${i}" style="left:${c.x}px;top:${c.y}px;width:${c.w}px;height:${c.h}px"><header>${c.t}</header>${body}</div>`;
+  }).join('');
+  const edges=EDGES.map(([a,b])=>{const A=CARDS[a],B=CARDS[b];const x1=A.x+A.w/2,y1=A.y+A.h/2,x2=B.x+B.w/2,y2=B.y+B.h/2;return `<path d="M${x1} ${y1}C${x1+80} ${y1} ${x2-80} ${y2} ${x2} ${y2}" stroke="#5a6272" stroke-width="2" fill="none" stroke-dasharray="5 4"/>`}).join('');
+  return `<div class="tabs"><span class="folder">📁</span><span class="title">${p.name} · canvas</span><span class="pill">${p.sub}</span>
+    <span class="actions"><button>Sessions</button><button>Files</button></span></div>
+  <div class="viewport" id="vp"><div class="world" id="world"><svg class="edges" width="1" height="1">${edges}</svg>${cards}</div>
+    <div class="toolbar"><button>＋ Note</button><button>＋ Diagram</button><button>＋ File</button><button>＋ Agent terminal</button></div>
+    <div class="hud"><button id="zo">−</button><span class="pill" id="zl">100%</span><button id="zi">＋</button><button id="zf">Fit</button></div></div>`;
+}
+function wireCanvas(){
+  const vp=$('vp'),w=$('world');if(!vp)return;
+  let x=40,y=20,z=1;const ap=()=>{w.style.transform=`translate(${x}px,${y}px) scale(${z})`;$('zl').textContent=Math.round(z*100)+'%'};ap();
+  let drag=null;
+  vp.onmousedown=e=>{if(e.target.closest('header')){const c=e.target.closest('.card');drag={c,sx:e.clientX,sy:e.clientY,ox:c.offsetLeft,oy:c.offsetTop}}else drag={pan:1,sx:e.clientX,sy:e.clientY,ox:x,oy:y}};
+  window.onmousemove=e=>{if(!drag)return;const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;if(drag.pan){x=drag.ox+dx;y=drag.oy+dy;ap()}else{drag.c.style.left=drag.ox+dx/z+'px';drag.c.style.top=drag.oy+dy/z+'px'}};
+  window.onmouseup=()=>drag=null;
+  vp.onwheel=e=>{e.preventDefault();if(e.ctrlKey||e.metaKey){const f=e.deltaY<0?1.08:.92,r=vp.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;x=mx-(mx-x)*f;y=my-(my-y)*f;z*=f}else{x-=e.deltaX;y-=e.deltaY}ap()};
+  $('zi').onclick=()=>{z*=1.2;ap()};$('zo').onclick=()=>{z/=1.2;ap()};$('zf').onclick=()=>{x=40;y=20;z=1;ap()};
+}
+
+/* ---------- diff ---------- */
+function diffHTML(){
+  return `<div class="tabs"><span class="title">Changes</span><span class="pill">feat/sqlite-store · 3 files · +58 −9</span><span class="actions"><button id="closeR">✕</button></span></div>
+  <div class="files"><div class="sel">M backend/internal/store/store.go</div><div>M backend/internal/store/migrations/0001_init.sql</div><div>A backend/internal/store/store_test.go</div></div>
+  <div class="diff">${DIFF.map(([k,t])=>`<div class="${k==='hunk'?'hunk':'ln '+k}">${t.replace(/</g,'&lt;')}</div>`).join('')}</div>
+  <div class="tabs" style="border-top:1px solid var(--line);border-bottom:0"><span class="actions" style="margin-left:0"><button class="primary">Approve &amp; commit</button><button>Comment</button><button>Discard</button></span></div>`;
+}
+
+function renderAll(){
+  renderLeft();
+  const o=[...projects,...purrvisors,...agents].find(x=>x.id===S.sel);
+  $('center').innerHTML=!o?`<div class="empty"><div style="font-size:42px">🐈</div>Select a project, Purrvisor or agent</div>`:S.sel.startsWith('p-')?canvasHTML(o):chatHTML(o);
+  const r=$('right');r.classList.toggle('hidden',S.right!=='diff');r.innerHTML=S.right==='diff'?diffHTML():'';
+  const c=$('closeR');if(c)c.onclick=()=>{S.right=null;renderAll()};
+  wireCanvas();
+}
+S.sel='ag-biscuit';S.right='diff';renderAll();
+</script>
+</body>
+</html>

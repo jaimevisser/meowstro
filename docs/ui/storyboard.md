@@ -1,0 +1,63 @@
+# UI storyboard
+
+Interactive version: [prototype/index.html](prototype/index.html) (open in a browser). Frames below describe the intended states.
+
+## Layout (desktop)
+
+```
+┌────────────────┬──────────────────────────────────────┬───────────────────────┐
+│ LEFT (280)     │ CENTER (flex)                        │ RIGHT (400, optional) │
+│ 🔍 Search ⌘K   │  chat  — when agent/Purrvisor chosen │  diff / changed files │
+│ NEEDS YOU (3)  │  canvas — when project chosen        │  for the agent or the │
+│ PROJECTS       │                                      │  selected feed item   │
+│ PURRVISORS     │                                      │                       │
+│ WORKING AGENTS │                                      │                       │
+└────────────────┴──────────────────────────────────────┴───────────────────────┘
+ Title bar: node badges  ● macbook   ● lab-box · docker: isolated   ○ nas offline
+```
+
+Panes are resizable; right pane auto-opens when the selection has open changes and can be closed.
+
+## Left pane, top to bottom
+
+1. **Search** — FTS across projects, agents, transcripts, feed. ⌘K focuses.
+2. **Needs you** — feed cards (cat avatar of the asker, title, source). Click → center shows that agent's chat scrolled to the message; right shows the diff if the item carries one. Badge shows count.
+3. **Projects** — folder icon, name, upstream kind (github / mesh), agent count.
+4. **Purrvisors** — cat icon at left, name, projects covered, status dot.
+5. **Working agents** — cat icon, name, `project · branch`, status dot (pulsing green = working, orange = waiting on you, grey = idle).
+
+Avatars are deterministic from `avatar_seed`: fur colour, marking (patch, stripes, mask, bicolour, tuxedo, star, none), eye colour, ear/nose tint. Same seed → same cat on every device.
+
+## Storyboard
+
+### 1. First run
+Empty left pane except buttons: "Add provider account", "Add project", "Pair another node". Center shows 🐈 empty state with a 3-step checklist (account → project → first Purrvisor).
+
+### 2. Add account
+Sheet: pick provider + protocol, label ("personal"), pick node. A terminal embeds the login command. Status turns **ready**.
+
+### 3. Add project
+Sheet with tabs: **GitHub** (searchable repo list via `gh`), **From node** (list projects on a peer), **Empty**. Choosing creates the replica and an empty canvas.
+
+### 4. Project canvas (center)
+Infinite dotted canvas: notes, Mermaid diagrams, file views, live agent terminals, edges. Pan by drag, zoom with ⌘+scroll, "Fit" button. Toolbar adds items. Dragging an agent from the left list onto the canvas places its terminal card.
+
+### 5. Chat with an agent
+Header: cat, name, account and node chips, branch. Transcript with tool calls collapsed to one-liners; permission requests render inline with Allow/Deny and also appear in the feed. Composer at the bottom. Right pane: changed files + unified diff + **Approve & commit / Comment / Discard**.
+
+### 6. Chat with a Purrvisor
+Same chat, but `spawn_agent` calls render as orange cards that link to the spawned agent. Questions use option buttons and may include images (rendered app screenshots) inline.
+
+### 7. Needs-you flow
+A Purrvisor asks "Approve schema migration?" → feed card appears at the top-left with badge → click → chat + right-pane diff open together → press Approve → card disappears; Purrvisor resumes.
+
+### 8. Spawn dialog
+Pick kind (agent / Purrvisor), project(s), account, node (badges show docker mode & load), task prompt. Preview of the generated cat; re-roll button.
+
+### 9. Nodes
+Title-bar badges open a popover: status, capabilities (docker mode, accounts), running agents, "offload here" default toggle.
+
+## Responsive / later platforms
+
+- **Android**: single pane with bottom navigation (Feed · Projects · Agents · Search); chat and diff as pushed screens; canvas read-mostly with pinch zoom.
+- Other desktop OSes reuse the three-pane layout.
