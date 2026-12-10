@@ -1,0 +1,288 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../models/models.dart';
+import '../../state/providers.dart';
+import '../common/cat_painter.dart';
+import '../common/widgets.dart';
+import '../theme.dart';
+
+final searchFocusProvider = Provider<FocusNode>((ref) {
+  final n = FocusNode();
+  ref.onDispose(n.dispose);
+  return n;
+});
+
+class LeftPane extends ConsumerStatefulWidget {
+  const LeftPane({super.key});
+  @override
+  ConsumerState<LeftPane> createState() => _LeftPaneState();
+}
+
+class _LeftPaneState extends ConsumerState<LeftPane> {
+  final _search = TextEditingController();
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sel = ref.watch(selectionProvider);
+    final nav = ref.read(selectionProvider.notifier);
+    final projects = ref.watch(projectsProvider).value ?? const <Project>[];
+    final agents = ref.watch(agentsProvider).value ?? const <Agent>[];
+    final feed = ref.watch(feedProvider).value ?? const <FeedItem>[];
+    final pmap = {for (final p in projects) p.id: p};
+    final purrs = agents.where((a) => a.isPurrvisor).toList();
+    final workers = agents.where((a) => !a.isPurrvisor).toList();
+    final q = ref.watch(searchQueryProvider);
+    final searchFocus = ref.watch(searchFocusProvider);
+
+    return Container(
+      color: C.panel,
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+          child: Row(children: [
+            TinyIcon(Icons.settings_outlined, 'Settings', () => nav.go(AppView.settings), size: 20),
+            const SizedBox(width: 4),
+            Expanded(
+              child: SizedBox(
+                height: 34,
+                child: TextField(
+                  controller: _search,
+                  focusNode: searchFocus,
+                  style: const TextStyle(fontSize: 13),
+                  onChanged: (v) => ref.read(searchQueryProvider.notifier).set(v),
+                  decoration: InputDecoration(
+                    hintText: 'Search',
+                    hintStyle: const TextStyle(color: C.dim),
+                    prefixIcon: const Icon(Icons.search, size: 16, color: C.dim),
+                    suffixIcon: q.isEmpty
+                        ? const Padding(padding: EdgeInsets.only(right: 10, top: 9), child: Text('⌘K', style: TextStyle(color: C.dim, fontSize: 11)))
+                        : IconButton(
+                            icon: const Icon(Icons.close, size: 14),
+                            onPressed: () {
+                              _search.clear();
+                              ref.read(searchQueryProvider.notifier).set('');
+                            }),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        ),
+        Expanded(
+          child: q.trim().isNotEmpty
+              ? _SearchResults(agents: agents, projects: projects)
+              : ListView(padding: const EdgeInsets.only(bottom: 8), children: [
+                  if (feed.isNotEmpty) ...[
+                    SectionHeader('Needs you', trailing: _Badge(feed.length)),
+                    for (final f in feed) _NeedsCard(f, selected: sel.feedId == f.id),
+                  ],
+                  SectionHeader('Projects', trailing: TinyIcon(Icons.add, 'Add project', () => nav.go(AppView.addProject))),
+                  for (final p in projects)
+                    _Row(
+                      leading: const Icon(Icons.folder_outlined, size: 20, color: C.dim),
+                      title: p.name,
+                      sub: '${p.upstreamKind == 'github' ? 'github' : p.upstreamKind == 'none' ? 'mesh (no upstream)' : p.upstreamKind} · ${p.agentCount} agent${p.agentCount == 1 ? '' : 's'}',
+                      selected: sel.view == AppView.project && sel.id == p.id,
+                      onTap: () => nav.go(AppView.project, id: p.id),
+                      onCog: () => nav.go(AppView.projectSettings, id: p.id),
+                    ),
+                  SectionHeader('Purrvisors', trailing: TinyIcon(Icons.add, 'New Purrvisor', () => nav.go(AppView.newPurrvisor))),
+                  for (final a in purrs)
+                    _Row(
+                      leading: CatAvatar(a.avatarSeed, size: 26),
+                      title: a.name,
+                      sub: [
+                        (a.projectIds.isEmpty ? [a.projectId] : a.projectIds).map((id) => pmap[id]?.name ?? '').where((s) => s.isNotEmpty).join(', '),
+                        a.status
+                      ].where((s) => s.isNotEmpty).join(' · '),
+                      status: a.status,
+                      selected: sel.view == AppView.agent && sel.id == a.id,
+                      onTap: () => nav.go(AppView.agent, id: a.id),
+                      onCog: () => nav.go(AppView.purrvisorSettings, id: a.id),
+                    ),
+                  SectionHeader('Working agents', trailing: TinyIcon(Icons.add, 'Spawn agent', () => nav.go(AppView.spawn))),
+                  for (final a in workers)
+                    _Row(
+                      leading: CatAvatar(a.avatarSeed, size: 26),
+                      title: a.name,
+                      sub: agentSub(a, pmap),
+                      status: a.status,
+                      selected: sel.view == AppView.agent && sel.id == a.id,
+                      onTap: () => nav.go(AppView.agent, id: a.id),
+                    ),
+                  if (projects.isEmpty && agents.isEmpty)
+                    const Padding(padding: EdgeInsets.all(16), child: Text('Nothing here yet. Add a provider account (⚙), a project (＋), then a Purrvisor.', style: TextStyle(color: C.dim, fontSize: 12))),
+                ]),
+        ),
+        const UsageWidget(),
+      ]),
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  final int n;
+  const _Badge(this.n);
+  @override
+  Widget build(BuildContext context) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      decoration: BoxDecoration(color: C.accent, borderRadius: BorderRadius.circular(9)),
+      child: Text('$n', style: const TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.w600)));
+}
+
+class _Row extends StatefulWidget {
+  final Widget leading;
+  final String title, sub;
+  final String? status;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback? onCog;
+  const _Row({required this.leading, required this.title, required this.sub, this.status, required this.selected, required this.onTap, this.onCog});
+  @override
+  State<_Row> createState() => _RowState();
+}
+
+class _RowState extends State<_Row> {
+  bool hover = false;
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+        onEnter: (_) => setState(() => hover = true),
+        onExit: (_) => setState(() => hover = false),
+        child: InkWell(
+          onTap: widget.onTap,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(9, 6, 8, 6),
+            decoration: BoxDecoration(
+              color: widget.selected || hover ? C.panel2 : null,
+              border: Border(left: BorderSide(color: widget.selected ? C.accent : Colors.transparent, width: 3)),
+            ),
+            child: Row(children: [
+              SizedBox(width: 28, child: Center(child: widget.leading)),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(widget.title, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+                if (widget.sub.isNotEmpty) Text(widget.sub, style: const TextStyle(color: C.dim, fontSize: 11), overflow: TextOverflow.ellipsis),
+              ])),
+              if (widget.onCog != null && (hover || widget.selected)) TinyIcon(Icons.settings, 'Settings', widget.onCog!, size: 15),
+              if (widget.status != null) Padding(padding: const EdgeInsets.only(left: 4), child: StatusDot(widget.status!)),
+            ]),
+          ),
+        ),
+      );
+}
+
+class _NeedsCard extends ConsumerWidget {
+  final FeedItem f;
+  final bool selected;
+  const _NeedsCard(this.f, {required this.selected});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+        padding: const EdgeInsets.fromLTRB(10, 3, 10, 3),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => ref.read(selectionProvider.notifier).go(AppView.agent, id: f.agentId, feedId: f.id),
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: C.panel2, borderRadius: BorderRadius.circular(8), border: Border.all(color: selected ? C.accent : C.line)),
+            child: Row(children: [
+              CatAvatar(f.avatarSeed, size: 26),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(f.title, style: const TextStyle(fontSize: 12.5), maxLines: 2, overflow: TextOverflow.ellipsis),
+                Text('${f.agentName} · ${f.kind}', style: const TextStyle(color: C.dim, fontSize: 11)),
+              ])),
+            ]),
+          ),
+        ),
+      );
+}
+
+class _SearchResults extends ConsumerWidget {
+  final List<Agent> agents;
+  final List<Project> projects;
+  const _SearchResults({required this.agents, required this.projects});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final res = ref.watch(searchResultsProvider);
+    return res.when(
+      loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      error: (e, _) => Padding(padding: const EdgeInsets.all(12), child: Text('$e', style: const TextStyle(color: C.bad))),
+      data: (hits) => hits.isEmpty
+          ? const Padding(padding: EdgeInsets.all(12), child: Text('No results', style: TextStyle(color: C.dim)))
+          : ListView(children: [
+              for (final h in hits)
+                ListTile(
+                  dense: true,
+                  title: Text(h.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text('${h.kind} · ${h.snippet}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: C.dim, fontSize: 11)),
+                  onTap: () {
+                    final nav = ref.read(selectionProvider.notifier);
+                    if (h.kind == 'project') {
+                      nav.go(AppView.project, id: h.refId);
+                    } else if (h.kind == 'feed') {
+                      nav.go(AppView.empty, feedId: h.refId);
+                    } else if (agents.any((a) => a.id == h.refId)) {
+                      nav.go(AppView.agent, id: h.refId);
+                    } else if (projects.any((p) => p.id == h.refId)) {
+                      nav.go(AppView.project, id: h.refId);
+                    }
+                  },
+                ),
+            ]),
+    );
+  }
+}
+
+class UsageWidget extends ConsumerWidget {
+  const UsageWidget({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final usage = ref.watch(usageProvider).value ?? const <Usage>[];
+    return Container(
+      decoration: const BoxDecoration(color: C.panel, border: Border(top: BorderSide(color: C.line))),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        const Text('USAGE', style: TextStyle(fontSize: 10.5, letterSpacing: .8, color: C.dim)),
+        const SizedBox(height: 6),
+        if (usage.isEmpty) const Text('No accounts', style: TextStyle(color: C.dim, fontSize: 11)),
+        for (final u in usage)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(u.label, style: const TextStyle(fontSize: 11.5)),
+              for (final w in u.windows)
+                Tooltip(
+                  message: '${w.window}: ${w.percent.toStringAsFixed(0)}%${w.resetsAt > 0 ? ' · resets in ${resetsIn(w.resetsAt)}' : ''}',
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Row(children: [
+                      SizedBox(width: 34, child: Text(w.window, style: const TextStyle(fontSize: 9.5, color: C.dim))),
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(3),
+                          child: LinearProgressIndicator(
+                            value: (w.percent / 100).clamp(0.0, 1.0),
+                            minHeight: 6,
+                            backgroundColor: C.panel2,
+                            color: w.percent >= 90 ? C.bad : (w.percent >= 75 ? C.warn : C.ok),
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 30, child: Text('${w.percent.toStringAsFixed(0)}%', textAlign: TextAlign.right, style: const TextStyle(fontSize: 9.5, color: C.dim))),
+                    ]),
+                  ),
+                ),
+            ]),
+          ),
+      ]),
+    );
+  }
+}

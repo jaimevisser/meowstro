@@ -1,0 +1,257 @@
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../models/models.dart';
+import '../../state/connection.dart';
+import '../../state/providers.dart';
+import '../common/cat_painter.dart';
+import '../common/widgets.dart';
+import '../theme.dart';
+import 'composer.dart';
+import 'task_view.dart';
+
+class ChatView extends ConsumerStatefulWidget {
+  final String agentId;
+  const ChatView(this.agentId, {super.key});
+  @override
+  ConsumerState<ChatView> createState() => _ChatViewState();
+}
+
+class _ChatViewState extends ConsumerState<ChatView> {
+  final _scroll = ScrollController();
+  final List<String> localNotes = [];
+
+  void _toBottom() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      });
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final id = widget.agentId;
+    final agent = ref.watch(agentsProvider).value?.where((a) => a.id == id).firstOrNull;
+    final msgs = ref.watch(messagesProvider(id));
+    ref.listen(messagesProvider(id), (_, _) => _toBottom());
+    final feed = (ref.watch(feedProvider).value ?? const <FeedItem>[]).where((f) => f.agentId == id).toList();
+    final sel = ref.watch(selectionProvider);
+    final tasks = ref.watch(tasksProvider(id)).value ?? const <TaskInfo>[];
+
+    if (agent == null) return const Center(child: Text('Agent not found', style: TextStyle(color: C.dim)));
+    return Column(children: [
+      _Header(agent, tasks),
+      Expanded(
+        child: msgs.when(
+          loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          error: (e, _) => Center(child: Text('$e', style: const TextStyle(color: C.bad))),
+          data: (st) => ListView(
+            controller: _scroll,
+            padding: const EdgeInsets.all(16),
+            children: [
+              for (final m in st.messages) MessageBubble(m, agent),
+              if (st.streaming.isNotEmpty)
+                MessageBubble(Message(id: 'stream', role: 'assistant', content: [ContentPart(type: 'text', text: st.streaming)]), agent, streaming: true),
+              for (final n in localNotes) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(n, style: const TextStyle(color: C.dim, fontSize: 12))),
+              for (final f in feed.where((f) => f.state == 'open')) FeedCard(f, highlighted: sel.feedId == f.id),
+            ],
+          ),
+        ),
+      ),
+      Composer(agent: agent, onLocalNote: (t) => setState(() => localNotes.add(t))),
+    ]);
+  }
+}
+
+class _Header extends ConsumerWidget {
+  final Agent a;
+  final List<TaskInfo> tasks;
+  const _Header(this.a, this.tasks);
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: const BoxDecoration(color: C.panel, border: Border(bottom: BorderSide(color: C.line))),
+      child: Row(children: [
+        CatAvatar(a.avatarSeed, size: 32),
+        const SizedBox(width: 10),
+        Text(a.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+        const SizedBox(width: 8),
+        StatusDot(a.status),
+        const SizedBox(width: 4),
+        Text(a.statusText.isEmpty ? a.status : a.statusText, style: const TextStyle(color: C.dim, fontSize: 11.5)),
+        const Spacer(),
+        Flexible(
+          child: Wrap(spacing: 6, runSpacing: 4, alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            if (a.accountLabel.isNotEmpty) Pill(a.accountLabel, icon: Icons.key),
+            if (a.nodeName.isNotEmpty) Pill(a.nodeName, icon: Icons.dns_outlined),
+            if (a.branch.isNotEmpty) Pill(a.branch, icon: Icons.call_split),
+            for (final t in tasks.take(4))
+              ActionChip(
+                visualDensity: VisualDensity.compact,
+                label: Text('${t.running ? '●' : t.state == 'exited' && t.exitCode == 0 ? '✓' : '✗'} ${t.name.isEmpty ? t.command : t.name}', style: const TextStyle(fontSize: 11)),
+                onPressed: () => showTaskDialog(context, t),
+              ),
+            if (a.status == 'working') TinyIcon(Icons.stop_circle_outlined, 'Interrupt', () => guarded(context, () => ref.read(apiProvider).cancel(a.id))),
+            if (a.changes.files > 0)
+              TextButton(
+                  onPressed: () => ref.read(selectionProvider.notifier).go(AppView.agent, id: a.id, forceDiff: true),
+                  child: Text('${a.changes.files} files +${a.changes.added} -${a.changes.removed}', style: const TextStyle(fontSize: 11.5))),
+            if (a.isPurrvisor) TinyIcon(Icons.settings, 'Purrvisor settings', () => ref.read(selectionProvider.notifier).go(AppView.purrvisorSettings, id: a.id)),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class MessageBubble extends ConsumerWidget {
+  final Message m;
+  final Agent agent;
+  final bool streaming;
+  const MessageBubble(this.m, this.agent, {super.key, this.streaming = false});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (m.role == 'system') {
+      return Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Center(child: Text(m.plainText, style: const TextStyle(color: C.dim, fontSize: 12))));
+    }
+    final isUser = m.role == 'user';
+    final parts = <Widget>[];
+    for (final c in m.content) {
+      switch (c.type) {
+        case 'text':
+          if (c.text.isNotEmpty) parts.add(SelectableText(c.text, style: const TextStyle(height: 1.45)));
+        case 'tool_use':
+          parts.add(ToolChip(c));
+        case 'tool_result':
+          parts.add(ToolChip(ContentPart(type: 'tool_result', name: 'result', text: c.text), result: true));
+        case 'image':
+          parts.add(AttachmentImage(c.attachmentId, width: 320));
+      }
+    }
+    if (parts.isEmpty) return const SizedBox.shrink();
+    final body = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (var i = 0; i < parts.length; i++) Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : 6), child: parts[i]),
+    ]);
+    final onlyTools = m.content.isNotEmpty && m.content.every((c) => c.type == 'tool_use' || c.type == 'tool_result');
+    if (onlyTools) return Padding(padding: const EdgeInsets.only(left: 36, bottom: 4), child: body);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(mainAxisAlignment: isUser ? MainAxisAlignment.end : MainAxisAlignment.start, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (!isUser) Padding(padding: const EdgeInsets.only(right: 8), child: CatAvatar(agent.avatarSeed, size: 28)),
+        Flexible(
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 680),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: isUser ? const Color(0xFF2B2A24) : C.panel2,
+              border: Border.all(color: streaming ? C.accent.withValues(alpha: .5) : C.line),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: body,
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+class ToolChip extends StatefulWidget {
+  final ContentPart part;
+  final bool result;
+  const ToolChip(this.part, {super.key, this.result = false});
+  @override
+  State<ToolChip> createState() => _ToolChipState();
+}
+
+class _ToolChipState extends State<ToolChip> {
+  bool open = false;
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.part;
+    final spawn = p.name.contains('spawn');
+    final summary = widget.result ? p.text.split('\n').first : jsonEncode(p.input);
+    final full = widget.result ? p.text : const JsonEncoder.withIndent('  ').convert(p.input);
+    return InkWell(
+      onTap: () => setState(() => open = !open),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(color: C.code, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(6)),
+        child: Text(
+          widget.result ? '↳ ${open ? full : summary}' : '⚙ ${p.name}  ${open ? '\n$full' : summary}',
+          maxLines: open ? null : 1,
+          overflow: open ? null : TextOverflow.ellipsis,
+          style: mono.copyWith(fontSize: 11.5, color: spawn ? C.accent : C.dim),
+        ),
+      ),
+    );
+  }
+}
+
+class AttachmentImage extends ConsumerWidget {
+  final String id;
+  final double? width;
+  final double? height;
+  const AttachmentImage(this.id, {super.key, this.width, this.height});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (id.isEmpty) return const SizedBox.shrink();
+    final r = ref.watch(attachmentProvider(id));
+    return r.when(
+      loading: () => SizedBox(width: width ?? 120, height: height ?? 80, child: const Center(child: CircularProgressIndicator(strokeWidth: 2))),
+      error: (e, _) => Container(width: width ?? 120, height: 60, alignment: Alignment.center, color: C.code, child: Text('image unavailable', style: const TextStyle(color: C.dim, fontSize: 11))),
+      data: (bytes) => ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: GestureDetector(
+          onTap: () => showDialog<void>(context: context, builder: (_) => Dialog(child: InteractiveViewer(child: Image.memory(bytes)))),
+          child: Image.memory(bytes, width: width, height: height, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Text('bad image')),
+        ),
+      ),
+    );
+  }
+}
+
+class FeedCard extends ConsumerWidget {
+  final FeedItem f;
+  final bool highlighted;
+  const FeedCard(this.f, {super.key, this.highlighted = false});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final api = ref.read(apiProvider);
+    final opts = f.options.isNotEmpty ? f.options : (f.kind == 'approval' ? ['Approve', 'Deny'] : <String>[]);
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: C.panel, border: Border.all(color: highlighted ? C.accent : C.line, width: highlighted ? 1.5 : 1), borderRadius: BorderRadius.circular(10)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.notifications_active_outlined, size: 15, color: C.accent),
+          const SizedBox(width: 6),
+          Expanded(child: Text(f.title, style: const TextStyle(fontWeight: FontWeight.w600))),
+          Text(relTime(f.createdAt), style: const TextStyle(color: C.dim, fontSize: 11)),
+        ]),
+        if (f.body.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: SelectableText(f.body)),
+        for (final a in f.attachments) Padding(padding: const EdgeInsets.only(top: 8), child: AttachmentImage(a, width: 360)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          for (var i = 0; i < opts.length; i++)
+            i == 0
+                ? FilledButton(onPressed: () => guarded(context, () => api.answerFeed(f.id, opts[i])), child: Text(opts[i]))
+                : OutlinedButton(onPressed: () => guarded(context, () => api.answerFeed(f.id, opts[i])), child: Text(opts[i])),
+          if (f.diffRef.isNotEmpty) OutlinedButton(onPressed: () => ref.read(selectionProvider.notifier).go(AppView.agent, id: f.agentId, feedId: f.id), child: const Text('View diff')),
+          TextButton(onPressed: () => guarded(context, () => api.dismissFeed(f.id)), child: const Text('Dismiss')),
+        ]),
+      ]),
+    );
+  }
+}
+
+// Used by composer to resolve seeds in tests / widgets.
+String seedOf(Agent a) => a.avatarSeed;

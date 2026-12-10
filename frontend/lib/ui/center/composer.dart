@@ -1,0 +1,223 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../models/models.dart';
+import '../../state/composer_logic.dart';
+import '../../state/providers.dart';
+import '../common/widgets.dart';
+import '../theme.dart';
+
+class Composer extends ConsumerStatefulWidget {
+  final Agent agent;
+  final void Function(String) onLocalNote;
+  const Composer({super.key, required this.agent, required this.onLocalNote});
+  @override
+  ConsumerState<Composer> createState() => _ComposerState();
+}
+
+class _ComposerState extends ConsumerState<Composer> {
+  final _ctl = TextEditingController();
+  final _focus = FocusNode();
+  int _idx = 0;
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  List<Command> _cmds() {
+    final all = ref.watch(commandsProvider(widget.agent.id)).value;
+    return (all == null || all.isEmpty) ? fallbackCommands : all;
+  }
+
+  List<Command> get _slash => filterCommands(_cmds(), _ctl.text, kind: widget.agent.isPurrvisor ? 'purrvisor' : 'agent');
+  List<Mention> get _mentions => mentionSuggestions(_ctl.text,
+      agents: ref.read(agentsProvider).value ?? const [], projects: ref.read(projectsProvider).value ?? const [], nodes: ref.read(nodesProvider).value ?? const [], accounts: ref.read(accountsProvider).value ?? const []);
+
+  void _setText(String t) {
+    _ctl.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
+    setState(() => _idx = 0);
+  }
+
+  Future<void> _send() async {
+    final text = _ctl.text.trim();
+    if (text.isEmpty || _sending) return;
+    final a = widget.agent;
+    final cmd = text.startsWith('/') ? text.split(RegExp(r'\s+')).first.substring(1) : '';
+    // UI-handled commands
+    if (cmd == 'help') {
+      final lines = _cmds().map((c) => '/${c.bare}${c.args.isEmpty ? '' : ' ${c.args}'} — ${c.description}').join('\n');
+      widget.onLocalNote(lines);
+      _setText('');
+      return;
+    }
+    if (cmd == 'diff') {
+      ref.read(selectionProvider.notifier).go(AppView.agent, id: a.id, forceDiff: true);
+      _setText('');
+      return;
+    }
+    if (cmd == 'copy' || cmd == 'pin') {
+      final msgs = ref.read(messagesProvider(a.id)).value?.messages ?? const <Message>[];
+      final last = msgs.lastWhere((m) => m.role == 'assistant' && m.plainText.isNotEmpty, orElse: () => const Message(id: '', role: 'assistant'));
+      if (last.id.isEmpty) {
+        widget.onLocalNote('Nothing to $cmd yet.');
+      } else if (cmd == 'copy') {
+        await Clipboard.setData(ClipboardData(text: last.plainText));
+        widget.onLocalNote('Copied last reply.');
+      } else if (a.projectId.isNotEmpty) {
+        final ok = await guarded(context, () => ref.read(canvasProvider(a.projectId).notifier).add('note', 80, 80, {'title': 'Pinned from ${a.name}', 'text': last.plainText}));
+        if (ok) widget.onLocalNote('Pinned to the project canvas.');
+      }
+      _setText('');
+      return;
+    }
+    setState(() => _sending = true);
+    final ok = await guarded(context, () => ref.read(messagesProvider(a.id).notifier).send(text));
+    if (mounted) {
+      setState(() => _sending = false);
+      if (ok) _setText('');
+      _focus.requestFocus();
+    }
+  }
+
+  KeyEventResult _onKey(FocusNode n, KeyEvent e) {
+    if (e is! KeyDownEvent) return KeyEventResult.ignored;
+    final slash = _slash, ments = _mentions;
+    final n0 = slash.isNotEmpty ? slash.length : ments.length;
+    final k = e.logicalKey;
+    if (n0 > 0) {
+      if (k == LogicalKeyboardKey.arrowDown) {
+        setState(() => _idx = (_idx + 1) % n0);
+        return KeyEventResult.handled;
+      }
+      if (k == LogicalKeyboardKey.arrowUp) {
+        setState(() => _idx = (_idx - 1 + n0) % n0);
+        return KeyEventResult.handled;
+      }
+      if (k == LogicalKeyboardKey.tab || (k == LogicalKeyboardKey.enter && !HardwareKeyboard.instance.isShiftPressed && _needsComplete(slash))) {
+        _complete(slash, ments);
+        return KeyEventResult.handled;
+      }
+      if (k == LogicalKeyboardKey.escape) {
+        _setText('${_ctl.text} ');
+        return KeyEventResult.handled;
+      }
+    }
+    if (k == LogicalKeyboardKey.enter && !HardwareKeyboard.instance.isShiftPressed) {
+      _send();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  bool _needsComplete(List<Command> slash) => slash.isNotEmpty && _ctl.text != '/${slash[_idx.clamp(0, slash.length - 1)].bare}';
+
+  void _complete(List<Command> slash, List<Mention> ments) {
+    if (slash.isNotEmpty) {
+      _setText('/${slash[_idx.clamp(0, slash.length - 1)].bare} ');
+    } else if (ments.isNotEmpty) {
+      _setText(applyMention(_ctl.text, ments[_idx.clamp(0, ments.length - 1)]));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final slash = _slash, ments = slash.isEmpty ? _mentions : const <Mention>[];
+    final shell = _ctl.text.startsWith('!');
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (slash.isNotEmpty || ments.isNotEmpty)
+          Container(
+            constraints: const BoxConstraints(maxHeight: 220),
+            margin: const EdgeInsets.only(bottom: 6),
+            decoration: BoxDecoration(color: C.panel2, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(10)),
+            child: ListView(shrinkWrap: true, children: [
+              for (var i = 0; i < slash.length; i++)
+                _MenuRow(
+                  selected: i == _idx.clamp(0, slash.length - 1),
+                  title: '/${slash[i].bare}${slash[i].args.isEmpty ? '' : ' ${slash[i].args}'}',
+                  sub: slash[i].description,
+                  tag: slash[i].handler,
+                  onTap: () {
+                    _idx = i;
+                    _complete(slash, ments);
+                    _focus.requestFocus();
+                  },
+                ),
+              for (var i = 0; i < ments.length; i++)
+                _MenuRow(
+                  selected: i == _idx.clamp(0, ments.length - 1),
+                  title: ments[i].label,
+                  sub: ments[i].kind,
+                  onTap: () {
+                    _idx = i;
+                    _complete(slash, ments);
+                    _focus.requestFocus();
+                  },
+                ),
+            ]),
+          ),
+        Container(
+          decoration: BoxDecoration(color: C.panel2, border: Border.all(color: shell ? C.ok : C.line), borderRadius: BorderRadius.circular(12)),
+          padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Expanded(
+              child: Focus(
+                onKeyEvent: _onKey,
+                child: TextField(
+                  controller: _ctl,
+                  focusNode: _focus,
+                  minLines: 1,
+                  maxLines: 8,
+                  onChanged: (_) => setState(() => _idx = 0),
+                  style: shell ? mono.copyWith(fontSize: 13) : null,
+                  decoration: InputDecoration(
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    filled: false,
+                    hintText: shell ? 'Run in worktree as a background task' : 'Message ${widget.agent.name}…  (/ commands, @ mention, ! shell)',
+                    hintStyle: const TextStyle(color: C.dim),
+                  ),
+                ),
+              ),
+            ),
+            IconButton(
+              icon: _sending ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.arrow_upward, size: 18),
+              color: C.accent,
+              onPressed: _send,
+              tooltip: 'Send',
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class _MenuRow extends StatelessWidget {
+  final bool selected;
+  final String title, sub;
+  final String? tag;
+  final VoidCallback onTap;
+  const _MenuRow({required this.selected, required this.title, required this.sub, this.tag, required this.onTap});
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: Container(
+          color: selected ? C.panel : null,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(children: [
+            Text(title, style: mono.copyWith(color: C.accent)),
+            const SizedBox(width: 12),
+            Expanded(child: Text(sub, style: const TextStyle(color: C.dim, fontSize: 12), overflow: TextOverflow.ellipsis)),
+            if (tag != null) Pill(tag!),
+          ]),
+        ),
+      );
+}

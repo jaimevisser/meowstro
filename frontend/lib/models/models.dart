@@ -1,0 +1,297 @@
+// Hand-written models mirroring docs/api.md. All keys are snake_case.
+typedef Json = Map<String, dynamic>;
+
+String _s(dynamic v, [String d = '']) => v == null ? d : v.toString();
+int _i(dynamic v, [int d = 0]) => v is num ? v.toInt() : (int.tryParse(_s(v)) ?? d);
+double _d(dynamic v, [double d = 0]) => v is num ? v.toDouble() : (double.tryParse(_s(v)) ?? d);
+List<T> _list<T>(dynamic v, T Function(Json) f) =>
+    v is List ? v.whereType<Map>().map((e) => f(Map<String, dynamic>.from(e))).toList() : <T>[];
+List<String> _strs(dynamic v) => v is List ? v.map((e) => e.toString()).toList() : <String>[];
+Json _map(dynamic v) => v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
+
+class NodeCaps {
+  final String os, arch, dockerMode;
+  final bool inContainer, git, gh, browser;
+  const NodeCaps({this.os = '', this.arch = '', this.dockerMode = 'none', this.inContainer = false, this.git = false, this.gh = false, this.browser = false});
+  factory NodeCaps.fromJson(Json j) => NodeCaps(
+        os: _s(j['os']),
+        arch: _s(j['arch']),
+        dockerMode: _s(_map(j['docker'])['mode'], 'none'),
+        inContainer: j['in_container'] == true,
+        git: j['git'] == true,
+        gh: j['gh'] == true,
+        browser: j['browser'] == true,
+      );
+}
+
+class MNode {
+  final String id, name, url, status;
+  final bool isSelf;
+  final NodeCaps caps;
+  final int lastSeenAt;
+  const MNode({required this.id, required this.name, this.url = '', this.status = 'offline', this.isSelf = false, this.caps = const NodeCaps(), this.lastSeenAt = 0});
+  bool get online => status == 'online';
+  factory MNode.fromJson(Json j) => MNode(
+        id: _s(j['id']),
+        name: _s(j['name']),
+        url: _s(j['url']),
+        status: _s(j['status'], 'offline'),
+        isSelf: j['is_self'] == true,
+        caps: NodeCaps.fromJson(_map(j['capabilities'])),
+        lastSeenAt: _i(j['last_seen_at']),
+      );
+}
+
+class AccountNode {
+  final String nodeId, nodeName, status;
+  const AccountNode(this.nodeId, this.nodeName, this.status);
+  factory AccountNode.fromJson(Json j) => AccountNode(_s(j['node_id']), _s(j['node_name']), _s(j['status']));
+}
+
+class Account {
+  final String id, provider, protocol, label, command, credentialKind;
+  final List<AccountNode> nodes;
+  const Account({required this.id, required this.provider, this.protocol = '', required this.label, this.command = '', this.credentialKind = 'token', this.nodes = const []});
+  factory Account.fromJson(Json j) => Account(
+        id: _s(j['id']),
+        provider: _s(j['provider']),
+        protocol: _s(j['protocol']),
+        label: _s(j['label']),
+        command: _s(j['command']),
+        credentialKind: _s(j['credential_kind'], 'token'),
+        nodes: _list(j['nodes'], AccountNode.fromJson),
+      );
+}
+
+class Replica {
+  final String nodeId, nodeName;
+  final int syncedAt;
+  const Replica(this.nodeId, this.nodeName, this.syncedAt);
+  factory Replica.fromJson(Json j) => Replica(_s(j['node_id']), _s(j['node_name']), _i(j['synced_at']));
+}
+
+class Project {
+  final String id, name, upstreamKind, upstreamUrl, defaultBranch, context;
+  final Json settings;
+  final int agentCount;
+  final List<Replica> replicas;
+  const Project({required this.id, required this.name, this.upstreamKind = 'none', this.upstreamUrl = '', this.defaultBranch = 'main', this.context = '', this.settings = const {}, this.agentCount = 0, this.replicas = const []});
+  factory Project.fromJson(Json j) => Project(
+        id: _s(j['id']),
+        name: _s(j['name']),
+        upstreamKind: _s(j['upstream_kind'], 'none'),
+        upstreamUrl: _s(j['upstream_url']),
+        defaultBranch: _s(j['default_branch'], 'main'),
+        context: _s(j['context']),
+        settings: _map(j['settings']),
+        agentCount: _i(j['agent_count']),
+        replicas: _list(j['replicas'], Replica.fromJson),
+      );
+}
+
+class Changes {
+  final int files, added, removed;
+  const Changes([this.files = 0, this.added = 0, this.removed = 0]);
+  factory Changes.fromJson(Json j) => Changes(_i(j['files']), _i(j['added']), _i(j['removed']));
+}
+
+class Agent {
+  final String id, name, kind, avatarSeed, projectId, parentId, nodeId, nodeName, accountId, accountLabel, status, statusText, branch, worktreePath, context;
+  final List<String> projectIds;
+  final Json settings;
+  final Changes changes;
+  final int tasksRunning, createdAt;
+  const Agent({required this.id, required this.name, this.kind = 'agent', String? avatarSeed, this.projectId = '', this.projectIds = const [], this.parentId = '', this.nodeId = '', this.nodeName = '', this.accountId = '', this.accountLabel = '', this.status = 'idle', this.statusText = '', this.branch = '', this.worktreePath = '', this.context = '', this.settings = const {}, this.changes = const Changes(), this.tasksRunning = 0, this.createdAt = 0})
+      : avatarSeed = avatarSeed ?? id;
+  bool get isPurrvisor => kind == 'purrvisor';
+  factory Agent.fromJson(Json j) => Agent(
+        id: _s(j['id']),
+        name: _s(j['name']),
+        kind: _s(j['kind'], 'agent'),
+        avatarSeed: _s(j['avatar_seed']).isEmpty ? _s(j['id']) : _s(j['avatar_seed']),
+        projectId: _s(j['project_id']),
+        projectIds: _strs(j['project_ids']),
+        parentId: _s(j['parent_id']),
+        nodeId: _s(j['node_id']),
+        nodeName: _s(j['node_name']),
+        accountId: _s(j['account_id']),
+        accountLabel: _s(j['account_label']),
+        status: _s(j['status'], 'idle'),
+        statusText: _s(j['status_text']),
+        branch: _s(j['branch']),
+        worktreePath: _s(j['worktree_path']),
+        context: _s(j['context']),
+        settings: _map(j['settings']),
+        changes: Changes.fromJson(_map(j['changes'])),
+        tasksRunning: _i(j['tasks_running']),
+        createdAt: _i(j['created_at']),
+      );
+}
+
+class ContentPart {
+  final String type, text, name, attachmentId;
+  final Json input;
+  const ContentPart({required this.type, this.text = '', this.name = '', this.attachmentId = '', this.input = const {}});
+  factory ContentPart.fromJson(Json j) => ContentPart(
+        type: _s(j['type'], 'text'),
+        text: _s(j['text']),
+        name: _s(j['name']),
+        attachmentId: _s(j['attachment_id']),
+        input: _map(j['input']),
+      );
+}
+
+class Message {
+  final String id, sessionId, agentId, role;
+  final int seq, createdAt;
+  final List<ContentPart> content;
+  const Message({required this.id, this.sessionId = '', this.agentId = '', this.seq = 0, required this.role, this.content = const [], this.createdAt = 0});
+  String get plainText => content.where((c) => c.type == 'text' || c.type == 'tool_result').map((c) => c.text).join('\n');
+  factory Message.fromJson(Json j) => Message(
+        id: _s(j['id']),
+        sessionId: _s(j['session_id']),
+        agentId: _s(j['agent_id']),
+        seq: _i(j['seq']),
+        role: _s(j['role'], 'assistant'),
+        content: _list(j['content'], ContentPart.fromJson),
+        createdAt: _i(j['created_at']),
+      );
+}
+
+class FeedItem {
+  final String id, agentId, agentName, avatarSeed, kind, title, body, diffRef, state, answer;
+  final List<String> options, attachments;
+  final int createdAt;
+  const FeedItem({required this.id, this.agentId = '', this.agentName = '', this.avatarSeed = '', this.kind = 'message', this.title = '', this.body = '', this.options = const [], this.diffRef = '', this.attachments = const [], this.state = 'open', this.answer = '', this.createdAt = 0});
+  factory FeedItem.fromJson(Json j) => FeedItem(
+        id: _s(j['id']),
+        agentId: _s(j['agent_id']),
+        agentName: _s(j['agent_name']),
+        avatarSeed: _s(j['avatar_seed']).isEmpty ? _s(j['agent_id']) : _s(j['avatar_seed']),
+        kind: _s(j['kind'], 'message'),
+        title: _s(j['title']),
+        body: _s(j['body']),
+        options: _strs(j['options']),
+        diffRef: _s(j['diff_ref']),
+        attachments: _strs(j['attachments']),
+        state: _s(j['state'], 'open'),
+        answer: _s(j['answer']),
+        createdAt: _i(j['created_at']),
+      );
+}
+
+class CanvasItem {
+  final String id, projectId, type;
+  final double x, y, w, h;
+  final int z;
+  final Json data;
+  const CanvasItem({required this.id, this.projectId = '', required this.type, this.x = 0, this.y = 0, this.w = 260, this.h = 160, this.z = 0, this.data = const {}});
+  CanvasItem copyWith({double? x, double? y, double? w, double? h, Json? data}) =>
+      CanvasItem(id: id, projectId: projectId, type: type, x: x ?? this.x, y: y ?? this.y, w: w ?? this.w, h: h ?? this.h, z: z, data: data ?? this.data);
+  factory CanvasItem.fromJson(Json j) => CanvasItem(
+        id: _s(j['id']),
+        projectId: _s(j['project_id']),
+        type: _s(j['type'], 'note'),
+        x: _d(j['x']),
+        y: _d(j['y']),
+        w: _d(j['w'], 260),
+        h: _d(j['h'], 160),
+        z: _i(j['z']),
+        data: _map(j['data']),
+      );
+}
+
+class CanvasEdge {
+  final String id, projectId, from, to, label;
+  const CanvasEdge({required this.id, this.projectId = '', required this.from, required this.to, this.label = ''});
+  factory CanvasEdge.fromJson(Json j) => CanvasEdge(id: _s(j['id']), projectId: _s(j['project_id']), from: _s(j['from_item']), to: _s(j['to_item']), label: _s(j['label']));
+}
+
+class CanvasData {
+  final List<CanvasItem> items;
+  final List<CanvasEdge> edges;
+  const CanvasData(this.items, this.edges);
+  factory CanvasData.fromJson(Json j) => CanvasData(_list(j['items'], CanvasItem.fromJson), _list(j['edges'], CanvasEdge.fromJson));
+}
+
+class TaskInfo {
+  final String id, agentId, name, command, cwd, state;
+  final int? exitCode;
+  final int startedAt, endedAt;
+  const TaskInfo({required this.id, this.agentId = '', this.name = '', this.command = '', this.cwd = '', this.state = 'running', this.exitCode, this.startedAt = 0, this.endedAt = 0});
+  bool get running => state == 'running';
+  factory TaskInfo.fromJson(Json j) => TaskInfo(
+        id: _s(j['id']),
+        agentId: _s(j['agent_id']),
+        name: _s(j['name']),
+        command: _s(j['command']),
+        cwd: _s(j['cwd']),
+        state: _s(j['state'], 'running'),
+        exitCode: j['exit_code'] == null ? null : _i(j['exit_code']),
+        startedAt: _i(j['started_at']),
+        endedAt: _i(j['ended_at']),
+      );
+}
+
+class UsageWindow {
+  final String window;
+  final double used, quota, percent;
+  final int resetsAt;
+  const UsageWindow(this.window, this.used, this.quota, this.percent, this.resetsAt);
+  factory UsageWindow.fromJson(Json j) {
+    final used = _d(j['used']), quota = _d(j['quota']);
+    final pct = j['percent'] != null ? _d(j['percent']) : (quota > 0 ? used / quota * 100 : 0.0);
+    return UsageWindow(_s(j['window']), used, quota, pct, _i(j['resets_at']));
+  }
+}
+
+class Usage {
+  final String accountId, label;
+  final List<UsageWindow> windows;
+  const Usage(this.accountId, this.label, this.windows);
+  factory Usage.fromJson(Json j) => Usage(_s(j['account_id']), _s(j['label']), _list(j['windows'], UsageWindow.fromJson));
+}
+
+class Command {
+  final String name, args, description, scope, handler;
+  const Command({required this.name, this.args = '', this.description = '', this.scope = 'both', this.handler = 'node'});
+  String get bare => name.startsWith('/') ? name.substring(1) : name;
+  factory Command.fromJson(Json j) => Command(name: _s(j['name']), args: _s(j['args']), description: _s(j['description']), scope: _s(j['scope'], 'both'), handler: _s(j['handler'], 'node'));
+}
+
+class SearchHit {
+  final String kind, refId, title, snippet;
+  const SearchHit(this.kind, this.refId, this.title, this.snippet);
+  factory SearchHit.fromJson(Json j) => SearchHit(_s(j['kind']), _s(j['ref_id']), _s(j['title']), _s(j['snippet']));
+}
+
+class FileChange {
+  final String path, status;
+  final int added, removed;
+  const FileChange(this.path, this.status, this.added, this.removed);
+  factory FileChange.fromJson(Json j) => FileChange(_s(j['path']), _s(j['status']), _i(j['added']), _i(j['removed']));
+}
+
+class GithubRepo {
+  final String name, url, description;
+  const GithubRepo(this.name, this.url, this.description);
+  factory GithubRepo.fromJson(Json j) => GithubRepo(
+      _s(j['name'] ?? j['full_name'] ?? j['nameWithOwner']), _s(j['url'] ?? j['clone_url'] ?? j['html_url']), _s(j['description']));
+}
+
+/// Frame from WS /ws/events.
+class ApiEvent {
+  final String id;
+  final int at;
+  final String type, agentId, projectId;
+  final Json payload;
+  const ApiEvent({required this.id, this.at = 0, required this.type, this.agentId = '', this.projectId = '', this.payload = const {}});
+  factory ApiEvent.fromJson(Json j) => ApiEvent(
+        id: _s(j['id']),
+        at: _i(j['at']),
+        type: _s(j['type']),
+        agentId: _s(j['agent_id']),
+        projectId: _s(j['project_id']),
+        payload: _map(j['payload']),
+      );
+}

@@ -1,0 +1,131 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+
+import '../models/models.dart';
+
+class ApiException implements Exception {
+  final int? status;
+  final String code, message;
+  ApiException(this.message, {this.status, this.code = ''});
+  @override
+  String toString() => message;
+}
+
+/// Typed client for docs/api.md. All UI talks to the backend through this.
+class ApiClient {
+  final String baseUrl;
+  final String token;
+  final Dio _dio;
+
+  ApiClient(String url, this.token, {Dio? dio})
+      : baseUrl = url.replaceAll(RegExp(r'/+$'), ''),
+        _dio = dio ?? Dio() {
+    _dio.options
+      ..baseUrl = '${url.replaceAll(RegExp(r'/+$'), '')}/api/v1'
+      ..connectTimeout = const Duration(seconds: 8)
+      ..receiveTimeout = const Duration(seconds: 60)
+      ..headers = {if (token.isNotEmpty) 'Authorization': 'Bearer $token'};
+  }
+
+  Uri eventsUri({String? after}) {
+    final u = Uri.parse(baseUrl);
+    return Uri(
+      scheme: u.scheme == 'https' ? 'wss' : 'ws',
+      host: u.host,
+      port: u.hasPort ? u.port : null,
+      path: '${u.path}/ws/events'.replaceAll('//', '/'),
+      queryParameters: {if (after != null && after.isNotEmpty) 'after': after, if (token.isNotEmpty) 'token': token},
+    );
+  }
+
+  Future<dynamic> _req(String method, String path, {Object? body, Map<String, dynamic>? query}) async {
+    try {
+      final r = await _dio.request<dynamic>(path, data: body, queryParameters: query, options: Options(method: method));
+      return r.data;
+    } on DioException catch (e) {
+      final d = e.response?.data;
+      if (d is Map && d['error'] is Map) {
+        final er = d['error'] as Map;
+        throw ApiException('${er['message'] ?? e.message}', status: e.response?.statusCode, code: '${er['code'] ?? ''}');
+      }
+      throw ApiException(e.response != null ? 'HTTP ${e.response!.statusCode}' : (e.message ?? 'network error'), status: e.response?.statusCode);
+    }
+  }
+
+  List<T> _l<T>(dynamic d, T Function(Json) f) => d is List ? d.whereType<Map>().map((e) => f(Map<String, dynamic>.from(e))).toList() : <T>[];
+  Json _m(dynamic d) => d is Map ? Map<String, dynamic>.from(d) : <String, dynamic>{};
+
+  // --- info / nodes / accounts
+  Future<MNode> info() async => MNode.fromJson(_m(_m(await _req('GET', '/info'))['node']));
+  Future<List<MNode>> nodes() async => _l(await _req('GET', '/nodes'), MNode.fromJson);
+  Future<void> addNode(String url, {String? token}) => _req('POST', '/nodes', body: {'url': url, if (token != null && token.isNotEmpty) 'token': token});
+  Future<List<Account>> accounts() async => _l(await _req('GET', '/accounts'), Account.fromJson);
+  Future<Account> addAccount(Json body) async => Account.fromJson(_m(await _req('POST', '/accounts', body: body)));
+  Future<void> patchAccount(String id, Json body) => _req('PATCH', '/accounts/$id', body: body);
+  Future<void> deleteAccount(String id) => _req('DELETE', '/accounts/$id');
+  Future<String?> accountLogin(String id) async => _m(await _req('POST', '/accounts/$id/login'))['ws']?.toString();
+  Future<List<Usage>> usage() async => _l(await _req('GET', '/usage'), Usage.fromJson);
+
+  // --- projects
+  Future<List<Project>> projects() async => _l(await _req('GET', '/projects'), Project.fromJson);
+  Future<Project> createProject(Json body) async => Project.fromJson(_m(await _req('POST', '/projects', body: body)));
+  Future<Project> project(String id) async => Project.fromJson(_m(await _req('GET', '/projects/$id')));
+  Future<void> patchProject(String id, Json body) => _req('PATCH', '/projects/$id', body: body);
+  Future<List<GithubRepo>> githubRepos(String q) async => _l(await _req('GET', '/github/repos', query: {'q': q}), GithubRepo.fromJson);
+
+  // --- canvas
+  Future<CanvasData> canvas(String projectId) async => CanvasData.fromJson(_m(await _req('GET', '/projects/$projectId/canvas')));
+  Future<CanvasItem> addCanvasItem(String projectId, Json body) async => CanvasItem.fromJson(_m(await _req('POST', '/projects/$projectId/canvas/items', body: body)));
+  Future<void> patchCanvasItem(String id, Json body) => _req('PATCH', '/canvas/items/$id', body: body);
+  Future<void> deleteCanvasItem(String id) => _req('DELETE', '/canvas/items/$id');
+  Future<CanvasEdge> addCanvasEdge(String projectId, Json body) async => CanvasEdge.fromJson(_m(await _req('POST', '/projects/$projectId/canvas/edges', body: body)));
+  Future<void> deleteCanvasEdge(String id) => _req('DELETE', '/canvas/edges/$id');
+
+  // --- agents
+  Future<List<Agent>> agents({String? kind, String? projectId}) async =>
+      _l(await _req('GET', '/agents', query: {'kind': ?kind, 'project_id': ?projectId}), Agent.fromJson);
+  Future<Agent> spawnAgent(Json body) async => Agent.fromJson(_m(await _req('POST', '/agents', body: body)));
+  Future<Agent> agent(String id) async => Agent.fromJson(_m(await _req('GET', '/agents/$id')));
+  Future<void> patchAgent(String id, Json body) => _req('PATCH', '/agents/$id', body: body);
+  Future<void> deleteAgent(String id) => _req('DELETE', '/agents/$id');
+  Future<List<Message>> messages(String id, {int afterSeq = 0}) async =>
+      _l(await _req('GET', '/agents/$id/messages', query: {'after_seq': afterSeq}), Message.fromJson);
+  Future<void> sendMessage(String id, String text) => _req('POST', '/agents/$id/messages', body: {'text': text});
+  Future<void> cancel(String id) => _req('POST', '/agents/$id/cancel');
+  Future<List<FileChange>> changes(String id) async => _l(_m(await _req('GET', '/agents/$id/changes'))['files'], FileChange.fromJson);
+  Future<String> diff(String id, {String? path}) async =>
+      _m(await _req('GET', '/agents/$id/diff', query: {if (path != null && path.isNotEmpty) 'path': path}))['unified']?.toString() ?? '';
+  Future<void> merge(String id, {String? strategy}) => _req('POST', '/agents/$id/merge', body: {'strategy': ?strategy});
+  Future<void> commit(String id, {String? message}) => _req('POST', '/agents/$id/commit', body: {if (message != null && message.isNotEmpty) 'message': message});
+
+  // --- tasks
+  Future<List<TaskInfo>> tasks(String agentId) async => _l(await _req('GET', '/agents/$agentId/tasks'), TaskInfo.fromJson);
+
+  /// Returns (text, nextOffset). Tolerant of `{output|text|data, next|offset|size}` or a bare string.
+  Future<(String, int)> taskOutput(String id, {int since = 0}) async {
+    final d = await _req('GET', '/tasks/$id/output', query: {'since': since});
+    if (d is String) return (d, since + d.length);
+    final m = _m(d);
+    final t = (m['output'] ?? m['text'] ?? m['data'] ?? '').toString();
+    final next = m['next'] ?? m['offset'] ?? m['size'];
+    return (t, next is num ? next.toInt() : since + t.length);
+  }
+
+  Future<void> taskInput(String id, String text) => _req('POST', '/tasks/$id/input', body: {'text': text});
+  Future<void> taskStop(String id) => _req('POST', '/tasks/$id/stop');
+
+  // --- feed
+  Future<List<FeedItem>> feed({String state = 'open'}) async => _l(await _req('GET', '/feed', query: {'state': state}), FeedItem.fromJson);
+  Future<void> answerFeed(String id, String answer) => _req('POST', '/feed/$id/answer', body: {'answer': answer});
+  Future<void> dismissFeed(String id) => _req('POST', '/feed/$id/dismiss');
+
+  // --- misc
+  Future<Uint8List> attachment(String id) async {
+    final r = await _dio.get<List<int>>('/attachments/$id', options: Options(responseType: ResponseType.bytes));
+    return Uint8List.fromList(r.data ?? const []);
+  }
+
+  Future<List<SearchHit>> search(String q) async => _l(await _req('GET', '/search', query: {'q': q}), SearchHit.fromJson);
+  Future<List<Command>> commands({String? agent}) async => _l(await _req('GET', '/commands', query: {'agent': ?agent}), Command.fromJson);
+}
