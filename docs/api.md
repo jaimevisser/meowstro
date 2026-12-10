@@ -28,6 +28,14 @@ CanvasEdge {id, project_id, from_item, to_item, label}
 Task     {id, agent_id, name, command, cwd, state: "running|exited|failed|killed|timeout", exit_code, started_at, ended_at}
 Usage    {account_id, label, windows: [{window, used, quota, percent, resets_at}]}
 Command  {name, args, description, scope: "both|agent|purrvisor", handler: "ui|node|provider|prompt"}
+Provider {id: "claude|copilot|fake", name, description, dev: bool, installed: bool, cli_path, install_hint,
+          methods: [{id, name, description, default: bool}]}
+Login    {id, provider, method, label, account_id, state: "starting|action|verifying|done|failed|cancelled",
+          step, action: null | {type: "open_url", url, paste: bool, prompt}
+                             | {type: "device_code", url, code}
+                             | {type: "paste_code", prompt}
+                             | {type: "install", hint},
+          message, error, ws}
 ```
 
 ## REST (`/api/v1`)
@@ -39,6 +47,9 @@ Command  {name, args, description, scope: "both|agent|purrvisor", handler: "ui|n
 | `GET /accounts`, `POST /accounts` `{provider, protocol, label, command?, credential_kind, token?}` | provider accounts |
 | `PATCH /accounts/{id}`, `DELETE /accounts/{id}` | edit/remove |
 | `POST /accounts/{id}/login` | start login PTY on this node → `{ws: "/ws/pty/<id>"}` |
+| `GET /providers` | provider catalog for the Add account wizard (`installed` says whether the CLI was found on the node) |
+| `POST /logins` `{provider, label?, method?, account_id?}` | start a login wizard run → `Login`. Creates the account when it succeeds; `account_id` re-logs-in an existing account |
+| `GET /logins/{id}`, `POST /logins/{id}/input` `{text}`, `DELETE /logins/{id}` | poll, send a pasted code, cancel |
 | `GET /usage` | `[Usage]` for the usage widget |
 | `GET /projects`, `POST /projects` `{name, upstream_kind, upstream_url?}` | list/create (GitHub clones on create) |
 | `GET /projects/{id}`, `PATCH /projects/{id}` `{name?, default_branch?, context?, settings?}` | read/edit |
@@ -62,7 +73,7 @@ Command  {name, args, description, scope: "both|agent|purrvisor", handler: "ui|n
 
 ## Streams
 
-- `WS /ws/events?after=<event_id>&token=` — JSON frames `{id, at, type, agent_id, project_id, payload}`. Types: `agent.created`, `agent.updated`, `message.created`, `message.delta` (payload `{text}`), `feed.created`, `feed.updated`, `canvas.changed`, `task.updated`, `task.output`, `node.status`, `usage.updated`. Frames after `after` are replayed first; clients re-fetch objects by id on `*.updated`.
+- `WS /ws/events?after=<event_id>&token=` — JSON frames `{id, at, type, agent_id, project_id, payload}`. Types: `agent.created`, `agent.updated`, `message.created`, `message.delta` (payload `{text}`), `feed.created`, `feed.updated`, `canvas.changed`, `task.updated`, `task.output`, `node.status`, `usage.updated`, `login.updated` (payload: `Login`), `account.updated`. Frames after `after` are replayed first; clients re-fetch objects by id on `*.updated`.
 - `WS /ws/pty/{id}?token=` — raw terminal bytes in both directions (login PTYs, tasks, worktree shells).
 
 ## Peer-only
@@ -73,3 +84,15 @@ Command  {name, args, description, scope: "both|agent|purrvisor", handler: "ui|n
 ## Agent MCP
 
 Per-agent MCP server at `/mcp/{agent_token}`; catalog in [mcp-tools.md](mcp-tools.md).
+
+## Login wizard
+
+The user only chooses a provider (and optionally a label); the node picks the protocol and runs the provider's own CLI login in the background, so no terminal is needed.
+
+1. `GET /providers` → show provider cards. If `installed` is false show `install_hint` and a "Check again" button.
+2. `POST /logins {provider, label}` → returns a `Login`; follow it via the `login.updated` event (or poll `GET /logins/{id}`).
+3. Render by `state`/`action`:
+   - `action.type = "open_url"`: open `url` in the system browser (client side, so it works for remote nodes); if `paste` is true also show a text field (`prompt`) that posts the code the browser displays to `/logins/{id}/input`.
+   - `action.type = "device_code"`: show the large one-time `code` with a Copy button and an "Open GitHub" button for `url`.
+   - `state = "verifying"`: spinner (`step` has the text). `done`: success, `account_id` is set. `failed`: show `error` with a Retry button.
+4. `ws` (`/ws/pty/<id>`) streams the raw CLI output for an optional "Show details" view.
