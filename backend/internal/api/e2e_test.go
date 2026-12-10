@@ -1,0 +1,285 @@
+package api_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jaimevisser/meowstro/backend/internal/api"
+	"github.com/jaimevisser/meowstro/backend/internal/auth"
+	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+type env struct {
+	t   *testing.T
+	url string
+	tok string
+	m   *core.Manager
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "m.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := "http://" + ln.Addr().String()
+	m, err := core.New(core.Config{DataDir: dir, NodeName: "test", MCPBase: url, Version: "test"}, db, events.New(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := "test-token-test-token-test-token-0123"
+	srv := httptest.NewUnstartedServer(api.New(m, auth.New(auth.Config{LocalToken: tok})).Handler())
+	srv.Listener.Close()
+	srv.Listener = ln
+	srv.Start()
+	t.Cleanup(func() { srv.Close(); m.Close(); db.Close() })
+	return &env{t: t, url: url, tok: tok, m: m}
+}
+
+func (e *env) do(method, path string, body any, out any) int {
+	e.t.Helper()
+	var rd *bytes.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	} else {
+		rd = bytes.NewReader(nil)
+	}
+	req, _ := http.NewRequest(method, e.url+"/api/v1"+path, rd)
+	req.Header.Set("Authorization", "Bearer "+e.tok)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if out != nil {
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil && resp.StatusCode < 300 {
+			e.t.Fatalf("%s %s: decode: %v", method, path, err)
+		}
+	}
+	return resp.StatusCode
+}
+
+func (e *env) must(method, path string, body any, out any) {
+	e.t.Helper()
+	if c := e.do(method, path, body, out); c >= 300 {
+		e.t.Fatalf("%s %s -> %d", method, path, c)
+	}
+}
+
+func eventually(t *testing.T, what string, f func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if f() {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for: %s", what)
+}
+
+func (e *env) transcript(agentID string) string {
+	var ms []store.Message
+	e.must("GET", "/agents/"+agentID+"/messages", nil, &ms)
+	var sb strings.Builder
+	for _, m := range ms {
+		sb.WriteString(m.Role + ": " + string(m.Content) + "\n")
+	}
+	return sb.String()
+}
+
+func TestAuthRequired(t *testing.T) {
+	e := newEnv(t)
+	resp, _ := http.Get(e.url + "/api/v1/info")
+	if resp.StatusCode != 401 {
+		t.Fatalf("want 401 got %d", resp.StatusCode)
+	}
+	var info map[string]any
+	e.must("GET", "/info", nil, &info)
+	if info["version"] != "test" {
+		t.Fatal(info)
+	}
+}
+
+func TestAgentTaskFeedFlow(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake · test"}, &acc)
+	if len(acc.Nodes) != 1 || acc.Nodes[0].Status != "ready" {
+		t.Fatalf("account %+v", acc)
+	}
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "demo"}, &proj)
+	if proj.DefaultBranch != "main" || len(proj.Replicas) != 1 {
+		t.Fatalf("project %+v", proj)
+	}
+
+	// agent starts a background task; exit pokes it back
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID,
+		"task": "say starting\ntool task_start {\"name\":\"build\",\"command\":\"echo hello-task; exit 3\"}"}, &ag)
+	if ag.Name == "" || ag.WorktreePath == "" || ag.Branch == "" {
+		t.Fatalf("agent %+v", ag)
+	}
+	eventually(t, "task poke in transcript", func() bool { return strings.Contains(e.transcript(ag.ID), "finished with exit code 3") })
+	var tasks []store.Task
+	e.must("GET", "/agents/"+ag.ID+"/tasks", nil, &tasks)
+	if len(tasks) != 1 || tasks[0].State != "failed" || tasks[0].ExitCode == nil || *tasks[0].ExitCode != 3 {
+		t.Fatalf("tasks %+v", tasks)
+	}
+	var out struct {
+		Output string
+		Next   int
+	}
+	e.must("GET", "/tasks/"+tasks[0].ID+"/output", nil, &out)
+	if !strings.Contains(out.Output, "hello-task") {
+		t.Fatalf("output %q", out.Output)
+	}
+
+	// ask_user -> feed -> answer -> poke
+	eventually(t, "agent idle after task poke", func() bool {
+		var a store.Agent
+		e.must("GET", "/agents/"+ag.ID, nil, &a)
+		return a.Status == "idle"
+	})
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool ask_user {"question":"Proceed with plan B?","options":["Yes","No"]}`}, nil)
+	var feed []store.FeedItem
+	eventually(t, "feed item", func() bool { e.must("GET", "/feed?state=open", nil, &feed); return len(feed) == 1 })
+	if feed[0].Kind != "question" || feed[0].AgentName != ag.Name {
+		t.Fatalf("feed %+v", feed[0])
+	}
+	eventually(t, "agent waiting", func() bool {
+		var a store.Agent
+		e.must("GET", "/agents/"+ag.ID, nil, &a)
+		return a.Status == "waiting"
+	})
+	e.must("POST", "/feed/"+feed[0].ID+"/answer", map[string]string{"answer": "Yes"}, nil)
+	eventually(t, "answer poke", func() bool { return strings.Contains(e.transcript(ag.ID), "User answered") })
+	eventually(t, "agent idle", func() bool {
+		var a store.Agent
+		e.must("GET", "/agents/"+ag.ID, nil, &a)
+		return a.Status == "idle"
+	})
+
+	// worktree changes -> diff -> merge
+	os.WriteFile(filepath.Join(ag.WorktreePath, "hello.txt"), []byte("hi\nthere\n"), 0o644)
+	var ch struct{ Files []struct{ Path string } }
+	e.must("GET", "/agents/"+ag.ID+"/changes", nil, &ch)
+	if len(ch.Files) != 1 || ch.Files[0].Path != "hello.txt" {
+		t.Fatalf("changes %+v", ch)
+	}
+	var d struct{ Unified string }
+	e.must("GET", "/agents/"+ag.ID+"/diff?path=hello.txt", nil, &d)
+	if !strings.Contains(d.Unified, "+there") {
+		t.Fatalf("diff %q", d.Unified)
+	}
+	e.must("POST", "/agents/"+ag.ID+"/merge", nil, nil)
+
+	// slash commands
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "/status"}, nil)
+	if !strings.Contains(e.transcript(ag.ID), "fake · test") {
+		t.Fatal("/status reply missing")
+	}
+	var cmds []core.Command
+	e.must("GET", "/commands?agent="+ag.ID, nil, &cmds)
+	hasSpawn := false
+	for _, c := range cmds {
+		if c.Name == "spawn" {
+			hasSpawn = true
+		}
+	}
+	if len(cmds) < 15 || hasSpawn {
+		t.Fatalf("agent commands: %d (spawn should be purrvisor-only)", len(cmds))
+	}
+}
+
+func TestPurrvisorSpawnsAgents(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID,
+		"context": "You lead.", "settings": map[string]any{"max_children": 1},
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"say child working\",\"name\":\"Kid\"}\ntool spawn_agent {\"project\":\"p1\",\"task\":\"say second\"}"}, &pv)
+	if pv.WorktreePath != "" || pv.Kind != "purrvisor" || len(pv.ProjectIDs) != 1 {
+		t.Fatalf("purrvisor %+v", pv)
+	}
+	eventually(t, "child spawned and limit enforced", func() bool {
+		tr := e.transcript(pv.ID)
+		return strings.Contains(tr, "agent_id") && strings.Contains(tr, "max child agents")
+	})
+	var kids []store.Agent
+	e.must("GET", "/agents?kind=agent", nil, &kids)
+	if len(kids) != 1 || kids[0].Name != "Kid" || kids[0].ParentID != pv.ID {
+		t.Fatalf("kids %+v", kids)
+	}
+	eventually(t, "child idle", func() bool {
+		var a store.Agent
+		e.must("GET", "/agents/"+kids[0].ID, nil, &a)
+		return a.Status == "idle"
+	})
+	// child finishes -> report_done pokes the Purrvisor
+	e.must("POST", "/agents/"+kids[0].ID+"/messages", map[string]string{"text": `tool report_done {"summary":"all good"}`}, nil)
+	eventually(t, "parent poked about completion", func() bool { return strings.Contains(e.transcript(pv.ID), "Kid finished: all good") })
+	eventually(t, "child done", func() bool {
+		var a store.Agent
+		e.must("GET", "/agents/"+kids[0].ID, nil, &a)
+		return a.Status == "done"
+	})
+	// plain agents cannot use purrvisor-only tools
+	e.must("POST", "/agents/"+kids[0].ID+"/messages", map[string]string{"text": `tool list_nodes`}, nil)
+	eventually(t, "forbidden for plain agent", func() bool { return strings.Contains(e.transcript(kids[0].ID), "forbidden") })
+}
+
+func TestCanvasAndProjectSettings(t *testing.T) {
+	e := newEnv(t)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "cv"}, &proj)
+	var a, b store.CanvasItem
+	e.must("POST", "/projects/"+proj.ID+"/canvas/items", map[string]any{"type": "note", "x": 10, "y": 20, "w": 200, "h": 100, "data": map[string]string{"text": "hi"}}, &a)
+	e.must("POST", "/projects/"+proj.ID+"/canvas/items", map[string]any{"type": "diagram", "w": 100, "h": 100}, &b)
+	e.must("PATCH", "/canvas/items/"+a.ID, map[string]any{"x": 99.5}, &a)
+	if a.X != 99.5 || a.Y != 20 {
+		t.Fatalf("patch %+v", a)
+	}
+	e.must("POST", "/projects/"+proj.ID+"/canvas/edges", map[string]any{"from_item": a.ID, "to_item": b.ID}, nil)
+	var cv struct {
+		Items []store.CanvasItem
+		Edges []store.CanvasEdge
+	}
+	e.must("GET", "/projects/"+proj.ID+"/canvas", nil, &cv)
+	if len(cv.Items) != 2 || len(cv.Edges) != 1 {
+		t.Fatalf("canvas %+v", cv)
+	}
+	e.must("PATCH", "/projects/"+proj.ID, map[string]any{"context": "Use Go.", "settings": map[string]any{"test_command": "go test ./..."}}, &proj)
+	if proj.Context != "Use Go." || !strings.Contains(string(proj.Settings), "go test") {
+		t.Fatalf("project %+v", proj)
+	}
+	if c := e.do("GET", "/projects/nope", nil, nil); c != 404 {
+		t.Fatalf("want 404 got %d", c)
+	}
+	var hits []store.SearchHit
+	e.must("GET", "/search?q=cv", nil, &hits)
+	if len(hits) == 0 {
+		t.Fatal("project not searchable")
+	}
+}

@@ -1,0 +1,59 @@
+// Package provider adapts agent CLIs (Claude headless, ACP, a scripted fake) to one turn-based interface.
+package provider
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+)
+
+// Event kinds emitted during a turn.
+const (
+	EvSession    = "session"     // SessionID set
+	EvText       = "text"        // complete assistant text block
+	EvTextDelta  = "text_delta"  // streaming text
+	EvToolUse    = "tool_use"    // Name, Input
+	EvToolResult = "tool_result" // Text
+	EvUsage      = "usage"       // CostUSD, tokens
+	EvDone       = "done"        // turn finished; Text = final result, IsError
+)
+
+// Event is one normalized provider event.
+type Event struct {
+	Kind      string
+	Text      string
+	Name      string
+	Input     json.RawMessage
+	SessionID string
+	CostUSD   float64
+	IsError   bool
+}
+
+// Spec describes one turn.
+type Spec struct {
+	Command           string   // executable (account.command)
+	Cwd               string   // working directory (worktree)
+	Env               []string // full environment (account home etc.)
+	Prompt            string
+	ProviderSessionID string // resume id; empty = new session
+	SystemPrompt      string // appended to the provider's system prompt
+	MCPURL            string // per-agent MCP endpoint
+	PermissionMode    string // ask | accept_edits | bypass
+	Model             string
+}
+
+// Adapter runs one turn, blocking until it finishes or ctx is cancelled.
+type Adapter interface {
+	Run(ctx context.Context, spec Spec, emit func(Event)) error
+}
+
+// ForProtocol returns the adapter for a provider protocol.
+func ForProtocol(protocol string) (Adapter, error) {
+	switch protocol {
+	case "claude-headless":
+		return Claude{}, nil
+	case "fake":
+		return Fake{}, nil
+	}
+	return nil, fmt.Errorf("unsupported provider protocol %q", protocol)
+}

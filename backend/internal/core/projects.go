@@ -1,0 +1,167 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/jaimevisser/meowstro/backend/internal/gitx"
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+var ghRepoRe = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
+
+// GHRepo is a GitHub repository listed through gh.
+type GHRepo struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Private     bool   `json:"private"`
+	UpdatedAt   string `json:"updated_at"`
+}
+
+// ListGitHubRepos lists the user's repositories via `gh`, filtered by q.
+func (m *Manager) ListGitHubRepos(ctx context.Context, q string) ([]GHRepo, error) {
+	if !has("gh") {
+		return nil, badf("gh is not installed on this node")
+	}
+	out, err := exec.CommandContext(ctx, "gh", "repo", "list", "--limit", "100", "--json", "nameWithOwner,description,isPrivate,updatedAt").Output()
+	if err != nil {
+		return nil, badf("gh repo list failed (is gh logged in?): %v", err)
+	}
+	var raw []struct {
+		NameWithOwner string `json:"nameWithOwner"`
+		Description   string `json:"description"`
+		IsPrivate     bool   `json:"isPrivate"`
+		UpdatedAt     string `json:"updatedAt"`
+	}
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return nil, err
+	}
+	res := []GHRepo{}
+	q = strings.ToLower(q)
+	for _, r := range raw {
+		if q == "" || strings.Contains(strings.ToLower(r.NameWithOwner+" "+r.Description), q) {
+			res = append(res, GHRepo{Name: r.NameWithOwner, Description: r.Description, Private: r.IsPrivate, UpdatedAt: r.UpdatedAt})
+		}
+	}
+	return res, nil
+}
+
+func ghCloner(ctx context.Context, url, dest string) error {
+	if has("gh") && ghRepoRe.MatchString(url) {
+		cmd := exec.CommandContext(ctx, "gh", "repo", "clone", url, dest, "--", "--bare")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return badf("gh repo clone: %v: %s", err, strings.TrimSpace(string(out)))
+		}
+		gitx.Run(ctx, dest, "config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*")
+		return nil
+	}
+	if _, err := gitx.Run(ctx, "", "clone", "--bare", url, dest); err != nil {
+		return badf("%v", err)
+	}
+	gitx.Run(ctx, dest, "config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*")
+	return nil
+}
+
+// CreateProject creates a project and its replica on this node (clone for github/git upstreams, empty repo otherwise).
+func (m *Manager) CreateProject(ctx context.Context, name, kind, url string) (store.Project, error) {
+	name = strings.TrimSpace(name)
+	if kind == "" {
+		kind = "none"
+	}
+	if kind != "none" && kind != "github" && kind != "git" {
+		return store.Project{}, badf("unsupported upstream_kind %q", kind)
+	}
+	if kind != "none" && url == "" {
+		return store.Project{}, badf("upstream_url is required")
+	}
+	if name == "" && url != "" {
+		name = strings.TrimSuffix(filepath.Base(url), ".git")
+	}
+	if name == "" {
+		return store.Project{}, badf("name is required")
+	}
+	p, err := m.DB.CreateProject(ctx, store.Project{Name: name, UpstreamKind: kind, UpstreamURL: url})
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return p, badf("a project named %q already exists", name)
+		}
+		return p, err
+	}
+	repo := filepath.Join(m.Cfg.DataDir, "repos", p.ID+".git")
+	if kind == "none" {
+		err = gitx.InitBare(ctx, repo, "main")
+	} else {
+		err = gitx.CloneBare(ctx, url, repo, ghCloner)
+	}
+	if err != nil {
+		m.DB.Exec(`DELETE FROM project WHERE id=?`, p.ID)
+		os.RemoveAll(repo)
+		return p, err
+	}
+	branch := gitx.DefaultBranch(ctx, repo)
+	m.DB.UpdateProject(ctx, p.ID, nil, &branch, nil, nil)
+	if err := m.DB.SetReplica(ctx, p.ID, m.NodeID, repo, kind == "none"); err != nil {
+		return p, err
+	}
+	p, _ = m.DB.GetProject(ctx, p.ID)
+	m.DB.Index(ctx, "project", p.ID, p.Name, p.UpstreamURL)
+	m.Bus.Publish("project.created", "", p.ID, p)
+	return p, nil
+}
+
+// OpenPR pushes the agent's branch and opens a GitHub PR with gh.
+func (m *Manager) OpenPR(ctx context.Context, agentID, title, body string) (string, error) {
+	a, err := m.DB.GetAgent(ctx, agentID)
+	if err != nil {
+		return "", err
+	}
+	wt, err := m.worktreeOf(ctx, agentID)
+	if err != nil {
+		return "", err
+	}
+	proj, err := m.DB.GetProject(ctx, a.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	if proj.UpstreamKind != "github" {
+		return "", badf("project has no GitHub upstream")
+	}
+	if _, err := m.CommitAgent(ctx, agentID, "Changes by "+a.Name); err != nil {
+		return "", err
+	}
+	if _, err := gitx.Run(ctx, wt.Path, "push", "-u", "origin", wt.Branch); err != nil {
+		return "", err
+	}
+	if title == "" {
+		title = a.Name + ": " + wt.Branch
+	}
+	cmd := exec.CommandContext(ctx, "gh", "pr", "create", "--title", title, "--body", body, "--base", proj.DefaultBranch, "--head", wt.Branch)
+	cmd.Dir = wt.Path
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", badf("gh pr create: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// SyncProject fetches the project's replica from its upstream.
+func (m *Manager) SyncProject(ctx context.Context, projectID string) error {
+	p, err := m.DB.GetProject(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	for _, r := range p.Replicas {
+		if r.NodeID == m.NodeID {
+			if err := gitx.Fetch(ctx, r.RepoPath); err != nil {
+				return err
+			}
+			return m.DB.SetReplica(ctx, projectID, m.NodeID, r.RepoPath, r.IsOrigin)
+		}
+	}
+	return badf("no replica on this node")
+}

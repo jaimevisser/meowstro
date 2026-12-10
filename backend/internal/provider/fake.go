@@ -1,0 +1,98 @@
+package provider
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Fake is a scripted provider for tests and demos (no LLM needed).
+//
+// Prompt syntax, one directive per line:
+//
+//	say <text>                     -> assistant text
+//	tool <name> <json args>        -> calls the agent's MCP tool and reports the result
+//	sleep <ms>                     -> wait
+//
+// Any other prompt is echoed ("You said: ...").
+type Fake struct{}
+
+func (Fake) Run(ctx context.Context, spec Spec, emit func(Event)) error {
+	sid := spec.ProviderSessionID
+	if sid == "" {
+		sid = "fake-" + fmt.Sprint(time.Now().UnixNano())
+	}
+	emit(Event{Kind: EvSession, SessionID: sid})
+	handled := false
+	for _, line := range strings.Split(spec.Prompt, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "say "):
+			handled = true
+			emit(Event{Kind: EvText, Text: strings.TrimPrefix(line, "say ")})
+		case strings.HasPrefix(line, "sleep "):
+			handled = true
+			var ms int
+			fmt.Sscan(strings.TrimPrefix(line, "sleep "), &ms)
+			select {
+			case <-time.After(time.Duration(ms) * time.Millisecond):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		case strings.HasPrefix(line, "tool "):
+			handled = true
+			rest := strings.TrimPrefix(line, "tool ")
+			name, args, _ := strings.Cut(rest, " ")
+			if strings.TrimSpace(args) == "" {
+				args = "{}"
+			}
+			emit(Event{Kind: EvToolUse, Name: "mcp__meowstro__" + name, Input: json.RawMessage(args)})
+			res, err := callMCP(ctx, spec.MCPURL, name, json.RawMessage(args))
+			if err != nil {
+				res = "error: " + err.Error()
+			}
+			emit(Event{Kind: EvToolResult, Text: res})
+		}
+	}
+	if !handled {
+		emit(Event{Kind: EvText, Text: "You said: " + strings.TrimSpace(spec.Prompt)})
+	}
+	emit(Event{Kind: EvDone})
+	return nil
+}
+
+func callMCP(ctx context.Context, url, name string, args json.RawMessage) (string, error) {
+	if url == "" {
+		return "", fmt.Errorf("no MCP endpoint")
+	}
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}})
+	req, _ := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	var r struct {
+		Result struct {
+			Content []struct{ Text string } `json:"content"`
+			IsError bool                    `json:"isError"`
+		} `json:"result"`
+		Error *struct{ Message string } `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+		return "", err
+	}
+	if r.Error != nil {
+		return "", fmt.Errorf("%s", r.Error.Message)
+	}
+	var sb strings.Builder
+	for _, c := range r.Result.Content {
+		sb.WriteString(c.Text)
+	}
+	return sb.String(), nil
+}

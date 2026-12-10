@@ -1,0 +1,38 @@
+package core
+
+import (
+	"context"
+	"strings"
+
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+const baseContext = `You are an agent managed by Meowstro. You can talk to Meowstro through the "meowstro" MCP tools.
+- Never block, sleep or poll on long-running commands (builds, test suites, dev servers). Start them with the task_start tool, then continue or end your turn; Meowstro notifies you when the task finishes or matches your trigger. Read results with task_output.
+- To ask the user something, use ask_user (the answer arrives later as a notification). To share progress or screenshots use post_to_feed. When your work is complete call report_done.
+- Work only inside your worktree. Commit through normal git; use checkpoint to save work-in-progress.`
+
+const purrvisorContext = `You are a Purrvisor: a supervisor agent. You coordinate other agents with spawn_agent, message_agent, read_agent_transcript and merge_agent_work. You usually do not edit code yourself; delegate to agents in separate worktrees, review their results, and only ask the user for decisions.`
+
+// ComposeContext builds the layered instructions for a session:
+// base prompt, Purrvisor role, project contexts (the repo's own AGENTS.md is loaded by the provider from the worktree).
+func (m *Manager) ComposeContext(ctx context.Context, a store.Agent) string {
+	var parts []string
+	parts = append(parts, baseContext)
+	if a.Kind == "purrvisor" {
+		parts = append(parts, purrvisorContext)
+	}
+	if strings.TrimSpace(a.Context) != "" {
+		parts = append(parts, "# Role and context for "+a.Name+"\n"+a.Context)
+	}
+	ids := a.ProjectIDs
+	if len(ids) == 0 && a.ProjectID != "" {
+		ids = []string{a.ProjectID}
+	}
+	for _, id := range ids {
+		if p, err := m.DB.GetProject(ctx, id); err == nil && strings.TrimSpace(p.Context) != "" {
+			parts = append(parts, "# Project context: "+p.Name+"\n"+p.Context)
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}

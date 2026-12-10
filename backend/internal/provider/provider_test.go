@@ -1,0 +1,38 @@
+package provider
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestParseClaudeLines(t *testing.T) {
+	lines := []string{
+		`{"type":"system","subtype":"init","session_id":"abc"}`,
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"Hello"},{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}`,
+		`{"type":"user","message":{"content":[{"type":"tool_result","content":"file.txt"}]}}`,
+		`{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"abc","total_cost_usd":0.12}`,
+	}
+	var kinds []string
+	for _, l := range lines {
+		for _, e := range ParseClaudeLine([]byte(l)) {
+			kinds = append(kinds, e.Kind)
+		}
+	}
+	want := "session,text,tool_use,tool_result,session,usage,done"
+	if strings.Join(kinds, ",") != want {
+		t.Fatalf("got %v want %s", kinds, want)
+	}
+}
+
+func TestClaudeArgs(t *testing.T) {
+	a := Claude{}.Args(Spec{Prompt: "hi", ProviderSessionID: "s1", MCPURL: "http://x/mcp/t", PermissionMode: "ask", SystemPrompt: "sys"})
+	j := strings.Join(a, " ")
+	for _, want := range []string{"--resume s1", "--permission-prompt-tool mcp__meowstro__approve", "--append-system-prompt sys", "--mcp-config", "stream-json"} {
+		if !strings.Contains(j, want) {
+			t.Errorf("missing %q in %s", want, j)
+		}
+	}
+	if strings.Contains(strings.Join(Claude{}.Args(Spec{Prompt: "x", PermissionMode: "bypass"}), " "), "permission-prompt-tool") {
+		t.Error("bypass should not use prompt tool")
+	}
+}

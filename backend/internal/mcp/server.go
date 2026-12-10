@@ -1,0 +1,220 @@
+// Package mcp serves the per-agent "meowstro" MCP server (Streamable HTTP, JSON responses).
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+// Tool is one MCP tool.
+type Tool struct {
+	Name          string
+	Description   string
+	Schema        string // JSON schema of the arguments
+	PurrvisorOnly bool
+	Run           func(ctx context.Context, c *Call) (any, error)
+}
+
+// Call carries the context of one tool call.
+type Call struct {
+	M     *core.Manager
+	Agent store.Agent
+	Args  json.RawMessage
+}
+
+// Bind decodes the arguments.
+func (c *Call) Bind(v any) error {
+	if len(c.Args) == 0 || string(c.Args) == "null" {
+		return nil
+	}
+	if err := json.Unmarshal(c.Args, v); err != nil {
+		return fmt.Errorf("invalid arguments: %w", err)
+	}
+	return nil
+}
+
+// Server is the HTTP handler for /mcp/{token}.
+type Server struct {
+	M     *core.Manager
+	tools []Tool
+}
+
+// New creates the server with all tools registered.
+func New(m *core.Manager) *Server {
+	s := &Server{M: m}
+	s.tools = allTools()
+	return s
+}
+
+// Tools returns the tool definitions visible to an agent kind.
+func (s *Server) Tools(kind string) []Tool {
+	var out []Tool
+	for _, t := range s.tools {
+		if t.PurrvisorOnly && kind != "purrvisor" {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+type rpcReq struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimPrefix(r.URL.Path, "/mcp/")
+	agentID, ok := s.M.AgentForToken(token)
+	if !ok {
+		http.Error(w, "unknown token", http.StatusUnauthorized)
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 8<<20))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	trim := strings.TrimSpace(string(body))
+	if strings.HasPrefix(trim, "[") { // batch
+		var reqs []rpcReq
+		if json.Unmarshal(body, &reqs) != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		var out []any
+		for _, rq := range reqs {
+			if res := s.handle(r.Context(), agentID, rq); res != nil {
+				out = append(out, res)
+			}
+		}
+		writeJSON(w, out)
+		return
+	}
+	var req rpcReq
+	if json.Unmarshal(body, &req) != nil {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	res := s.handle(r.Context(), agentID, req)
+	if res == nil {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	writeJSON(w, res)
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
+
+func rpcErr(id json.RawMessage, code int, msg string) map[string]any {
+	return map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": msg}}
+}
+
+func (s *Server) handle(ctx context.Context, agentID string, req rpcReq) map[string]any {
+	if len(req.ID) == 0 { // notification
+		return nil
+	}
+	ok := func(result any) map[string]any {
+		return map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result}
+	}
+	switch req.Method {
+	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		json.Unmarshal(req.Params, &p)
+		if p.ProtocolVersion == "" {
+			p.ProtocolVersion = "2025-03-26"
+		}
+		return ok(map[string]any{"protocolVersion": p.ProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{}},
+			"serverInfo": map[string]any{"name": "meowstro", "version": s.M.Cfg.Version}})
+	case "ping":
+		return ok(map[string]any{})
+	case "tools/list":
+		a, err := s.M.DB.GetAgent(ctx, agentID)
+		if err != nil {
+			return rpcErr(req.ID, -32000, err.Error())
+		}
+		var list []map[string]any
+		for _, t := range s.Tools(a.Kind) {
+			list = append(list, map[string]any{"name": t.Name, "description": t.Description, "inputSchema": json.RawMessage(t.Schema)})
+		}
+		return ok(map[string]any{"tools": list})
+	case "tools/call":
+		var p struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		if json.Unmarshal(req.Params, &p) != nil {
+			return rpcErr(req.ID, -32602, "invalid params")
+		}
+		a, err := s.M.DB.GetAgent(ctx, agentID)
+		if err != nil {
+			return rpcErr(req.ID, -32000, err.Error())
+		}
+		for _, t := range s.Tools(a.Kind) {
+			if t.Name != p.Name {
+				continue
+			}
+			res, err := t.Run(ctx, &Call{M: s.M, Agent: a, Args: p.Arguments})
+			s.M.Bus.Publish("mcp.call", a.ID, a.ProjectID, map[string]any{"tool": t.Name, "error": errString(err)})
+			if err != nil {
+				return ok(map[string]any{"content": []map[string]any{{"type": "text", "text": errorJSON(err)}}, "isError": true})
+			}
+			return ok(map[string]any{"content": []map[string]any{{"type": "text", "text": render(res)}}})
+		}
+		return ok(map[string]any{"content": []map[string]any{{"type": "text", "text": `{"code":"forbidden","message":"unknown tool or not allowed for this agent kind"}`}}, "isError": true})
+	}
+	return rpcErr(req.ID, -32601, "method not found: "+req.Method)
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func errorJSON(err error) string {
+	code := "error"
+	switch {
+	case isErr(err, store.ErrNotFound):
+		code = "not_found"
+	case isErr(err, core.ErrBadRequest):
+		code = "bad_request"
+	}
+	msg := strings.TrimPrefix(err.Error(), core.ErrBadRequest.Error()+": ")
+	b, _ := json.Marshal(map[string]string{"code": code, "message": msg})
+	return string(b)
+}
+
+func render(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "ok"
+	case string:
+		return x
+	}
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return string(b)
+}

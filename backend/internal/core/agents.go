@@ -1,0 +1,580 @@
+package core
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jaimevisser/meowstro/backend/internal/gitx"
+	"github.com/jaimevisser/meowstro/backend/internal/provider"
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+// SpawnSpec describes a new agent or Purrvisor.
+type SpawnSpec struct {
+	Name       string          `json:"name"`
+	Kind       string          `json:"kind"`
+	ProjectID  string          `json:"project_id"`
+	ProjectIDs []string        `json:"project_ids"`
+	AccountID  string          `json:"account_id"`
+	NodeID     string          `json:"node_id"`
+	Task       string          `json:"task"`
+	Context    string          `json:"context"`
+	Settings   json.RawMessage `json:"settings"`
+	ParentID   string          `json:"parent_id"`
+	Branch     string          `json:"branch"`
+	AvatarSeed string          `json:"avatar_seed"`
+}
+
+type runner struct {
+	mu      sync.Mutex
+	queue   []string
+	running bool
+	cancel  context.CancelFunc
+}
+
+type changeCache struct {
+	at time.Time
+	c  store.Changes
+}
+
+// SpawnAgent creates an agent (with a worktree for project agents) and optionally starts its first task.
+func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, error) {
+	if s.Kind == "" {
+		s.Kind = "agent"
+	}
+	if s.Kind != "agent" && s.Kind != "purrvisor" {
+		return store.Agent{}, badf("kind must be agent or purrvisor")
+	}
+	if s.NodeID != "" && s.NodeID != m.NodeID {
+		return store.Agent{}, badf("node %s is not this node; remote spawn is not available yet", s.NodeID)
+	}
+	if s.AccountID == "" {
+		accs, _ := m.DB.ListAccounts(ctx)
+		for _, a := range accs {
+			for _, n := range a.Nodes {
+				if n.NodeID == m.NodeID && n.Status == "ready" {
+					s.AccountID = a.ID
+				}
+			}
+			if s.AccountID != "" {
+				break
+			}
+		}
+		if s.AccountID == "" {
+			return store.Agent{}, badf("no ready provider account on this node; add one in Settings")
+		}
+	}
+	acc, err := m.DB.GetAccount(ctx, s.AccountID)
+	if err != nil {
+		return store.Agent{}, badf("unknown account")
+	}
+	ready := false
+	for _, n := range acc.Nodes {
+		if n.NodeID == m.NodeID && n.Status == "ready" {
+			ready = true
+		}
+	}
+	if !ready {
+		return store.Agent{}, badf("account %q is not logged in on this node", acc.Label)
+	}
+	if s.Kind == "agent" && s.ProjectID == "" {
+		return store.Agent{}, badf("project_id is required for agents")
+	}
+	if s.Kind == "purrvisor" && s.ProjectID != "" {
+		s.ProjectIDs = append(s.ProjectIDs, s.ProjectID)
+		s.ProjectID = ""
+	}
+	if s.Name == "" {
+		s.Name = m.freeName(ctx)
+	}
+	a, err := m.DB.CreateAgent(ctx, store.Agent{Name: s.Name, Kind: s.Kind, AvatarSeed: s.AvatarSeed, ProjectID: s.ProjectID, ProjectIDs: s.ProjectIDs,
+		ParentID: s.ParentID, NodeID: m.NodeID, AccountID: s.AccountID, Context: s.Context, Settings: s.Settings})
+	if err != nil {
+		return a, err
+	}
+	if s.Kind == "agent" {
+		if err := m.makeWorktree(ctx, a, s); err != nil {
+			m.DB.EndAgent(ctx, a.ID)
+			return a, fmt.Errorf("create worktree: %w", err)
+		}
+	}
+	a, _ = m.DB.GetAgent(ctx, a.ID)
+	m.DB.Index(ctx, "agent", a.ID, a.Name, a.Kind+" "+s.Task+" "+s.Context)
+	m.Bus.Publish("agent.created", a.ID, a.ProjectID, a)
+	if strings.TrimSpace(s.Task) != "" {
+		if err := m.Send(ctx, a.ID, s.Task, "user"); err != nil {
+			return a, err
+		}
+	}
+	return a, nil
+}
+
+func (m *Manager) freeName(ctx context.Context) string {
+	used := map[string]bool{}
+	as, _ := m.DB.ListAgents(ctx, "", "", false)
+	for _, a := range as {
+		used[a.Name] = true
+	}
+	for _, n := range catNames {
+		if !used[n] {
+			return n
+		}
+	}
+	return fmt.Sprintf("Cat-%d", len(as)+1)
+}
+
+func (m *Manager) makeWorktree(ctx context.Context, a store.Agent, s SpawnSpec) error {
+	proj, err := m.DB.GetProject(ctx, a.ProjectID)
+	if err != nil {
+		return err
+	}
+	repo := ""
+	for _, r := range proj.Replicas {
+		if r.NodeID == m.NodeID {
+			repo = r.RepoPath
+		}
+	}
+	if repo == "" {
+		return badf("project %q has no replica on this node", proj.Name)
+	}
+	branch := s.Branch
+	if branch == "" {
+		prefix := "agent/"
+		var ps struct {
+			BranchPrefix string `json:"branch_prefix"`
+		}
+		if json.Unmarshal(proj.Settings, &ps) == nil && ps.BranchPrefix != "" {
+			prefix = ps.BranchPrefix
+		}
+		branch = prefix + Slug(a.Name, 20) + "-" + a.ID[len(a.ID)-6:]
+		branch = strings.ToLower(branch)
+	}
+	path := filepath.Join(m.Cfg.DataDir, "work", a.ProjectID, a.ID)
+	base := proj.DefaultBranch
+	if base == "" {
+		base = gitx.DefaultBranch(ctx, repo)
+	}
+	sha, err := gitx.AddWorktree(ctx, repo, path, branch, base)
+	if err != nil {
+		return err
+	}
+	_, err = m.DB.CreateWorktree(ctx, store.Worktree{ProjectID: a.ProjectID, AgentID: a.ID, NodeID: m.NodeID, Path: path, Branch: branch, BaseRef: sha})
+	if err != nil {
+		return err
+	}
+	var ps struct {
+		Setup string `json:"setup_command"`
+	}
+	if json.Unmarshal(proj.Settings, &ps) == nil && ps.Setup != "" {
+		go m.StartTask(m.ctx, a.ID, TaskSpec{Name: "setup", Command: ps.Setup, WakeOn: WakeOn{}})
+	}
+	return nil
+}
+
+func (m *Manager) agentCwd(a store.Agent) string {
+	if a.WorktreePath != "" {
+		return a.WorktreePath
+	}
+	dir := filepath.Join(m.Cfg.DataDir, "scratch", a.ID)
+	os.MkdirAll(dir, 0o755)
+	return dir
+}
+
+// resolveInside joins rel to root and refuses to escape it.
+func resolveInside(root, rel string) string {
+	p := filepath.Join(root, rel)
+	if filepath.IsAbs(rel) {
+		p = filepath.Clean(rel)
+	}
+	if r, err := filepath.Rel(root, p); err != nil || strings.HasPrefix(r, "..") {
+		return root
+	}
+	return p
+}
+
+// ---------- token for the per-agent MCP server ----------
+
+// AgentToken returns (creating if needed) the MCP token of an agent.
+func (m *Manager) AgentToken(agentID string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if t, ok := m.agentTok[agentID]; ok {
+		return t
+	}
+	b := make([]byte, 24)
+	rand.Read(b)
+	t := hex.EncodeToString(b)
+	m.agentTok[agentID] = t
+	m.tokens[t] = agentID
+	return t
+}
+
+// AgentForToken resolves an MCP token.
+func (m *Manager) AgentForToken(token string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id, ok := m.tokens[token]
+	return id, ok
+}
+
+func (m *Manager) mcpURL(agentID string) string {
+	if m.Cfg.MCPBase == "" {
+		return ""
+	}
+	return strings.TrimRight(m.Cfg.MCPBase, "/") + "/mcp/" + m.AgentToken(agentID)
+}
+
+// ---------- messaging and turns ----------
+
+func (m *Manager) runnerFor(id string) *runner {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r := m.runners[id]
+	if r == nil {
+		r = &runner{}
+		m.runners[id] = r
+	}
+	return r
+}
+
+// Send records a user message and queues it for the agent (slash commands and !shell are handled first).
+func (m *Manager) Send(ctx context.Context, agentID, text, source string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return badf("empty message")
+	}
+	a, err := m.DB.GetAgent(ctx, agentID)
+	if err != nil {
+		return err
+	}
+	if a.EndedAt != 0 {
+		return badf("agent has ended")
+	}
+	if source == "user" && (strings.HasPrefix(text, "/") || strings.HasPrefix(text, "!")) {
+		handled, err := m.HandleCommand(ctx, a, text)
+		if handled || err != nil {
+			return err
+		}
+	}
+	m.addMessage(ctx, a, "user", []map[string]any{{"type": "text", "text": text}})
+	m.enqueue(agentID, text)
+	return nil
+}
+
+// Poke delivers a system notification to an agent (queued if it is mid-turn).
+func (m *Manager) Poke(agentID, text string) {
+	a, err := m.DB.GetAgent(m.ctx, agentID)
+	if err != nil || a.EndedAt != 0 {
+		return
+	}
+	m.addMessage(m.ctx, a, "system", []map[string]any{{"type": "text", "text": text}})
+	m.enqueue(agentID, "[meowstro notification] "+text)
+}
+
+// SystemNote adds a system message to the transcript without prompting the agent.
+func (m *Manager) SystemNote(ctx context.Context, a store.Agent, text string) {
+	m.addMessage(ctx, a, "system", []map[string]any{{"type": "text", "text": text}})
+}
+
+func (m *Manager) session(ctx context.Context, agentID string) (store.Session, error) {
+	s, err := m.DB.LatestSession(ctx, agentID)
+	if errors.Is(err, store.ErrNotFound) {
+		return m.DB.CreateSession(ctx, agentID)
+	}
+	return s, err
+}
+
+func (m *Manager) addMessage(ctx context.Context, a store.Agent, role string, content any) {
+	s, err := m.session(ctx, a.ID)
+	if err != nil {
+		return
+	}
+	msg, err := m.DB.AddMessage(ctx, s.ID, role, content)
+	if err != nil {
+		return
+	}
+	m.Bus.Publish("message.created", a.ID, a.ProjectID, msg)
+}
+
+func (m *Manager) enqueue(agentID, prompt string) {
+	r := m.runnerFor(agentID)
+	r.mu.Lock()
+	r.queue = append(r.queue, prompt)
+	start := !r.running
+	r.running = true
+	r.mu.Unlock()
+	if start {
+		go m.loop(agentID, r)
+	}
+}
+
+func (m *Manager) loop(agentID string, r *runner) {
+	for {
+		r.mu.Lock()
+		if len(r.queue) == 0 {
+			r.running = false
+			r.mu.Unlock()
+			return
+		}
+		prompt := strings.Join(r.queue, "\n\n")
+		r.queue = nil
+		ctx, cancel := context.WithCancel(m.ctx)
+		r.cancel = cancel
+		r.mu.Unlock()
+		m.runTurn(ctx, agentID, prompt)
+		cancel()
+	}
+}
+
+// Cancel interrupts the agent's current turn and drops queued prompts.
+func (m *Manager) Cancel(agentID string) {
+	r := m.runnerFor(agentID)
+	r.mu.Lock()
+	r.queue = nil
+	if r.cancel != nil {
+		r.cancel()
+	}
+	r.mu.Unlock()
+}
+
+func (m *Manager) setStatus(a store.Agent, status, text string) {
+	m.DB.SetAgentStatus(context.Background(), a.ID, status, text)
+	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"status": status, "status_text": text})
+}
+
+func (m *Manager) runTurn(ctx context.Context, agentID, prompt string) {
+	bg := context.Background()
+	a, err := m.DB.GetAgent(bg, agentID)
+	if err != nil || a.EndedAt != 0 {
+		return
+	}
+	acc, err := m.DB.GetAccount(bg, a.AccountID)
+	if err != nil {
+		m.fail(a, "account missing: "+err.Error())
+		return
+	}
+	ad, err := provider.ForProtocol(acc.Protocol)
+	if err != nil {
+		m.fail(a, err.Error())
+		return
+	}
+	env, err := m.AccountEnv(bg, a.AccountID, true)
+	if err != nil {
+		m.fail(a, err.Error())
+		return
+	}
+	sess, err := m.session(bg, agentID)
+	if err != nil {
+		m.fail(a, err.Error())
+		return
+	}
+	spec := provider.Spec{Command: acc.Command, Cwd: m.agentCwd(a), Env: env, Prompt: prompt, ProviderSessionID: sess.ProviderSessionID,
+		SystemPrompt: m.ComposeContext(bg, a), MCPURL: m.mcpURL(agentID), PermissionMode: m.permissionMode(bg, a)}
+	m.setStatus(a, "working", "")
+	var final string
+	var isErr bool
+	err = ad.Run(ctx, spec, func(ev provider.Event) {
+		switch ev.Kind {
+		case provider.EvSession:
+			if ev.SessionID != "" && ev.SessionID != sess.ProviderSessionID {
+				sess.ProviderSessionID = ev.SessionID
+				m.DB.SetProviderSession(bg, sess.ID, ev.SessionID)
+			}
+		case provider.EvText:
+			m.addMessage(bg, a, "assistant", []map[string]any{{"type": "text", "text": ev.Text}})
+			m.DB.Index(bg, "message", store.NewID(), a.Name, ev.Text)
+		case provider.EvTextDelta:
+			m.Bus.Publish("message.delta", a.ID, a.ProjectID, map[string]string{"text": ev.Text})
+		case provider.EvToolUse:
+			m.addMessage(bg, a, "tool_call", []map[string]any{{"type": "tool_use", "name": ev.Name, "input": json.RawMessage(orObj(ev.Input))}})
+		case provider.EvToolResult:
+			m.addMessage(bg, a, "tool_result", []map[string]any{{"type": "tool_result", "text": truncate(ev.Text, 8000)}})
+		case provider.EvUsage:
+			m.RecordUsage(bg, a.AccountID, ev.CostUSD)
+		case provider.EvDone:
+			final, isErr = ev.Text, ev.IsError
+		}
+	})
+	switch {
+	case ctx.Err() != nil:
+		m.SystemNote(bg, a, "Turn cancelled.")
+		m.setStatus(a, "idle", "cancelled")
+	case err != nil:
+		m.fail(a, err.Error())
+	case isErr:
+		m.fail(a, final)
+	default:
+		cur, _ := m.DB.GetAgent(bg, a.ID)
+		if cur.Status == "done" {
+			break // report_done was called during this turn
+		}
+		st := "idle"
+		if m.hasOpenQuestion(bg, a.ID) {
+			st = "waiting"
+		}
+		m.setStatus(a, st, "")
+	}
+}
+
+func orObj(b json.RawMessage) []byte {
+	if len(b) == 0 {
+		return []byte("{}")
+	}
+	return b
+}
+
+func (m *Manager) fail(a store.Agent, msg string) {
+	m.SystemNote(context.Background(), a, "Error: "+truncate(msg, 2000))
+	m.setStatus(a, "failed", truncate(msg, 200))
+}
+
+func (m *Manager) permissionMode(ctx context.Context, a store.Agent) string {
+	var s struct {
+		PermissionMode string `json:"permission_mode"`
+	}
+	if json.Unmarshal(a.Settings, &s) == nil && s.PermissionMode != "" {
+		return s.PermissionMode
+	}
+	if a.ProjectID != "" {
+		if p, err := m.DB.GetProject(ctx, a.ProjectID); err == nil && json.Unmarshal(p.Settings, &s) == nil && s.PermissionMode != "" {
+			return s.PermissionMode
+		}
+	}
+	return "ask"
+}
+
+// ---------- lifecycle ----------
+
+// ArchiveAgent stops an agent's work, ends it and keeps its worktree state recorded.
+func (m *Manager) ArchiveAgent(ctx context.Context, id string) error {
+	a, err := m.DB.GetAgent(ctx, id)
+	if err != nil {
+		return err
+	}
+	m.Cancel(id)
+	m.killAgentTasks(ctx, id)
+	if err := m.DB.EndAgent(ctx, id); err != nil {
+		return err
+	}
+	m.Bus.Publish("agent.updated", id, a.ProjectID, map[string]any{"status": "done", "ended": true})
+	return nil
+}
+
+// ListAgentViews returns agents with computed change summaries.
+func (m *Manager) AgentView(ctx context.Context, a store.Agent) store.Agent {
+	a.Changes = m.agentChanges(ctx, a)
+	return a
+}
+
+func (m *Manager) agentChanges(ctx context.Context, a store.Agent) store.Changes {
+	if a.WorktreePath == "" {
+		return store.Changes{}
+	}
+	m.mu.Lock()
+	c, ok := m.changes[a.ID]
+	m.mu.Unlock()
+	if ok && time.Since(c.at) < 3*time.Second {
+		return c.c
+	}
+	var out store.Changes
+	if wt, err := m.DB.AgentWorktree(ctx, a.ID); err == nil {
+		if files, err := gitx.Changes(ctx, wt.Path, wt.BaseRef); err == nil {
+			out.Files = len(files)
+			for _, f := range files {
+				out.Added += f.Added
+				out.Removed += f.Removed
+			}
+		}
+	}
+	m.mu.Lock()
+	m.changes[a.ID] = changeCache{at: time.Now(), c: out}
+	m.mu.Unlock()
+	return out
+}
+
+// ---------- git actions ----------
+
+func (m *Manager) worktreeOf(ctx context.Context, agentID string) (store.Worktree, error) {
+	wt, err := m.DB.AgentWorktree(ctx, agentID)
+	if errors.Is(err, store.ErrNotFound) {
+		return wt, badf("agent has no worktree")
+	}
+	return wt, err
+}
+
+func (m *Manager) AgentChanges(ctx context.Context, agentID string) ([]gitx.File, error) {
+	wt, err := m.worktreeOf(ctx, agentID)
+	if err != nil {
+		return nil, err
+	}
+	files, err := gitx.Changes(ctx, wt.Path, wt.BaseRef)
+	if files == nil {
+		files = []gitx.File{}
+	}
+	return files, err
+}
+
+func (m *Manager) AgentDiff(ctx context.Context, agentID, path string) (string, error) {
+	wt, err := m.worktreeOf(ctx, agentID)
+	if err != nil {
+		return "", err
+	}
+	return gitx.Diff(ctx, wt.Path, wt.BaseRef, path)
+}
+
+func (m *Manager) CommitAgent(ctx context.Context, agentID, msg string) (bool, error) {
+	wt, err := m.worktreeOf(ctx, agentID)
+	if err != nil {
+		return false, err
+	}
+	m.mu.Lock()
+	delete(m.changes, agentID)
+	m.mu.Unlock()
+	ok, err := gitx.Commit(ctx, wt.Path, msg)
+	if ok {
+		if a, e := m.DB.GetAgent(ctx, agentID); e == nil {
+			m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"committed": true})
+		}
+	}
+	return ok, err
+}
+
+// MergeAgent commits pending changes and merges the agent's branch into the project's default branch.
+func (m *Manager) MergeAgent(ctx context.Context, agentID string) error {
+	a, err := m.DB.GetAgent(ctx, agentID)
+	if err != nil {
+		return err
+	}
+	wt, err := m.worktreeOf(ctx, agentID)
+	if err != nil {
+		return err
+	}
+	if _, err := m.CommitAgent(ctx, agentID, "Changes by "+a.Name); err != nil {
+		return err
+	}
+	proj, err := m.DB.GetProject(ctx, a.ProjectID)
+	if err != nil {
+		return err
+	}
+	repo := ""
+	for _, r := range proj.Replicas {
+		if r.NodeID == m.NodeID {
+			repo = r.RepoPath
+		}
+	}
+	if err := gitx.Merge(ctx, repo, proj.DefaultBranch, wt.Branch); err != nil {
+		return err
+	}
+	m.SystemNote(ctx, a, fmt.Sprintf("Merged %s into %s.", wt.Branch, proj.DefaultBranch))
+	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"merged": true})
+	return nil
+}

@@ -1,0 +1,267 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os/exec"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+// WakeOn selects when a background task pokes its agent.
+type WakeOn struct {
+	Exit        *bool  `json:"exit,omitempty"`
+	Match       string `json:"match,omitempty"`
+	IdleSecs    int    `json:"idle_secs,omitempty"`
+	TimeoutSecs int    `json:"timeout_secs,omitempty"`
+}
+
+// TaskSpec starts a background task.
+type TaskSpec struct {
+	Name     string `json:"name"`
+	Command  string `json:"command"`
+	Cwd      string `json:"cwd"`
+	WakeOn   WakeOn `json:"wake_on"`
+	Detached bool   `json:"detached"`
+}
+
+const maxTasksPerAgent = 8
+
+// StartTask runs a command in a PTY in the agent's worktree without blocking the agent.
+func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) (store.Task, error) {
+	a, err := m.DB.GetAgent(ctx, agentID)
+	if err != nil {
+		return store.Task{}, err
+	}
+	if spec.Command == "" {
+		return store.Task{}, badf("command is required")
+	}
+	if a.TasksRunning >= maxTasksPerAgent {
+		return store.Task{}, badf("too many running tasks (max %d)", maxTasksPerAgent)
+	}
+	cwd := m.agentCwd(a)
+	if spec.Cwd != "" {
+		cwd = resolveInside(cwd, spec.Cwd)
+	}
+	if spec.Name == "" {
+		spec.Name = truncate(strings.Fields(spec.Command)[0], 24)
+	}
+	if spec.WakeOn.Exit == nil && spec.WakeOn.Match == "" && spec.WakeOn.IdleSecs == 0 && spec.WakeOn.TimeoutSecs == 0 {
+		t := true
+		spec.WakeOn.Exit = &t
+	}
+	var re *regexp.Regexp
+	if spec.WakeOn.Match != "" {
+		if re, err = regexp.Compile(spec.WakeOn.Match); err != nil {
+			return store.Task{}, badf("invalid match regex: %v", err)
+		}
+	}
+	env, err := m.AccountEnv(ctx, a.AccountID, false)
+	if err != nil {
+		return store.Task{}, err
+	}
+	wake, _ := json.Marshal(spec.WakeOn)
+	t, err := m.DB.CreateTask(ctx, store.Task{AgentID: agentID, Name: spec.Name, Command: spec.Command, Cwd: cwd, WakeOn: wake, Detached: spec.Detached})
+	if err != nil {
+		return t, err
+	}
+
+	cmd := exec.Command("sh", "-c", spec.Command)
+	cmd.Dir = cwd
+	cmd.Env = append(env, "TERM=xterm-256color", "MEOWSTRO_TASK_ID="+t.ID)
+
+	var (
+		pmu      sync.Mutex
+		pending  []byte
+		window   string // rolling text for regex matching
+		matched  bool
+		idleT    *time.Timer
+		started  = time.Now()
+		finished bool
+	)
+	flush := func() {
+		pmu.Lock()
+		data := pending
+		pending = nil
+		pmu.Unlock()
+		if len(data) == 0 {
+			return
+		}
+		if seq, err := m.DB.AppendTaskOutput(context.Background(), t.ID, data); err == nil {
+			m.Bus.Publish("task.output", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "seq": seq})
+		}
+	}
+	poke := func(reason string) {
+		out, _, _ := m.DB.TaskOutput(context.Background(), t.ID, 0)
+		cur, _ := m.DB.GetTask(context.Background(), t.ID)
+		text := fmt.Sprintf("Background task %q (%s) %s.\nLast output:\n%s\n(Use task_output with task_id=%s for more.)",
+			spec.Name, t.ID, reason, lastLines(StripANSI(string(out)), 40), t.ID)
+		_ = cur
+		m.Poke(agentID, text)
+	}
+	resetIdle := func() {
+		if spec.WakeOn.IdleSecs <= 0 {
+			return
+		}
+		pmu.Lock()
+		defer pmu.Unlock()
+		if idleT != nil {
+			idleT.Stop()
+		}
+		idleT = time.AfterFunc(time.Duration(spec.WakeOn.IdleSecs)*time.Second, func() {
+			pmu.Lock()
+			f := finished
+			pmu.Unlock()
+			if !f {
+				flush()
+				poke(fmt.Sprintf("has been idle for %ds", spec.WakeOn.IdleSecs))
+			}
+		})
+	}
+
+	p, err := StartPTY(cmd, func(b []byte) {
+		pmu.Lock()
+		pending = append(pending, b...)
+		if re != nil && !matched {
+			window += string(b)
+			if len(window) > 16384 {
+				window = window[len(window)-16384:]
+			}
+			if re.MatchString(StripANSI(window)) {
+				matched = true
+				go func() {
+					time.Sleep(200 * time.Millisecond)
+					flush()
+					poke(fmt.Sprintf("output matched /%s/", spec.WakeOn.Match))
+				}()
+			}
+		}
+		pmu.Unlock()
+		resetIdle()
+	}, func(code int, killed bool) {
+		pmu.Lock()
+		finished = true
+		if idleT != nil {
+			idleT.Stop()
+		}
+		pmu.Unlock()
+		flush()
+		state := "exited"
+		switch {
+		case killed:
+			state = "killed"
+		case code != 0:
+			state = "failed"
+		}
+		m.DB.FinishTask(context.Background(), t.ID, state, &code)
+		m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": state, "exit_code": code})
+		m.mu.Lock()
+		delete(m.ptys, t.ID)
+		m.mu.Unlock()
+		if spec.WakeOn.Exit != nil && *spec.WakeOn.Exit && !killed {
+			poke(fmt.Sprintf("finished with exit code %d after %s", code, time.Since(started).Round(time.Second)))
+		}
+	})
+	if err != nil {
+		code := 127
+		m.DB.FinishTask(ctx, t.ID, "failed", &code)
+		return t, fmt.Errorf("start task: %w", err)
+	}
+	m.mu.Lock()
+	m.ptys[t.ID] = p
+	m.mu.Unlock()
+	// periodic flush of output to the DB
+	go func() {
+		tk := time.NewTicker(250 * time.Millisecond)
+		defer tk.Stop()
+		for {
+			select {
+			case <-tk.C:
+				flush()
+			case <-p.Done():
+				return
+			}
+		}
+	}()
+	if spec.WakeOn.TimeoutSecs > 0 {
+		go func() {
+			select {
+			case <-time.After(time.Duration(spec.WakeOn.TimeoutSecs) * time.Second):
+				flush()
+				poke(fmt.Sprintf("is still running after %ds", spec.WakeOn.TimeoutSecs))
+			case <-p.Done():
+			}
+		}()
+	}
+	m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": "running"})
+	return t, nil
+}
+
+// StopTask terminates a running task.
+func (m *Manager) StopTask(taskID string) error {
+	m.mu.Lock()
+	p := m.ptys[taskID]
+	m.mu.Unlock()
+	if p == nil {
+		return badf("task is not running")
+	}
+	p.Kill()
+	return nil
+}
+
+// TaskInput writes to a running task's terminal.
+func (m *Manager) TaskInput(taskID, text string) error {
+	m.mu.Lock()
+	p := m.ptys[taskID]
+	m.mu.Unlock()
+	if p == nil {
+		return badf("task is not running")
+	}
+	_, err := p.Write([]byte(text))
+	return err
+}
+
+// PTY returns a live pty (task, login or shell) by id.
+func (m *Manager) PTY(id string) *PTY {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.ptys[id]
+}
+
+// killAgentTasks stops non-detached running tasks of an agent.
+func (m *Manager) killAgentTasks(ctx context.Context, agentID string) {
+	ts, _ := m.DB.ListTasks(ctx, agentID)
+	for _, t := range ts {
+		if t.State == "running" && !t.Detached {
+			m.StopTask(t.ID)
+		}
+	}
+}
+
+// StartShell starts an interactive shell pty (login terminals, worktree terminals) and returns its id.
+func (m *Manager) StartShell(env []string, cwd string, argv ...string) (string, error) {
+	if len(argv) == 0 {
+		argv = []string{"sh"}
+	}
+	id := store.NewID()
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Dir = cwd
+	cmd.Env = append(env, "TERM=xterm-256color")
+	p, err := StartPTY(cmd, nil, func(int, bool) {
+		m.mu.Lock()
+		delete(m.ptys, id)
+		m.mu.Unlock()
+	})
+	if err != nil {
+		return "", err
+	}
+	m.mu.Lock()
+	m.ptys[id] = p
+	m.mu.Unlock()
+	return id, nil
+}

@@ -1,0 +1,138 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+// FeedSpec creates a feed item ("needs you").
+type FeedSpec struct {
+	AgentID     string
+	Kind        string // question | message | approval | diff
+	Title       string
+	Body        string
+	Options     []string
+	Attachments []string
+	DiffRef     any
+}
+
+// PostFeed creates a feed item and notifies the UI.
+func (m *Manager) PostFeed(ctx context.Context, s FeedSpec) (store.FeedItem, error) {
+	a, err := m.DB.GetAgent(ctx, s.AgentID)
+	if err != nil {
+		return store.FeedItem{}, err
+	}
+	if s.Title == "" {
+		return store.FeedItem{}, badf("title/question is required")
+	}
+	opts, _ := json.Marshal(s.Options)
+	if s.Options == nil {
+		opts = []byte("[]")
+	}
+	var diff json.RawMessage
+	if s.DiffRef != nil {
+		diff, _ = json.Marshal(s.DiffRef)
+	}
+	f, err := m.DB.CreateFeedItem(ctx, store.FeedItem{AgentID: s.AgentID, Kind: s.Kind, Title: s.Title, Body: s.Body, Options: opts, DiffRef: diff, Attachments: s.Attachments})
+	if err != nil {
+		return f, err
+	}
+	m.DB.Index(ctx, "feed", f.ID, f.Title, f.Body)
+	if s.Kind == "question" || s.Kind == "approval" {
+		m.setStatus(a, "waiting", truncate(s.Title, 120))
+	}
+	m.Bus.Publish("feed.created", a.ID, a.ProjectID, f)
+	if m.Notify != nil {
+		m.Notify(a.Name+": "+f.Title, truncate(f.Body, 200))
+	}
+	return f, nil
+}
+
+func (m *Manager) hasOpenQuestion(ctx context.Context, agentID string) bool {
+	items, _ := m.DB.ListFeed(ctx, "open")
+	for _, f := range items {
+		if f.AgentID == agentID && (f.Kind == "question" || f.Kind == "approval") {
+			return true
+		}
+	}
+	return false
+}
+
+// AnswerFeed resolves a feed item; the agent is poked with the answer (or a waiting approval is released).
+func (m *Manager) AnswerFeed(ctx context.Context, id, answer string) error {
+	f, err := m.DB.GetFeedItem(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := m.DB.ResolveFeed(ctx, id, "answered", answer); err != nil {
+		return err
+	}
+	f, _ = m.DB.GetFeedItem(ctx, id)
+	a, _ := m.DB.GetAgent(ctx, f.AgentID)
+	m.Bus.Publish("feed.updated", f.AgentID, a.ProjectID, f)
+	m.mu.Lock()
+	w := m.waiters[id]
+	delete(m.waiters, id)
+	m.mu.Unlock()
+	if w != nil {
+		w <- answer
+	} else if f.Kind == "question" || f.Kind == "diff" || f.Kind == "message" {
+		m.Poke(f.AgentID, fmt.Sprintf("User answered %q: %s", truncate(f.Title, 120), answer))
+	}
+	if a.Status == "waiting" && !m.hasOpenQuestion(ctx, a.ID) {
+		m.setStatus(a, "idle", "")
+	}
+	return nil
+}
+
+// DismissFeed closes a feed item without answering.
+func (m *Manager) DismissFeed(ctx context.Context, id string) error {
+	f, err := m.DB.GetFeedItem(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := m.DB.ResolveFeed(ctx, id, "dismissed", ""); err != nil {
+		return err
+	}
+	f, _ = m.DB.GetFeedItem(ctx, id)
+	a, _ := m.DB.GetAgent(ctx, f.AgentID)
+	m.Bus.Publish("feed.updated", f.AgentID, a.ProjectID, f)
+	m.mu.Lock()
+	w := m.waiters[id]
+	delete(m.waiters, id)
+	m.mu.Unlock()
+	if w != nil {
+		w <- "Deny"
+	}
+	if a.Status == "waiting" && !m.hasOpenQuestion(ctx, a.ID) {
+		m.setStatus(a, "idle", "")
+	}
+	return nil
+}
+
+// RequestApproval blocks until the user allows or denies a tool call (used as Claude's permission prompt tool).
+func (m *Manager) RequestApproval(ctx context.Context, agentID, tool string, input json.RawMessage) (bool, string, error) {
+	body := "```json\n" + truncate(string(input), 1500) + "\n```"
+	f, err := m.PostFeed(ctx, FeedSpec{AgentID: agentID, Kind: "approval", Title: "Allow " + strings.TrimPrefix(tool, "mcp__") + "?", Body: body, Options: []string{"Allow", "Deny"}})
+	if err != nil {
+		return false, "", err
+	}
+	ch := make(chan string, 1)
+	m.mu.Lock()
+	m.waiters[f.ID] = ch
+	m.mu.Unlock()
+	select {
+	case ans := <-ch:
+		return strings.EqualFold(ans, "allow") || strings.EqualFold(ans, "approve") || strings.EqualFold(ans, "yes"), ans, nil
+	case <-ctx.Done():
+		m.mu.Lock()
+		delete(m.waiters, f.ID)
+		m.mu.Unlock()
+		m.DB.ResolveFeed(context.Background(), f.ID, "dismissed", "")
+		return false, "", ctx.Err()
+	}
+}

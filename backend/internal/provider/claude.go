@@ -1,0 +1,172 @@
+package provider
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os/exec"
+	"strings"
+)
+
+// Claude runs `claude -p` with stream-json output, one process per turn (sessions resume via --resume).
+type Claude struct{}
+
+// Args builds the CLI arguments for a turn (exported for tests).
+func (Claude) Args(spec Spec) []string {
+	args := []string{"-p", spec.Prompt, "--output-format", "stream-json", "--verbose"}
+	if spec.ProviderSessionID != "" {
+		args = append(args, "--resume", spec.ProviderSessionID)
+	}
+	if spec.SystemPrompt != "" {
+		args = append(args, "--append-system-prompt", spec.SystemPrompt)
+	}
+	if spec.Model != "" {
+		args = append(args, "--model", spec.Model)
+	}
+	if spec.MCPURL != "" {
+		cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"meowstro": map[string]any{"type": "http", "url": spec.MCPURL}}})
+		args = append(args, "--mcp-config", string(cfg))
+	}
+	switch spec.PermissionMode {
+	case "bypass":
+		args = append(args, "--dangerously-skip-permissions")
+	case "accept_edits":
+		args = append(args, "--permission-mode", "acceptEdits")
+	default: // ask: edits auto-accepted, everything else goes through the feed
+		args = append(args, "--permission-mode", "acceptEdits")
+		if spec.MCPURL != "" {
+			args = append(args, "--permission-prompt-tool", "mcp__meowstro__approve")
+		}
+	}
+	return args
+}
+
+func (c Claude) Run(ctx context.Context, spec Spec, emit func(Event)) error {
+	cmdName := spec.Command
+	if cmdName == "" {
+		cmdName = "claude"
+	}
+	cmd := exec.CommandContext(ctx, cmdName, c.Args(spec)...)
+	cmd.Dir = spec.Cwd
+	cmd.Env = spec.Env
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start %s: %w", cmdName, err)
+	}
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 1<<20), 16<<20)
+	doneSent := false
+	for sc.Scan() {
+		for _, ev := range ParseClaudeLine(sc.Bytes()) {
+			if ev.Kind == EvDone {
+				doneSent = true
+			}
+			emit(ev)
+		}
+	}
+	werr := cmd.Wait()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if werr != nil && !doneSent {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = werr.Error()
+		}
+		return errors.New(msg)
+	}
+	return nil
+}
+
+// ParseClaudeLine converts one stream-json line into events.
+func ParseClaudeLine(line []byte) []Event {
+	var m struct {
+		Type      string  `json:"type"`
+		Subtype   string  `json:"subtype"`
+		SessionID string  `json:"session_id"`
+		Result    string  `json:"result"`
+		IsError   bool    `json:"is_error"`
+		Cost      float64 `json:"total_cost_usd"`
+		Message   struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(line, &m) != nil {
+		return nil
+	}
+	var out []Event
+	switch m.Type {
+	case "system":
+		if m.SessionID != "" {
+			out = append(out, Event{Kind: EvSession, SessionID: m.SessionID})
+		}
+	case "assistant":
+		var blocks []struct {
+			Type  string          `json:"type"`
+			Text  string          `json:"text"`
+			Name  string          `json:"name"`
+			Input json.RawMessage `json:"input"`
+		}
+		if json.Unmarshal(m.Message.Content, &blocks) != nil {
+			return nil
+		}
+		for _, b := range blocks {
+			switch b.Type {
+			case "text":
+				if strings.TrimSpace(b.Text) != "" {
+					out = append(out, Event{Kind: EvText, Text: b.Text})
+				}
+			case "tool_use":
+				out = append(out, Event{Kind: EvToolUse, Name: b.Name, Input: b.Input})
+			}
+		}
+	case "user":
+		var blocks []struct {
+			Type    string          `json:"type"`
+			Content json.RawMessage `json:"content"`
+		}
+		if json.Unmarshal(m.Message.Content, &blocks) != nil {
+			return nil
+		}
+		for _, b := range blocks {
+			if b.Type == "tool_result" {
+				out = append(out, Event{Kind: EvToolResult, Text: flattenContent(b.Content)})
+			}
+		}
+	case "result":
+		if m.SessionID != "" {
+			out = append(out, Event{Kind: EvSession, SessionID: m.SessionID})
+		}
+		if m.Cost > 0 {
+			out = append(out, Event{Kind: EvUsage, CostUSD: m.Cost})
+		}
+		out = append(out, Event{Kind: EvDone, Text: m.Result, IsError: m.IsError || strings.HasPrefix(m.Subtype, "error")})
+	}
+	return out
+}
+
+func flattenContent(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &parts) == nil {
+		var sb strings.Builder
+		for _, p := range parts {
+			sb.WriteString(p.Text)
+		}
+		return sb.String()
+	}
+	return string(raw)
+}

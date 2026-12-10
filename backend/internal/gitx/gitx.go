@@ -1,0 +1,255 @@
+// Package gitx wraps the git CLI: bare replicas, worktrees, diffs, merges.
+package gitx
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// Run executes git in dir and returns trimmed stdout.
+func Run(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME=Meowstro", "GIT_AUTHOR_EMAIL=meowstro@localhost",
+		"GIT_COMMITTER_NAME=Meowstro", "GIT_COMMITTER_EMAIL=meowstro@localhost")
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return strings.TrimSpace(out.String()), fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(errb.String()))
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+// emptyTree is git's well-known empty tree object.
+const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+// InitBare creates a bare repository with an initial empty commit on branch.
+func InitBare(ctx context.Context, dest, branch string) error {
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		return err
+	}
+	if _, err := Run(ctx, dest, "init", "--bare", "-b", branch); err != nil {
+		return err
+	}
+	if _, err := Run(ctx, dest, "hash-object", "-w", "-t", "tree", "/dev/null"); err != nil {
+		return err
+	}
+	sha, err := Run(ctx, dest, "commit-tree", emptyTree, "-m", "Initial commit")
+	if err != nil {
+		return err
+	}
+	_, err = Run(ctx, dest, "update-ref", "refs/heads/"+branch, sha)
+	return err
+}
+
+// CloneBare clones url into a bare repo at dest. If cloner is non-nil it is used instead of git
+// (e.g. `gh repo clone`).
+func CloneBare(ctx context.Context, url, dest string, cloner func(ctx context.Context, url, dest string) error) error {
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return err
+	}
+	if cloner != nil {
+		return cloner(ctx, url, dest)
+	}
+	_, err := Run(ctx, "", "clone", "--bare", url, dest)
+	if err == nil {
+		// make remote branches visible for fetch
+		Run(ctx, dest, "config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*")
+	}
+	return err
+}
+
+// Fetch updates the bare replica from origin (no-op if there is no origin).
+func Fetch(ctx context.Context, repo string) error {
+	if _, err := Run(ctx, repo, "remote", "get-url", "origin"); err != nil {
+		return nil
+	}
+	_, err := Run(ctx, repo, "fetch", "--prune", "origin", "+refs/heads/*:refs/heads/*")
+	return err
+}
+
+// DefaultBranch returns the repo's HEAD branch name.
+func DefaultBranch(ctx context.Context, repo string) string {
+	b, err := Run(ctx, repo, "symbolic-ref", "--short", "HEAD")
+	if err != nil || b == "" {
+		return "main"
+	}
+	return b
+}
+
+// AddWorktree creates a worktree at path on a new branch from base and returns the base commit sha.
+func AddWorktree(ctx context.Context, repo, path, branch, base string) (string, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	sha, err := Run(ctx, repo, "rev-parse", base)
+	if err != nil {
+		return "", err
+	}
+	if _, err := Run(ctx, repo, "worktree", "add", "-b", branch, path, sha); err != nil {
+		return "", err
+	}
+	return sha, nil
+}
+
+// RemoveWorktree removes a worktree (force) and prunes.
+func RemoveWorktree(ctx context.Context, repo, path string) error {
+	_, err := Run(ctx, repo, "worktree", "remove", "--force", path)
+	Run(ctx, repo, "worktree", "prune")
+	return err
+}
+
+// File is a changed file.
+type File struct {
+	Path    string `json:"path"`
+	Status  string `json:"status"` // A, M, D, R, ?
+	Added   int    `json:"added"`
+	Removed int    `json:"removed"`
+}
+
+// Changes lists files differing between base and the working tree (including untracked files).
+func Changes(ctx context.Context, wt, base string) ([]File, error) {
+	byPath := map[string]*File{}
+	var order []string
+	add := func(f File) {
+		if _, ok := byPath[f.Path]; !ok {
+			order = append(order, f.Path)
+		}
+		c := f
+		byPath[f.Path] = &c
+	}
+	st, err := Run(ctx, wt, "diff", "--name-status", base)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range strings.Split(st, "\n") {
+		if l == "" {
+			continue
+		}
+		parts := strings.Split(l, "\t")
+		add(File{Path: parts[len(parts)-1], Status: parts[0][:1]})
+	}
+	ns, err := Run(ctx, wt, "diff", "--numstat", base)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range strings.Split(ns, "\n") {
+		parts := strings.Split(l, "\t")
+		if len(parts) < 3 {
+			continue
+		}
+		if f, ok := byPath[parts[len(parts)-1]]; ok {
+			f.Added, _ = strconv.Atoi(parts[0])
+			f.Removed, _ = strconv.Atoi(parts[1])
+		}
+	}
+	un, err := Run(ctx, wt, "ls-files", "--others", "--exclude-standard")
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range strings.Split(un, "\n") {
+		if p == "" {
+			continue
+		}
+		n := 0
+		if b, err := os.ReadFile(filepath.Join(wt, p)); err == nil && len(b) > 0 {
+			n = bytes.Count(b, []byte("\n"))
+			if b[len(b)-1] != '\n' {
+				n++
+			}
+		}
+		add(File{Path: p, Status: "A", Added: n})
+	}
+	out := make([]File, 0, len(order))
+	for _, p := range order {
+		out = append(out, *byPath[p])
+	}
+	return out, nil
+}
+
+// Diff returns the unified diff against base (optionally for one path; untracked files are included).
+func Diff(ctx context.Context, wt, base, path string) (string, error) {
+	args := []string{"diff", base}
+	if path != "" {
+		args = append(args, "--", path)
+	}
+	d, err := Run(ctx, wt, args...)
+	if err != nil {
+		return "", err
+	}
+	un, _ := Run(ctx, wt, "ls-files", "--others", "--exclude-standard")
+	for _, p := range strings.Split(un, "\n") {
+		if p == "" || (path != "" && p != path) {
+			continue
+		}
+		// --no-index exits 1 when files differ; ignore the error.
+		cmd := exec.CommandContext(ctx, "git", "diff", "--no-index", "--", "/dev/null", p)
+		cmd.Dir = wt
+		b, _ := cmd.Output()
+		if len(b) > 0 {
+			if d != "" {
+				d += "\n"
+			}
+			d += strings.TrimRight(string(b), "\n")
+		}
+	}
+	return d, nil
+}
+
+// Commit stages everything and commits; returns false if there was nothing to commit.
+func Commit(ctx context.Context, wt, msg string) (bool, error) {
+	if _, err := Run(ctx, wt, "add", "-A"); err != nil {
+		return false, err
+	}
+	if out, _ := Run(ctx, wt, "status", "--porcelain"); out == "" {
+		return false, nil
+	}
+	if msg == "" {
+		msg = "WIP"
+	}
+	_, err := Run(ctx, wt, "commit", "-m", msg)
+	return err == nil, err
+}
+
+// Merge merges branch into target inside the bare repo using a temporary worktree.
+func Merge(ctx context.Context, repo, target, branch string) error {
+	tmp, err := os.MkdirTemp("", "meowstro-merge-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	wt := filepath.Join(tmp, "wt")
+	if _, err := Run(ctx, repo, "worktree", "add", wt, target); err != nil {
+		return err
+	}
+	defer RemoveWorktree(context.Background(), repo, wt)
+	if _, err := Run(ctx, wt, "merge", "--no-ff", "-m", "Merge "+branch, branch); err != nil {
+		Run(ctx, wt, "merge", "--abort")
+		return fmt.Errorf("merge conflict or failure: %w", err)
+	}
+	return nil
+}
+
+// CurrentBranch returns the branch checked out in wt.
+func CurrentBranch(ctx context.Context, wt string) (string, error) {
+	return Run(ctx, wt, "rev-parse", "--abbrev-ref", "HEAD")
+}
+
+// Push pushes branch to remote (default origin).
+func Push(ctx context.Context, repo, remote, branch string) error {
+	if remote == "" {
+		remote = "origin"
+	}
+	if branch == "" {
+		return errors.New("branch required")
+	}
+	_, err := Run(ctx, repo, "push", remote, branch)
+	return err
+}

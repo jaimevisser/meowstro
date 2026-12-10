@@ -1,0 +1,371 @@
+// Package core is the node's orchestration runtime: agents, tasks, feed, projects, commands.
+package core
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jaimevisser/meowstro/backend/internal/events"
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+// Config is node-level configuration.
+type Config struct {
+	DataDir    string
+	NodeName   string
+	MCPBase    string // base URL agents use to reach this node's MCP endpoint, e.g. http://127.0.0.1:7777
+	DockerMode string // none | host | isolated (explicit opt-in)
+	Version    string
+}
+
+// Manager owns all runtime state of a node.
+type Manager struct {
+	Cfg    Config
+	DB     *store.DB
+	Bus    *events.Bus
+	NodeID string
+	Caps   store.Capabilities
+
+	mu       sync.Mutex
+	runners  map[string]*runner
+	tokens   map[string]string // mcp token -> agent id
+	agentTok map[string]string // agent id -> mcp token
+	waiters  map[string]chan string
+	ptys     map[string]*PTY
+	changes  map[string]changeCache
+	key      []byte
+	ctx      context.Context
+	cancel   context.CancelFunc
+	Notify   func(title, body string) // optional OS notification hook
+}
+
+// ErrBadRequest marks user errors (HTTP 400).
+var ErrBadRequest = errors.New("bad request")
+
+func badf(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", ErrBadRequest, fmt.Sprintf(format, a...))
+}
+
+// New creates the manager, ensuring node identity, keys and directories exist.
+func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
+	for _, d := range []string{"repos", "work", "accounts", "scratch"} {
+		if err := os.MkdirAll(filepath.Join(cfg.DataDir, d), 0o755); err != nil {
+			return nil, err
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m := &Manager{Cfg: cfg, DB: db, Bus: bus, runners: map[string]*runner{}, tokens: map[string]string{}, agentTok: map[string]string{},
+		waiters: map[string]chan string{}, ptys: map[string]*PTY{}, changes: map[string]changeCache{}, ctx: ctx, cancel: cancel}
+	var err error
+	if m.key, err = loadKey(filepath.Join(cfg.DataDir, "node.key")); err != nil {
+		return nil, err
+	}
+	id, err := db.GetSetting(ctx, "node_id")
+	if errors.Is(err, store.ErrNotFound) {
+		id = store.NewID()
+		err = db.SetSetting(ctx, "node_id", id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	m.NodeID = id
+	m.RefreshCapabilities()
+	if err := m.upsertSelf(); err != nil {
+		return nil, err
+	}
+	// Tasks that were running when the node stopped are gone.
+	if ts, err := db.RunningTasks(ctx); err == nil {
+		for _, t := range ts {
+			code := -1
+			db.FinishTask(ctx, t.ID, "failed", &code)
+		}
+	}
+	go m.scheduler()
+	return m, nil
+}
+
+// Close stops background work and kills task terminals.
+func (m *Manager) Close() {
+	m.cancel()
+	m.mu.Lock()
+	for _, p := range m.ptys {
+		p.Kill()
+	}
+	for _, r := range m.runners {
+		if r.cancel != nil {
+			r.cancel()
+		}
+	}
+	m.mu.Unlock()
+}
+
+func (m *Manager) upsertSelf() error {
+	caps, _ := json.Marshal(m.Caps)
+	return m.DB.UpsertNode(m.ctx, store.Node{ID: m.NodeID, Name: m.Cfg.NodeName, IsSelf: true, Capabilities: caps, LastSeenAt: store.Now()})
+}
+
+// RefreshCapabilities probes the environment (docker mode, git, gh, browser).
+func (m *Manager) RefreshCapabilities() {
+	c := store.Capabilities{OS: runtime.GOOS, Arch: runtime.GOARCH}
+	c.InContainer = inContainer()
+	c.Git = has("git")
+	c.GH = has("gh")
+	c.Browser = findBrowser() != ""
+	mode := m.Cfg.DockerMode
+	if mode == "" || mode == "auto" {
+		mode = "none"
+	}
+	c.Docker.Mode = mode
+	switch {
+	case mode == "none" && has("docker") && dockerWorks():
+		c.Docker.Detail = "docker available but not enabled for agents (use --docker=host|isolated)"
+	case mode == "none" && c.InContainer:
+		c.Docker.Detail = "running in a container; no docker for agents"
+	case mode == "host":
+		c.Docker.Detail = "agents share the host docker daemon"
+	case mode == "isolated":
+		c.Docker.Detail = "each agent gets its own docker daemon (DOCKER_HOST)"
+	}
+	m.Caps = c
+}
+
+func has(bin string) bool { _, err := exec.LookPath(bin); return err == nil }
+
+func dockerWorks() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, "docker", "info").Run() == nil
+}
+
+func inContainer() bool {
+	if os.Getenv("MEOWSTRO_IN_CONTAINER") != "" {
+		return true
+	}
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		return true
+	}
+	if b, err := os.ReadFile("/proc/1/cgroup"); err == nil {
+		s := string(b)
+		return strings.Contains(s, "docker") || strings.Contains(s, "kubepods") || strings.Contains(s, "containerd")
+	}
+	return false
+}
+
+func findBrowser() string {
+	for _, b := range []string{"chromium", "chromium-browser", "google-chrome", "chrome",
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium"} {
+		if strings.HasPrefix(b, "/") {
+			if _, err := os.Stat(b); err == nil {
+				return b
+			}
+		} else if p, err := exec.LookPath(b); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+// ---------- secrets (AES-GCM with a per-node key) ----------
+
+func loadKey(path string) ([]byte, error) {
+	if b, err := os.ReadFile(path); err == nil && len(b) == 32 {
+		return b, nil
+	}
+	k := make([]byte, 32)
+	if _, err := rand.Read(k); err != nil {
+		return nil, err
+	}
+	return k, os.WriteFile(path, k, 0o600)
+}
+
+func (m *Manager) seal(plain []byte) ([]byte, error) {
+	blk, err := aes.NewCipher(m.key)
+	if err != nil {
+		return nil, err
+	}
+	g, err := cipher.NewGCM(blk)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, g.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return g.Seal(nonce, nonce, plain, nil), nil
+}
+
+func (m *Manager) open(ct []byte) ([]byte, error) {
+	blk, err := aes.NewCipher(m.key)
+	if err != nil {
+		return nil, err
+	}
+	g, err := cipher.NewGCM(blk)
+	if err != nil {
+		return nil, err
+	}
+	if len(ct) < g.NonceSize() {
+		return nil, errors.New("ciphertext too short")
+	}
+	return g.Open(nil, ct[:g.NonceSize()], ct[g.NonceSize():], nil)
+}
+
+// ---------- accounts ----------
+
+// secretEnv is the env var a portable token is injected as, per provider.
+func secretEnv(provider string) string {
+	switch provider {
+	case "claude":
+		return "CLAUDE_CODE_OAUTH_TOKEN"
+	case "copilot", "github":
+		return "GH_TOKEN"
+	case "codex":
+		return "OPENAI_API_KEY"
+	}
+	return "MEOWSTRO_TOKEN"
+}
+
+// NewAccount creates a provider account, its home directory on this node and (optionally) a portable token.
+func (m *Manager) NewAccount(ctx context.Context, a store.Account, token string) (store.Account, error) {
+	if a.Provider == "" || a.Label == "" {
+		return a, badf("provider and label are required")
+	}
+	if a.Protocol == "" {
+		if a.Provider == "fake" {
+			a.Protocol = "fake"
+		} else {
+			a.Protocol = "claude-headless"
+		}
+	}
+	if a.Command == "" && a.Provider == "claude" {
+		a.Command = "claude"
+	}
+	if token != "" {
+		a.CredentialKind = "token"
+	}
+	a, err := m.DB.CreateAccount(ctx, a)
+	if err != nil {
+		return a, err
+	}
+	home := filepath.Join(m.Cfg.DataDir, "accounts", a.ID, "home")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return a, err
+	}
+	status := "logged_out"
+	if token != "" || a.Provider == "fake" {
+		status = "ready"
+	}
+	if err := m.DB.SetAccountNode(ctx, a.ID, m.NodeID, home, status); err != nil {
+		return a, err
+	}
+	if token != "" {
+		ct, err := m.seal([]byte(token))
+		if err != nil {
+			return a, err
+		}
+		if err := m.DB.PutSecret(ctx, a.ID, m.NodeID, secretEnv(a.Provider), ct); err != nil {
+			return a, err
+		}
+	}
+	m.Bus.Publish("account.updated", "", "", map[string]string{"account_id": a.ID})
+	return m.DB.GetAccount(ctx, a.ID)
+}
+
+// AccountHome returns the isolated HOME of an account on this node.
+func (m *Manager) AccountHome(ctx context.Context, accountID string) (string, error) {
+	acc, err := m.DB.GetAccount(ctx, accountID)
+	if err != nil {
+		return "", err
+	}
+	for _, n := range acc.Nodes {
+		if n.NodeID == m.NodeID {
+			return n.HomePath, nil
+		}
+	}
+	return "", badf("account %q has no login on this node", acc.Label)
+}
+
+// AccountEnv builds the process environment for an account: isolated HOME plus portable secrets.
+func (m *Manager) AccountEnv(ctx context.Context, accountID string, withSecrets bool) ([]string, error) {
+	acc, err := m.DB.GetAccount(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	home, err := m.AccountHome(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	env := []string{}
+	for _, kv := range os.Environ() {
+		// never leak other accounts' tokens or node settings into agent processes
+		if strings.HasPrefix(kv, "MEOWSTRO_") || strings.HasPrefix(kv, "CLAUDE_CODE_OAUTH_TOKEN=") || strings.HasPrefix(kv, "HOME=") ||
+			strings.HasPrefix(kv, "XDG_") || strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") || strings.HasPrefix(kv, "CODEX_HOME=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	env = append(env, "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_DATA_HOME="+filepath.Join(home, ".local", "share"),
+		"CLAUDE_CONFIG_DIR="+filepath.Join(home, ".claude"), "CODEX_HOME="+filepath.Join(home, ".codex"))
+	var extra map[string]string
+	if json.Unmarshal(acc.Env, &extra) == nil {
+		for k, v := range extra {
+			env = append(env, k+"="+v)
+		}
+	}
+	if withSecrets {
+		secs, err := m.DB.Secrets(ctx, accountID, m.NodeID)
+		if err != nil {
+			return nil, err
+		}
+		for k, ct := range secs {
+			if v, err := m.open(ct); err == nil {
+				env = append(env, k+"="+string(v))
+			}
+		}
+	}
+	return env, nil
+}
+
+// ---------- usage ----------
+
+// RecordUsage adds cost to the rolling 5h and weekly windows of an account.
+func (m *Manager) RecordUsage(ctx context.Context, accountID string, cost float64) {
+	now := store.Now()
+	for w, d := range map[string]time.Duration{"5h": 5 * time.Hour, "week": 7 * 24 * time.Hour} {
+		used, quota, resets, ok := m.DB.GetUsage(ctx, accountID, w)
+		if !ok || resets < now {
+			used, resets = 0, now+d.Milliseconds()
+		}
+		if quota == 0 {
+			quota = m.configuredQuota(ctx, accountID, w)
+		}
+		m.DB.PutUsage(ctx, accountID, w, used+cost, quota, resets)
+	}
+	m.Bus.Publish("usage.updated", "", "", map[string]string{"account_id": accountID})
+}
+
+// configuredQuota reads quota_5h / quota_week (in USD) from the account env JSON, if set.
+func (m *Manager) configuredQuota(ctx context.Context, accountID, window string) float64 {
+	acc, err := m.DB.GetAccount(ctx, accountID)
+	if err != nil {
+		return 0
+	}
+	var env map[string]string
+	if json.Unmarshal(acc.Env, &env) != nil {
+		return 0
+	}
+	var q float64
+	fmt.Sscan(env["MEOWSTRO_QUOTA_"+strings.ToUpper(window)], &q)
+	return q
+}

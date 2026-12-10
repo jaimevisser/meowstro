@@ -1,0 +1,197 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+func (s *Server) agentRoutes(p string) {
+	s.handle("GET "+p+"/agents", func(w http.ResponseWriter, r *http.Request) error {
+		q := r.URL.Query()
+		as, err := s.M.DB.ListAgents(r.Context(), q.Get("kind"), q.Get("project_id"), q.Get("include_ended") == "true")
+		if err != nil {
+			return err
+		}
+		for i := range as {
+			as[i] = s.M.AgentView(r.Context(), as[i])
+		}
+		return writeJSON(w, as)
+	})
+	s.handle("POST "+p+"/agents", func(w http.ResponseWriter, r *http.Request) error {
+		var in core.SpawnSpec
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		a, err := s.M.SpawnAgent(r.Context(), in)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, s.M.AgentView(r.Context(), a))
+	})
+	s.handle("GET "+p+"/agents/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		a, err := s.M.DB.GetAgent(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, s.M.AgentView(r.Context(), a))
+	})
+	s.handle("PATCH "+p+"/agents/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			Name       *string         `json:"name"`
+			Context    *string         `json:"context"`
+			AvatarSeed *string         `json:"avatar_seed"`
+			Settings   json.RawMessage `json:"settings"`
+		}
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		id := r.PathValue("id")
+		if err := s.M.DB.UpdateAgent(r.Context(), id, in.Name, in.Context, in.AvatarSeed, in.Settings); err != nil {
+			return err
+		}
+		a, err := s.M.DB.GetAgent(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		s.M.Bus.Publish("agent.updated", a.ID, a.ProjectID, a)
+		return writeJSON(w, s.M.AgentView(r.Context(), a))
+	})
+	s.handle("DELETE "+p+"/agents/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.M.ArchiveAgent(r.Context(), r.PathValue("id")); err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]bool{"ok": true})
+	})
+	s.handle("GET "+p+"/agents/{id}/messages", func(w http.ResponseWriter, r *http.Request) error {
+		after, _ := strconv.Atoi(r.URL.Query().Get("after_seq"))
+		ms, err := s.M.DB.ListMessages(r.Context(), r.PathValue("id"), after, 0)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, ms)
+	})
+	s.handle("POST "+p+"/agents/{id}/messages", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct{ Text string }
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		if err := s.M.Send(r.Context(), r.PathValue("id"), in.Text, "user"); err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]bool{"ok": true})
+	})
+	s.handle("POST "+p+"/agents/{id}/cancel", func(w http.ResponseWriter, r *http.Request) error {
+		if _, err := s.M.DB.GetAgent(r.Context(), r.PathValue("id")); err != nil {
+			return err
+		}
+		s.M.Cancel(r.PathValue("id"))
+		return writeJSON(w, map[string]bool{"ok": true})
+	})
+	s.handle("GET "+p+"/agents/{id}/changes", func(w http.ResponseWriter, r *http.Request) error {
+		fs, err := s.M.AgentChanges(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]any{"files": fs})
+	})
+	s.handle("GET "+p+"/agents/{id}/diff", func(w http.ResponseWriter, r *http.Request) error {
+		path := r.URL.Query().Get("path")
+		d, err := s.M.AgentDiff(r.Context(), r.PathValue("id"), path)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]string{"path": path, "unified": d})
+	})
+	s.handle("POST "+p+"/agents/{id}/commit", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct{ Message string }
+		bind(r, &in)
+		ok, err := s.M.CommitAgent(r.Context(), r.PathValue("id"), in.Message)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]bool{"committed": ok})
+	})
+	s.handle("POST "+p+"/agents/{id}/merge", func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.M.MergeAgent(r.Context(), r.PathValue("id")); err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]bool{"merged": true})
+	})
+	s.handle("POST "+p+"/agents/{id}/pr", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct{ Title, Body string }
+		bind(r, &in)
+		url, err := s.M.OpenPR(r.Context(), r.PathValue("id"), in.Title, in.Body)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]string{"url": url})
+	})
+	s.handle("POST "+p+"/agents/{id}/terminal", func(w http.ResponseWriter, r *http.Request) error {
+		a, err := s.M.DB.GetAgent(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		if a.WorktreePath == "" {
+			return core.ErrBadRequest
+		}
+		env, err := s.M.AccountEnv(r.Context(), a.AccountID, false)
+		if err != nil {
+			return err
+		}
+		id, err := s.M.StartShell(env, a.WorktreePath, "sh")
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]string{"ws": "/ws/pty/" + id, "id": id})
+	})
+
+	// tasks
+	s.handle("GET "+p+"/agents/{id}/tasks", func(w http.ResponseWriter, r *http.Request) error {
+		ts, err := s.M.DB.ListTasks(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, ts)
+	})
+	s.handle("GET "+p+"/tasks/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		t, err := s.M.DB.GetTask(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, t)
+	})
+	s.handle("GET "+p+"/tasks/{id}/output", func(w http.ResponseWriter, r *http.Request) error {
+		since, _ := strconv.Atoi(r.URL.Query().Get("since"))
+		t, err := s.M.DB.GetTask(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		out, cur, err := s.M.DB.TaskOutput(r.Context(), t.ID, since)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]any{"output": string(out), "next": cur, "cursor": cur, "state": t.State, "exit_code": t.ExitCode})
+	})
+	s.handle("POST "+p+"/tasks/{id}/input", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct{ Text string }
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		if err := s.M.TaskInput(r.PathValue("id"), in.Text); err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]bool{"ok": true})
+	})
+	s.handle("POST "+p+"/tasks/{id}/stop", func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.M.StopTask(r.PathValue("id")); err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]bool{"ok": true})
+	})
+}
+
+var _ = store.Now
