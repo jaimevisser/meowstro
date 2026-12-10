@@ -12,7 +12,7 @@ Status: **design, not final.** Parameter lists show intent, not a frozen schema.
 - Every call is written to `event` (audit + UI stream). Tools never return secrets (account tokens, node keys).
 - Errors are structured `{code, message, hint}` so agents can recover (`not_found`, `forbidden`, `limit_reached`, `node_unreachable`, `needs_user`).
 
-## Notifications ("ppokes")
+## Notifications ("pokes")
 
 Agents should **not** block, sleep or poll. Instead the node *pokes* an idle agent by sending a short message into its session (Claude headless: stream-json user message; ACP: `session/prompt`), or queues it until the next turn boundary if the agent is mid-turn. Pokes are generated for:
 
