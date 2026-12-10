@@ -377,7 +377,7 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string) {
 		m.fail(a, err.Error())
 		return
 	}
-	spec := provider.Spec{Command: acc.Command, Cwd: m.agentCwd(a), Env: env, Prompt: prompt, ProviderSessionID: sess.ProviderSessionID,
+	spec := provider.Spec{Command: resolveCommand(acc.Command), Cwd: m.agentCwd(a), Env: env, Prompt: prompt, ProviderSessionID: sess.ProviderSessionID,
 		SystemPrompt: m.ComposeContext(bg, a), MCPURL: m.mcpURL(agentID), PermissionMode: m.permissionMode(bg, a)}
 	m.setStatus(a, "working", "")
 	var final string
@@ -577,4 +577,12 @@ func (m *Manager) MergeAgent(ctx context.Context, agentID string) error {
 	m.SystemNote(ctx, a, fmt.Sprintf("Merged %s into %s.", wt.Branch, proj.DefaultBranch))
 	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"merged": true})
 	return nil
+}
+
+// resolveCommand maps a bare CLI name to its absolute path (apps launched from Finder have a minimal PATH).
+func resolveCommand(c string) string {
+	if p := LookCLI(c); p != "" {
+		return p
+	}
+	return c
 }

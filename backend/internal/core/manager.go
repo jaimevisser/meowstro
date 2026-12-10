@@ -44,6 +44,7 @@ type Manager struct {
 	agentTok map[string]string // agent id -> mcp token
 	waiters  map[string]chan string
 	ptys     map[string]*PTY
+	logins   map[string]*Login
 	changes  map[string]changeCache
 	key      []byte
 	ctx      context.Context
@@ -229,7 +230,7 @@ func secretEnv(provider string) string {
 	case "claude":
 		return "CLAUDE_CODE_OAUTH_TOKEN"
 	case "copilot", "github":
-		return "GH_TOKEN"
+		return "COPILOT_GITHUB_TOKEN"
 	case "codex":
 		return "OPENAI_API_KEY"
 	}
@@ -242,14 +243,13 @@ func (m *Manager) NewAccount(ctx context.Context, a store.Account, token string)
 		return a, badf("provider and label are required")
 	}
 	if a.Protocol == "" {
-		if a.Provider == "fake" {
-			a.Protocol = "fake"
-		} else {
+		a.Protocol = map[string]string{"fake": "fake", "claude": "claude-headless", "copilot": "copilot-cli"}[a.Provider]
+		if a.Protocol == "" {
 			a.Protocol = "claude-headless"
 		}
 	}
-	if a.Command == "" && a.Provider == "claude" {
-		a.Command = "claude"
+	if a.Command == "" {
+		a.Command = map[string]string{"claude": "claude", "copilot": "copilot"}[a.Provider]
 	}
 	if token != "" {
 		a.CredentialKind = "token"
@@ -309,13 +309,13 @@ func (m *Manager) AccountEnv(ctx context.Context, accountID string, withSecrets 
 	env := []string{}
 	for _, kv := range os.Environ() {
 		// never leak other accounts' tokens or node settings into agent processes
-		if strings.HasPrefix(kv, "MEOWSTRO_") || strings.HasPrefix(kv, "CLAUDE_CODE_OAUTH_TOKEN=") || strings.HasPrefix(kv, "HOME=") ||
+		if strings.HasPrefix(kv, "PATH=") || strings.HasPrefix(kv, "MEOWSTRO_") || strings.HasPrefix(kv, "CLAUDE_CODE_OAUTH_TOKEN=") || strings.HasPrefix(kv, "HOME=") ||
 			strings.HasPrefix(kv, "XDG_") || strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") || strings.HasPrefix(kv, "CODEX_HOME=") {
 			continue
 		}
 		env = append(env, kv)
 	}
-	env = append(env, "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_DATA_HOME="+filepath.Join(home, ".local", "share"),
+	env = append(env, "PATH="+CLIPath(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_DATA_HOME="+filepath.Join(home, ".local", "share"),
 		"CLAUDE_CONFIG_DIR="+filepath.Join(home, ".claude"), "CODEX_HOME="+filepath.Join(home, ".codex"))
 	var extra map[string]string
 	if json.Unmarshal(acc.Env, &extra) == nil {

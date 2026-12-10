@@ -1,15 +1,11 @@
-import 'dart:async';
-import 'dart:convert';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
 
-import '../../models/models.dart';
 import '../../state/connection.dart';
 import '../../state/providers.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
+import 'login_wizard.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -39,7 +35,7 @@ class _AccountsTab extends ConsumerWidget {
     return ListView(padding: const EdgeInsets.all(16), children: [
       Row(children: [
         const Expanded(child: Text('Provider accounts', style: TextStyle(fontWeight: FontWeight.w600))),
-        FilledButton.icon(onPressed: () => showDialog<void>(context: context, builder: (_) => const AddAccountDialog()), icon: const Icon(Icons.add, size: 16), label: const Text('Add account')),
+        FilledButton.icon(onPressed: () => showDialog<void>(context: context, builder: (_) => const LoginWizardDialog()), icon: const Icon(Icons.add, size: 16), label: const Text('Add account')),
       ]),
       const SizedBox(height: 12),
       accts.when(
@@ -58,16 +54,10 @@ class _AccountsTab extends ConsumerWidget {
                         for (final n in a.nodes) Pill('${n.nodeName}: ${n.status}', dot: n.status == 'ready' ? C.ok : (n.status == 'error' ? C.bad : C.warn)),
                       ]),
                       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        if (a.credentialKind == 'login')
+                        if (a.nodes.any((n) => n.status == 'logged_out'))
                           OutlinedButton(
-                              onPressed: () async {
-                                final ws = await ref.read(apiProvider).accountLogin(a.id).catchError((Object e) {
-                                  if (context.mounted) toast(context, '$e', error: true);
-                                  return null;
-                                });
-                                if (ws != null && context.mounted) showDialog<void>(context: context, builder: (_) => PtyDialog(ws));
-                              },
-                              child: const Text('Login')),
+                              onPressed: () => showDialog<void>(context: context, builder: (_) => LoginWizardDialog(accountId: a.id, provider: a.provider, accountLabel: a.label)),
+                              child: const Text('Log in')),
                         TinyIcon(Icons.delete_outline, 'Remove', () async {
                           await guarded(context, () => ref.read(apiProvider).deleteAccount(a.id));
                           ref.invalidate(accountsProvider);
@@ -79,131 +69,6 @@ class _AccountsTab extends ConsumerWidget {
       ),
     ]);
   }
-}
-
-class AddAccountDialog extends ConsumerStatefulWidget {
-  const AddAccountDialog({super.key});
-  @override
-  ConsumerState<AddAccountDialog> createState() => _AddAccountDialogState();
-}
-
-class _AddAccountDialogState extends ConsumerState<AddAccountDialog> {
-  String provider = 'claude', protocol = 'claude-headless', kind = 'login';
-  final label = TextEditingController(), token = TextEditingController(), command = TextEditingController();
-  bool busy = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Add provider account'),
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Labeled('Provider', DropdownButtonFormField<String>(initialValue: provider, items: [for (final p in ['claude', 'copilot', 'codex', 'gemini', 'other']) DropdownMenuItem(value: p, child: Text(p))], onChanged: (v) => setState(() => provider = v!))),
-            Labeled('Protocol', DropdownButtonFormField<String>(initialValue: protocol, items: [for (final p in ['claude-headless', 'acp', 'fake']) DropdownMenuItem(value: p, child: Text(p))], onChanged: (v) => setState(() => protocol = v!))),
-            Labeled('Label', TextField(controller: label, decoration: const InputDecoration(hintText: 'personal'))),
-            if (protocol == 'acp') Labeled('Command', TextField(controller: command, decoration: const InputDecoration(hintText: 'gemini --experimental-acp'))),
-            Labeled('Credential', SegmentedButton<String>(segments: const [ButtonSegment(value: 'login', label: Text('Interactive login')), ButtonSegment(value: 'token', label: Text('Portable token'))], selected: {kind}, onSelectionChanged: (s) => setState(() => kind = s.first))),
-            if (kind == 'token') Labeled('Token', TextField(controller: token, obscureText: true)),
-          ]),
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(
-          onPressed: busy
-              ? null
-              : () async {
-                  setState(() => busy = true);
-                  final nav = Navigator.of(context);
-                  Account? created;
-                  final ok = await guarded(context, () async {
-                    created = await ref.read(apiProvider).addAccount({
-                      'provider': provider,
-                      'protocol': protocol,
-                      'label': label.text.trim(),
-                      if (command.text.trim().isNotEmpty) 'command': command.text.trim(),
-                      'credential_kind': kind,
-                      if (kind == 'token' && token.text.isNotEmpty) 'token': token.text,
-                    });
-                  });
-                  ref.invalidate(accountsProvider);
-                  if (!mounted) return;
-                  setState(() => busy = false);
-                  if (ok) {
-                    nav.pop();
-                    if (kind == 'login' && created != null && context.mounted) {
-                      final ws = await ref.read(apiProvider).accountLogin(created!.id).catchError((Object _) => null);
-                      if (ws != null && context.mounted) showDialog<void>(context: context, builder: (_) => PtyDialog(ws));
-                    }
-                  }
-                },
-          child: const Text('Add'),
-        ),
-      ],
-    );
-  }
-}
-
-/// Minimal raw-text terminal over WS /ws/pty/{id} (login flows). Not a full emulator.
-class PtyDialog extends ConsumerStatefulWidget {
-  final String wsPath;
-  const PtyDialog(this.wsPath, {super.key});
-  @override
-  ConsumerState<PtyDialog> createState() => _PtyDialogState();
-}
-
-class _PtyDialogState extends ConsumerState<PtyDialog> {
-  WebSocketChannel? ch;
-  final buf = StringBuffer();
-  final input = TextEditingController();
-  final scroll = ScrollController();
-  StreamSubscription<dynamic>? sub;
-
-  @override
-  void initState() {
-    super.initState();
-    final api = ref.read(apiProvider);
-    final base = Uri.parse(api.baseUrl);
-    final uri = Uri(scheme: base.scheme == 'https' ? 'wss' : 'ws', host: base.host, port: base.hasPort ? base.port : null, path: widget.wsPath, queryParameters: {if (api.token.isNotEmpty) 'token': api.token});
-    ch = WebSocketChannel.connect(uri);
-    sub = ch!.stream.listen((m) {
-      final t = m is String ? m : utf8.decode(m as List<int>, allowMalformed: true);
-      setState(() => buf.write(t.replaceAll(RegExp(r'\x1B\[[0-9;?]*[A-Za-z]'), '')));
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
-      });
-    }, onError: (Object e) => setState(() => buf.write('\n[connection error: $e]')), onDone: () => setState(() => buf.write('\n[closed]')));
-  }
-
-  @override
-  void dispose() {
-    sub?.cancel();
-    ch?.sink.close();
-    input.dispose();
-    scroll.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Dialog(
-        child: SizedBox(
-          width: 700,
-          height: 460,
-          child: Column(children: [
-            ListTile(title: const Text('Login terminal'), trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context))),
-            Expanded(child: Container(width: double.infinity, color: C.code, padding: const EdgeInsets.all(8), child: SingleChildScrollView(controller: scroll, child: SelectableText(buf.toString(), style: mono.copyWith(fontSize: 11.5))))),
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: TextField(controller: input, style: mono, decoration: const InputDecoration(hintText: 'type and press Enter'), onSubmitted: (v) {
-                ch?.sink.add('$v\r');
-                input.clear();
-              }),
-            ),
-          ]),
-        ),
-      );
 }
 
 class _NodesTab extends ConsumerWidget {

@@ -283,3 +283,47 @@ func TestCanvasAndProjectSettings(t *testing.T) {
 		t.Fatal("project not searchable")
 	}
 }
+
+func TestLoginWizardFake(t *testing.T) {
+	e := newEnv(t)
+	var ps []struct {
+		ID        string
+		Dev       bool
+		Installed bool
+	}
+	e.must("GET", "/providers", nil, &ps)
+	found := false
+	for _, p := range ps {
+		if p.ID == "fake" && p.Dev && p.Installed {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("fake provider missing: %+v", ps)
+	}
+	var l struct {
+		ID        string
+		State     string
+		AccountID string `json:"account_id"`
+	}
+	e.must("POST", "/logins", map[string]any{"provider": "fake", "label": "Demo"}, &l)
+	if l.AccountID == "" {
+		t.Fatal("no account created")
+	}
+	eventually(t, "login done", func() bool {
+		e.must("GET", "/logins/"+l.ID, nil, &l)
+		return l.State == "done"
+	})
+	var accs []struct{ ID, Label string }
+	e.must("GET", "/accounts", nil, &accs)
+	ok := false
+	for _, a := range accs {
+		ok = ok || a.ID == l.AccountID
+	}
+	if !ok {
+		t.Fatal("account missing after login")
+	}
+	if code := e.do("POST", "/logins", map[string]any{"provider": "nope"}, nil); code != 400 {
+		t.Fatalf("unknown provider: got %d", code)
+	}
+}

@@ -35,7 +35,12 @@ type Session interface {
 
 ## Login
 
-`meowstro login <provider> --label personal` (or the UI "Add account") creates the home dir and runs the provider's login command inside a PTY under that home (e.g. `claude /login`, `codex login`); the UI shows the PTY so you can open the OAuth URL. Status flips to `ready` after a probe command succeeds. Accounts live on the node where they were logged in; a node can only run agents for accounts it holds (capability `accounts`).
+The UI "Add account" is a wizard ([api.md](api.md#login-wizard)): the user only picks a provider. The node chooses the protocol and runs the CLI login in a hidden PTY under the account home, parses the URL/one-time code from the output, and the client opens the browser.
+
+- **Claude**: `claude auth login` (completion detected by polling `claude auth status`); optional second method `claude setup-token` yields a one-year portable token stored sealed as `CLAUDE_CODE_OAUTH_TOKEN`.
+- **Copilot**: GitHub device flow via `gh auth login --web` with a throwaway `GH_CONFIG_DIR`; the resulting `gh auth token` is sealed as `COPILOT_GITHUB_TOKEN` (portable, no keychain). Fallback: `copilot login --device-code` with `COPILOT_HOME`.
+
+Older text: the login command inside a PTY (e.g. `claude /login`) is still available via `POST /accounts/{id}/login`. Status flips to `ready` after a probe command succeeds. Accounts live on the node where they were logged in; a node can only run agents for accounts it holds (capability `accounts`).
 
 ## Credential sync
 

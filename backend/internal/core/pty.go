@@ -28,8 +28,13 @@ type PTY struct {
 // StartPTY starts cmd in a pty. onData is called (from a single goroutine) for every output chunk;
 // onExit once after the process exits and all output has been delivered.
 func StartPTY(cmd *exec.Cmd, onData func([]byte), onExit func(code int, killed bool)) (*PTY, error) {
+	return StartPTYSize(cmd, 40, 120, onData, onExit)
+}
+
+// StartPTYSize is StartPTY with an explicit terminal size (use a very wide terminal so long URLs are not wrapped).
+func StartPTYSize(cmd *exec.Cmd, rows, cols uint16, onData func([]byte), onExit func(code int, killed bool)) (*PTY, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 40, Cols: 120})
+	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: rows, Cols: cols})
 	if err != nil {
 		return nil, err
 	}

@@ -34,7 +34,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] Provider accounts with isolated HOME per node login (M2)
 - [~] Portable-token credentials synced encrypted to nodes (Claude setup-token, Copilot/GitHub tokens) (M3)
 - [ ] Copilot provider (M4)
-- [~] Login flow through PTY (M2)
+- [~] Login wizard: pick a provider, node runs the CLI login (claude `auth login`/`setup-token`, gh device flow for Copilot), client opens the browser; no protocol choice, no terminal (M2). Parsers unit-tested, fake provider e2e-tested; real CLI flows unverified on this machine
 - [~] Claude headless stream-json adapter (M2)
 - [ ] ACP adapter (M4)
 - [x] Normalized transcript + session resume (M2)

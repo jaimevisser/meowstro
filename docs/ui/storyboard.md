@@ -26,7 +26,7 @@ One row per logged-in account: name, then two thin bars (short window, long wind
 ## Left pane, top to bottom
 
 0. **⚙ Settings** icon at the very top-left, above search. Opens Settings in the centre pane with two tabs:
-   - **Accounts**: list of provider accounts with per-node login status and credential kind (portable token vs interactive login); *Add account* form (provider, protocol, label, credential type, allowed nodes) that starts the login terminal.
+   - **Accounts**: list of provider accounts with per-node login status and credential kind (portable token vs interactive login); *Add account* wizard: choose a provider card (Claude, GitHub Copilot), optional label, then guided sign-in (browser opens, or a one-time code is shown with a Copy button); no protocol choice and no terminal (optional "Show details").
    - **Nodes**: list of nodes (this device, homelab, offline ones) with docker mode, agents, accounts; *Add node* flow (URL → sign in with OIDC → review capabilities, pairing code as fallback); settings for this node (docker mode, max agents, listener auth).
 
 1. **Search** — FTS across projects, agents, transcripts, feed. ⌘K focuses.
@@ -55,7 +55,7 @@ Accounts and Nodes tabs as described above; this is also where first-run "Add pr
 Empty left pane except buttons: "Add provider account", "Add project", "Pair another node". Center shows 🐈 empty state with a 3-step checklist (account → project → first Purrvisor).
 
 ### 2. Add account
-Sheet: pick provider + protocol, label ("personal"), pick node. A terminal embeds the login command. Status turns **ready**.
+Wizard: pick a provider, label ("personal"), then the browser opens (or a device code is displayed). Status turns **ready**.
 
 ### 3. Add project
 Sheet with tabs: **GitHub** (searchable repo list via `gh`), **From node** (list projects on a peer), **Empty**. Choosing creates the replica and an empty canvas.

@@ -61,10 +61,17 @@ class ApiClient {
   Future<List<MNode>> nodes() async => _l(await _req('GET', '/nodes'), MNode.fromJson);
   Future<void> addNode(String url, {String? token}) => _req('POST', '/nodes', body: {'url': url, if (token != null && token.isNotEmpty) 'token': token});
   Future<List<Account>> accounts() async => _l(await _req('GET', '/accounts'), Account.fromJson);
-  Future<Account> addAccount(Json body) async => Account.fromJson(_m(await _req('POST', '/accounts', body: body)));
   Future<void> patchAccount(String id, Json body) => _req('PATCH', '/accounts/$id', body: body);
   Future<void> deleteAccount(String id) => _req('DELETE', '/accounts/$id');
-  Future<String?> accountLogin(String id) async => _m(await _req('POST', '/accounts/$id/login'))['ws']?.toString();
+  Future<List<ProviderInfo>> providers() async => _l(await _req('GET', '/providers'), ProviderInfo.fromJson);
+  Future<Login> startLogin(Json body) async => Login.fromJson(_m(await _req('POST', '/logins', body: body)));
+  Future<Login> login(String id) async => Login.fromJson(_m(await _req('GET', '/logins/$id')));
+  Future<void> loginInput(String id, String text) => _req('POST', '/logins/$id/input', body: {'text': text});
+  Future<void> cancelLogin(String id) => _req('DELETE', '/logins/$id');
+  Uri wsUri(String path) {
+    final base = Uri.parse(baseUrl);
+    return Uri(scheme: base.scheme == 'https' ? 'wss' : 'ws', host: base.host, port: base.hasPort ? base.port : null, path: path, queryParameters: {if (token.isNotEmpty) 'token': token});
+  }
   Future<List<Usage>> usage() async => _l(await _req('GET', '/usage'), Usage.fromJson);
 
   // --- projects

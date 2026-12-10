@@ -206,6 +206,49 @@ func (s *Server) routes() {
 		s.M.Bus.Publish("account.updated", "", "", nil)
 		return writeJSON(w, a)
 	})
+	s.handle("GET "+p+"/providers", func(w http.ResponseWriter, r *http.Request) error {
+		s.M.RefreshCapabilities()
+		return writeJSON(w, s.M.Providers())
+	})
+	s.handle("POST "+p+"/logins", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			Provider  string `json:"provider"`
+			Label     string `json:"label"`
+			Method    string `json:"method"`
+			AccountID string `json:"account_id"`
+		}
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		l, err := s.M.StartLogin(r.Context(), in.Provider, in.Label, in.Method, in.AccountID)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, l)
+	})
+	s.handle("GET "+p+"/logins/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		l, err := s.M.GetLogin(r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, l)
+	})
+	s.handle("POST "+p+"/logins/{id}/input", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct{ Text string }
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		if err := s.M.InputLogin(r.PathValue("id"), in.Text); err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]bool{"ok": true})
+	})
+	s.handle("DELETE "+p+"/logins/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.M.CancelLogin(r.Context(), r.PathValue("id")); err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]bool{"ok": true})
+	})
 	s.handle("GET "+p+"/usage", func(w http.ResponseWriter, r *http.Request) error {
 		u, err := s.M.DB.ListUsage(r.Context())
 		if err != nil {

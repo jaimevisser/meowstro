@@ -63,6 +63,68 @@ class Account {
       );
 }
 
+class LoginMethod {
+  final String id, name, description;
+  final bool isDefault;
+  const LoginMethod({required this.id, this.name = '', this.description = '', this.isDefault = false});
+  factory LoginMethod.fromJson(Json j) => LoginMethod(id: _s(j['id']), name: _s(j['name'], _s(j['id'])), description: _s(j['description']), isDefault: j['default'] == true);
+}
+
+class ProviderInfo {
+  final String id, name, description, cliPath, installHint;
+  final bool dev, installed;
+  final List<LoginMethod> methods;
+  const ProviderInfo({required this.id, this.name = '', this.description = '', this.dev = false, this.installed = true, this.cliPath = '', this.installHint = '', this.methods = const []});
+  factory ProviderInfo.fromJson(Json j) => ProviderInfo(
+        id: _s(j['id']),
+        name: _s(j['name'], _s(j['id'])),
+        description: _s(j['description']),
+        dev: j['dev'] == true,
+        installed: j['installed'] != false,
+        cliPath: _s(j['cli_path']),
+        installHint: _s(j['install_hint']),
+        methods: _list(j['methods'], LoginMethod.fromJson),
+      );
+
+  LoginMethod? get defaultMethod => methods.isEmpty ? null : (methods.where((m) => m.isDefault).firstOrNull ?? methods.first);
+  List<LoginMethod> get otherMethods => methods.where((m) => m != defaultMethod).toList();
+}
+
+class LoginAction {
+  /// open_url | device_code | paste_code | install
+  final String type, url, code, prompt, hint;
+  final bool paste;
+  const LoginAction({required this.type, this.url = '', this.code = '', this.prompt = '', this.hint = '', this.paste = false});
+  factory LoginAction.fromJson(Json j) => LoginAction(
+        type: _s(j['type']),
+        url: _s(j['url']),
+        code: _s(j['code']),
+        prompt: _s(j['prompt']),
+        hint: _s(j['hint']),
+        paste: j['paste'] == true || _s(j['type']) == 'paste_code',
+      );
+}
+
+class Login {
+  final String id, provider, method, label, accountId, state, step, message, error, ws;
+  final LoginAction? action;
+  const Login({required this.id, this.provider = '', this.method = '', this.label = '', this.accountId = '', this.state = 'starting', this.step = '', this.message = '', this.error = '', this.ws = '', this.action});
+  factory Login.fromJson(Json j) => Login(
+        id: _s(j['id']),
+        provider: _s(j['provider']),
+        method: _s(j['method']),
+        label: _s(j['label']),
+        accountId: _s(j['account_id']),
+        state: _s(j['state'], 'starting'),
+        step: _s(j['step']),
+        message: _s(j['message']),
+        error: _s(j['error']),
+        ws: _s(j['ws']),
+        action: j['action'] is Map ? LoginAction.fromJson(_map(j['action'])) : null,
+      );
+  bool get terminal => state == 'done' || state == 'failed' || state == 'cancelled';
+}
+
 class Replica {
   final String nodeId, nodeName;
   final int syncedAt;

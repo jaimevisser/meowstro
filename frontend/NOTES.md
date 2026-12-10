@@ -16,4 +16,14 @@ Missing endpoints (UI stubbed):
 - Archive/remove project; node settings (docker mode, max agents); "From node" project listing on peers; image upload for canvas image cards (`POST /attachments` exists in the client contract, but no file picker is wired); feed `answer` for permission Allow/Deny relies on options being provided.
 - Account usage account-selection (gear on usage widget) is not implemented.
 
-Stubbed / simplified: Mermaid diagrams render as source text; terminals are polled plain text (no xterm); account login PTY is a raw text dialog with ANSI stripped; Android uses a drawer layout for narrow widths (no bottom navigation yet); `flutter build macos` was not run (no Xcode).
+Stubbed / simplified: Mermaid diagrams render as source text; terminals are polled plain text (no xterm); the login wizard's "Show details" is a raw text PTY view with ANSI stripped (read-only); Android uses a drawer layout for narrow widths (no bottom navigation yet); `flutter build macos` was not run (no Xcode).
+
+Login wizard (docs/api.md "Login wizard"):
+
+- Re-login ("Log in" button) is shown when any `account.nodes[].status == logged_out`; it sends `{provider: account.provider, account_id}`. Assumes `provider` is accepted/ignored alongside `account_id` (contract lists it as required in the body shape).
+- The Login's `message` is not rendered; `done` shows the account as `<provider> · <label>` looked up via `account_id` in `/accounts`, falling back to `Login.label`.
+- `paste_code` action type is handled as a paste field (listed in the Login object but not in the wizard steps). `install` action shows `hint`.
+- Label defaults to "<first word of provider name> · personal"; sent only when non-empty. Label is not sent on re-login.
+- Dialog close sends `DELETE /logins/{id}` if the login is not in a terminal state. Auto-open of URLs happens once per (login id, url).
+- `POST /accounts` and `POST /accounts/{id}/login` are no longer used by the client.
+- Browser auto-open on web may be blocked by popup blockers (the call happens after an async event); the "Open browser again" button covers it.

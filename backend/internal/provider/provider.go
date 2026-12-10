@@ -52,6 +52,8 @@ func ForProtocol(protocol string) (Adapter, error) {
 	switch protocol {
 	case "claude-headless":
 		return Claude{}, nil
+	case "copilot-cli":
+		return Copilot{}, nil
 	case "fake":
 		return Fake{}, nil
 	}
