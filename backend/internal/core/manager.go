@@ -131,9 +131,11 @@ func (m *Manager) Close() {
 		p.Kill()
 	}
 	for _, r := range m.runners {
+		r.mu.Lock()
 		if r.cancel != nil {
 			r.cancel()
 		}
+		r.mu.Unlock()
 	}
 	m.mu.Unlock()
 }
