@@ -48,6 +48,7 @@ class _BoopCard extends ConsumerWidget {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(color: C.panel, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(10)),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(padding: const EdgeInsets.only(top: 14, right: 8), child: Tooltip(message: b.enabled ? 'Active' : 'Paused', child: Container(width: 8, height: 8, decoration: BoxDecoration(color: b.enabled ? C.ok : C.dim, shape: BoxShape.circle)))),
           CatAvatar(b.avatarSeed, size: 34),
           const SizedBox(width: 12),
           Expanded(
@@ -66,12 +67,10 @@ class _BoopCard extends ConsumerWidget {
             ]),
           ),
           const SizedBox(width: 8),
-          Switch(
-              value: b.enabled,
-              onChanged: (v) async {
-                await guarded(context, () => api.patchBoop(b.id, {'enabled': v}));
-                refresh();
-              }),
+          TinyIcon(b.enabled ? Icons.pause : Icons.play_arrow, b.enabled ? 'Pause' : 'Resume', () async {
+            await guarded(context, () => api.patchBoop(b.id, {'enabled': !b.enabled}));
+            refresh();
+          }),
           TinyIcon(Icons.touch_app_outlined, 'Boop now', () async {
             await guarded(context, () => api.fireBoop(b.id), ok: '${b.agentName} booped');
             refresh();

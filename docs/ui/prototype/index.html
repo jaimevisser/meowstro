@@ -220,7 +220,7 @@ function renderLeft(){
   <div class="search"><span>🔍 Search projects, agents, chats…</span><span>⌘K</span></div>
   <div class="row ${S.sel==='hairballs'?'sel':''}" data-go="hairballs"><span class="folder">🧶</span><div class="t"><div>Hairballs</div><div class="sub">${feed.length?feed.length+' need you':'Nothing needs you'}</div></div>${feed.length?`<b class="badge">${feed.length}</b>`:''}</div>
   <div class="row ${S.sel==='purrs'?'sel':''}" data-go="purrs"><span class="folder">💗</span><div class="t"><div>Purrs</div><div class="sub">${purrs.filter(x=>x.unread).length?purrs.filter(x=>x.unread).length+' new':'Progress updates'}</div></div>${purrs.some(x=>x.unread)?`<b class="badge">${purrs.filter(x=>x.unread).length}</b>`:''}</div>
-  <div class="row ${S.sel==='boops'?'sel':''}" data-go="boops"><span class="folder">🐾</span><div class="t"><div>Boops</div><div class="sub">2 active</div></div></div>
+  <div class="row ${S.sel==='boops'?'sel':''}" data-go="boops"><span class="folder">🐾</span><div class="t"><div>Boops</div><div class="sub">${S.boops.filter(x=>x.on).length} active</div></div></div>
   <h4>Projects<button class="plus" data-go="new:project" title="Add project">＋</button></h4>
   ${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div><button class="cog" data-go="set:${p.id}" title="Project settings">⚙</button></div>`).join('')}
   <h4>Purrvisors<button class="plus" data-go="new:purrvisor" title="New Purrvisor">＋</button></h4>${purrvisors.map(p=>rowCat(p,'',true)).join('')}
@@ -231,9 +231,25 @@ function renderLeft(){
   document.querySelectorAll('[data-go]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();S.sel=e.dataset.go;S.right=null;renderAll()});
 }
 function select(id){S.sel=id;const a=agents.find(x=>x.id===id);S.right=a&&a.diff?'diff':null;renderAll()}
+S.boops=[{id:1,n:'Morning stand-up',cat:'Purrvisor',w:'Weekdays at 09:00',next:'14h',last:'yesterday · 12×',msg:'Check the open PRs and post a Purr with what needs attention.',on:true},{id:2,n:'Dependency check',cat:'Biscuit',w:'Every Mon at 10:00',next:'paused',last:'',msg:'Look for outdated Go modules and open a PR.',on:false}];S.boopEdit=null;S.boopKind='daily';
+function boopFormHTML(){
+  const b=S.boopEdit==='new'?{n:'',cat:'Purrvisor',msg:''}:S.boops.find(x=>x.id===S.boopEdit);if(!b)return '';
+  const kinds=[['once','Once'],['daily','Daily'],['weekly','Weekly'],['interval','Every…']];
+  const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  const when=S.boopKind==='once'?'<div class="two"><div><label>Date</label><input type="text" value="2026-12-24"></div><div><label>Time</label><input type="text" value="09:00"></div></div>'
+   :S.boopKind==='interval'?'<label>Every</label><div class="two"><input type="text" value="30"><select><option>minutes</option><option>hours</option></select></div>'
+   :`<label>Time</label><input type="text" value="09:00" style="width:100px"><label>${S.boopKind==='daily'?'Only on (empty = every day)':'On'}</label>${days.map((d,i)=>`<span class="chip" style="cursor:pointer;${i<5&&S.boopKind==='daily'?'color:var(--accent);border-color:var(--accent)':''}">${d}</span>`).join('')}`;
+  return `<div class="scard form" style="border-color:var(--accent);margin-bottom:12px"><b>${S.boopEdit==='new'?'New boop':'Edit boop'}</b>
+   <label>Name</label><input type="text" value="${b.n}" placeholder="Morning stand-up">
+   <div class="two"><div><label>Cat to boop</label><select><option>${b.cat}</option><option>Purrvisor</option><option>Biscuit</option></select></div><div><label>Boop source</label><select disabled><option>Schedule</option></select></div></div>
+   <label>What to tell it</label><textarea style="min-height:70px;font-family:inherit" placeholder="Check the open PRs and post a Purr with what needs attention.">${b.msg}</textarea>
+   <label>When</label><div>${kinds.map(([k,l])=>`<button data-bkind="${k}" class="${S.boopKind===k?'primary':''}">${l}</button>`).join(' ')}</div>${when}
+   <div class="btns"><button class="primary" data-bsave>${S.boopEdit==='new'?'Create':'Save'}</button><button data-bsave>Cancel</button></div></div>`}
 function boopsPageHTML(){
-  const c=(n,w,x)=>`<div class="card"><b>${n}</b> · ${w}<div class="sub">${x}</div><button>Boop now</button> <button>Edit</button> <button>Delete</button></div>`;
-  return `<div class="tabs"><span class="title">Boops</span><span class="actions"><button>New boop</button></span></div><div class="chat">${c('Morning stand-up','Weekdays at 09:00','Next in 14h · Purrvisor')}${c('Dependency check','Every Mon at 10:00','Next in 3d · kitten')}</div>`}
+  const c=b=>`<div class="scard" style="${b.on?'':'opacity:.6'}"><div style="display:flex;align-items:center;gap:8px"><span class="status ${b.on?'working':''}" style="${b.on?'animation:none':''}" title="${b.on?'Active':'Paused'}"></span><b>${b.n}</b><span class="chip">${b.cat}</span><span class="chip">⏰ ${b.w}</span>${b.on?`<span class="chip">next in ${b.next}</span>`:'<span class="chip">paused</span>'}${b.last?`<span class="chip">last boop ${b.last}</span>`:''}
+   <span style="margin-left:auto;display:flex;gap:4px"><button data-bpause="${b.id}" title="${b.on?'Pause':'Resume'}">${b.on?'⏸':'▶'}</button><button title="Boop now">👆</button><button data-bedit="${b.id}" title="Edit">✎</button><button data-bdel="${b.id}" title="Delete">🗑</button></span></div>
+   <div class="meta" style="margin-top:6px">${b.msg}</div></div>`;
+  return `<div class="tabs"><span class="title">Boops</span><span class="actions"><button class="primary" data-bedit="new">＋ New boop</button></span></div><div class="chat">${boopFormHTML()}${S.boops.map(c).join('')||'<div class="empty">No boops yet.</div>'}</div>`}
 function feedPageHTML(isPurrs){
   const card=f=>`<div class="fcard">${cat(f.from,26)}<div style="flex:1"><div><b>${f.title}</b> <span class="sub">${(purrvisors.concat(agents).find(a=>a.id===f.from)||{}).name||''}${f.when?' · '+f.when:''}</span></div>${f.body?`<div style="margin-top:6px">${f.body}</div>`:''}${f.opts?`<div class="askbar">${f.opts.map((o,i)=>`<button class="${i?'':'primary'}">${o}</button>`).join('')}${f.diff?'<button>View diff</button>':''}<button>Dismiss</button></div>`:''}${f.reply?`<div class="askbar"><input placeholder="Type an answer…" style="flex:1"><button class="primary">Send</button><button>Dismiss</button></div>`:''}</div>${f.unread?'<span class="status working"></span>':''}</div>`;
   return `<div class="tabs"><span class="title">${isPurrs?'Purrs':'Hairballs'}</span>${isPurrs?'<span class="actions"><button>Mark all read</button></span>':''}</div><div class="chat">${(isPurrs?purrs:feed).map(card).join('')}</div>`}
@@ -457,6 +473,11 @@ function renderAll(){
   document.querySelectorAll('[data-wclose]').forEach(e=>e.onclick=()=>{S.wiz=null;renderAll()});
   document.querySelectorAll('[data-wp]').forEach(e=>e.onclick=()=>{S.wiz.p=+e.dataset.wp;renderAll()});
   document.querySelectorAll('[data-wnext]').forEach(e=>e.onclick=()=>{S.wiz.step=+e.dataset.wnext;renderAll()});
+  document.querySelectorAll('[data-bpause]').forEach(e=>e.onclick=()=>{const b=S.boops.find(x=>x.id==e.dataset.bpause);b.on=!b.on;renderAll()});
+  document.querySelectorAll('[data-bdel]').forEach(e=>e.onclick=()=>{S.boops=S.boops.filter(x=>x.id!=e.dataset.bdel);renderAll()});
+  document.querySelectorAll('[data-bedit]').forEach(e=>e.onclick=()=>{S.boopEdit=e.dataset.bedit==='new'?'new':+e.dataset.bedit;renderAll()});
+  document.querySelectorAll('[data-bkind]').forEach(e=>e.onclick=()=>{S.boopKind=e.dataset.bkind;renderAll()});
+  document.querySelectorAll('[data-bsave]').forEach(e=>e.onclick=()=>{S.boopEdit=null;renderAll()});
   const c=$('closeR');if(c)c.onclick=()=>{S.right=null;renderAll()};
 }
 S.sel='ag-biscuit';S.right='diff';renderAll();
