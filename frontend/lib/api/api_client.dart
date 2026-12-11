@@ -96,6 +96,7 @@ class ApiClient {
   Future<Agent> agent(String id) async => Agent.fromJson(_m(await _req('GET', '/agents/$id')));
   Future<String> suggestName() async => (_m(await _req('GET', '/agents/suggest-name'))['name'] ?? '').toString();
   Future<Agent> setAgentProject(String id, String projectId) async => Agent.fromJson(_m(await _req('POST', '/agents/$id/project', body: {'project_id': projectId})));
+  Future<void> setProviderDefaults(String provider, String kind, Json d) => _req('PUT', '/providers/$provider/defaults', body: {'kind': kind, ...d});
   Future<void> patchAgent(String id, Json body) => _req('PATCH', '/agents/$id', body: body);
   Future<void> deleteAgent(String id) => _req('DELETE', '/agents/$id');
   Future<List<Message>> messages(String id, {int afterSeq = 0}) async =>

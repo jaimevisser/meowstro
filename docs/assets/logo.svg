@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#363b4a"/><stop offset="1" stop-color="#14161A"/></linearGradient></defs><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/><g transform="translate(512 540) scale(.8) translate(-512 -540)"><!-- ears -->
+<g stroke-linejoin="round" stroke-linecap="round">
+  <path d="M268 480 L300 238 L486 366 Z" fill="#FF9F43" stroke="#FF9F43" stroke-width="34"/>
+  <path d="M756 480 L724 238 L538 366 Z" fill="#FF9F43" stroke="#FF9F43" stroke-width="34"/>
+  <path d="M322 412 L330 312 L416 372 Z" fill="#FF8FA3" stroke="#FF8FA3" stroke-width="14"/>
+  <path d="M702 412 L694 312 L608 372 Z" fill="#FF8FA3" stroke="#FF8FA3" stroke-width="14"/>
+</g>
+<!-- head -->
+<ellipse cx="512" cy="570" rx="282" ry="232" fill="#FF9F43"/>
+<!-- tabby stripes -->
+<g stroke="#C96A1B" stroke-width="24" stroke-linecap="round" fill="none">
+  <path d="M512 352 V424"/><path d="M440 366 L452 424"/><path d="M584 366 L572 424"/>
+</g>
+<!-- muzzle -->
+<ellipse cx="512" cy="654" rx="128" ry="86" fill="#FFD9A8"/>
+<!-- eyes -->
+<ellipse cx="392" cy="540" rx="42" ry="58" fill="#1B1E24"/>
+<ellipse cx="632" cy="540" rx="42" ry="58" fill="#1B1E24"/>
+<circle cx="406" cy="518" r="15" fill="#fff"/><circle cx="646" cy="518" r="15" fill="#fff"/>
+<!-- nose + mouth -->
+<path d="M482 604 H542 L512 640 Z" fill="#FF6F8E" stroke="#FF6F8E" stroke-width="14" stroke-linejoin="round"/>
+<g stroke="#5a2d0c" stroke-width="11" stroke-linecap="round" fill="none">
+  <path d="M512 644 V672"/><path d="M512 672 Q484 706 446 684"/><path d="M512 672 Q540 706 578 684"/>
+</g>
+<!-- whiskers -->
+<g stroke="#FFF1DD" stroke-width="9" stroke-linecap="round">
+  <path d="M352 640 L196 604"/><path d="M352 670 L192 684"/><path d="M356 700 L212 760"/>
+  <path d="M672 640 L828 604"/><path d="M672 670 L832 684"/><path d="M668 700 L812 760"/>
+</g>
+<!-- maestro bow tie -->
+<g stroke-linejoin="round">
+  <path d="M512 806 L410 754 L410 858 Z" fill="#E5484D" stroke="#E5484D" stroke-width="16"/>
+  <path d="M512 806 L614 754 L614 858 Z" fill="#E5484D" stroke="#E5484D" stroke-width="16"/>
+  <rect x="488" y="776" width="48" height="60" rx="14" fill="#B93338"/>
+</g>
+</g></svg>

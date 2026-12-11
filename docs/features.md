@@ -81,11 +81,11 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 ## Frontend (Flutter)
 
 - [~] Project settings (cog on each project row): context, upstream/replicas, agent defaults, setup/test commands (M2)
-- [~] ＋ buttons on Projects / Purrvisors / Working agents headers: add project, new Purrvisor, spawn agent (M2)
+- [~] ＋ buttons on Projects / Purrvisors / Kittens headers: add project, new Purrvisor, spawn agent (M2)
 - [~] Composer with slash-command autocomplete, `@` mentions and `!` shell; custom commands from markdown (M2)
 
 - [~] macOS app shell with three-pane layout (resizable) (M1)
-- [~] Left pane: search, "Needs you" feed, projects, Purrvisors, working agents (M1)
+- [~] Left pane: search, "Needs you" feed, projects, Purrvisors, kittens (M1)
 - [~] Procedural cartoon-cat avatars (colors, markings, eyes) from seed (M1)
 - [~] Center: chat view for agents/Purrvisors (M2)
 - [~] Center: infinite canvas for projects (M5)

@@ -330,7 +330,7 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
     final accts = ref.watch(accountsProvider).value ?? const <Account>[];
     final nodes = ref.watch(nodesProvider).value ?? const <MNode>[];
     return PageFrame(
-      title: 'Spawn agent',
+      title: 'New kitten or Purrvisor',
       child: ListView(padding: const EdgeInsets.all(20), children: [
         Center(
           child: ConstrainedBox(
@@ -341,7 +341,7 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
                 const SizedBox(width: 12),
                 OutlinedButton.icon(onPressed: () => setState(() => seed = _newSeed()), icon: const Icon(Icons.casino_outlined, size: 16), label: const Text('Re-roll')),
                 const SizedBox(width: 16),
-                SegmentedButton<String>(segments: const [ButtonSegment(value: 'agent', label: Text('Agent')), ButtonSegment(value: 'purrvisor', label: Text('Purrvisor'))], selected: {kind}, onSelectionChanged: (s) => setState(() => kind = s.first)),
+                SegmentedButton<String>(segments: const [ButtonSegment(value: 'agent', label: Text('Kitten')), ButtonSegment(value: 'purrvisor', label: Text('Purrvisor'))], selected: {kind}, onSelectionChanged: (s) => setState(() => kind = s.first)),
               ]),
               const SizedBox(height: 14),
               Labeled('Name', TextField(controller: name, decoration: InputDecoration(helperText: 'Leave as is for a funny cat name', suffixIcon: IconButton(tooltip: 'Another funny cat name', icon: const Icon(Icons.casino_outlined, size: 16), onPressed: _suggest)))),

@@ -11,7 +11,7 @@ Interactive version: [prototype/index.html](prototype/index.html) (open in a bro
 │ NEEDS YOU (3)  │  canvas — when project chosen        │  for the agent or the │
 │ PROJECTS       │                                      │  selected feed item   │
 │ PURRVISORS     │                                      │                       │
-│ WORKING AGENTS │                                      │                       │
+│ KITTENS        │                                      │                       │
 │ ▂▂▂ usage ▂▂▂  │                                      │                       │
 └────────────────┴──────────────────────────────────────┴───────────────────────┘
  Title bar: node badges  ● macbook   ● lab-box · docker: isolated   ○ nas offline
@@ -33,7 +33,7 @@ One row per logged-in account: name, then two thin bars (short window, long wind
 2. **Needs you** — feed cards (cat avatar of the asker, title, source). Click → center shows that agent's chat scrolled to the message; right shows the diff if the item carries one. Badge shows count.
 3. **Projects** (header has ＋ to add a project) — folder icon, name, upstream kind (github / mesh), agent count; a ⚙ appears on hover at the right and opens **Project settings** in the centre pane.
 4. **Purrvisors** (header ＋ creates one; ⚙ on hover opens its settings) — cat icon at left, name, projects covered, status dot.
-5. **Working agents** (header ＋ opens the spawn form) — cat icon, name, `project · branch`, status dot (pulsing green = working, orange = waiting on you, grey = idle).
+5. **Kittens** (working agents) (header ＋ opens the spawn form) — cat icon, name, `project · branch`, status dot (pulsing green = working, orange = waiting on you, grey = idle).
 
 Avatars are deterministic from `avatar_seed`: fur colour, marking (patch, stripes, mask, bicolour, tuxedo, star, none), eye colour, ear/nose tint. Same seed → same cat on every device.
 

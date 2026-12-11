@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/logo.svg" width="128" alt="Meowstro logo: a ginger cat in a bow tie"></p>
+
 # 🐾 Meowstro
 
 An agent orchestration tool. Run coding agents (Claude, and anything that speaks ACP) across your machines, each in its own git worktree, supervised by **Purrvisors** that can spawn and manage other agents. Every project gets an infinite canvas; everything that needs *you* lands in one feed.

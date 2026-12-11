@@ -82,7 +82,9 @@ class ProviderInfo {
   final bool dev, installed;
   final List<LoginMethod> methods;
   final List<ModelOption> models, efforts, contexts;
-  const ProviderInfo({required this.id, this.name = '', this.description = '', this.dev = false, this.installed = true, this.cliPath = '', this.installHint = '', this.methods = const [], this.models = const [], this.efforts = const [], this.contexts = const []});
+  /// kind ('agent' | 'purrvisor') -> {model, effort, context_size}
+  final Map<String, Map<String, String>> defaults;
+  const ProviderInfo({required this.id, this.name = '', this.description = '', this.dev = false, this.installed = true, this.cliPath = '', this.installHint = '', this.methods = const [], this.models = const [], this.efforts = const [], this.contexts = const [], this.defaults = const {}});
   factory ProviderInfo.fromJson(Json j) => ProviderInfo(
         id: _s(j['id']),
         name: _s(j['name'], _s(j['id'])),
@@ -95,9 +97,14 @@ class ProviderInfo {
         models: _list(j['models'], ModelOption.fromJson),
         efforts: _list(j['efforts'], ModelOption.fromJson),
         contexts: _list(j['contexts'], ModelOption.fromJson),
+        defaults: {
+          for (final e in _map(j['defaults']).entries) e.key: {for (final f in _map(e.value).entries) f.key: _s(f.value)}
+        },
       );
 
   LoginMethod? get defaultMethod => methods.isEmpty ? null : (methods.where((m) => m.isDefault).firstOrNull ?? methods.first);
+  /// Default for [kind] and [field] (model | effort | context_size); empty when unset.
+  String defaultFor(String kind, String field) => defaults[kind]?[field] ?? '';
   List<LoginMethod> get otherMethods => methods.where((m) => m != defaultMethod).toList();
 }
 

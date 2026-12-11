@@ -106,7 +106,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       onTap: () => nav.go(AppView.agent, id: a.id),
                       onCog: () => nav.go(AppView.purrvisorSettings, id: a.id),
                     ),
-                  SectionHeader('Working agents', trailing: TinyIcon(Icons.add, 'Spawn agent', () => nav.go(AppView.spawn))),
+                  SectionHeader('Kittens', trailing: TinyIcon(Icons.add, 'Spawn kitten', () => nav.go(AppView.spawn))),
                   for (final a in workers)
                     _Row(
                       leading: CatAvatar(a.avatarSeed, size: 26),

@@ -210,6 +210,21 @@ func (s *Server) routes() {
 		s.M.RefreshCapabilities()
 		return writeJSON(w, s.M.Providers())
 	})
+	s.handle("PUT "+p+"/providers/{id}/defaults", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			Kind        string `json:"kind"`
+			Model       string `json:"model"`
+			Effort      string `json:"effort"`
+			ContextSize string `json:"context_size"`
+		}
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		if err := s.M.SetDefaults(r.Context(), r.PathValue("id"), in.Kind, core.AgentDefaults{Model: in.Model, Effort: in.Effort, ContextSize: in.ContextSize}); err != nil {
+			return err
+		}
+		return writeJSON(w, s.M.DefaultsFor(r.Context(), r.PathValue("id")))
+	})
 	s.handle("POST "+p+"/logins", func(w http.ResponseWriter, r *http.Request) error {
 		var in struct {
 			Provider  string `json:"provider"`

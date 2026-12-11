@@ -374,3 +374,25 @@ func TestProjectlessAgentSwitchesProjects(t *testing.T) {
 		t.Fatalf("bound agent switch: got %d", code)
 	}
 }
+
+func TestProviderDefaults(t *testing.T) {
+	e := newEnv(t)
+	var d map[string]map[string]string
+	e.must("PUT", "/providers/fake/defaults", map[string]any{"kind": "purrvisor", "model": "opus", "effort": "high"}, &d)
+	if d["purrvisor"]["model"] != "opus" || d["agent"]["model"] != "" {
+		t.Fatalf("defaults %+v", d)
+	}
+	var ps []struct {
+		ID       string
+		Defaults map[string]map[string]string
+	}
+	e.must("GET", "/providers", nil, &ps)
+	for _, p := range ps {
+		if p.ID == "fake" && p.Defaults["purrvisor"]["effort"] != "high" {
+			t.Fatalf("providers defaults %+v", p)
+		}
+	}
+	if code := e.do("PUT", "/providers/nope/defaults", map[string]any{"kind": "agent"}, nil); code != 400 {
+		t.Fatalf("unknown provider: %d", code)
+	}
+}

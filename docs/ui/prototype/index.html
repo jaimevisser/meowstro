@@ -213,7 +213,7 @@ function renderLeft(){
   <h4>Projects<button class="plus" data-go="new:project" title="Add project">＋</button></h4>
   ${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div><button class="cog" data-go="set:${p.id}" title="Project settings">⚙</button></div>`).join('')}
   <h4>Purrvisors<button class="plus" data-go="new:purrvisor" title="New Purrvisor">＋</button></h4>${purrvisors.map(p=>rowCat(p,'',true)).join('')}
-  <h4>Working agents<button class="plus" data-go="new:agent" title="Spawn agent">＋</button></h4>${agents.map(a=>rowCat(a)).join('')}
+  <h4>Kittens<button class="plus" data-go="new:agent" title="Spawn kitten">＋</button></h4>${agents.map(a=>rowCat(a)).join('')}
   <div style="height:10px"></div></div>${usageHTML()}`;
   $('gear').onclick=()=>{S.sel='settings';S.right=null;renderAll()};
   document.querySelectorAll('#left [data-id]').forEach(e=>e.onclick=()=>select(e.dataset.id));

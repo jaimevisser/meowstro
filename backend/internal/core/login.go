@@ -25,17 +25,18 @@ type LoginMethod struct {
 
 // ProviderInfo is a provider catalog entry for the Add account wizard.
 type ProviderInfo struct {
-	ID          string        `json:"id"`
-	Name        string        `json:"name"`
-	Description string        `json:"description"`
-	Dev         bool          `json:"dev"`
-	Installed   bool          `json:"installed"`
-	CLIPath     string        `json:"cli_path"`
-	InstallHint string        `json:"install_hint"`
-	Methods     []LoginMethod `json:"methods"`
-	Models      []ModelInfo   `json:"models"`
-	Efforts     []ModelInfo   `json:"efforts"`  // reasoning effort levels, empty when unsupported
-	Contexts    []ModelInfo   `json:"contexts"` // context window sizes, empty when unsupported
+	ID          string           `json:"id"`
+	Name        string           `json:"name"`
+	Description string           `json:"description"`
+	Dev         bool             `json:"dev"`
+	Installed   bool             `json:"installed"`
+	CLIPath     string           `json:"cli_path"`
+	InstallHint string           `json:"install_hint"`
+	Methods     []LoginMethod    `json:"methods"`
+	Models      []ModelInfo      `json:"models"`
+	Efforts     []ModelInfo      `json:"efforts"`  // reasoning effort levels, empty when unsupported
+	Contexts    []ModelInfo      `json:"contexts"` // context window sizes, empty when unsupported
+	Defaults    ProviderDefaults `json:"defaults"`
 }
 
 // ModelInfo is a selectable model; an empty ID means the provider default.
@@ -49,6 +50,14 @@ func (m *Manager) Providers() []ProviderInfo {
 	cl := LookCLI("claude")
 	gh := LookCLI("gh")
 	cp := LookCLI("copilot")
+	list := m.providerCatalog(cl, gh, cp)
+	for i := range list {
+		list[i].Defaults = m.DefaultsFor(context.Background(), list[i].ID)
+	}
+	return list
+}
+
+func (m *Manager) providerCatalog(cl, gh, cp string) []ProviderInfo {
 	return []ProviderInfo{
 		{ID: "claude", Name: "Claude", Description: "Anthropic Claude Code (Pro, Max, Team or Enterprise)", Installed: cl != "", CLIPath: cl,
 			InstallHint: "Install with: brew install --cask claude-code  (or: npm i -g @anthropic-ai/claude-code)",

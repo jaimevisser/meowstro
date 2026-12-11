@@ -309,12 +309,15 @@ class _SettingChips extends ConsumerWidget {
     final prov = accts.where((x) => x.id == a.accountId).firstOrNull?.provider;
     final info = infos.where((p) => p.id == prov).firstOrNull;
     if (info == null) return const SizedBox.shrink();
-    final efforts = [for (final e in info.efforts) if (e.id != 'max' || a.model == 'opus') e];
+    final kind = a.isPurrvisor ? 'purrvisor' : 'agent';
+    String eff(String own, String field) => own.isNotEmpty ? own : info.defaultFor(kind, field);
+    final model = eff(a.model, 'model'), effort = eff(a.effort, 'effort'), ctx = eff(a.contextSize, 'context_size');
+    final efforts = [for (final e in info.efforts) if (e.id != 'max' || model == 'opus') e];
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      if (info.models.length > 1) ...[_chip(context, ref, key: 'model', icon: Icons.memory, tip: 'Model', options: info.models, current: a.model), const SizedBox(width: 6)],
-      if (efforts.length > 1) ...[_chip(context, ref, key: 'effort', icon: Icons.psychology_outlined, tip: 'Reasoning effort', options: efforts, current: a.effort), const SizedBox(width: 6)],
+      if (info.models.length > 1) ...[_chip(context, ref, key: 'model', icon: Icons.memory, tip: 'Model', options: info.models, current: model), const SizedBox(width: 6)],
+      if (efforts.length > 1) ...[_chip(context, ref, key: 'effort', icon: Icons.psychology_outlined, tip: 'Reasoning effort', options: efforts, current: effort), const SizedBox(width: 6)],
       if (info.contexts.length > 1)
-        _chip(context, ref, key: 'context_size', icon: Icons.data_array, tip: 'Context size', options: info.contexts, current: a.contextSize, enabled: a.model.isNotEmpty && a.model != 'haiku', disabledTip: 'Pick Opus or Sonnet to change the context size'),
+        _chip(context, ref, key: 'context_size', icon: Icons.data_array, tip: 'Context size', options: info.contexts, current: ctx, enabled: model.isNotEmpty && model != 'haiku', disabledTip: 'Pick Opus or Sonnet to change the context size'),
     ]);
   }
 }
