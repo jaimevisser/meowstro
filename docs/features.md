@@ -45,7 +45,8 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] Per-agent MCP server with scoped tokens, kind-based tool filtering, audit via `event` (M2)
 - [x] Context/status/feed tools: whoami, set_status, report_done, ask_user, post_purr (alias post_to_feed), request_review, attach_file (M2)
 - [x] Purrs feed: progress updates posted by agents (mainly Purrvisors) shown in the main pane, with unread badge
-- [x] An agent's built-in shell commands are mirrored into a read-only Shell terminal card on the project canvas
+- [x] Agent chat renders built-in shell calls as terminal blocks (`$ command` + output)
+- [x] Shared canvas terminal: `terminal_send` / `terminal_read` let an agent type into and read the same shell the user sees
 - [~] Git tools via node: checkpoint, get_diff, sync_upstream, push_branch, open_pr, rebase_onto (M2)
 - [ ] screenshot + preview_url (proxied task ports) (M4)
 - [x] Pokes: notifications into sessions from tasks, answers, children, wake-ups (M2)

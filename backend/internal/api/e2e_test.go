@@ -425,24 +425,6 @@ func TestEscalationPurrsAndShellMirror(t *testing.T) {
 	eventually(t, "kid spawned", func() bool { e.must("GET", "/agents?kind=agent", nil, &kids); return len(kids) == 1 })
 	kid := kids[0]
 
-	// the kitten's built-in shell shows up as a terminal on the project canvas
-	var canvas struct {
-		Items []store.CanvasItem `json:"items"`
-	}
-	eventually(t, "terminal card", func() bool {
-		e.must("GET", "/projects/"+proj.ID+"/canvas", nil, &canvas)
-		return len(canvas.Items) == 1 && canvas.Items[0].Type == "terminal"
-	})
-	var d struct {
-		TaskID string `json:"task_id"`
-	}
-	json.Unmarshal(canvas.Items[0].Data, &d)
-	eventually(t, "shell output", func() bool {
-		var out struct{ Output string }
-		e.must("GET", "/tasks/"+d.TaskID+"/output", nil, &out)
-		return strings.Contains(out.Output, "$ echo hi") && strings.Contains(out.Output, "ran: echo hi")
-	})
-
 	// a kitten's question goes to its Purrvisor, not the user
 	eventually(t, "kid idle", func() bool { var a store.Agent; e.must("GET", "/agents/"+kid.ID, nil, &a); return a.Status == "idle" })
 	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool ask_user {"question":"tabs or spaces?"}`}, nil)
@@ -466,7 +448,7 @@ func TestEscalationPurrsAndShellMirror(t *testing.T) {
 	}
 }
 
-func TestTerminalRunInCanvasTerminal(t *testing.T) {
+func TestSharedTerminal(t *testing.T) {
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -474,34 +456,36 @@ func TestTerminalRunInCanvasTerminal(t *testing.T) {
 	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
 	var ag store.Agent
 	e.must("POST", "/agents", map[string]any{"name": "Kit", "project_id": proj.ID, "account_id": acc.ID}, &ag)
-	// the user drops a terminal card on the canvas (no process attached)
-	var item store.CanvasItem
-	e.must("POST", "/projects/"+proj.ID+"/canvas/items", map[string]any{"type": "terminal", "x": 10, "y": 10, "data": map[string]any{"agent_id": ag.ID}}, &item)
 	eventually(t, "idle", func() bool { var a store.Agent; e.must("GET", "/agents/"+ag.ID, nil, &a); return a.Status == "idle" })
-	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool terminal_run {"command":"echo hello-canvas"}`}, nil)
-	var d struct {
-		TaskID string `json:"task_id"`
-	}
-	eventually(t, "terminal card linked to the command", func() bool {
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool terminal_send {"text":"echo hello-shared"}`}, nil)
+	// the agent gets its own terminal card on the project canvas...
+	var item store.CanvasItem
+	eventually(t, "terminal card", func() bool {
 		var canvas struct {
 			Items []store.CanvasItem `json:"items"`
 		}
 		e.must("GET", "/projects/"+proj.ID+"/canvas", nil, &canvas)
 		for _, it := range canvas.Items {
-			if it.ID == item.ID {
-				json.Unmarshal(it.Data, &d)
+			if it.Type == "terminal" {
+				item = it
 			}
 		}
-		return d.TaskID != ""
+		return item.ID != ""
 	})
-	eventually(t, "command output", func() bool {
-		var out struct{ Output string }
-		e.must("GET", "/tasks/"+d.TaskID+"/output", nil, &out)
-		return strings.Contains(out.Output, "hello-canvas")
+	// ...and the same shell is what the user's card shows: the command and its output are in its scrollback
+	var ws struct{ ID string }
+	e.must("POST", "/canvas/items/"+item.ID+"/terminal", nil, &ws)
+	eventually(t, "shared scrollback", func() bool {
+		p := e.m.PTY(ws.ID)
+		if p == nil {
+			return false
+		}
+		back, _, unsub := p.Subscribe()
+		unsub()
+		return strings.Contains(core.StripANSI(string(back)), "\nhello-shared")
 	})
-	// the card id (or "terminal") works wherever a task id is expected
-	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool task_status {"task_id":"terminal"}`}, nil)
-	eventually(t, "status via terminal ref", func() bool { return strings.Contains(e.transcript(ag.ID), "last_output") })
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool terminal_read {}`}, nil)
+	eventually(t, "agent reads it back", func() bool { return strings.Count(e.transcript(ag.ID), "hello-shared") >= 4 })
 }
 
 func TestToybox(t *testing.T) {
@@ -523,16 +507,16 @@ func TestToybox(t *testing.T) {
 	if _, ok := found["builtin_shell"]; !ok {
 		t.Fatalf("built-in toys missing: %+v", found)
 	}
-	if _, ok := found["terminal_run"]; !ok || !found["ask_user"] {
+	if _, ok := found["terminal_send"]; !ok || !found["ask_user"] {
 		t.Fatalf("catalog %+v", found)
 	}
 	if _, hidden := found["approve"]; hidden {
 		t.Fatal("internal tool listed")
 	}
-	// kittens lose terminal_run by default (locked toys cannot be turned off)
-	e.must("PUT", "/toys/defaults", map[string]any{"kind": "agent", "disabled": []string{"terminal_run", "ask_user"}}, nil)
+	// kittens lose terminal_send by default (locked toys cannot be turned off)
+	e.must("PUT", "/toys/defaults", map[string]any{"kind": "agent", "disabled": []string{"terminal_send", "ask_user"}}, nil)
 	e.must("GET", "/toys", nil, &cat)
-	if len(cat.Defaults["agent"]) != 1 || cat.Defaults["agent"][0] != "terminal_run" {
+	if len(cat.Defaults["agent"]) != 1 || cat.Defaults["agent"][0] != "terminal_send" {
 		t.Fatalf("defaults %+v", cat.Defaults)
 	}
 	var a, b store.Agent
@@ -541,10 +525,10 @@ func TestToybox(t *testing.T) {
 	for _, id := range []string{a.ID, b.ID} {
 		id := id
 		eventually(t, "idle", func() bool { var x store.Agent; e.must("GET", "/agents/"+id, nil, &x); return x.Status == "idle" })
-		e.must("POST", "/agents/"+id+"/messages", map[string]string{"text": `tool terminal_run {"command":"echo toybox-ok"}`}, nil)
+		e.must("POST", "/agents/"+id+"/messages", map[string]string{"text": `tool terminal_send {"text":"echo x"}`}, nil)
 	}
 	eventually(t, "default applies", func() bool { return strings.Contains(e.transcript(a.ID), "Toybox") })
-	eventually(t, "per-agent override wins", func() bool { return strings.Contains(e.transcript(b.ID), "exit_code") })
+	eventually(t, "per-agent override wins", func() bool { return strings.Contains(e.transcript(b.ID), "attach a project first") })
 }
 
 func TestCanvasTerminalShell(t *testing.T) {

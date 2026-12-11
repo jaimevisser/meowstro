@@ -67,6 +67,8 @@
   .msg.user { align-self: flex-end; flex-direction: row-reverse; }
   .bubble { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; line-height: 1.45; }
   .msg.user .bubble { background: #2b3a52; border-color: #3b4f6e; }
+  .shell { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; background: #101216; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-top: 6px; display: block; color: var(--text); }
+  .shell b { color: var(--accent); } .shell i { color: #b7f0c8; font-style: normal; }
   .tool { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; color: var(--dim); background: #101216; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin-top: 6px; display: block; }
   .tool.spawn { color: var(--accent); }
   .shot { margin-top: 8px; width: 320px; height: 190px; border-radius: 8px; border: 1px solid var(--line); background: linear-gradient(135deg,#243b55,#141e30); display: flex; align-items: center; justify-content: center; color: var(--dim); }
@@ -246,7 +248,7 @@ function chatHTML(o){
    <div class="msg">${cat(o.id,32)}<div class="bubble">Reading the schema, then writing the store package.
      <span class="tool">⚙ read_file backend/internal/store/migrations/0001_init.sql</span>
      <span class="tool">✎ edit backend/internal/store/store.go (+42 −3)</span>
-     <span class="tool">▶ go test ./internal/store … ok (0.4s)</span></div></div>`;
+     <span class="shell"><b>$</b> go test ./internal/store<br><i>ok  	meowstro/internal/store	0.412s</i></span></div></div>`;
   return `<div class="tabs">${cat(o.id,28)}<span class="title">${o.name}</span><span class="pill">${o.acct||o.node||''}</span><span class="pill">${o.sub}</span>
     <span class="pill" title="Model">🧠 Sonnet ▾</span><span class="pill" title="Reasoning effort">💭 High ▾</span><span class="pill" title="Context size">▦ 1M tokens ▾</span>${isPv?'':'<span class="pill" title="Attach to a project">📁 meowstro ▾</span>'}
     <span class="actions">${isPv?`<button data-go="set:${o.id}">⚙ Settings</button>`:'<button>Terminal</button>'}<button>${S.right?'Hide':'Show'} changes</button></span></div>
@@ -317,7 +319,7 @@ function settingsHTML(){
   <div class="meta"><span style="color:var(--ok)">●</span> Live updates connected</div>
   <div class="scard form"><label>Server URL</label><input type="text" value="http://127.0.0.1:7777"><label>Token (leave empty to keep current)</label><input type="text" placeholder="••••••••">
     <div class="btns"><button class="primary">Reconnect</button></div></div>`;
-  const TOYS=[['Built-in',['builtin_shell (Claude · Copilot)','builtin_read (Claude · Copilot)','builtin_edit (Claude · Copilot)','builtin_search (Claude · Copilot)','builtin_web_fetch (Claude · Copilot)','builtin_todo (Claude only)']],['Terminals',['terminal_run','task_start','task_output','task_send_input']],['Git',['checkpoint','get_diff','open_pr','rebase_onto']],['Canvas',['canvas_add','canvas_update','canvas_link']],['Talking',['ask_user*','post_purr','request_review','screenshot']]];
+  const TOYS0=1;const TOYS=[['Built-in',['builtin_shell (Claude · Copilot)','builtin_read (Claude · Copilot)','builtin_edit (Claude · Copilot)','builtin_search (Claude · Copilot)','builtin_web_fetch (Claude · Copilot)','builtin_todo (Claude only)']],['Terminals',['terminal_send','terminal_read','task_start','task_output','task_send_input']],['Git',['checkpoint','get_diff','open_pr','rebase_onto']],['Canvas',['canvas_add','canvas_update','canvas_link']],['Talking',['ask_user*','post_purr','request_review','screenshot']]];
   const toyRows=TOYS.map(g=>`<tr><td colspan="3" class="meta" style="padding-top:12px">${g[0].toUpperCase()}</td></tr>`+g[1].map(n=>{const lock=n.endsWith('*'),nm=n.replace('*','').replace(/ \(.*\)/,''),prov=(n.match(/\((.*)\)/)||[])[1];return `<tr><td><code>${nm}</code>${prov?` <span class="chip">${prov}</span>`:''}${lock?' <span class="meta">always on</span>':''}</td><td style="text-align:center"><input type="checkbox" checked ${lock?'disabled':''}></td><td style="text-align:center"><input type="checkbox" checked ${lock?'disabled':''}></td></tr>`}).join('')).join('')+`<tr><td colspan="3" class="meta" style="padding-top:12px">SUPERVISING</td></tr>`+['spawn_agent','message_agent','merge_agent_work'].map(n=>`<tr><td><code>${n}</code></td><td style="text-align:center"><input type="checkbox" checked></td><td style="text-align:center;color:var(--dim)">—</td></tr>`).join('');
   const toybox=`<div class="sh">Toybox</div><div class="meta">Toys are the tools agents can play with: Meowstro tools and each provider's built-in tools. These are the defaults for new Purrvisors and kittens; each new cat can adjust them on the new-cat screen.</div>
   <div class="scard"><table style="width:100%;border-collapse:collapse"><tr><th></th><th style="width:90px">Purrvisor</th><th style="width:90px">Kitten</th></tr>${toyRows}</table></div>`;

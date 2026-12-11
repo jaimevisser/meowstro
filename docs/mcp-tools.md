@@ -53,7 +53,8 @@ Long-running CLI work that must not block the agent. Behaviour and wake-up seman
 | Tool | Purpose |
 |---|---|
 | `task_start(name, command, cwd?, env?, wake_on?, detached?)` | run in a PTY in the worktree, return immediately with `task_id`. `wake_on`: `{exit, match: regex, idle_secs, timeout_secs}` |
-| `terminal_run(command, item_id?, timeout_secs?)` | run a command in the project's canvas terminal and wait (default 30s): returns output + exit code, or a `task_id` if still running. The canvas card is linked to the command. Canvas terminal items are views on tasks, so any `task_*` tool also accepts a terminal item id (or `"terminal"`) as `task_id` |
+| `terminal_send(text, enter?, wait_secs?, item_id?)` | type into the agent's **shared canvas terminal** (a real shell in its worktree that the user sees and can type in too; created on first use) and return the output once it goes quiet. Raw control characters (`\u0003`) with `enter=false` |
+| `terminal_read(lines?, item_id?)` | recent scrollback of that terminal, including what the user typed |
 | `task_list()` | the agent's tasks with state, exit code, runtime |
 | `task_status(task_id)` | state, exit code, runtime, last N lines |
 | `task_output(task_id, since?, tail?, grep?)` | cursor-based incremental read; returns the next cursor |

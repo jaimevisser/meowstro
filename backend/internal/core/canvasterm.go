@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
 // EnsureCanvasTerminal returns the id of the live interactive shell behind a canvas terminal card,
@@ -71,4 +73,48 @@ func plainShellEnv() []string {
 		env = append(env, kv)
 	}
 	return append(env, "PATH="+CLIPath())
+}
+
+// AgentTerminal returns the shared canvas terminal of an agent: its own terminal card (created on first use)
+// or the card named by itemID. The shell runs in the agent's worktree, so user and agent work side by side.
+func (m *Manager) AgentTerminal(ctx context.Context, a store.Agent, itemID string) (string, *PTY, error) {
+	if a.ProjectID == "" {
+		return "", nil, badf("terminals live on a project's canvas: attach a project first")
+	}
+	if itemID == "" {
+		items, _, _ := m.DB.Canvas(ctx, a.ProjectID)
+		for _, it := range items {
+			var d struct {
+				AgentID string `json:"agent_id"`
+				TaskID  string `json:"task_id"`
+			}
+			if it.Type == "terminal" && json.Unmarshal(it.Data, &d) == nil && d.AgentID == a.ID && d.TaskID == "" {
+				itemID = it.ID
+				break
+			}
+		}
+		if itemID == "" {
+			items, _, _ := m.DB.Canvas(ctx, a.ProjectID)
+			n := len(items)
+			data, _ := json.Marshal(map[string]string{"agent_id": a.ID, "title": a.Name + " · terminal"})
+			it, err := m.DB.CreateCanvasItem(ctx, store.CanvasItem{ProjectID: a.ProjectID, Type: "terminal", X: float64(40 + (n%3)*460), Y: float64(40 + (n/3)*280), W: 420, H: 240, Data: data})
+			if err != nil {
+				return "", nil, err
+			}
+			itemID = it.ID
+			m.Bus.Publish("canvas.changed", a.ID, a.ProjectID, map[string]string{"item_id": it.ID})
+		}
+	}
+	it, err := m.DB.GetCanvasItem(ctx, itemID)
+	if err != nil {
+		return "", nil, err
+	}
+	if it.ProjectID != a.ProjectID {
+		return "", nil, badf("that terminal belongs to another project")
+	}
+	id, err := m.EnsureCanvasTerminal(ctx, itemID)
+	if err != nil {
+		return "", nil, err
+	}
+	return itemID, m.PTY(id), nil
 }

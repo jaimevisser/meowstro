@@ -464,7 +464,6 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string) {
 	m.setStatus(a, "working", "")
 	var final string
 	var isErr bool
-	shellCalls := map[string]bool{} // tool ids of shell commands mirrored to the terminal card
 	err = ad.Run(ctx, spec, func(ev provider.Event) {
 		switch ev.Kind {
 		case provider.EvSession:
@@ -478,21 +477,8 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string) {
 		case provider.EvTextDelta:
 			m.Bus.Publish("message.delta", a.ID, a.ProjectID, map[string]string{"text": ev.Text})
 		case provider.EvToolUse:
-			if ev.Name == "Bash" {
-				var in struct {
-					Command string `json:"command"`
-				}
-				if json.Unmarshal(ev.Input, &in) == nil && in.Command != "" {
-					shellCalls[ev.ToolID] = true
-					m.mirrorShell(bg, a, "$ "+in.Command+"\n")
-				}
-			}
 			m.addMessage(bg, a, "tool_call", []map[string]any{{"type": "tool_use", "name": ev.Name, "input": json.RawMessage(orObj(ev.Input))}})
 		case provider.EvToolResult:
-			if shellCalls[ev.ToolID] {
-				delete(shellCalls, ev.ToolID)
-				m.mirrorShell(bg, a, strings.TrimRight(ev.Text, "\n")+"\n\n")
-			}
 			m.addMessage(bg, a, "tool_result", []map[string]any{{"type": "tool_result", "text": truncate(ev.Text, 8000)}})
 		case provider.EvUsage:
 			m.RecordUsage(bg, a.AccountID, ev.CostUSD)

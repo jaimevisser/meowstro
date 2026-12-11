@@ -54,7 +54,7 @@ class _ChatViewState extends ConsumerState<ChatView> {
             controller: _scroll,
             padding: const EdgeInsets.all(16),
             children: [
-              for (final m in st.messages) MessageBubble(m, agent),
+              ..._bubbles(st.messages, agent),
               if (st.streaming.isNotEmpty)
                 MessageBubble(Message(id: 'stream', role: 'assistant', content: [ContentPart(type: 'text', text: st.streaming)]), agent, streaming: true),
               for (final n in localNotes) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(n, style: const TextStyle(color: C.dim, fontSize: 12))),
@@ -108,6 +108,67 @@ class _Header extends ConsumerWidget {
           ]),
         ),
       ]),
+    );
+  }
+}
+
+/// The command of a built-in shell call (Claude's Bash), if this message is one.
+String? _shellCommand(Message m) {
+  if (m.content.length != 1) return null;
+  final c = m.content.first;
+  if (c.type != 'tool_use' || (c.name != 'Bash' && c.name != 'bash')) return null;
+  final cmd = c.input['command'];
+  return cmd is String && cmd.isNotEmpty ? cmd : null;
+}
+
+bool _resultOnly(Message m) => m.content.isNotEmpty && m.content.every((c) => c.type == 'tool_result');
+
+/// Message widgets; a built-in shell call and its result are shown together as a terminal block.
+List<Widget> _bubbles(List<Message> msgs, Agent agent) {
+  final out = <Widget>[];
+  for (var i = 0; i < msgs.length; i++) {
+    final cmd = _shellCommand(msgs[i]);
+    if (cmd != null) {
+      String? res;
+      if (i + 1 < msgs.length && _resultOnly(msgs[i + 1])) res = msgs[++i].plainText;
+      out.add(ShellBlock(cmd, res));
+    } else {
+      out.add(MessageBubble(msgs[i], agent));
+    }
+  }
+  return out;
+}
+
+/// What the agent ran in its built-in shell, rendered like a terminal: `$ command` and its output.
+class ShellBlock extends StatefulWidget {
+  final String command;
+  final String? output; // null while the command is still running
+  const ShellBlock(this.command, this.output, {super.key});
+  @override
+  State<ShellBlock> createState() => _ShellBlockState();
+}
+
+class _ShellBlockState extends State<ShellBlock> {
+  bool open = false;
+  @override
+  Widget build(BuildContext context) {
+    final out = (widget.output ?? '').trimRight();
+    final lines = out.isEmpty ? const <String>[] : out.split('\n');
+    final long = lines.length > 8;
+    final shown = open || !long ? lines : lines.take(8).toList();
+    return Padding(
+      padding: const EdgeInsets.only(left: 36, bottom: 6, top: 2),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(color: C.code, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(6)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SelectableText.rich(TextSpan(children: [const TextSpan(text: r'$ ', style: TextStyle(color: C.accent)), TextSpan(text: widget.command, style: const TextStyle(color: C.text))]), style: mono.copyWith(fontSize: 12)),
+          if (widget.output == null) Text('running…', style: mono.copyWith(fontSize: 11.5, color: C.dim)),
+          if (shown.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: SelectableText(shown.join('\n'), style: mono.copyWith(fontSize: 11.5, color: const Color(0xFFB7F0C8)))),
+          if (long) InkWell(onTap: () => setState(() => open = !open), child: Padding(padding: const EdgeInsets.only(top: 4), child: Text(open ? 'show less' : '… ${lines.length - 8} more lines', style: const TextStyle(color: C.dim, fontSize: 11)))),
+        ]),
+      ),
     );
   }
 }

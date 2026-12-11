@@ -129,7 +129,8 @@ func allTools() []Tool {
 			}
 			return map[string]any{"task_id": t.ID, "name": t.Name, "state": t.State}, nil
 		}},
-		{Name: "terminal_run", Description: "Run a shell command in the project's canvas terminal (a terminal item on the canvas; pass item_id to pick one) and wait for it. Returns the output and exit code. If it is still running after timeout_secs (default 30, max 120) you get a task_id to follow with task_output / task_status / task_send_input; use task_start for long-running work instead.", Schema: `{"type":"object","properties":{"command":{"type":"string"},"item_id":{"type":"string","description":"canvas terminal item id (default: the project's terminal)"},"timeout_secs":{"type":"integer"}},"required":["command"]}`, Run: toolTerminalRun},
+		{Name: "terminal_send", Description: "Type into your shared terminal on the project canvas (a real shell in your worktree that the user can watch and use too) and return what it printed. enter=true (default) presses Enter after text; send raw control characters such as \u0003 (Ctrl-C) with enter=false. Waits until the output goes quiet (or wait_secs, default 3, max 60). Use it for interactive or long-lived work you want to share with the user; for one-off commands your normal shell is simpler. The terminal is created on first use.", Schema: `{"type":"object","properties":{"text":{"type":"string"},"enter":{"type":"boolean"},"wait_secs":{"type":"integer"},"item_id":{"type":"string","description":"canvas terminal item (default: your own)"}},"required":["text"]}`, Run: toolTerminalSend},
+		{Name: "terminal_read", Description: "Read the recent output of your shared canvas terminal (including what the user typed there).", Schema: `{"type":"object","properties":{"lines":{"type":"integer","description":"default 60"},"item_id":{"type":"string"}}}`, Run: toolTerminalRead},
 		{Name: "task_list", Description: "Your background tasks.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			return c.M.DB.ListTasks(ctx, c.Agent.ID)
 		}},
@@ -241,7 +242,7 @@ func allTools() []Tool {
 			out := map[string]any{"items": items, "edges": edges}
 			for _, it := range items {
 				if it.Type == "terminal" {
-					out["terminal_note"] = "Terminal items are views on tasks, not live shells. Run a command in one with terminal_run(command, item_id); read output with task_output(task_id = item id or data.task_id)."
+					out["terminal_note"] = "Terminal items are live shells shared with the user: type into one with terminal_send(text, item_id) and read it with terminal_read(item_id); omit item_id to use your own terminal."
 					break
 				}
 			}
@@ -874,74 +875,82 @@ func toolGetDiff(ctx context.Context, c *Call) (any, error) {
 	return map[string]any{"files": files, "diff": d}, err
 }
 
-func toolTerminalRun(ctx context.Context, c *Call) (any, error) {
+func toolTerminalSend(ctx context.Context, c *Call) (any, error) {
 	var a struct {
-		Command     string
-		ItemID      string `json:"item_id"`
-		TimeoutSecs int    `json:"timeout_secs"`
+		Text     string
+		Enter    *bool
+		WaitSecs int    `json:"wait_secs"`
+		ItemID   string `json:"item_id"`
 	}
 	if err := c.Bind(&a); err != nil {
 		return nil, err
 	}
-	if a.TimeoutSecs <= 0 {
-		a.TimeoutSecs = 30
+	if a.WaitSecs <= 0 {
+		a.WaitSecs = 3
 	}
-	if a.TimeoutSecs > 120 {
-		a.TimeoutSecs = 120
+	if a.WaitSecs > 60 {
+		a.WaitSecs = 60
 	}
-	no := false
-	t, err := c.M.StartTask(ctx, c.Agent.ID, core.TaskSpec{Name: "terminal", Command: a.Command, WakeOn: core.WakeOn{Exit: &no}})
+	item, p, err := c.M.AgentTerminal(ctx, c.Agent, a.ItemID)
 	if err != nil {
 		return nil, err
 	}
-	// show it in the canvas terminal
-	if pid := c.Agent.ProjectID; pid != "" {
-		items, _, _ := c.M.DB.Canvas(ctx, pid)
-		for _, it := range items {
-			if it.Type != "terminal" || (a.ItemID != "" && it.ID != a.ItemID) {
-				continue
-			}
-			var d map[string]any
-			json.Unmarshal(it.Data, &d)
-			if a.ItemID == "" && d["agent_id"] != nil && d["agent_id"] != c.Agent.ID {
-				continue
-			}
-			if d == nil {
-				d = map[string]any{}
-			}
-			if pty, _ := d["pty_id"].(string); pty != "" {
-				continue // an interactive shell card: leave it to the user
-			}
-			if old, _ := d["task_id"].(string); old != "" {
-				if ot, err := c.M.DB.GetTask(ctx, old); err == nil && ot.Command == core.ShellTaskCommand {
-					continue // keep the shell log card as it is
-				}
-			}
-			d["task_id"], d["agent_id"] = t.ID, c.Agent.ID
-			nd, _ := json.Marshal(d)
-			c.M.DB.UpdateCanvasItem(ctx, it.ID, nil, nil, nil, nil, nil, nd)
-			c.M.Bus.Publish("canvas.changed", c.Agent.ID, pid, map[string]string{"item_id": it.ID})
-			break
-		}
+	if p == nil {
+		return nil, bad("terminal is not running")
 	}
-	deadline := time.Now().Add(time.Duration(a.TimeoutSecs) * time.Second)
+	_, out, unsub := p.Subscribe()
+	defer unsub()
+	text := a.Text
+	if a.Enter == nil || *a.Enter {
+		text += "\r"
+	}
+	if _, err := p.Write([]byte(text)); err != nil {
+		return nil, err
+	}
+	var got []byte
+	deadline := time.After(time.Duration(a.WaitSecs) * time.Second)
+	quiet := time.NewTimer(time.Duration(a.WaitSecs) * time.Second)
+	defer quiet.Stop()
+	idle := 800 * time.Millisecond
+loop:
 	for {
-		cur, err := c.M.DB.GetTask(ctx, t.ID)
-		if err != nil {
-			return nil, err
-		}
-		if cur.State != "running" || time.Now().After(deadline) {
-			out, _, _ := c.M.DB.TaskOutput(ctx, t.ID, 0)
-			res := map[string]any{"task_id": t.ID, "state": cur.State, "exit_code": cur.ExitCode, "output": tailLines(core.StripANSI(string(out)), 200)}
-			if cur.State == "running" {
-				res["note"] = "still running; follow it with task_output / task_status / task_send_input"
-			}
-			return res, nil
-		}
 		select {
-		case <-time.After(200 * time.Millisecond):
+		case b, ok := <-out:
+			if !ok {
+				break loop
+			}
+			got = append(got, b...)
+			quiet.Reset(idle)
+		case <-quiet.C:
+			break loop
+		case <-deadline:
+			break loop
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
 	}
+	return map[string]string{"item_id": item, "output": tailLines(core.StripANSI(string(got)), 200)}, nil
+}
+
+func toolTerminalRead(ctx context.Context, c *Call) (any, error) {
+	var a struct {
+		Lines  int
+		ItemID string `json:"item_id"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if a.Lines <= 0 {
+		a.Lines = 60
+	}
+	item, p, err := c.M.AgentTerminal(ctx, c.Agent, a.ItemID)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return nil, bad("terminal is not running")
+	}
+	backlog, _, unsub := p.Subscribe()
+	unsub()
+	return map[string]string{"item_id": item, "output": tailLines(core.StripANSI(string(backlog)), a.Lines)}, nil
 }
