@@ -1,19 +1,29 @@
 cask "meowstro" do
-  version "2026.12.2"
-  sha256 "b09d9e088c91854e41d115a354d9f9bd3f6ec31514f327aaffe253ace6045dd8"
+  version "2026.12.3"
+  sha256 "3a5b262f9b4d5a67bcd52e0fc7cc6b52b61b66d9447a95bb2c3c8d2be2f3af95"
 
-  # Release assets are fetched through the API so private repositories work with HOMEBREW_GITHUB_API_TOKEN.
-  url "https://api.github.com/repos/jaimevisser/meowstro/releases/assets/864482190",
+  # Release assets are fetched through the API so private repositories work: the token comes from
+  # HOMEBREW_GITHUB_API_TOKEN, else from the gh CLI. Harmless once the repository is public.
+  token = ENV["HOMEBREW_GITHUB_API_TOKEN"].to_s
+  if token.empty?
+    gh = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"].find { |path| File.executable?(path) }
+    token = begin
+      gh ? IO.popen([gh, "auth", "token"], err: File::NULL, &:read).to_s.strip : ""
+    rescue StandardError
+      ""
+    end
+  end
+
+  url "https://api.github.com/repos/jaimevisser/meowstro/releases/assets/864550909",
       header: [
         "Accept: application/octet-stream",
-        "Authorization: Bearer #{ENV.fetch("HOMEBREW_GITHUB_API_TOKEN", "")}",
-      ],
-      verified: "api.github.com/repos/jaimevisser/meowstro/"
+        "Authorization: Bearer #{token}",
+      ]
   name "Meowstro"
   desc "Agent orchestration: Purrvisors, agents and a canvas, with an embedded node"
   homepage "https://github.com/jaimevisser/meowstro"
 
-  depends_on macos: ">= :monterey"
+  depends_on macos: :monterey
 
   app "Meowstro.app"
 
