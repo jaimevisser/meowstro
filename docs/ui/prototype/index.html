@@ -257,7 +257,7 @@ const MODELS=['Provider default','Opus','Sonnet','Haiku'],EFFORTS=['Provider def
 const sel=(label,opts,v=0)=>`<div><label>${label}</label><select>${opts.map((o,i)=>`<option ${i===v?'selected':''}>${o}</option>`).join('')}</select></div>`;
 function accountCard(id,prov,label,proto,cred,nodes,extra=''){
   const open=S.open[id];
-  return `<div class="scard"><div class="hd" data-toggle="${id}" style="cursor:pointer">${cat(id,26)}<b>${prov} · ${label}</b><span class="chip">${proto}</span><span class="chip ${cred==='portable token'?'ok':'warn'}">${cred}</span>${nodes}<span style="flex:1"></span>${extra}<button data-del="${id}" title="Remove">🗑</button><span style="color:var(--dim)">${open?'▴':'▾'}</span></div>
+  return `<div class="scard"><div class="hd" data-toggle="${id}" style="cursor:pointer">${cat(id,26)}<b>${prov} · ${label}</b><span class="chip">${proto}</span><span class="chip ${cred==='portable token'?'ok':'warn'}">${cred}</span>${nodes}<span style="flex:1"></span>${extra}<button title="Rename">✎</button><button data-del="${id}" title="Remove">🗑</button><span style="color:var(--dim)">${open?'▴':'▾'}</span></div>
   ${open?`<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px" class="form">
     <b style="font-size:12.5px">Defaults</b><div class="meta">Used when a kitten or Purrvisor has no setting of its own. Applies to every account of this provider.</div>
     <div class="meta" style="margin-top:8px">Kittens</div><div class="two">${sel('Model',MODELS)}${sel('Effort',EFFORTS)}${sel('Context size',CTXS)}</div>

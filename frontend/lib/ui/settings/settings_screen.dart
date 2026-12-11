@@ -157,6 +157,26 @@ class _AccountCard extends ConsumerStatefulWidget {
 class _AccountCardState extends ConsumerState<_AccountCard> {
   bool open = false;
 
+  Future<void> _rename(BuildContext context) async {
+    final ctl = TextEditingController(text: widget.a.label);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Rename account'),
+        content: TextField(controller: ctl, autofocus: true, decoration: const InputDecoration(labelText: 'Label'), onSubmitted: (v) => Navigator.pop(ctx, v)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('Save')),
+        ],
+      ),
+    );
+    final label = name?.trim();
+    if (label == null || label.isEmpty || label == widget.a.label || !context.mounted) return;
+    await guarded(context, () => ref.read(apiProvider).patchAccount(widget.a.id, {'label': label}), ok: 'Renamed');
+    ref.invalidate(accountsProvider);
+    ref.invalidate(usageProvider);
+  }
+
   @override
   Widget build(BuildContext context) {
     final a = widget.a;
@@ -175,6 +195,7 @@ class _AccountCardState extends ConsumerState<_AccountCard> {
               OutlinedButton(
                   onPressed: () => showDialog<void>(context: context, builder: (_) => LoginWizardDialog(accountId: a.id, provider: a.provider, accountLabel: a.label)),
                   child: const Text('Log in')),
+            TinyIcon(Icons.edit_outlined, 'Rename', () => _rename(context)),
             TinyIcon(Icons.delete_outline, 'Remove', () async {
               await guarded(context, () => ref.read(apiProvider).deleteAccount(a.id));
               ref.invalidate(accountsProvider);
