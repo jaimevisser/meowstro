@@ -94,7 +94,7 @@ Title-bar badges open a popover: status, capabilities (docker mode, accounts), r
 
 ## Toybox, terminals, litter box (addendum)
 
-- **Settings → Toybox**: two cards (Purrvisors, Kittens) with a switch per toy (MCP tool), grouped (Terminals, Git, Canvas, Talking, Supervising…). The essentials (`whoami`, `set_status`, `report_done`, `ask_user`) are locked on. These are the defaults for new cats; a cat without its own list follows them.
+- **Settings → Toybox**: one table, a row per toy (grouped: Built-in, Terminals, Git, Canvas, Talking, Supervising…) with the label in front and a checkbox column each for Purrvisor and Kitten (Purrvisor-only toys show — for kittens). The essentials (`whoami`, `set_status`, `report_done`, `ask_user`) are locked on. These are the defaults for new cats; a cat without its own list follows them.
 - **New kitten/Purrvisor screen**: a collapsible *Toys* section starts from the Toybox defaults and can be customised per cat (Reset returns to the defaults).
 - **Settings → Accounts → model defaults** list Purrvisors first, then Kittens, mirroring the sidebar.
 - **Terminal card on the canvas** is a real shell (xterm): typed input is echoed, colours, prompts and full-screen programs work. A new card shows a blinking cursor until the shell attaches. Cards linked to a task (an agent's shell log, a kitten's `terminal_run`) show that output read-only.

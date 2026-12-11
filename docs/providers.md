@@ -76,3 +76,7 @@ For Copilot accounts the node reads premium-request usage from `https://api.gith
 ## Copilot models
 
 The model list is account specific and changes often, so the node does not hard-code it: it starts `copilot --acp`, sends `initialize` + `session/new` and reads `models.availableModels` (id, name, usage multiplier), refreshing every 30 minutes and caching the result in the `setting` table. The picked model is passed as `--model`, the effort as `--reasoning-effort`. Copilot turns get the Meowstro MCP server through `--additional-mcp-config` (so Toybox settings apply to them too); built-in tools are switched off with `--excluded-tools`.
+
+## Copilot sessions
+
+Each agent conversation is one Copilot session: the first turn generates a UUID, sends the system context once and starts the CLI with `--session-id <uuid>` (stored as the agent's provider session id once the turn succeeds); every later turn passes the same `--session-id`, which makes the CLI resume that session, so only the new message is sent and the history stays on Copilot's side (long contexts are the expensive part). Verified against Copilot CLI 1.0.124: a fact given in turn one is recalled in turn two, while a call without the id knows nothing.

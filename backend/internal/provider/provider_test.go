@@ -1,6 +1,9 @@
 package provider
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -60,5 +63,35 @@ func TestCopilotGetsMeowstroToys(t *testing.T) {
 	j := strings.Join(args, " ")
 	if !strings.Contains(j, "--additional-mcp-config") || !strings.Contains(j, `"url":"http://127.0.0.1:1/mcp/tok"`) {
 		t.Fatalf("copilot must attach the Meowstro MCP server: %s", j)
+	}
+}
+
+func TestCopilotSessions(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "copilot")
+	// echoes its arguments so the test can see what was sent
+	os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o755)
+	run := func(sess string) (string, string) {
+		var text, id string
+		err := Copilot{}.Run(context.Background(), Spec{Command: script, Prompt: "hello", SystemPrompt: "SYSTEM", ProviderSessionID: sess}, func(e Event) {
+			switch e.Kind {
+			case EvText:
+				text = e.Text
+			case EvSession:
+				id = e.SessionID
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text, id
+	}
+	first, id := run("")
+	if id == "" || !strings.Contains(first, "SYSTEM") || !strings.Contains(first, "--session-id\n"+id) {
+		t.Fatalf("first turn must create the session and send the system context once: id=%q\n%s", id, first)
+	}
+	second, id2 := run(id)
+	if id2 != "" || strings.Contains(second, "SYSTEM") || !strings.Contains(second, "--session-id\n"+id) {
+		t.Fatalf("later turns must resume without the system context: id2=%q\n%s", id2, second)
 	}
 }
