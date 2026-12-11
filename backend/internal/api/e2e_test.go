@@ -547,3 +547,63 @@ func TestCanvasTerminalShell(t *testing.T) {
 		t.Fatal("shell not running")
 	}
 }
+
+func TestBoops(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"name": "Biscuit", "account_id": acc.ID}, &ag)
+	eventually(t, "idle", func() bool { var a store.Agent; e.must("GET", "/agents/"+ag.ID, nil, &a); return a.Status == "idle" })
+
+	// validation
+	if code := e.do("POST", "/boops", map[string]any{"name": "x", "agent_id": ag.ID, "config": map[string]any{"kind": "daily", "time": "99:99"}}, nil); code != 400 {
+		t.Fatalf("bad time should be 400, got %d", code)
+	}
+	var b store.Boop
+	e.must("POST", "/boops", map[string]any{"name": "Morning stretch", "agent_id": ag.ID, "prompt": "say good morning",
+		"config": map[string]any{"kind": "daily", "time": "09:00"}}, &b)
+	if !b.Enabled || b.NextFireAt <= 0 || b.AgentName != "Biscuit" {
+		t.Fatalf("boop %+v", b)
+	}
+	// boop now: the cat is poked with the prompt
+	e.must("POST", "/boops/"+b.ID+"/fire", nil, &b)
+	eventually(t, "cat boop-ed", func() bool {
+		return strings.Contains(e.transcript(ag.ID), "Morning stretch") && strings.Contains(e.transcript(ag.ID), "say good morning")
+	})
+	if b.FireCount != 1 || b.LastFiredAt == 0 {
+		t.Fatalf("after firing %+v", b)
+	}
+	// a one-off in the near future fires by itself and switches itself off
+	var once store.Boop
+	e.must("POST", "/boops", map[string]any{"name": "Soon", "agent_id": ag.ID, "prompt": "say soon-fired",
+		"config": map[string]any{"kind": "once", "at": time.Now().Add(1500 * time.Millisecond).UnixMilli()}}, &once)
+	eventually(t, "scheduled boop fired", func() bool { return strings.Contains(e.transcript(ag.ID), "soon-fired") })
+	eventually(t, "one-off disabled", func() bool {
+		var list []store.Boop
+		e.must("GET", "/boops", nil, &list)
+		for _, x := range list {
+			if x.ID == once.ID {
+				return !x.Enabled && x.FireCount == 1
+			}
+		}
+		return false
+	})
+	// pause / resume / delete
+	e.must("PATCH", "/boops/"+b.ID, map[string]any{"enabled": false}, &b)
+	if b.Enabled || b.NextFireAt != 0 {
+		t.Fatalf("paused %+v", b)
+	}
+	e.must("PATCH", "/boops/"+b.ID, map[string]any{"enabled": true}, &b)
+	if !b.Enabled || b.NextFireAt == 0 {
+		t.Fatalf("resumed %+v", b)
+	}
+	e.must("DELETE", "/boops/"+b.ID, nil, nil)
+	var list []store.Boop
+	e.must("GET", "/boops", nil, &list)
+	for _, x := range list {
+		if x.ID == b.ID {
+			t.Fatal("not deleted")
+		}
+	}
+}

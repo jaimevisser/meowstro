@@ -1,0 +1,47 @@
+package core
+
+import (
+	"testing"
+	"time"
+)
+
+func TestNextBoop(t *testing.T) {
+	loc := time.Local
+	at := func(y int, mo time.Month, d, h, mi int) time.Time { return time.Date(y, mo, d, h, mi, 0, 0, loc) }
+	now := at(2026, 12, 11, 10, 0) // a Friday
+	cases := []struct {
+		name string
+		s    BoopSchedule
+		want time.Time
+		ok   bool
+	}{
+		{"daily later today", BoopSchedule{Kind: "daily", Time: "11:30"}, at(2026, 12, 11, 11, 30), true},
+		{"daily already passed -> tomorrow", BoopSchedule{Kind: "daily", Time: "09:00"}, at(2026, 12, 12, 9, 0), true},
+		{"weekly monday", BoopSchedule{Kind: "weekly", Time: "08:15", Days: []int{1}}, at(2026, 12, 14, 8, 15), true},
+		{"weekdays only from friday evening", BoopSchedule{Kind: "daily", Time: "17:00", Days: []int{1, 2, 3, 4, 5}}, at(2026, 12, 11, 17, 0), true},
+		{"weekdays only, passed -> monday", BoopSchedule{Kind: "daily", Time: "09:00", Days: []int{1, 2, 3, 4, 5}}, at(2026, 12, 14, 9, 0), true},
+		{"interval", BoopSchedule{Kind: "interval", EveryMins: 90}, now.Add(90 * time.Minute), true},
+		{"once in the future", BoopSchedule{Kind: "once", At: at(2026, 12, 25, 12, 0).UnixMilli()}, at(2026, 12, 25, 12, 0), true},
+	}
+	for _, c := range cases {
+		got, ok := NextBoop(c.s, now)
+		if ok != c.ok || (ok && got != c.want.UnixMilli()) {
+			t.Errorf("%s: got %v %v, want %v", c.name, time.UnixMilli(got), ok, c.want)
+		}
+	}
+	if _, ok := NextBoop(BoopSchedule{Kind: "once", At: now.Add(-time.Hour).UnixMilli()}, now); ok {
+		t.Error("a one-off in the past has no next time")
+	}
+}
+
+func TestParseSchedule(t *testing.T) {
+	bad := []string{`{"kind":"daily"}`, `{"kind":"daily","time":"25:00"}`, `{"kind":"weekly","time":"09:00"}`, `{"kind":"interval","every_mins":0}`, `{"kind":"once"}`, `{"kind":"x"}`}
+	for _, b := range bad {
+		if _, err := parseSchedule([]byte(b)); err == nil {
+			t.Errorf("%s should be rejected", b)
+		}
+	}
+	if _, err := parseSchedule([]byte(`{"kind":"weekly","time":"09:00","days":[1,3]}`)); err != nil {
+		t.Error(err)
+	}
+}

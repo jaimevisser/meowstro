@@ -44,6 +44,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 ### Agent MCP server (see [mcp-tools.md](mcp-tools.md))
 - [x] Per-agent MCP server with scoped tokens, kind-based tool filtering, audit via `event` (M2)
 - [x] Context/status/feed tools: whoami, set_status, report_done, ask_user, post_purr (alias post_to_feed), request_review, attach_file (M2)
+- [x] Boops: scheduled automations (once/daily/weekly/interval) that activate a cat; list/edit view under Purrs (more boop sources later)
 - [x] Purrs feed: progress updates posted by agents (mainly Purrvisors) shown in the main pane, with unread badge
 - [x] Agent chat renders built-in shell calls as terminal blocks (`$ command` + output)
 - [x] Shared canvas terminal: `terminal_send` / `terminal_read` let an agent type into and read the same shell the user sees

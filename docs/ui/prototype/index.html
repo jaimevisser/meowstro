@@ -220,6 +220,7 @@ function renderLeft(){
   <div class="search"><span>🔍 Search projects, agents, chats…</span><span>⌘K</span></div>
   <div class="row ${S.sel==='hairballs'?'sel':''}" data-go="hairballs"><span class="folder">🧶</span><div class="t"><div>Hairballs</div><div class="sub">${feed.length?feed.length+' need you':'Nothing needs you'}</div></div>${feed.length?`<b class="badge">${feed.length}</b>`:''}</div>
   <div class="row ${S.sel==='purrs'?'sel':''}" data-go="purrs"><span class="folder">💗</span><div class="t"><div>Purrs</div><div class="sub">${purrs.filter(x=>x.unread).length?purrs.filter(x=>x.unread).length+' new':'Progress updates'}</div></div>${purrs.some(x=>x.unread)?`<b class="badge">${purrs.filter(x=>x.unread).length}</b>`:''}</div>
+  <div class="row ${S.sel==='boops'?'sel':''}" data-go="boops"><span class="folder">🐾</span><div class="t"><div>Boops</div><div class="sub">2 active</div></div></div>
   <h4>Projects<button class="plus" data-go="new:project" title="Add project">＋</button></h4>
   ${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div><button class="cog" data-go="set:${p.id}" title="Project settings">⚙</button></div>`).join('')}
   <h4>Purrvisors<button class="plus" data-go="new:purrvisor" title="New Purrvisor">＋</button></h4>${purrvisors.map(p=>rowCat(p,'',true)).join('')}
@@ -230,6 +231,9 @@ function renderLeft(){
   document.querySelectorAll('[data-go]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();S.sel=e.dataset.go;S.right=null;renderAll()});
 }
 function select(id){S.sel=id;const a=agents.find(x=>x.id===id);S.right=a&&a.diff?'diff':null;renderAll()}
+function boopsPageHTML(){
+  const c=(n,w,x)=>`<div class="card"><b>${n}</b> · ${w}<div class="sub">${x}</div><button>Boop now</button> <button>Edit</button> <button>Delete</button></div>`;
+  return `<div class="tabs"><span class="title">Boops</span><span class="actions"><button>New boop</button></span></div><div class="chat">${c('Morning stand-up','Weekdays at 09:00','Next in 14h · Purrvisor')}${c('Dependency check','Every Mon at 10:00','Next in 3d · kitten')}</div>`}
 function feedPageHTML(isPurrs){
   const card=f=>`<div class="fcard">${cat(f.from,26)}<div style="flex:1"><div><b>${f.title}</b> <span class="sub">${(purrvisors.concat(agents).find(a=>a.id===f.from)||{}).name||''}${f.when?' · '+f.when:''}</span></div>${f.body?`<div style="margin-top:6px">${f.body}</div>`:''}${f.opts?`<div class="askbar">${f.opts.map((o,i)=>`<button class="${i?'':'primary'}">${o}</button>`).join('')}${f.diff?'<button>View diff</button>':''}<button>Dismiss</button></div>`:''}${f.reply?`<div class="askbar"><input placeholder="Type an answer…" style="flex:1"><button class="primary">Send</button><button>Dismiss</button></div>`:''}</div>${f.unread?'<span class="status working"></span>':''}</div>`;
   return `<div class="tabs"><span class="title">${isPurrs?'Purrs':'Hairballs'}</span>${isPurrs?'<span class="actions"><button>Mark all read</button></span>':''}</div><div class="chat">${(isPurrs?purrs:feed).map(card).join('')}</div>`}
@@ -426,6 +430,7 @@ function specialHTML(){const s=S.sel;
   if(s==='settings')return settingsHTML();
   if(s==='hairballs')return feedPageHTML(false);
   if(s==='purrs')return feedPageHTML(true);
+  if(s==='boops')return boopsPageHTML();
   if(s.startsWith('set:')){const id=s.slice(4);return id.startsWith('p-')?projectSettingsHTML(id):purrvisorSettingsHTML(id)}
   if(s==='new:project')return newProjectHTML();if(s==='new:purrvisor')return purrvisorSettingsHTML(null);if(s==='new:agent')return newAgentHTML();
   return null}

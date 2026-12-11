@@ -33,7 +33,8 @@ One row per logged-in account: name, then two thin bars (short window, long wind
    - **Connection**: server URL and token, live-update status.
 
 1. **Search** — FTS across projects, agents, transcripts, feed. ⌘K focuses.
-2. **Hairballs** and **Purrs** — two entries, no list of items in the sidebar. *Hairballs* (badge = open count) opens a feed in the main pane of everything that needs the user: questions escalated by Purrvisors (kittens ask their Purrvisor first), reviews/diffs (button opens the diff in the right pane). Free-text questions get an answer box. *Purrs* (badge = unread) opens a feed of progress updates that Purrvisors post with `post_purr`; "Mark all read" clears the badge.
+2. **Boops** (below Purrs) opens an automation view: cards with cat, schedule summary, next/last boop, pause switch, *Boop now*, edit, delete; *New boop* dialog picks the cat, message and schedule (once / daily / weekly / every N min|h). Only the Schedule source exists so far.
+3. **Hairballs** and **Purrs** — two entries, no list of items in the sidebar. *Hairballs* (badge = open count) opens a feed in the main pane of everything that needs the user: questions escalated by Purrvisors (kittens ask their Purrvisor first), reviews/diffs (button opens the diff in the right pane). Free-text questions get an answer box. *Purrs* (badge = unread) opens a feed of progress updates that Purrvisors post with `post_purr`; "Mark all read" clears the badge.
 3. **Projects** (header has ＋ to add a project) — folder icon, name, upstream kind (github / mesh), agent count; a ⚙ appears on hover at the right and opens **Project settings** in the centre pane.
 4. **Purrvisors** (header ＋ creates one; ⚙ on hover opens its settings) — cat icon at left, name, projects covered, status dot.
 5. **Kittens** (working agents) (header ＋ opens the spawn form) — cat icon, name, `project · branch`, status dot (pulsing green = working, orange = waiting on you, grey = idle).

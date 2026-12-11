@@ -75,6 +75,11 @@ class ApiClient {
     return Uri(scheme: base.scheme == 'https' ? 'wss' : 'ws', host: base.host, port: base.hasPort ? base.port : null, path: path, queryParameters: {if (token.isNotEmpty) 'token': token});
   }
   Future<String> canvasTerminal(String itemId) async => (_m(await _req('POST', '/canvas/items/$itemId/terminal'))['ws'] ?? '').toString();
+  Future<List<Boop>> boops() async => _l(await _req('GET', '/boops'), Boop.fromJson);
+  Future<Boop> createBoop(Json body) async => Boop.fromJson(_m(await _req('POST', '/boops', body: body)));
+  Future<void> patchBoop(String id, Json body) => _req('PATCH', '/boops/$id', body: body);
+  Future<void> deleteBoop(String id) => _req('DELETE', '/boops/$id');
+  Future<void> fireBoop(String id) => _req('POST', '/boops/$id/fire');
   Future<ToyCatalog> toys() async => ToyCatalog.fromJson(_m(await _req('GET', '/toys')));
   Future<void> setToyDefaults(String kind, List<String> disabled) => _req('PUT', '/toys/defaults', body: {'kind': kind, 'disabled': disabled});
   Future<List<Usage>> usage() async => _l(await _req('GET', '/usage'), Usage.fromJson);

@@ -23,6 +23,7 @@ func (m *Manager) scheduler() {
 					m.Poke(w.AgentID, "Scheduled wake-up: "+w.Note)
 				}
 			}
+			m.runDueBoops()
 			if n++; n%15 == 0 {
 				m.upsertSelf()
 				go m.pollPeers()

@@ -34,6 +34,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
     final projects = ref.watch(projectsProvider).value ?? const <Project>[];
     final agents = ref.watch(agentsProvider).value ?? const <Agent>[];
     final feed = ref.watch(feedProvider).value ?? const <FeedItem>[];
+    final activeBoops = (ref.watch(boopsProvider).value ?? const <Boop>[]).where((b) => b.enabled).length;
     final unreadPurrs = (ref.watch(purrsProvider).value ?? const <FeedItem>[]).where((f) => f.state == 'open').length;
     final pmap = {for (final p in projects) p.id: p};
     final purrs = agents.where((a) => a.isPurrvisor).toList();
@@ -94,6 +95,13 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                     selected: sel.view == AppView.purrs,
                     onTap: () => nav.go(AppView.purrs),
                     trailing: unreadPurrs == 0 ? null : _Badge(unreadPurrs),
+                  ),
+                  _Row(
+                    leading: Icon(Icons.pets, size: 20, color: activeBoops == 0 ? C.dim : C.accent),
+                    title: 'Boops',
+                    sub: activeBoops == 0 ? 'Automations' : '$activeBoops active',
+                    selected: sel.view == AppView.boops,
+                    onTap: () => nav.go(AppView.boops),
                   ),
                   SectionHeader('Projects', trailing: TinyIcon(Icons.add, 'Add project', () => nav.go(AppView.addProject))),
                   for (final p in projects)

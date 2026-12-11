@@ -337,6 +337,54 @@ class Usage {
   factory Usage.fromJson(Json j) => Usage(_s(j['account_id']), _s(j['label']), _list(j['windows'], UsageWindow.fromJson), error: _s(j['error']));
 }
 
+/// An automation that activates ("boops") a cat. Today the only source is a schedule.
+class Boop {
+  final String id, name, agentId, agentName, avatarSeed, source, prompt, lastError;
+  final Json config;
+  final bool enabled;
+  final int nextFireAt, lastFiredAt, fireCount;
+  const Boop({required this.id, this.name = '', this.agentId = '', this.agentName = '', this.avatarSeed = '', this.source = 'schedule', this.prompt = '', this.lastError = '', this.config = const {}, this.enabled = true, this.nextFireAt = 0, this.lastFiredAt = 0, this.fireCount = 0});
+  factory Boop.fromJson(Json j) => Boop(
+        id: _s(j['id']),
+        name: _s(j['name']),
+        agentId: _s(j['agent_id']),
+        agentName: _s(j['agent_name']),
+        avatarSeed: _s(j['avatar_seed']).isEmpty ? _s(j['agent_id']) : _s(j['avatar_seed']),
+        source: _s(j['source'], 'schedule'),
+        prompt: _s(j['prompt']),
+        lastError: _s(j['last_error']),
+        config: _map(j['config']),
+        enabled: j['enabled'] == true,
+        nextFireAt: _i(j['next_fire_at']),
+        lastFiredAt: _i(j['last_fired_at']),
+        fireCount: _i(j['fire_count']),
+      );
+
+  /// Human summary of the schedule ("Weekdays at 09:00").
+  String get when {
+    final k = _s(config['kind']);
+    final time = _s(config['time']);
+    final days = [for (final d in (config['days'] is List ? config['days'] as List : const [])) _i(d)]..sort();
+    const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    String dayList() => days.map((d) => names[d % 7]).join(', ');
+    switch (k) {
+      case 'once':
+        final t = DateTime.fromMillisecondsSinceEpoch(_i(config['at']));
+        const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return 'Once · ${mon[t.month - 1]} ${t.day}, ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+      case 'interval':
+        final m = _i(config['every_mins']);
+        return m % 60 == 0 ? 'Every ${m ~/ 60} h' : 'Every $m min';
+      case 'weekly':
+        return 'Every ${dayList()} at $time';
+      default:
+        if (days.isEmpty || days.length == 7) return 'Every day at $time';
+        if (days.join() == '12345') return 'Weekdays at $time';
+        return '${dayList()} at $time';
+    }
+  }
+}
+
 /// A toy = one Meowstro MCP tool an agent can use.
 class Toy {
   final String name, description, group;

@@ -29,3 +29,7 @@ Git object stores (`repos/*.git`, worktrees), account home directories (provider
 ## Migrations
 
 Numbered `NNNN_name.sql`, applied in order inside a transaction, tracked via `PRAGMA user_version`. Never edit an applied migration.
+
+## boop
+
+Automation that activates (pokes) an agent. `id`, `name`, `agent_id` (FK, cascades), `source` (`schedule` for now), `config` (JSON, source-specific), `prompt`, `enabled`, `next_fire_at`, `last_fired_at`, `fire_count`, `last_error`, `created_at`. Added in migration `0003_boop`.

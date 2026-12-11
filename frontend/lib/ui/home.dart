@@ -7,6 +7,7 @@ import '../state/connection.dart';
 import '../state/providers.dart';
 import 'center/canvas_view.dart';
 import 'center/chat_view.dart';
+import 'center/boops_page.dart';
 import 'center/feed_page.dart';
 import 'common/cat_painter.dart';
 import 'common/split_pane.dart';
@@ -36,7 +37,7 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
   }
 
   void _refreshAll() {
-    for (final p in [projectsProvider, agentsProvider, feedProvider, purrsProvider, usageProvider, nodesProvider]) {
+    for (final p in [projectsProvider, agentsProvider, feedProvider, purrsProvider, boopsProvider, usageProvider, nodesProvider]) {
       ref.invalidate(p);
     }
   }
@@ -54,6 +55,8 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
     } else if (t.startsWith('feed.')) {
       ref.invalidate(feedProvider);
       ref.invalidate(purrsProvider);
+    } else if (t.startsWith('boop.')) {
+      ref.invalidate(boopsProvider);
     } else if (t == 'node.status') {
       ref.invalidate(nodesProvider);
     } else if (t == 'usage.updated' || t == 'account.updated') {
@@ -160,6 +163,7 @@ class CenterPane extends ConsumerWidget {
         AppView.agent => ChatView(sel.id, key: ValueKey('chat-${sel.id}')),
         AppView.hairballs => const FeedPage(purrs: false),
         AppView.purrs => const FeedPage(purrs: true),
+        AppView.boops => const BoopsPage(),
         AppView.settings => const SettingsScreen(),
         AppView.projectSettings => ProjectSettingsScreen(sel.id, key: ValueKey('ps-${sel.id}')),
         AppView.purrvisorSettings => PurrvisorFormScreen(agentId: sel.id, key: ValueKey('pv-${sel.id}')),

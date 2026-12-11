@@ -70,6 +70,7 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 | `GET /agents/{id}/diff?path=` | `{path, unified}` (no path = whole diff) |
 | `POST /agents/{id}/merge` `{strategy?}`, `POST /agents/{id}/commit` `{message?}` | git actions on the worktree |
 | `GET /agents/{id}/tasks`, `GET /tasks/{id}/output?since=`, `POST /tasks/{id}/input` `{text}`, `POST /tasks/{id}/stop` | background tasks |
+| `GET /boops`, `POST /boops` `{name, agent_id, source:"schedule", config, prompt, enabled?}`, `PATCH /boops/{id}` (same fields, partial), `DELETE /boops/{id}`, `POST /boops/{id}/fire` | Boops: automations that activate a cat. `config` for source `schedule`: `{kind:"once", at:<ms>}`, `{kind:"daily", time:"HH:MM", days?:[0-6]}`, `{kind:"weekly", time, days:[0-6]}` (0=Sunday, local node time), `{kind:"interval", every_mins}`. Fires by poking the cat with `Boop! "<name>" ...` + prompt; one-off boops disable themselves afterwards. Event `boop.updated`. |
 | `GET /feed?state=open`, `GET /feed?kind=purr`, `POST /feed/{id}/answer` `{answer}`, `POST /feed/{id}/dismiss` | Hairballs (`question`/`approval`/`diff` items that need the user; the default list) and Purrs (`kind=purr`: progress updates from agents, newest 100, any state; `open` = unread, dismiss = mark read) |
 | `GET /attachments/{id}`, `POST /attachments` (raw body + `Content-Type`) | image bytes |
 | `GET /search?q=` | `[{kind, ref_id, title, snippet}]` |
