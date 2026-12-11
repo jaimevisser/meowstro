@@ -315,7 +315,15 @@ func (m *Manager) AccountEnv(ctx context.Context, accountID string, withSecrets 
 		}
 		env = append(env, kv)
 	}
-	env = append(env, "PATH="+CLIPath(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_DATA_HOME="+filepath.Join(home, ".local", "share"),
+	// macOS keeps CLI credentials in the login keychain, which lives under the real HOME; a fake HOME makes
+	// the CLI fail with "keychain cannot be found". Isolation there relies on CLAUDE_CONFIG_DIR/COPILOT_HOME instead.
+	cliHome := home
+	if runtime.GOOS == "darwin" && (acc.Provider == "claude" || acc.Provider == "copilot") {
+		if h, err := os.UserHomeDir(); err == nil && h != "" {
+			cliHome = h
+		}
+	}
+	env = append(env, "PATH="+CLIPath(), "HOME="+cliHome, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_DATA_HOME="+filepath.Join(home, ".local", "share"),
 		"CLAUDE_CONFIG_DIR="+filepath.Join(home, ".claude"), "CODEX_HOME="+filepath.Join(home, ".codex"))
 	var extra map[string]string
 	if json.Unmarshal(acc.Env, &extra) == nil {
