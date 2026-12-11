@@ -11,7 +11,6 @@ import 'center/boops_page.dart';
 import 'center/feed_page.dart';
 import 'common/cat_painter.dart';
 import 'common/split_pane.dart';
-import 'common/widgets.dart';
 import 'left/left_pane.dart';
 import 'right/diff_pane.dart';
 import 'settings/forms.dart';
@@ -90,10 +89,7 @@ class Home extends ConsumerWidget {
           child: Scaffold(
             body: LayoutBuilder(builder: (context, c) {
               if (c.maxWidth < 820) return _Narrow(rightAgent: rightAgent);
-              return Column(children: [
-                const _TitleBar(),
-                Expanded(child: SplitPane(left: const LeftPane(), center: const CenterPane(), right: rightAgent == null ? null : DiffPane(rightAgent))),
-              ]);
+              return SplitPane(left: const LeftPane(), center: const CenterPane(), right: rightAgent == null ? null : DiffPane(rightAgent));
             }),
           ),
         ),
@@ -123,30 +119,6 @@ class _Narrow extends ConsumerWidget {
         ],
       ),
       body: const SafeArea(child: CenterPane()),
-    );
-  }
-}
-
-class _TitleBar extends ConsumerWidget {
-  const _TitleBar();
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final nodes = ref.watch(nodesProvider).value ?? const <MNode>[];
-    final ws = ref.watch(wsConnectedProvider).value ?? false;
-    return Container(
-      height: 38,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: const BoxDecoration(color: C.panel, border: Border(bottom: BorderSide(color: C.line))),
-      child: Row(children: [
-        const Text('🐾 Meowstro', style: TextStyle(fontWeight: FontWeight.w600)),
-        const Spacer(),
-        Flexible(
-          child: Wrap(spacing: 6, children: [
-            for (final n in nodes) Pill('${n.name}${n.isSelf ? ' (local)' : ''}${n.online ? (n.caps.dockerMode != 'none' ? ' · docker: ${n.caps.dockerMode}' : '') : ' · offline'}', dot: n.online ? C.ok : C.bad),
-            if (!ws) const Pill('reconnecting…', dot: C.warn),
-          ]),
-        ),
-      ]),
     );
   }
 }

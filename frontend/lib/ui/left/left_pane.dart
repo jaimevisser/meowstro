@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/models.dart';
+import '../../state/connection.dart';
 import '../../state/providers.dart';
 import '../common/cat_painter.dart';
 import '../common/widgets.dart';
@@ -246,6 +247,7 @@ class UsageWidget extends ConsumerWidget {
       decoration: const BoxDecoration(color: C.panel, border: Border(top: BorderSide(color: C.line))),
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        const _NodeChips(),
         const Text('LITTER BOX', style: TextStyle(fontSize: 10.5, letterSpacing: .8, color: C.dim)),
         const SizedBox(height: 6),
         if (usage.isEmpty) const Text('No accounts', style: TextStyle(color: C.dim, fontSize: 11)),
@@ -312,4 +314,22 @@ class _PacedBar extends StatelessWidget {
           if (elapsed != null) Positioned(left: (c.maxWidth * elapsed!).clamp(1.0, c.maxWidth - 1) - 1, top: -2, bottom: -2, child: Container(width: 2, decoration: BoxDecoration(color: C.text, borderRadius: BorderRadius.circular(1)))),
         ]),
       );
+}
+
+
+/// Nodes (and connection state) as chips, just above the Litter box.
+class _NodeChips extends ConsumerWidget {
+  const _NodeChips();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final nodes = ref.watch(nodesProvider).value ?? const <MNode>[];
+    final ws = ref.watch(wsConnectedProvider).value ?? false;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final n in nodes) Pill('${n.name}${n.isSelf ? ' (local)' : ''}${n.online ? (n.caps.dockerMode != 'none' ? ' · docker: ${n.caps.dockerMode}' : '') : ' · offline'}', dot: n.online ? C.ok : C.bad),
+        if (!ws) const Pill('reconnecting…', dot: C.warn),
+      ]),
+    );
+  }
 }

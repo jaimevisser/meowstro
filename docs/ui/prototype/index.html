@@ -135,15 +135,6 @@
 </style>
 </head>
 <body>
-<div class="titlebar">
-  <span class="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></span>
-  <b>Meowstro</b>
-  <span class="node">
-    <span class="pill ok">macbook (local)</span>
-    <span class="pill ok">lab-box · docker: isolated</span>
-    <span class="pill off">nas · offline</span>
-  </span>
-</div>
 <div class="main">
   <div class="pane" id="left"></div>
   <div class="pane" id="center"></div>
@@ -208,7 +199,7 @@ const usage=[
 ];
 function usageHTML(){
   const bar=m=>`<div><div class="bar ${m.p>=90?'hot':m.p>=75?'warn':''}" title="${m.l} ${m.p}% · ${m.r}"><i style="width:${m.p}%"></i>${m.e!=null?`<u style="left:${m.e}%"></u>`:''}</div><div class="bl">${m.l} ${m.p}% · ${m.r}</div></div>`;
-  return `<div class="usage"><h5><span>Litter box</span><span>⚙</span></h5>${usage.filter(u=>!u.hide).map(u=>`<div class="u"><span class="n">${u.acct}</span>${bar(u.a)}${bar(u.b)}</div>`).join('')}</div>`;
+  return `<div class="usage"><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"><span class="pill ok">macbook (local)</span><span class="pill ok">lab-box · docker: isolated</span><span class="pill off">nas · offline</span></div><h5><span>Litter box</span><span>⚙</span></h5>${usage.filter(u=>!u.hide).map(u=>`<div class="u"><span class="n">${u.acct}</span>${bar(u.a)}${bar(u.b)}</div>`).join('')}</div>`;
 }
 /* ---------- state ---------- */
 const S={sel:null,right:null,view:'chat'};

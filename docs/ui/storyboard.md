@@ -14,7 +14,8 @@ Interactive version: [prototype/index.html](prototype/index.html) (open in a bro
 │ KITTENS        │                                      │                       │
 │ ▂▂▂ usage ▂▂▂  │                                      │                       │
 └────────────────┴──────────────────────────────────────┴───────────────────────┘
- Title bar: node badges  ● macbook   ● lab-box · docker: isolated   ○ nas offline
+ There is no in-app title bar (the native window bar is enough). Node badges sit in the left pane, just above the Litter box:
+ ● macbook   ● lab-box · docker: isolated   ○ nas offline
 ```
 
 Panes are resizable. The right pane shows the diff/changed files when the selection has open changes and is hidden otherwise. A compact **usage widget** is pinned to the bottom of the left pane.
