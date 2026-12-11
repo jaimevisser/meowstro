@@ -43,7 +43,7 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 | Method & path | Purpose |
 |---|---|
 | `GET /info` | `{node: Node, version}` |
-| `GET /nodes`, `POST /nodes` `{url, token?}` | list peers, add/pair a peer |
+| `GET /nodes`, `POST /nodes` `{url, token?}`, `PATCH /nodes/{id}` `{name}` | list peers, add/pair a peer, rename a node (the local node keeps its new name across restarts; a peer is only relabelled locally) |
 | `GET /accounts`, `POST /accounts` `{provider, protocol, label, command?, credential_kind, token?}` | provider accounts |
 | `PATCH /accounts/{id}`, `DELETE /accounts/{id}` | edit/remove |
 | `POST /accounts/{id}/login` | start login PTY on this node → `{ws: "/ws/pty/<id>"}` |

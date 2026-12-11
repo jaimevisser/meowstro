@@ -199,7 +199,7 @@ const usage=[
 ];
 function usageHTML(){
   const bar=m=>`<div><div class="bar ${m.p>=90?'hot':m.p>=75?'warn':''}" title="${m.l} ${m.p}% · ${m.r}"><i style="width:${m.p}%"></i>${m.e!=null?`<u style="left:${m.e}%"></u>`:''}</div><div class="bl">${m.l} ${m.p}% · ${m.r}</div></div>`;
-  return `<div class="usage"><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"><span class="pill ok">macbook (local)</span><span class="pill ok">lab-box · docker: isolated</span><span class="pill off">nas · offline</span></div><h5><span>Litter box</span><span>⚙</span></h5>${usage.filter(u=>!u.hide).map(u=>`<div class="u"><span class="n">${u.acct}</span>${bar(u.a)}${bar(u.b)}</div>`).join('')}</div>`;
+  return `<div class="usage"><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill ok">macbook (local)</span><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill ok">lab-box · docker: isolated</span><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill off">nas · offline</span></div><h5><span>Litter box</span><span>⚙</span></h5>${usage.filter(u=>!u.hide).map(u=>`<div class="u"><span class="n">${u.acct}</span>${bar(u.a)}${bar(u.b)}</div>`).join('')}</div>`;
 }
 /* ---------- state ---------- */
 const S={sel:null,right:null,view:'chat'};
@@ -273,7 +273,7 @@ function canvasHTML(p){
   <iframe src="canvas.html?embed=1&project=${p.id}" style="flex:1;border:0;width:100%"></iframe>`;
 }
 
-/* ---------- settings (mirrors the Flutter app: Accounts · Nodes · Storage · Connection) ---------- */
+/* ---------- settings (mirrors the Flutter app: Accounts · Toybox · Cat Trees · Storage · Connection) ---------- */
 S.tab='accounts';S.open={};S.wiz=null;
 const MODELS=['Provider default','Opus','Sonnet','Haiku'],EFFORTS=['Provider default','Low','Medium','High','Max (Opus)'],CTXS=['Provider default','Standard','1M tokens'];
 const sel=(label,opts,v=0)=>`<div><label>${label}</label><select>${opts.map((o,i)=>`<option ${i===v?'selected':''}>${o}</option>`).join('')}</select></div>`;
@@ -308,14 +308,14 @@ function settingsHTML(){
   ${accountCard('claude-work','claude','work','claude-headless','interactive login','<span class="chip ok">macbook: ready</span><span class="chip off">lab-box: logged_out</span>','<button class="primary" data-wopen>Log in</button>')}
   ${accountCard('copilot','copilot','personal','copilot-cli','portable token','<span class="chip ok">lab-box: ready</span>')}`;
   const nodes=`
-  <div style="display:flex;align-items:center"><div class="sh" style="flex:1">Nodes</div><button class="primary">＋ Add node</button></div>
-  <div class="scard"><div class="hd"><span style="color:var(--ok)">●</span><b>macbook (this device)</b></div>
+  <div style="display:flex;align-items:center"><div class="sh" style="flex:1">Cat Trees</div><button class="primary">＋ Add cat tree</button></div>
+  <div class="scard"><div class="hd"><span style="color:var(--ok)">●</span><b>macbook (this device)</b><span style="flex:1"></span><button title="Rename">✎</button></div>
     <div class="meta"><span class="chip">local</span><span class="chip">docker: none</span><span class="chip">darwin/arm64</span><span class="chip">gh</span><span class="chip">browser</span></div></div>
-  <div class="scard"><div class="hd"><span style="color:var(--ok)">●</span><b>lab-box</b></div>
+  <div class="scard"><div class="hd"><span style="color:var(--ok)">●</span><b>lab-box</b><span style="flex:1"></span><button title="Rename">✎</button></div>
     <div class="meta"><span class="chip">https://lab.example.net</span><span class="chip">docker: isolated</span><span class="chip">linux/amd64</span><span class="chip">container</span><span class="chip">gh</span></div></div>
-  <div class="scard"><div class="hd"><span style="color:var(--bad)">●</span><b>nas</b></div>
+  <div class="scard"><div class="hd"><span style="color:var(--bad)">●</span><b>nas</b><span style="flex:1"></span><button title="Rename">✎</button></div>
     <div class="meta"><span class="chip">https://nas.example.net</span><span class="chip">seen 3d ago</span></div></div>
-  <div class="meta">Add node asks for the node URL and an optional pairing token / code.</div>`;
+  <div class="meta">Add cat tree asks for the URL and an optional pairing token / code.</div>`;
   const storage=`
   <div class="sh">Storage</div>
   <div class="meta">Where this node keeps its database, project repositories (bare clones) and agent worktrees. Pick a folder like ~/meowstro to browse repos and back everything up in one place.</div>
@@ -334,7 +334,7 @@ function settingsHTML(){
   const toyRows=TOYS.map(g=>`<tr><td colspan="3" class="meta" style="padding-top:12px">${g[0].toUpperCase()}</td></tr>`+g[1].map(n=>{const lock=n.endsWith('*'),nm=n.replace('*','').replace(/ \(.*\)/,''),prov=(n.match(/\((.*)\)/)||[])[1];return `<tr><td><code>${nm}</code>${prov?` <span class="chip">${prov}</span>`:''}${lock?' <span class="meta">always on</span>':''}</td><td style="text-align:center"><input type="checkbox" checked ${lock?'disabled':''}></td><td style="text-align:center"><input type="checkbox" checked ${lock?'disabled':''}></td></tr>`}).join('')).join('')+`<tr><td colspan="3" class="meta" style="padding-top:12px">SUPERVISING</td></tr>`+['spawn_agent','message_agent','merge_agent_work'].map(n=>`<tr><td><code>${n}</code></td><td style="text-align:center"><input type="checkbox" checked></td><td style="text-align:center;color:var(--dim)">—</td></tr>`).join('');
   const toybox=`<div class="sh">Toybox</div><div class="meta">Toys are the tools agents can play with: Meowstro tools and each provider's built-in tools. These are the defaults for new Purrvisors and kittens; each new cat can adjust them on the new-cat screen.</div>
   <div class="scard"><table style="width:100%;border-collapse:collapse"><tr><th></th><th style="width:90px">Purrvisor</th><th style="width:90px">Kitten</th></tr>${toyRows}</table></div>`;
-  const tabs=[['accounts','Accounts',acc],['toybox','Toybox',toybox],['nodes','Nodes',nodes],['storage','Storage',storage],['connection','Connection',conn]];
+  const tabs=[['accounts','Accounts',acc],['toybox','Toybox',toybox],['nodes','Cat Trees',nodes],['storage','Storage',storage],['connection','Connection',conn]];
   return `<div class="tabs"><span class="title">Settings</span></div>
   <div class="settings"><div class="stabs">${tabs.map(t=>`<button data-tab="${t[0]}" class="${S.tab===t[0]?'on':''}">${t[1]}</button>`).join('')}</div>${tabs.find(t=>t[0]===S.tab)[2]}</div>`;
 }
@@ -469,6 +469,7 @@ function renderAll(){
   document.querySelectorAll('[data-bedit]').forEach(e=>e.onclick=()=>{S.boopEdit=e.dataset.bedit==='new'?'new':+e.dataset.bedit;renderAll()});
   document.querySelectorAll('[data-bkind]').forEach(e=>e.onclick=()=>{S.boopKind=e.dataset.bkind;renderAll()});
   document.querySelectorAll('[data-bsave]').forEach(e=>e.onclick=()=>{S.boopEdit=null;renderAll()});
+  document.querySelectorAll('[data-tree]').forEach(e=>e.onclick=()=>{S.sel='settings';S.tab='nodes';S.right=null;renderAll()});
   const c=$('closeR');if(c)c.onclick=()=>{S.right=null;renderAll()};
 }
 S.sel='ag-biscuit';S.right='diff';renderAll();

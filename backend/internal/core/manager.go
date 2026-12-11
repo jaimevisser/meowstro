@@ -142,7 +142,11 @@ func (m *Manager) Close() {
 
 func (m *Manager) upsertSelf() error {
 	caps, _ := json.Marshal(m.Caps)
-	return m.DB.UpsertNode(m.ctx, store.Node{ID: m.NodeID, Name: m.Cfg.NodeName, IsSelf: true, Capabilities: caps, LastSeenAt: store.Now()})
+	name := m.Cfg.NodeName
+	if v, err := m.DB.GetSetting(m.ctx, "node_name"); err == nil && v != "" {
+		name = v // renamed by the user
+	}
+	return m.DB.UpsertNode(m.ctx, store.Node{ID: m.NodeID, Name: name, IsSelf: true, Capabilities: caps, LastSeenAt: store.Now()})
 }
 
 // RefreshCapabilities probes the environment (docker mode, git, gh, browser).

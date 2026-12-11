@@ -10,20 +10,34 @@ import '../common/widgets.dart';
 import '../theme.dart';
 import 'login_wizard.dart';
 
-class SettingsScreen extends ConsumerWidget {
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 5, vsync: this, initialIndex: ref.read(settingsTabProvider).clamp(0, 4));
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(settingsTabProvider, (_, i) => _tabs.animateTo(i.clamp(0, 4)));
     return DefaultTabController(
       length: 5,
       child: PageFrame(
         title: 'Settings',
         child: Column(children: [
-          const Align(
+          Align(
             alignment: Alignment.centerLeft,
-            child: TabBar(isScrollable: true, tabAlignment: TabAlignment.start, indicatorColor: C.accent, tabs: [Tab(text: 'Accounts'), Tab(text: 'Toybox'), Tab(text: 'Nodes'), Tab(text: 'Storage'), Tab(text: 'Connection')]),
+            child: TabBar(controller: _tabs, onTap: (i) => ref.read(settingsTabProvider.notifier).set(i), isScrollable: true, tabAlignment: TabAlignment.start, indicatorColor: C.accent, tabs: [Tab(text: 'Accounts'), Tab(text: 'Toybox'), Tab(text: 'Cat Trees'), Tab(text: 'Storage'), Tab(text: 'Connection')]),
           ),
-          const Expanded(child: TabBarView(children: [_AccountsTab(), ToyboxTab(), _NodesTab(), _StorageTab(), _ConnectionTab()])),
+          Expanded(child: TabBarView(controller: _tabs, children: [const _AccountsTab(), const ToyboxTab(), const _NodesTab(), const _StorageTab(), const _ConnectionTab()])),
         ]),
       ),
     );
@@ -61,8 +75,8 @@ class _NodesTab extends ConsumerWidget {
     final nodes = ref.watch(nodesProvider);
     return ListView(padding: const EdgeInsets.all(16), children: [
       Row(children: [
-        const Expanded(child: Text('Nodes', style: TextStyle(fontWeight: FontWeight.w600))),
-        FilledButton.icon(onPressed: () => showDialog<void>(context: context, builder: (_) => const AddNodeDialog()), icon: const Icon(Icons.add, size: 16), label: const Text('Add node')),
+        const Expanded(child: Text('Cat Trees', style: TextStyle(fontWeight: FontWeight.w600))),
+        FilledButton.icon(onPressed: () => showDialog<void>(context: context, builder: (_) => const AddNodeDialog()), icon: const Icon(Icons.add, size: 16), label: const Text('Add cat tree')),
       ]),
       const SizedBox(height: 12),
       nodes.when(
@@ -74,6 +88,7 @@ class _NodesTab extends ConsumerWidget {
               child: ListTile(
                 leading: Icon(Icons.circle, size: 12, color: n.online ? C.ok : C.bad),
                 title: Text('${n.name}${n.isSelf ? ' (this device)' : ''}'),
+                trailing: TinyIcon(Icons.edit_outlined, 'Rename', () => _renameNode(context, ref, n)),
                 subtitle: Wrap(spacing: 6, runSpacing: 4, children: [
                   Pill(n.url.isEmpty ? 'local' : n.url),
                   Pill('docker: ${n.caps.dockerMode}'),
@@ -91,6 +106,25 @@ class _NodesTab extends ConsumerWidget {
   }
 }
 
+Future<void> _renameNode(BuildContext context, WidgetRef ref, MNode n) async {
+  final ctl = TextEditingController(text: n.name);
+  final name = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Rename cat tree'),
+      content: TextField(controller: ctl, autofocus: true, decoration: const InputDecoration(labelText: 'Name'), onSubmitted: (v) => Navigator.pop(ctx, v)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('Save')),
+      ],
+    ),
+  );
+  final v = name?.trim();
+  if (v == null || v.isEmpty || v == n.name || !context.mounted) return;
+  await guarded(context, () => ref.read(apiProvider).renameNode(n.id, v), ok: 'Renamed');
+  ref.invalidate(nodesProvider);
+}
+
 class AddNodeDialog extends ConsumerStatefulWidget {
   const AddNodeDialog({super.key});
   @override
@@ -101,7 +135,7 @@ class _AddNodeDialogState extends ConsumerState<AddNodeDialog> {
   final url = TextEditingController(), token = TextEditingController();
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Add node'),
+        title: const Text('Add cat tree'),
         content: SizedBox(
           width: 420,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -114,7 +148,7 @@ class _AddNodeDialogState extends ConsumerState<AddNodeDialog> {
           FilledButton(
               onPressed: () async {
                 final nav = Navigator.of(context);
-                final ok = await guarded(context, () => ref.read(apiProvider).addNode(url.text.trim(), token: token.text.trim()), ok: 'Node added');
+                final ok = await guarded(context, () => ref.read(apiProvider).addNode(url.text.trim(), token: token.text.trim()), ok: 'Cat tree added');
                 ref.invalidate(nodesProvider);
                 if (ok) nav.pop();
               },

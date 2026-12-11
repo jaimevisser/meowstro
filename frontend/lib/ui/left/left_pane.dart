@@ -324,10 +324,20 @@ class _NodeChips extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final nodes = ref.watch(nodesProvider).value ?? const <MNode>[];
     final ws = ref.watch(wsConnectedProvider).value ?? false;
+    void open() {
+      ref.read(settingsTabProvider.notifier).set(catTreesTab);
+      ref.read(selectionProvider.notifier).go(AppView.settings);
+    }
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final n in nodes) Pill('${n.name}${n.isSelf ? ' (local)' : ''}${n.online ? (n.caps.dockerMode != 'none' ? ' · docker: ${n.caps.dockerMode}' : '') : ' · offline'}', dot: n.online ? C.ok : C.bad),
+        for (final n in nodes)
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: open,
+            child: Tooltip(message: 'Open Cat Trees settings', child: Pill('${n.name}${n.isSelf ? ' (local)' : ''}${n.online ? (n.caps.dockerMode != 'none' ? ' · docker: ${n.caps.dockerMode}' : '') : ' · offline'}', dot: n.online ? C.ok : C.bad)),
+          ),
         if (!ws) const Pill('reconnecting…', dot: C.warn),
       ]),
     );

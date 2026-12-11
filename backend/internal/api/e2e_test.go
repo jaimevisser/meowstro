@@ -607,3 +607,24 @@ func TestBoops(t *testing.T) {
 		}
 	}
 }
+
+func TestRenameNode(t *testing.T) {
+	e := newEnv(t)
+	var info struct{ Node store.Node }
+	e.must("GET", "/info", nil, &info)
+	if code := e.do("PATCH", "/nodes/"+info.Node.ID, map[string]any{"name": " "}, nil); code != 400 {
+		t.Fatalf("blank name should be 400, got %d", code)
+	}
+	var n store.Node
+	e.must("PATCH", "/nodes/"+info.Node.ID, map[string]any{"name": "Oak"}, &n)
+	if n.Name != "Oak" {
+		t.Fatalf("name = %q", n.Name)
+	}
+	e.must("GET", "/info", nil, &info)
+	if info.Node.Name != "Oak" {
+		t.Fatalf("info name = %q", info.Node.Name)
+	}
+	if code := e.do("PATCH", "/nodes/nope", map[string]any{"name": "x"}, nil); code != 404 {
+		t.Fatalf("unknown node should be 404, got %d", code)
+	}
+}

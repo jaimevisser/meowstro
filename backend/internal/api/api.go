@@ -118,6 +118,31 @@ func (s *Server) routes() {
 		return writeJSON(w, ns)
 	})
 	s.handle("POST "+p+"/nodes", s.addNode)
+	s.handle("PATCH "+p+"/nodes/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct{ Name string }
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		name := strings.TrimSpace(in.Name)
+		if name == "" {
+			return errors.Join(core.ErrBadRequest, errors.New("name required"))
+		}
+		id := r.PathValue("id")
+		if err := s.M.DB.RenameNode(r.Context(), id, name); err != nil {
+			return err
+		}
+		if id == s.M.NodeID {
+			if err := s.M.DB.SetSetting(r.Context(), "node_name", name); err != nil {
+				return err
+			}
+		}
+		n, err := s.M.DB.GetNode(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		s.M.Bus.Publish("node.status", "", "", n)
+		return writeJSON(w, n)
+	})
 	s.handle("DELETE "+p+"/nodes/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		if err := s.M.DB.DeleteNode(r.Context(), r.PathValue("id")); err != nil {
 			return err

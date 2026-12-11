@@ -177,6 +177,16 @@ class CanvasNotifier extends AsyncNotifier<CanvasData> {
 
 final canvasProvider = AsyncNotifierProvider.family<CanvasNotifier, CanvasData, String>(CanvasNotifier.new);
 
+/// Settings tab to show (index into the Settings tab bar); chips elsewhere set it before navigating.
+class SettingsTabNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+  void set(int v) => state = v;
+}
+
+final settingsTabProvider = NotifierProvider<SettingsTabNotifier, int>(SettingsTabNotifier.new);
+const catTreesTab = 2;
+
 // ---- search ------------------------------------------------------------
 
 final searchQueryProvider = NotifierProvider<_StringNotifier, String>(_StringNotifier.new);

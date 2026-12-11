@@ -27,6 +27,18 @@ func (db *DB) UpsertNode(ctx context.Context, n Node) error {
 	return err
 }
 
+// RenameNode changes the display name of a node row (for peers it is only our local label).
+func (db *DB) RenameNode(ctx context.Context, id, name string) error {
+	res, err := db.ExecContext(ctx, `UPDATE node SET name=? WHERE id=?`, name, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 func scanNode(r interface{ Scan(...any) error }) (Node, error) {
 	var n Node
 	var url, tok sql.NullString
