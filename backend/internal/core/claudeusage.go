@@ -132,11 +132,17 @@ func (m *Manager) refreshAllClaudeUsage() {
 		return
 	}
 	for _, a := range accs {
-		if a.Provider != "claude" {
+		var err error
+		switch a.Provider {
+		case "claude":
+			err = m.RefreshClaudeUsage(m.ctx, a.ID)
+		case "copilot":
+			err = m.RefreshCopilotUsage(m.ctx, a.ID)
+		default:
 			continue
 		}
-		if err := m.RefreshClaudeUsage(m.ctx, a.ID); err != nil {
-			slog.Debug("claude usage", "account", a.Label, "err", err)
+		if err != nil {
+			slog.Debug("provider usage", "account", a.Label, "err", err)
 		}
 	}
 }

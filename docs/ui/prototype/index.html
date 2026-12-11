@@ -29,7 +29,9 @@
   .usage h5 { margin: 0 0 6px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); display: flex; justify-content: space-between; font-weight: 500; }
   .u { display: grid; grid-template-columns: 92px 1fr 1fr; gap: 6px; align-items: center; margin: 4px 0; font-size: 11px; }
   .u span.n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .bar { height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; position: relative; }
+  .bar { height: 6px; border-radius: 3px; background: var(--panel2); position: relative; }
+  .bar i { border-radius: 3px; }
+  .bar u { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text); border-radius: 1px; }
   .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ok); }
   .bar.warn i { background: var(--warn); } .bar.hot i { background: var(--bad); }
   .bl { font-size: 9.5px; color: var(--dim); margin-top: 1px; }
@@ -198,12 +200,12 @@ const purrs=[
 const DIFF=[['hunk','@@ backend/internal/store/migrations/0001_init.sql @@'],['ln',' CREATE TABLE project ('],['add','+  upstream_kind TEXT NOT NULL DEFAULT \'none\','],['add','+  upstream_url  TEXT,'],['del','-  remote TEXT,'],['ln','   name TEXT NOT NULL'],['ln',' );'],['hunk','@@ backend/internal/store/store.go @@'],['add','+func Open(path string) (*DB, error) {'],['add','+    db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)")'],['del','-    db, err := sql.Open("sqlite3", path)'],['ln','     return &DB{db}, err'],['ln',' }']];
 
 const usage=[
- {acct:'claude · personal',a:{l:'5h',p:62,r:'resets 2h 10m'},b:{l:'week',p:41,r:'resets Mon'}},
- {acct:'claude · work',a:{l:'5h',p:12,r:'resets 4h 02m'},b:{l:'week',p:88,r:'resets Mon'}},
- {acct:'copilot',a:{l:'premium',p:77,r:'231/300'},b:{l:'month',p:100,r:'resets in 9d'},hide:true},
+ {acct:'claude · personal',a:{l:'5h',p:62,r:'resets 2h 10m',e:57},b:{l:'week',p:41,r:'resets Mon',e:35}},
+ {acct:'claude · work',a:{l:'5h',p:12,r:'resets 4h 02m',e:19},b:{l:'week',p:88,r:'resets Mon',e:35}},
+ {acct:'copilot',a:{l:'month',p:77,r:'resets in 9d',e:70},b:{l:'month',p:77,r:'231/300 premium',e:70},hide:true},
 ];
 function usageHTML(){
-  const bar=m=>`<div><div class="bar ${m.p>=90?'hot':m.p>=75?'warn':''}" title="${m.l} ${m.p}% · ${m.r}"><i style="width:${m.p}%"></i></div><div class="bl">${m.l} ${m.p}% · ${m.r}</div></div>`;
+  const bar=m=>`<div><div class="bar ${m.p>=90?'hot':m.p>=75?'warn':''}" title="${m.l} ${m.p}% · ${m.r}"><i style="width:${m.p}%"></i>${m.e!=null?`<u style="left:${m.e}%"></u>`:''}</div><div class="bl">${m.l} ${m.p}% · ${m.r}</div></div>`;
   return `<div class="usage"><h5><span>Usage</span><span>⚙</span></h5>${usage.filter(u=>!u.hide).map(u=>`<div class="u"><span class="n">${u.acct}</span>${bar(u.a)}${bar(u.b)}</div>`).join('')}</div>`;
 }
 /* ---------- state ---------- */

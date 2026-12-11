@@ -372,13 +372,24 @@ func (m *Manager) AccountEnv(ctx context.Context, accountID string, withSecrets 
 
 // ---------- usage ----------
 
+func (m *Manager) refreshAccountUsage(accountID string) {
+	if a, err := m.DB.GetAccount(m.ctx, accountID); err == nil {
+		switch a.Provider {
+		case "claude":
+			m.RefreshClaudeUsage(m.ctx, accountID)
+		case "copilot":
+			m.RefreshCopilotUsage(m.ctx, accountID)
+		}
+	}
+}
+
 // RecordUsage adds cost to the rolling 5h and weekly windows of an account.
 func (m *Manager) RecordUsage(ctx context.Context, accountID string, cost float64) {
 	if _, live := liveUsage.Load(accountID); live {
 		// real percentages come from the provider; just re-read them soon after a turn
 		go func() {
 			time.Sleep(3 * time.Second)
-			m.RefreshClaudeUsage(m.ctx, accountID)
+			m.refreshAccountUsage(accountID)
 		}()
 		return
 	}

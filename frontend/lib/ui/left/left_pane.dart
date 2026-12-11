@@ -249,22 +249,14 @@ class UsageWidget extends ConsumerWidget {
               for (final w in u.windows)
                 Tooltip(
                   message: w.quota > 0
-                      ? '${w.window}: ${w.percent.toStringAsFixed(0)}%${w.resetsAt > 0 ? ' · resets in ${resetsIn(w.resetsAt)}' : ''}'
+                      ? '${w.window}: ${w.percent.toStringAsFixed(0)}%${periodElapsed(w.window, w.resetsAt) != null ? ' · ${(periodElapsed(w.window, w.resetsAt)! * 100).round()}% of the period elapsed' : ''}${w.resetsAt > 0 ? ' · resets in ${resetsIn(w.resetsAt)}' : ''}'
                       : '${w.window}: \$${w.used.toStringAsFixed(2)} spent (no quota set)${w.resetsAt > 0 ? ' · window resets in ${resetsIn(w.resetsAt)}' : ''}',
                   child: Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Row(children: [
                       SizedBox(width: 34, child: Text(w.window, style: const TextStyle(fontSize: 9.5, color: C.dim))),
                       Expanded(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(3),
-                          child: LinearProgressIndicator(
-                            value: (w.percent / 100).clamp(0.0, 1.0),
-                            minHeight: 6,
-                            backgroundColor: C.panel2,
-                            color: w.percent >= 90 ? C.bad : (w.percent >= 75 ? C.warn : C.ok),
-                          ),
-                        ),
+                        child: _PacedBar(percent: w.percent, elapsed: periodElapsed(w.window, w.resetsAt)),
                       ),
                       SizedBox(width: 44, child: Text(w.quota > 0 ? '${w.percent.toStringAsFixed(0)}%' : '\$${w.used.toStringAsFixed(2)}', textAlign: TextAlign.right, style: const TextStyle(fontSize: 9.5, color: C.dim))),
                     ]),
@@ -275,4 +267,40 @@ class UsageWidget extends ConsumerWidget {
       ]),
     );
   }
+}
+
+/// Fraction (0..1) of the usage period that has passed, from the window name and its reset time; null if unknown.
+double? periodElapsed(String window, int resetsAtMs) {
+  if (resetsAtMs <= 0) return null;
+  final reset = DateTime.fromMillisecondsSinceEpoch(resetsAtMs);
+  final Duration len = switch (window) {
+    '5h' => const Duration(hours: 5),
+    'week' => const Duration(days: 7),
+    'month' => reset.difference(DateTime(reset.year, reset.month - 1, reset.day, reset.hour, reset.minute)),
+    _ => Duration.zero,
+  };
+  if (len == Duration.zero) return null;
+  return (1 - reset.difference(DateTime.now()).inSeconds / len.inSeconds).clamp(0.0, 1.0);
+}
+
+/// Usage bar with a tick showing how far through the usage period we are (above the tick = burning faster than the period).
+class _PacedBar extends StatelessWidget {
+  final double percent;
+  final double? elapsed;
+  const _PacedBar({required this.percent, this.elapsed});
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, c) => Stack(clipBehavior: Clip.none, children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: LinearProgressIndicator(
+              value: (percent / 100).clamp(0.0, 1.0),
+              minHeight: 6,
+              backgroundColor: C.panel2,
+              color: percent >= 90 ? C.bad : (percent >= 75 ? C.warn : C.ok),
+            ),
+          ),
+          if (elapsed != null) Positioned(left: (c.maxWidth * elapsed!).clamp(1.0, c.maxWidth - 1) - 1, top: -2, bottom: -2, child: Container(width: 2, decoration: BoxDecoration(color: C.text, borderRadius: BorderRadius.circular(1)))),
+        ]),
+      );
 }
