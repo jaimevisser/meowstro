@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	mrand "math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +33,7 @@ type SpawnSpec struct {
 	ParentID   string          `json:"parent_id"`
 	Branch     string          `json:"branch"`
 	AvatarSeed string          `json:"avatar_seed"`
+	Model      string          `json:"model"`
 }
 
 type runner struct {
@@ -86,22 +88,31 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 	if !ready {
 		return store.Agent{}, badf("account %q is not logged in on this node", acc.Label)
 	}
-	if s.Kind == "agent" && s.ProjectID == "" {
-		return store.Agent{}, badf("project_id is required for agents")
-	}
 	if s.Kind == "purrvisor" && s.ProjectID != "" {
 		s.ProjectIDs = append(s.ProjectIDs, s.ProjectID)
 		s.ProjectID = ""
 	}
 	if s.Name == "" {
-		s.Name = m.freeName(ctx)
+		s.Name = m.SuggestName(ctx)
 	}
+	// Agents without a project work in a scratch dir; a project worktree can be attached later (AttachProject).
+	set := map[string]any{}
+	if len(s.Settings) > 0 {
+		_ = json.Unmarshal(s.Settings, &set)
+	}
+	if s.Model != "" {
+		set["model"] = s.Model
+	}
+	if s.Kind == "agent" && s.ProjectID == "" {
+		set["cwd"] = "scratch"
+	}
+	s.Settings, _ = json.Marshal(set)
 	a, err := m.DB.CreateAgent(ctx, store.Agent{Name: s.Name, Kind: s.Kind, AvatarSeed: s.AvatarSeed, ProjectID: s.ProjectID, ProjectIDs: s.ProjectIDs,
 		ParentID: s.ParentID, NodeID: m.NodeID, AccountID: s.AccountID, Context: s.Context, Settings: s.Settings})
 	if err != nil {
 		return a, err
 	}
-	if s.Kind == "agent" {
+	if s.Kind == "agent" && s.ProjectID != "" {
 		if err := m.makeWorktree(ctx, a, s); err != nil {
 			m.DB.EndAgent(ctx, a.ID)
 			return a, fmt.Errorf("create worktree: %w", err)
@@ -118,18 +129,67 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 	return a, nil
 }
 
-func (m *Manager) freeName(ctx context.Context) string {
+// SuggestName returns a random funny cat name that no live agent uses.
+func (m *Manager) SuggestName(ctx context.Context) string {
 	used := map[string]bool{}
 	as, _ := m.DB.ListAgents(ctx, "", "", false)
 	for _, a := range as {
 		used[a.Name] = true
 	}
+	var free []string
 	for _, n := range catNames {
 		if !used[n] {
-			return n
+			free = append(free, n)
 		}
 	}
-	return fmt.Sprintf("Cat-%d", len(as)+1)
+	if len(free) == 0 {
+		return fmt.Sprintf("Cat-%d", len(as)+1)
+	}
+	return free[mrand.IntN(len(free))]
+}
+
+// agentSetting reads a string key from the agent's settings JSON.
+func agentSetting(a store.Agent, key string) string {
+	var set map[string]any
+	if json.Unmarshal(a.Settings, &set) != nil {
+		return ""
+	}
+	v, _ := set[key].(string)
+	return v
+}
+
+// AttachProject attaches a project-less agent to a project (creating a worktree) or detaches it ("").
+// Only agents that started without a project can switch, because their provider session is tied to the scratch dir.
+func (m *Manager) AttachProject(ctx context.Context, agentID, projectID string) (store.Agent, error) {
+	a, err := m.DB.GetAgent(ctx, agentID)
+	if err != nil {
+		return a, err
+	}
+	if a.Kind != "agent" || agentSetting(a, "cwd") != "scratch" {
+		return a, badf("this agent is bound to its project; only agents started without a project can switch")
+	}
+	if projectID == a.ProjectID {
+		return a, nil
+	}
+	if old, err := m.DB.AgentWorktree(ctx, agentID); err == nil {
+		_ = m.DB.SetWorktreeState(ctx, old.ID, "abandoned") // directory and branch stay on disk
+	}
+	if projectID == "" {
+		if err := m.DB.SetAgentProject(ctx, agentID, ""); err != nil {
+			return a, err
+		}
+	} else {
+		a.ProjectID = projectID
+		if err := m.makeWorktree(ctx, a, SpawnSpec{}); err != nil {
+			return a, err
+		}
+		if err := m.DB.SetAgentProject(ctx, agentID, projectID); err != nil {
+			return a, err
+		}
+	}
+	a, _ = m.DB.GetAgent(ctx, agentID)
+	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, a)
+	return a, nil
 }
 
 func (m *Manager) makeWorktree(ctx context.Context, a store.Agent, s SpawnSpec) error {
@@ -181,7 +241,7 @@ func (m *Manager) makeWorktree(ctx context.Context, a store.Agent, s SpawnSpec) 
 }
 
 func (m *Manager) agentCwd(a store.Agent) string {
-	if a.WorktreePath != "" {
+	if a.WorktreePath != "" && agentSetting(a, "cwd") != "scratch" {
 		return a.WorktreePath
 	}
 	dir := filepath.Join(m.Cfg.DataDir, "scratch", a.ID)
@@ -378,7 +438,10 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string) {
 		return
 	}
 	spec := provider.Spec{Command: resolveCommand(acc.Command), Cwd: m.agentCwd(a), Env: env, Prompt: prompt, ProviderSessionID: sess.ProviderSessionID,
-		SystemPrompt: m.ComposeContext(bg, a), MCPURL: m.mcpURL(agentID), PermissionMode: m.permissionMode(bg, a)}
+		SystemPrompt: m.ComposeContext(bg, a), MCPURL: m.mcpURL(agentID), PermissionMode: m.permissionMode(bg, a), Model: agentSetting(a, "model")}
+	if a.WorktreePath != "" && agentSetting(a, "cwd") == "scratch" {
+		spec.AddDirs = []string{a.WorktreePath}
+	}
 	m.setStatus(a, "working", "")
 	var final string
 	var isErr bool

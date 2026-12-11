@@ -40,6 +40,7 @@ type Spec struct {
 	MCPURL            string // per-agent MCP endpoint
 	PermissionMode    string // ask | accept_edits | bypass
 	Model             string
+	AddDirs           []string // extra directories the agent may access (e.g. an attached project worktree)
 }
 
 // Adapter runs one turn, blocking until it finishes or ctx is cancelled.

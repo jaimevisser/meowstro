@@ -10,6 +10,7 @@ final projectsProvider = FutureProvider<List<Project>>((ref) => ref.watch(apiPro
 final agentsProvider = FutureProvider<List<Agent>>((ref) => ref.watch(apiProvider).agents());
 final feedProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).feed());
 final usageProvider = FutureProvider<List<Usage>>((ref) => ref.watch(apiProvider).usage());
+final providerInfosProvider = FutureProvider<List<ProviderInfo>>((ref) => ref.watch(apiProvider).providers());
 final nodesProvider = FutureProvider<List<MNode>>((ref) => ref.watch(apiProvider).nodes());
 final accountsProvider = FutureProvider<List<Account>>((ref) => ref.watch(apiProvider).accounts());
 final commandsProvider = FutureProvider.family<List<Command>, String>((ref, agentId) => ref.watch(apiProvider).commands(agent: agentId));

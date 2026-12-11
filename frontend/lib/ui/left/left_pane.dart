@@ -260,7 +260,9 @@ class UsageWidget extends ConsumerWidget {
               Text(u.label, style: const TextStyle(fontSize: 11.5)),
               for (final w in u.windows)
                 Tooltip(
-                  message: '${w.window}: ${w.percent.toStringAsFixed(0)}%${w.resetsAt > 0 ? ' · resets in ${resetsIn(w.resetsAt)}' : ''}',
+                  message: w.quota > 0
+                      ? '${w.window}: ${w.percent.toStringAsFixed(0)}%${w.resetsAt > 0 ? ' · resets in ${resetsIn(w.resetsAt)}' : ''}'
+                      : '${w.window}: \$${w.used.toStringAsFixed(2)} spent (no quota set)${w.resetsAt > 0 ? ' · window resets in ${resetsIn(w.resetsAt)}' : ''}',
                   child: Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Row(children: [
@@ -276,7 +278,7 @@ class UsageWidget extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      SizedBox(width: 30, child: Text('${w.percent.toStringAsFixed(0)}%', textAlign: TextAlign.right, style: const TextStyle(fontSize: 9.5, color: C.dim))),
+                      SizedBox(width: 44, child: Text(w.quota > 0 ? '${w.percent.toStringAsFixed(0)}%' : '\$${w.used.toStringAsFixed(2)}', textAlign: TextAlign.right, style: const TextStyle(fontSize: 9.5, color: C.dim))),
                     ]),
                   ),
                 ),

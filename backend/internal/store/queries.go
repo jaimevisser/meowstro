@@ -506,6 +506,18 @@ func (db *DB) SetAgentAccount(ctx context.Context, id, accountID string) error {
 	return err
 }
 
+// SetAgentProject sets (or clears, with "") the project an agent is attached to.
+func (db *DB) SetAgentProject(ctx context.Context, id, projectID string) error {
+	if _, err := db.ExecContext(ctx, `UPDATE agent SET project_id=? WHERE id=?`, nullStr(projectID), id); err != nil {
+		return err
+	}
+	if projectID != "" {
+		_, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO agent_project(agent_id,project_id) VALUES(?,?)`, id, projectID)
+		return err
+	}
+	return nil
+}
+
 func (db *DB) EndAgent(ctx context.Context, id string) error {
 	_, err := db.ExecContext(ctx, `UPDATE agent SET ended_at=?, status='done' WHERE id=? AND ended_at IS NULL`, Now(), id)
 	return err

@@ -25,6 +25,9 @@ func (m *Manager) ComposeContext(ctx context.Context, a store.Agent) string {
 	if strings.TrimSpace(a.Context) != "" {
 		parts = append(parts, "# Role and context for "+a.Name+"\n"+a.Context)
 	}
+	if a.WorktreePath != "" && agentSetting(a, "cwd") == "scratch" {
+		parts = append(parts, "# Attached project\nYou are attached to a project. Your git worktree is "+a.WorktreePath+" (branch "+a.Branch+"). Your shell starts in a scratch directory, so work in the worktree with absolute paths, and run git commands with `git -C "+a.WorktreePath+"`.")
+	}
 	ids := a.ProjectIDs
 	if len(ids) == 0 && a.ProjectID != "" {
 		ids = []string{a.ProjectID}

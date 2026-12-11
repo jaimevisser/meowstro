@@ -38,4 +38,8 @@ func truncate(s string, n int) string {
 }
 
 var catNames = []string{"Biscuit", "Pixel", "Tofu", "Mochi", "Whiskers", "Pickles", "Noodle", "Maple", "Ziggy", "Olive", "Pepper", "Waffle",
-	"Muffin", "Sprout", "Clover", "Pumpkin", "Nacho", "Bean", "Miso", "Latte", "Cinder", "Fudge", "Juniper", "Marble"}
+	"Muffin", "Sprout", "Clover", "Pumpkin", "Nacho", "Bean", "Miso", "Latte", "Cinder", "Fudge", "Juniper", "Marble",
+	"Sir Pounce-a-lot", "Catrick Swayze", "Meowzart", "Furball Fiasco", "Mr. Mittens", "Purrcival", "Clawdia", "Catnip Nick",
+	"Admiral Fluffington", "Sherlock Bones", "Toe Beans", "Professor Whiskerton", "Meowdonna", "Cleocatra", "Hairy Pawter",
+	"Chairman Meow", "Kitty Purry", "Lil Bub-Tail", "Count Catula", "Spaghetti", "Dr. Zoomies", "Captain Fluff", "Sir Naps-a-lot",
+	"Taco", "Gizmo", "Bagel", "Biscotti", "Pawblo Picasso", "Jean-Claw Van Damme", "Furrari", "Beanie", "Gandalf the Grey Tabby"}

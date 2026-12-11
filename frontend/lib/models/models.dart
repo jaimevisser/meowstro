@@ -70,11 +70,19 @@ class LoginMethod {
   factory LoginMethod.fromJson(Json j) => LoginMethod(id: _s(j['id']), name: _s(j['name'], _s(j['id'])), description: _s(j['description']), isDefault: j['default'] == true);
 }
 
+class ModelOption {
+  /// Empty id = the provider default.
+  final String id, name;
+  const ModelOption(this.id, this.name);
+  factory ModelOption.fromJson(Json j) => ModelOption(_s(j['id']), _s(j['name'], _s(j['id'])));
+}
+
 class ProviderInfo {
   final String id, name, description, cliPath, installHint;
   final bool dev, installed;
   final List<LoginMethod> methods;
-  const ProviderInfo({required this.id, this.name = '', this.description = '', this.dev = false, this.installed = true, this.cliPath = '', this.installHint = '', this.methods = const []});
+  final List<ModelOption> models;
+  const ProviderInfo({required this.id, this.name = '', this.description = '', this.dev = false, this.installed = true, this.cliPath = '', this.installHint = '', this.methods = const [], this.models = const []});
   factory ProviderInfo.fromJson(Json j) => ProviderInfo(
         id: _s(j['id']),
         name: _s(j['name'], _s(j['id'])),
@@ -84,6 +92,7 @@ class ProviderInfo {
         cliPath: _s(j['cli_path']),
         installHint: _s(j['install_hint']),
         methods: _list(j['methods'], LoginMethod.fromJson),
+        models: _list(j['models'], ModelOption.fromJson),
       );
 
   LoginMethod? get defaultMethod => methods.isEmpty ? null : (methods.where((m) => m.isDefault).firstOrNull ?? methods.first);
@@ -166,6 +175,9 @@ class Agent {
   const Agent({required this.id, required this.name, this.kind = 'agent', String? avatarSeed, this.projectId = '', this.projectIds = const [], this.parentId = '', this.nodeId = '', this.nodeName = '', this.accountId = '', this.accountLabel = '', this.status = 'idle', this.statusText = '', this.branch = '', this.worktreePath = '', this.context = '', this.settings = const {}, this.changes = const Changes(), this.tasksRunning = 0, this.createdAt = 0})
       : avatarSeed = avatarSeed ?? id;
   bool get isPurrvisor => kind == 'purrvisor';
+  /// Started without a project: works in a scratch dir and can attach to any project later.
+  bool get isScratch => !isPurrvisor && settings['cwd'] == 'scratch';
+  String get model => (settings['model'] ?? '').toString();
   factory Agent.fromJson(Json j) => Agent(
         id: _s(j['id']),
         name: _s(j['name']),

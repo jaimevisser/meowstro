@@ -54,8 +54,9 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       ref.invalidate(feedProvider);
     } else if (t == 'node.status') {
       ref.invalidate(nodesProvider);
-    } else if (t == 'usage.updated') {
+    } else if (t == 'usage.updated' || t == 'account.updated') {
       ref.invalidate(usageProvider);
+      if (t == 'account.updated') ref.invalidate(accountsProvider);
     } else if (t.startsWith('task.') && e.agentId.isNotEmpty) {
       ref.invalidate(tasksProvider(e.agentId));
     } else if (t == 'message.created' && e.agentId.isNotEmpty) {

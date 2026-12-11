@@ -90,6 +90,8 @@ class _Header extends ConsumerWidget {
           child: Wrap(spacing: 6, runSpacing: 4, alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: [
             if (a.accountLabel.isNotEmpty) Pill(a.accountLabel, icon: Icons.key),
             if (a.nodeName.isNotEmpty) Pill(a.nodeName, icon: Icons.dns_outlined),
+            if (a.model.isNotEmpty) Pill(a.model, icon: Icons.memory),
+            if (a.isScratch) _ProjectSwitcher(a),
             if (a.branch.isNotEmpty) Pill(a.branch, icon: Icons.call_split),
             for (final t in tasks.take(4))
               ActionChip(
@@ -255,3 +257,26 @@ class FeedCard extends ConsumerWidget {
 
 // Used by composer to resolve seeds in tests / widgets.
 String seedOf(Agent a) => a.avatarSeed;
+
+/// Lets an agent that started without a project attach to (or leave) a project.
+class _ProjectSwitcher extends ConsumerWidget {
+  final Agent a;
+  const _ProjectSwitcher(this.a);
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final projects = ref.watch(projectsProvider).value ?? const <Project>[];
+    final current = projects.where((p) => p.id == a.projectId).firstOrNull;
+    return PopupMenuButton<String>(
+      tooltip: 'Attach this agent to a project',
+      onSelected: (id) async {
+        await guarded(context, () => ref.read(apiProvider).setAgentProject(a.id, id), ok: id.isEmpty ? 'Detached from project' : 'Attached');
+        ref.invalidate(agentsProvider);
+      },
+      itemBuilder: (_) => [
+        const PopupMenuItem(value: '', child: Text('No project')),
+        for (final p in projects) PopupMenuItem(value: p.id, child: Text(p.name)),
+      ],
+      child: Pill(current?.name ?? 'No project', icon: Icons.folder_outlined),
+    );
+  }
+}

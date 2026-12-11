@@ -33,6 +33,13 @@ type ProviderInfo struct {
 	CLIPath     string        `json:"cli_path"`
 	InstallHint string        `json:"install_hint"`
 	Methods     []LoginMethod `json:"methods"`
+	Models      []ModelInfo   `json:"models"`
+}
+
+// ModelInfo is a selectable model; an empty ID means the provider default.
+type ModelInfo struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // Providers lists the providers the wizard offers, with whether their CLI is installed on this node.
@@ -46,15 +53,17 @@ func (m *Manager) Providers() []ProviderInfo {
 			Methods: []LoginMethod{
 				{ID: "login", Name: "Sign in with browser", Description: "Signs in this node only.", Default: true},
 				{ID: "token", Name: "Long-lived token", Description: "One-year token that can be shared with other nodes (subscription plans only)."},
-			}},
+			},
+			Models: []ModelInfo{{"", "Default"}, {"opus", "Opus"}, {"sonnet", "Sonnet"}, {"haiku", "Haiku"}}},
 		{ID: "copilot", Name: "GitHub Copilot", Description: "GitHub Copilot CLI", Installed: cp != "" && gh != "", CLIPath: cp,
 			InstallHint: "Install with: brew install copilot-cli gh",
 			Methods: []LoginMethod{
 				{ID: "device", Name: "GitHub device code", Description: "Enter a one-time code on github.com.", Default: true},
 				{ID: "copilot", Name: "Copilot CLI login", Description: "Uses copilot login --device-code."},
-			}},
+			},
+			Models: []ModelInfo{{"", "Default"}}},
 		{ID: "fake", Name: "Demo provider", Description: "Scripted fake agent for demos and tests", Dev: true, Installed: true,
-			Methods: []LoginMethod{{ID: "none", Name: "No login", Default: true}}},
+			Methods: []LoginMethod{{ID: "none", Name: "No login", Default: true}}, Models: []ModelInfo{{"", "Default"}}},
 	}
 }
 

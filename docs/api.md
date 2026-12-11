@@ -28,7 +28,7 @@ CanvasEdge {id, project_id, from_item, to_item, label}
 Task     {id, agent_id, name, command, cwd, state: "running|exited|failed|killed|timeout", exit_code, started_at, ended_at}
 Usage    {account_id, label, windows: [{window, used, quota, percent, resets_at}]}
 Command  {name, args, description, scope: "both|agent|purrvisor", handler: "ui|node|provider|prompt"}
-Provider {id: "claude|copilot|fake", name, description, dev: bool, installed: bool, cli_path, install_hint,
+Provider {id: "claude|copilot|fake", name, description, dev: bool, installed: bool, cli_path, install_hint, models: [{id, name}],  // id "" = default
           methods: [{id, name, description, default: bool}]}
 Login    {id, provider, method, label, account_id, state: "starting|action|verifying|done|failed|cancelled",
           step, action: null | {type: "open_url", url, paste: bool, prompt}
@@ -47,6 +47,8 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 | `GET /accounts`, `POST /accounts` `{provider, protocol, label, command?, credential_kind, token?}` | provider accounts |
 | `PATCH /accounts/{id}`, `DELETE /accounts/{id}` | edit/remove |
 | `POST /accounts/{id}/login` | start login PTY on this node → `{ws: "/ws/pty/<id>"}` |
+| `GET /agents/suggest-name` | `{name}`: a random funny cat name not used by a live agent |
+| `POST /agents/{id}/project` `{project_id}` | attach a project-less agent to a project (creates a worktree) or detach with `""`; only agents started without a project (`settings.cwd = "scratch"`) can switch |
 | `GET /providers` | provider catalog for the Add account wizard (`installed` says whether the CLI was found on the node) |
 | `POST /logins` `{provider, label?, method?, account_id?}` | start a login wizard run → `Login`. Creates the account when it succeeds; `account_id` re-logs-in an existing account |
 | `GET /logins/{id}`, `POST /logins/{id}/input` `{text}`, `DELETE /logins/{id}` | poll, send a pasted code, cancel |
@@ -57,7 +59,7 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 | `GET /projects/{id}/canvas` | `{items: [CanvasItem], edges: [CanvasEdge]}` |
 | `POST /projects/{id}/canvas/items`, `PATCH /canvas/items/{id}`, `DELETE /canvas/items/{id}` | canvas items |
 | `POST /projects/{id}/canvas/edges`, `DELETE /canvas/edges/{id}` | canvas edges |
-| `GET /agents?kind=&project_id=`, `POST /agents` | list / spawn `{name?, kind, project_id?, project_ids?, account_id, node_id?, task?, context?, settings?, parent_id?, branch?}` |
+| `GET /agents?kind=&project_id=`, `POST /agents` | list / spawn `{name? (default: funny cat name), kind, project_id? (optional for agents), project_ids?, account_id, model?, node_id?, task?, context?, settings?, parent_id?, branch?}` |
 | `GET /agents/{id}`, `PATCH /agents/{id}` `{name?, context?, settings?, avatar_seed?}`, `DELETE /agents/{id}` | read/edit/archive |
 | `GET /agents/{id}/messages?after_seq=` | transcript |
 | `POST /agents/{id}/messages` `{text}` | send a message (slash commands are handled here) |

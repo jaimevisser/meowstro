@@ -327,3 +327,46 @@ func TestLoginWizardFake(t *testing.T) {
 		t.Fatalf("unknown provider: got %d", code)
 	}
 }
+
+func TestProjectlessAgentSwitchesProjects(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake · test"}, &acc)
+	var p1, p2 store.Project
+	e.must("POST", "/projects", map[string]any{"name": "one"}, &p1)
+	e.must("POST", "/projects", map[string]any{"name": "two"}, &p2)
+
+	var sug struct{ Name string }
+	e.must("GET", "/agents/suggest-name", nil, &sug)
+	if sug.Name == "" {
+		t.Fatal("no suggested name")
+	}
+
+	// no project, explicit model
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "account_id": acc.ID, "name": sug.Name, "model": "opus"}, &ag)
+	if ag.ProjectID != "" || ag.WorktreePath != "" || !strings.Contains(string(ag.Settings), `"model":"opus"`) {
+		t.Fatalf("agent %+v settings %s", ag, ag.Settings)
+	}
+
+	e.must("POST", "/agents/"+ag.ID+"/project", map[string]any{"project_id": p1.ID}, &ag)
+	if ag.ProjectID != p1.ID || ag.WorktreePath == "" || ag.Branch == "" {
+		t.Fatalf("attach p1: %+v", ag)
+	}
+	first := ag.WorktreePath
+	e.must("POST", "/agents/"+ag.ID+"/project", map[string]any{"project_id": p2.ID}, &ag)
+	if ag.ProjectID != p2.ID || ag.WorktreePath == "" || ag.WorktreePath == first {
+		t.Fatalf("attach p2: %+v", ag)
+	}
+	e.must("POST", "/agents/"+ag.ID+"/project", map[string]any{"project_id": ""}, &ag)
+	if ag.ProjectID != "" || ag.WorktreePath != "" {
+		t.Fatalf("detach: %+v", ag)
+	}
+
+	// project-bound agents cannot switch
+	var bound store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": p1.ID, "account_id": acc.ID}, &bound)
+	if code := e.do("POST", "/agents/"+bound.ID+"/project", map[string]any{"project_id": p2.ID}, nil); code != 400 {
+		t.Fatalf("bound agent switch: got %d", code)
+	}
+}

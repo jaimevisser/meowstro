@@ -26,6 +26,9 @@ func (Claude) Args(spec Spec) []string {
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
+	for _, d := range spec.AddDirs {
+		args = append(args, "--add-dir", d)
+	}
 	if spec.MCPURL != "" {
 		cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"meowstro": map[string]any{"type": "http", "url": spec.MCPURL}}})
 		args = append(args, "--mcp-config", string(cfg))

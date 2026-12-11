@@ -32,6 +32,22 @@ func (s *Server) agentRoutes(p string) {
 		}
 		return writeJSON(w, s.M.AgentView(r.Context(), a))
 	})
+	s.handle("GET "+p+"/agents/suggest-name", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, map[string]string{"name": s.M.SuggestName(r.Context())})
+	})
+	s.handle("POST "+p+"/agents/{id}/project", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			ProjectID string `json:"project_id"`
+		}
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		a, err := s.M.AttachProject(r.Context(), r.PathValue("id"), in.ProjectID)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, s.M.AgentView(r.Context(), a))
+	})
 	s.handle("GET "+p+"/agents/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		a, err := s.M.DB.GetAgent(r.Context(), r.PathValue("id"))
 		if err != nil {
