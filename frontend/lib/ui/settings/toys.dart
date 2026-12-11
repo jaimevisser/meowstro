@@ -43,8 +43,10 @@ class ToyList extends StatelessWidget {
             contentPadding: EdgeInsets.zero,
             value: t.locked || !disabled.contains(t.name),
             onChanged: t.locked ? null : (v) => onChanged(v ? ({...disabled}..remove(t.name)) : {...disabled, t.name}),
-            title: Text(t.name, style: mono.copyWith(fontSize: 12.5)),
-            subtitle: Text(t.locked ? '${_first(t.description)} (always on)' : _first(t.description), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: C.dim, fontSize: 11.5)),
+            title: t.builtin
+                ? Row(children: [Text(t.title), const SizedBox(width: 8), Pill(t.providers)])
+                : Text(t.name, style: mono.copyWith(fontSize: 12.5)),
+            subtitle: Text(t.locked ? '${_first(t.blurb)} (always on)' : _first(t.blurb), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: C.dim, fontSize: 11.5)),
           ),
       ],
     ]);
@@ -52,6 +54,7 @@ class ToyList extends StatelessWidget {
 }
 
 String _first(String s) {
+  if (s.isEmpty) return s;
   final i = s.indexOf('. ');
   return i > 0 ? s.substring(0, i + 1) : s;
 }

@@ -18,3 +18,18 @@ func TestEffectiveModel(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestExcludedNativeTools(t *testing.T) {
+	got := ExcludedNativeTools(map[string]bool{"builtin_shell": true, "builtin_todo": true}, "copilot")
+	if len(got) != 5 || got[0] != "bash" {
+		t.Fatalf("copilot exclusions: %v", got) // todo is Claude only
+	}
+	cl := ExcludedNativeTools(map[string]bool{"builtin_shell": true, "builtin_todo": true}, "claude")
+	has := map[string]bool{}
+	for _, n := range cl {
+		has[n] = true
+	}
+	if !has["Bash"] || !has["TodoWrite"] || has["Read"] {
+		t.Fatalf("claude exclusions: %v", cl)
+	}
+}

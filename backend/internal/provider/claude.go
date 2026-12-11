@@ -33,6 +33,9 @@ func (Claude) Args(spec Spec) []string {
 		cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"meowstro": map[string]any{"type": "http", "url": spec.MCPURL}}})
 		args = append(args, "--mcp-config", string(cfg))
 	}
+	if len(spec.ExcludeTools) > 0 {
+		args = append(args, "--disallowedTools", strings.Join(spec.ExcludeTools, ","))
+	}
 	switch spec.PermissionMode {
 	default: // bypass (the default): agents are not micro-managed
 		args = append(args, "--dangerously-skip-permissions")

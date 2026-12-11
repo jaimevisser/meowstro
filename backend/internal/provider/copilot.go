@@ -23,6 +23,10 @@ func (Copilot) Args(spec Spec) []string {
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
+	if len(spec.ExcludeTools) > 0 {
+		args = append(args, "--excluded-tools")
+		args = append(args, spec.ExcludeTools...)
+	}
 	if spec.Effort != "" {
 		args = append(args, "--reasoning-effort", spec.Effort)
 	}

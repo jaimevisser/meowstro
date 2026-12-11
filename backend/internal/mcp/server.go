@@ -241,6 +241,8 @@ type Toy struct {
 	Group         string `json:"group"`
 	PurrvisorOnly bool   `json:"purrvisor_only"`
 	Locked        bool   `json:"locked"`
+	Builtin       bool   `json:"builtin,omitempty"`   // a provider's own tool, not a Meowstro MCP tool
+	Providers     string `json:"providers,omitempty"` // which providers have it ("Claude · Copilot")
 }
 
 var toyGroups = map[string]string{
@@ -255,6 +257,16 @@ var toyGroups = map[string]string{
 // Catalog lists every toy (internal ones such as the permission prompt and the post_to_feed alias are hidden).
 func (s *Server) Catalog() []Toy {
 	var out []Toy
+	for _, n := range core.NativeToys {
+		var ps []string
+		if len(n.Claude) > 0 {
+			ps = append(ps, "Claude")
+		}
+		if len(n.Copilot) > 0 {
+			ps = append(ps, "Copilot")
+		}
+		out = append(out, Toy{Name: n.ID, Description: n.Label + ": " + n.Description, Group: "Built-in", Builtin: true, Providers: strings.Join(ps, " · ")})
+	}
 	for _, t := range s.tools {
 		if t.Name == "approve" || t.Name == "post_to_feed" {
 			continue

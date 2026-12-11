@@ -108,3 +108,5 @@ The user only chooses a provider (and optionally a label); the node picks the pr
 | `PUT /toys/defaults` `{kind, disabled: []}` | default disabled toys for `agent` / `purrvisor` (locked toys are ignored). An agent's own `settings.disabled_toys` (set at spawn or via PATCH) overrides the default; the MCP server hides and rejects disabled tools. |
 | `POST /canvas/items/{id}/terminal` | ensure the interactive shell behind a canvas terminal card (starts one if needed) → `{id, ws: "/ws/pty/<id>"}`; the shell runs in the card agent's worktree or the project's work folder |
 | `GET /usage` | each entry may carry `error` (why the live meter is unavailable). The node also logs it to `node.log` in its state folder. |
+
+`GET /toys` also lists built-in provider tools (`builtin: true`, ids `builtin_shell`, `builtin_read`, `builtin_edit`, `builtin_search`, `builtin_web_fetch`, `builtin_web_search`, `builtin_subagents`, `builtin_skills`, `builtin_todo`, `builtin_ask_user`, `builtin_sql`, with `providers`). They are switched with the same `disabled_toys` lists; the node maps each id to the provider's real tool names when it starts a turn.

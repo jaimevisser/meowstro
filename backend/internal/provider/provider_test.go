@@ -43,3 +43,14 @@ func TestClaudeDefaultsToNoApprovals(t *testing.T) {
 		t.Fatalf("default must not prompt for approval: %s", args)
 	}
 }
+
+func TestExcludedBuiltinTools(t *testing.T) {
+	c := strings.Join(Claude{}.Args(Spec{Prompt: "x", ExcludeTools: []string{"Bash", "BashOutput"}}), " ")
+	if !strings.Contains(c, "--disallowedTools Bash,BashOutput") {
+		t.Fatalf("claude: %s", c)
+	}
+	cp := strings.Join(Copilot{}.Args(Spec{Prompt: "x", ExcludeTools: []string{"bash", "read_bash"}}), " ")
+	if !strings.Contains(cp, "--excluded-tools bash read_bash") {
+		t.Fatalf("copilot: %s", cp)
+	}
+}

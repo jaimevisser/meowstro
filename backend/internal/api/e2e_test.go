@@ -520,6 +520,9 @@ func TestToybox(t *testing.T) {
 	for _, x := range cat.Toys {
 		found[x.Name] = x.Locked
 	}
+	if _, ok := found["builtin_shell"]; !ok {
+		t.Fatalf("built-in toys missing: %+v", found)
+	}
 	if _, ok := found["terminal_run"]; !ok || !found["ask_user"] {
 		t.Fatalf("catalog %+v", found)
 	}

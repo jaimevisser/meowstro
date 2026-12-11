@@ -449,6 +449,7 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string) {
 	ea := m.withDefaults(bg, a, acc.Provider) // explicit settings win over provider defaults
 	spec := provider.Spec{Command: resolveCommand(acc.Command), Cwd: m.agentCwd(a), Env: env, Prompt: prompt, ProviderSessionID: sess.ProviderSessionID,
 		SystemPrompt: m.ComposeContext(bg, a), MCPURL: m.mcpURL(agentID), PermissionMode: m.permissionMode(bg, a), Model: effectiveModel(ea)}
+	spec.ExcludeTools = ExcludedNativeTools(m.DisabledToys(bg, a), acc.Provider)
 	if lvl := agentSetting(ea, "effort"); lvl != "" {
 		switch acc.Provider {
 		case "claude":
