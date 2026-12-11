@@ -118,6 +118,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 		}
 	}
 	go m.scheduler()
+	go m.usagePoller()
 	return m, nil
 }
 
@@ -373,6 +374,14 @@ func (m *Manager) AccountEnv(ctx context.Context, accountID string, withSecrets 
 
 // RecordUsage adds cost to the rolling 5h and weekly windows of an account.
 func (m *Manager) RecordUsage(ctx context.Context, accountID string, cost float64) {
+	if _, live := liveUsage.Load(accountID); live {
+		// real percentages come from the provider; just re-read them soon after a turn
+		go func() {
+			time.Sleep(3 * time.Second)
+			m.RefreshClaudeUsage(m.ctx, accountID)
+		}()
+		return
+	}
 	now := store.Now()
 	for w, d := range map[string]time.Duration{"5h": 5 * time.Hour, "week": 7 * 24 * time.Hour} {
 		used, quota, resets, ok := m.DB.GetUsage(ctx, accountID, w)
