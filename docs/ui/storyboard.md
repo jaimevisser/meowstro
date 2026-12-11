@@ -97,6 +97,7 @@ Title-bar badges open a popover: status, capabilities (docker mode, accounts), r
 ## Toybox, terminals, litter box (addendum)
 
 - **Settings → Toybox**: one table, a row per toy (grouped: Built-in, Terminals, Git, Canvas, Talking, Supervising…) with the label in front and a checkbox column each for Purrvisor and Kitten (Purrvisor-only toys show — for kittens). The essentials (`whoami`, `set_status`, `report_done`, `ask_user`) are locked on. These are the defaults for new cats; a cat without its own list follows them.
+- Each Toybox group is **collapsible** (collapsed by default); its header shows how many toys are on (`4/6 on`), per column in the table, so the state is visible while collapsed. The per-cat Toys section behaves the same.
 - **New kitten/Purrvisor screen**: a collapsible *Toys* section starts from the Toybox defaults and can be customised per cat (Reset returns to the defaults).
 - **Settings → Accounts → model defaults** list Purrvisors first, then Kittens, mirroring the sidebar.
 - **Terminal card on the canvas** is a real shell (xterm): typed input is echoed, colours, prompts and full-screen programs work. A new card shows a blinking cursor until the shell attaches. The terminal is shared: an agent uses `terminal_send` / `terminal_read` on its own card (created on first use, shell in its worktree), so you see what it types and can type yourself. One-off commands go through the provider's built-in shell (toy `builtin_shell`); in chat those calls render as terminal blocks (`$ command` + output), so you can see what the agent ran.

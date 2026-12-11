@@ -7,47 +7,83 @@ import '../../state/providers.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
 
-/// Switches for the toys (MCP tools) of one agent kind, grouped. [disabled] holds the toys that are turned off.
-class ToyList extends StatelessWidget {
+/// A collapsible section header: chevron, group name, and a slot for counters on the right.
+class _GroupHeader extends StatelessWidget {
+  final String name;
+  final bool open;
+  final VoidCallback onTap;
+  final List<Widget> trailing;
+  const _GroupHeader({required this.name, required this.open, required this.onTap, this.trailing = const []});
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(children: [
+            Icon(open ? Icons.expand_more : Icons.chevron_right, size: 18, color: C.dim),
+            const SizedBox(width: 4),
+            Text(name.toUpperCase(), style: const TextStyle(fontSize: 10.5, letterSpacing: .8, color: C.dim)),
+            const Spacer(),
+            ...trailing,
+          ]),
+        ),
+      );
+}
+
+Widget _count(int on, int total) => Text('$on/$total on', style: TextStyle(fontSize: 11, color: on == 0 ? C.dim : C.text));
+
+/// Switches for the toys (MCP tools) of one agent kind, grouped into collapsible sections. [disabled] holds the toys that are turned off.
+class ToyList extends StatefulWidget {
   final List<Toy> toys;
   final Set<String> disabled;
   final void Function(Set<String>) onChanged;
   const ToyList({super.key, required this.toys, required this.disabled, required this.onChanged});
+  @override
+  State<ToyList> createState() => _ToyListState();
+}
+
+class _ToyListState extends State<ToyList> {
+  final Set<String> _open = {};
 
   @override
   Widget build(BuildContext context) {
+    final disabled = widget.disabled, onChanged = widget.onChanged;
     final groups = <String, List<Toy>>{};
-    for (final t in toys) {
+    for (final t in widget.toys) {
       groups.putIfAbsent(t.group, () => []).add(t);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       for (final g in groups.entries) ...[
-        Padding(
-          padding: const EdgeInsets.only(top: 10, bottom: 2),
-          child: Row(children: [
-            Text(g.key.toUpperCase(), style: const TextStyle(fontSize: 10.5, letterSpacing: .8, color: C.dim)),
-            const Spacer(),
-            TextButton(
-                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
-                onPressed: () => onChanged({...disabled}..removeAll(g.value.map((t) => t.name))),
-                child: const Text('all on', style: TextStyle(fontSize: 11))),
-            TextButton(
-                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
-                onPressed: () => onChanged({...disabled, ...g.value.where((t) => !t.locked).map((t) => t.name)}),
-                child: const Text('all off', style: TextStyle(fontSize: 11))),
-          ]),
+        _GroupHeader(
+          name: g.key,
+          open: _open.contains(g.key),
+          onTap: () => setState(() => _open.contains(g.key) ? _open.remove(g.key) : _open.add(g.key)),
+          trailing: [
+            _count(g.value.where((t) => t.locked || !disabled.contains(t.name)).length, g.value.length),
+            if (_open.contains(g.key)) ...[
+              TextButton(
+                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
+                  onPressed: () => onChanged({...disabled}..removeAll(g.value.map((t) => t.name))),
+                  child: const Text('all on', style: TextStyle(fontSize: 11))),
+              TextButton(
+                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
+                  onPressed: () => onChanged({...disabled, ...g.value.where((t) => !t.locked).map((t) => t.name)}),
+                  child: const Text('all off', style: TextStyle(fontSize: 11))),
+            ],
+          ],
         ),
-        for (final t in g.value)
-          SwitchListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            value: t.locked || !disabled.contains(t.name),
-            onChanged: t.locked ? null : (v) => onChanged(v ? ({...disabled}..remove(t.name)) : {...disabled, t.name}),
-            title: t.builtin
-                ? Row(children: [Text(t.title), const SizedBox(width: 8), Pill(t.providers)])
-                : Text(t.name, style: mono.copyWith(fontSize: 12.5)),
-            subtitle: Text(t.locked ? '${_first(t.blurb)} (always on)' : _first(t.blurb), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: C.dim, fontSize: 11.5)),
-          ),
+        if (_open.contains(g.key))
+          for (final t in g.value)
+            SwitchListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              value: t.locked || !disabled.contains(t.name),
+              onChanged: t.locked ? null : (v) => onChanged(v ? ({...disabled}..remove(t.name)) : {...disabled, t.name}),
+              title: t.builtin
+                  ? Row(children: [Text(t.title), const SizedBox(width: 8), Pill(t.providers)])
+                  : Text(t.name, style: mono.copyWith(fontSize: 12.5)),
+              subtitle: Text(t.locked ? '${_first(t.blurb)} (always on)' : _first(t.blurb), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: C.dim, fontSize: 11.5)),
+            ),
       ],
     ]);
   }
@@ -60,13 +96,18 @@ String _first(String s) {
 }
 
 /// Settings → Toybox: one table, a row per toy and a column per kind (Purrvisor, Kitten).
-class ToyboxTab extends ConsumerWidget {
+class ToyboxTab extends ConsumerStatefulWidget {
   const ToyboxTab({super.key});
+  @override
+  ConsumerState<ToyboxTab> createState() => _ToyboxTabState();
+}
 
+class _ToyboxTabState extends ConsumerState<ToyboxTab> {
   static const _colW = 86.0;
+  final Set<String> _open = {};
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final cat = ref.watch(toysProvider);
     return cat.when(
       loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
@@ -89,6 +130,12 @@ class ToyboxTab extends ConsumerWidget {
           return SizedBox(width: _colW, child: Center(child: Checkbox(value: on, onChanged: t.locked ? null : (v) => set(kind, t, v ?? false))));
         }
 
+        Widget counter(String kind, List<Toy> ts) {
+          final mine = ts.where((t) => !(kind == 'agent' && t.purrvisorOnly)).toList();
+          if (mine.isEmpty) return const Text('—', style: TextStyle(color: C.dim));
+          return _count(mine.where((t) => t.locked || !(c.disabled[kind] ?? <String>{}).contains(t.name)).length, mine.length);
+        }
+
         Widget head(String text) => SizedBox(width: _colW, child: Center(child: Text(text, style: const TextStyle(fontWeight: FontWeight.w600))));
         return ListView(padding: const EdgeInsets.all(20), children: [
           Center(
@@ -104,8 +151,17 @@ class ToyboxTab extends ConsumerWidget {
                       Row(children: [const Expanded(child: SizedBox()), head('Purrvisor'), head('Kitten')]),
                       const Divider(height: 14),
                       for (final g in groups.entries) ...[
-                        Padding(padding: const EdgeInsets.only(top: 10, bottom: 2), child: Text(g.key.toUpperCase(), style: const TextStyle(fontSize: 10.5, letterSpacing: .8, color: C.dim))),
-                        for (final t in g.value)
+                        _GroupHeader(
+                          name: g.key,
+                          open: _open.contains(g.key),
+                          onTap: () => setState(() => _open.contains(g.key) ? _open.remove(g.key) : _open.add(g.key)),
+                          trailing: [
+                            for (final kind in const ['purrvisor', 'agent'])
+                              SizedBox(width: _colW, child: Center(child: counter(kind, g.value))),
+                          ],
+                        ),
+                        if (_open.contains(g.key))
+                         for (final t in g.value)
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 2),
                             child: Row(children: [
