@@ -3,6 +3,7 @@ package provider
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -10,8 +11,8 @@ import (
 )
 
 // Copilot runs the GitHub Copilot CLI in programmatic mode (`copilot -p`), one process per turn.
-// Basic support: the reply is the CLI's plain-text output; Meowstro MCP tools and session resume are not
-// wired up yet (the CLI's MCP configuration flags are not confirmed).
+// The reply is the CLI's plain-text output; the Meowstro MCP server is attached with --additional-mcp-config.
+// Session resume is not wired up yet.
 type Copilot struct{}
 
 func (Copilot) Args(spec Spec) []string {
@@ -22,6 +23,11 @@ func (Copilot) Args(spec Spec) []string {
 	}
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
+	}
+	if spec.MCPURL != "" {
+		// the per-agent Meowstro MCP server: this is how Copilot agents get their toys
+		cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"meowstro": map[string]any{"type": "http", "url": spec.MCPURL, "tools": []string{"*"}}}})
+		args = append(args, "--additional-mcp-config", string(cfg))
 	}
 	if len(spec.ExcludeTools) > 0 {
 		args = append(args, "--excluded-tools")

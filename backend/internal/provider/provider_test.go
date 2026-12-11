@@ -54,3 +54,11 @@ func TestExcludedBuiltinTools(t *testing.T) {
 		t.Fatalf("copilot: %s", cp)
 	}
 }
+
+func TestCopilotGetsMeowstroToys(t *testing.T) {
+	args := Copilot{}.Args(Spec{Prompt: "x", MCPURL: "http://127.0.0.1:1/mcp/tok"})
+	j := strings.Join(args, " ")
+	if !strings.Contains(j, "--additional-mcp-config") || !strings.Contains(j, `"url":"http://127.0.0.1:1/mcp/tok"`) {
+		t.Fatalf("copilot must attach the Meowstro MCP server: %s", j)
+	}
+}
