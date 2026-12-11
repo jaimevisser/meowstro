@@ -23,7 +23,7 @@ export HOMEBREW_GITHUB_API_TOKEN=$(gh auth token)   # only while the repo is pri
 brew tap jaimevisser/meowstro git@github.com:jaimevisser/meowstro.git   # SSH URL while private; https works once public
 brew trust jaimevisser/meowstro                       # newer Homebrew refuses untrusted third-party taps
 brew install --cask meowstro
-brew upgrade --cask meowstro                          # update to the latest build
+brew update && brew upgrade --cask meowstro           # update (brew update refreshes the tap) to the latest build
 ```
 
 Docker node: `docker pull ghcr.io/jaimevisser/meowstro-node:latest` (or a version tag such as `2026.12.1`).

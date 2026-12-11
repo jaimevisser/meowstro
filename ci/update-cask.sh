@@ -20,13 +20,12 @@ cask "meowstro" do
       header: [
         "Accept: application/octet-stream",
         "Authorization: Bearer #{ENV.fetch("HOMEBREW_GITHUB_API_TOKEN", "")}",
-      ],
-      verified: "api.github.com/repos/$REPO/"
+      ]
   name "Meowstro"
   desc "Agent orchestration: Purrvisors, agents and a canvas, with an embedded node"
   homepage "https://github.com/$REPO"
 
-  depends_on macos: ">= :monterey"
+  depends_on macos: :monterey
 
   app "Meowstro.app"
 
