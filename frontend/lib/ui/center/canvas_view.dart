@@ -115,7 +115,7 @@ class _CanvasViewState extends ConsumerState<CanvasView> {
   }
 
   Future<void> _add(String type) async {
-    final data = await _editDialog(type, const {});
+    final data = type == 'terminal' ? <String, String>{} : await _editDialog(type, const {});
     if (data == null || !mounted) return;
     final c = (Offset(viewport.width / 2, viewport.height / 2) - pan) / scale;
     final (w, h) = switch (type) { 'terminal' => (420.0, 240.0), 'image' => (280.0, 200.0), 'diagram' => (320.0, 220.0), _ => (260.0, 170.0) };
@@ -392,7 +392,7 @@ class _Card extends StatelessWidget {
           ]),
         );
       case 'terminal':
-        body = TerminalCardBody(d);
+        body = TerminalCardBody(d, itemId: item.id);
       case 'image':
         body = Center(child: AttachmentImage((d['attachment_id'] ?? '').toString()));
       default:

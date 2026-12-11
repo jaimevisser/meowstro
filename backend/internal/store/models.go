@@ -59,6 +59,7 @@ type Usage struct {
 	AccountID string        `json:"account_id"`
 	Label     string        `json:"label"`
 	Windows   []UsageWindow `json:"windows"`
+	Error     string        `json:"error,omitempty"` // why the live meter could not be read (see node.log)
 }
 
 type Replica struct {

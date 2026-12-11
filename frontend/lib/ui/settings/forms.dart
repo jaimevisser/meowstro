@@ -10,6 +10,7 @@ import '../../state/providers.dart';
 import '../common/cat_painter.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
+import 'toys.dart';
 
 String _newSeed() => 'cat-${Random().nextInt(1 << 30).toRadixString(36)}';
 
@@ -64,6 +65,26 @@ Widget _modelFields(ProviderInfo? info, String kind, {required String? model, re
     if (info != null && info.efforts.isNotEmpty) Labeled('Effort', _dropdown<String>(_withDefault(info, kind, 'effort', effort), _opts(info.efforts), onEffort, none: 'Default')),
     if (info != null && info.contexts.isNotEmpty) Labeled('Context size', _dropdown<String>(_withDefault(info, kind, 'context_size', ctx), _opts(info.contexts), onCtx, none: 'Standard')),
   ]);
+}
+
+/// Toys section of the new-cat screens: starts from the Toybox defaults for [kind]; [override] is the user's own choice (null = follow the defaults).
+Widget _toysSection(WidgetRef ref, String kind, Set<String>? override, void Function(Set<String>?) set) {
+  final cat = ref.watch(toysProvider).value;
+  if (cat == null) return const SizedBox.shrink();
+  final toys = cat.forKind(kind);
+  final disabled = override ?? cat.disabled[kind] ?? <String>{};
+  final on = toys.where((t) => t.locked || !disabled.contains(t.name)).length;
+  return Card(
+    margin: const EdgeInsets.symmetric(vertical: 8),
+    child: ExpansionTile(
+      shape: const Border(),
+      title: const Text('Toys'),
+      subtitle: Text('$on of ${toys.length} on · ${override == null ? 'Toybox defaults' : 'customised'}', style: const TextStyle(color: C.dim, fontSize: 12)),
+      trailing: override == null ? null : TextButton(onPressed: () => set(null), child: const Text('Reset')),
+      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      children: [ToyList(toys: toys, disabled: disabled, onChanged: (d) => set(d))],
+    ),
+  );
 }
 
 // ---------------------------------------------------------------- project settings
@@ -193,6 +214,7 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
   bool pSpawn = true, pMessage = true, pMerge = false, pAddProjects = false;
   String notify = 'normal';
   String? loadedFor, model, effort, ctx;
+  Set<String>? toyOverride;
 
   @override
   void initState() {
@@ -284,6 +306,7 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
                   ])),
               Labeled('Account', _dropdown<String>(acct, [for (final a in accts) (a.id, '${a.provider} · ${a.label}')], isNew ? (v) => setState(() { account = v; model = effort = ctx = null; }) : (_) {})),
               if (isNew) _modelFields(info, 'purrvisor', model: model, effort: effort, ctx: ctx, onModel: (v) => setState(() => model = v), onEffort: (v) => setState(() => effort = v), onCtx: (v) => setState(() => ctx = v)),
+              if (isNew) _toysSection(ref, 'purrvisor', toyOverride, (v) => setState(() => toyOverride = v)),
               Labeled('Host node', _dropdown<String>(nodeId, [for (final n in nodes) (n.id, '${n.name}${n.online ? '' : ' (offline)'} · docker: ${n.caps.dockerMode}')], isNew ? (v) => setState(() => node = v) : (_) {}, none: 'Default (always-on node)')),
               if (!isNew) const Text('Projects, account and node can only be chosen at creation (PATCH /agents/{id} does not accept them).', style: TextStyle(color: C.dim, fontSize: 11.5)),
               const SizedBox(height: 14),
@@ -317,7 +340,7 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
                         'account_id': acct,
                         'node_id': ?nodeId,
                         'context': role.text,
-                        'settings': {..._settings, 'effort': ?ef, 'context_size': ?cx},
+                        'settings': {..._settings, 'effort': ?ef, 'context_size': ?cx, if (toyOverride != null) 'disabled_toys': toyOverride!.toList()},
                         'model': ?m,
                       });
                       newId = a.id;
@@ -351,6 +374,7 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
   final name = TextEditingController(), task = TextEditingController(), branch = TextEditingController();
   String seed = _newSeed(), kind = 'agent';
   String? account, node, project, model, effort, ctx;
+  Set<String>? toyOverride;
 
   @override
   void initState() {
@@ -386,13 +410,14 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
                 const SizedBox(width: 12),
                 OutlinedButton.icon(onPressed: () => setState(() => seed = _newSeed()), icon: const Icon(Icons.casino_outlined, size: 16), label: const Text('Re-roll')),
                 const SizedBox(width: 16),
-                SegmentedButton<String>(segments: const [ButtonSegment(value: 'agent', label: Text('Kitten')), ButtonSegment(value: 'purrvisor', label: Text('Purrvisor'))], selected: {kind}, onSelectionChanged: (s) => setState(() { kind = s.first; model = effort = ctx = null; })),
+                SegmentedButton<String>(segments: const [ButtonSegment(value: 'agent', label: Text('Kitten')), ButtonSegment(value: 'purrvisor', label: Text('Purrvisor'))], selected: {kind}, onSelectionChanged: (s) => setState(() { kind = s.first; model = effort = ctx = null; toyOverride = null; })),
               ]),
               const SizedBox(height: 14),
               Labeled('Name', TextField(controller: name, decoration: InputDecoration(helperText: 'Leave as is for a funny cat name', suffixIcon: IconButton(tooltip: 'Another funny cat name', icon: const Icon(Icons.casino_outlined, size: 16), onPressed: _suggest)))),
               Labeled('Project', _dropdown<String>(project, [for (final p in projects) (p.id, p.name)], (v) => setState(() => project = v), none: 'No project (just chat, attach one later)')),
               Labeled('Account', _dropdown<String>(acct, [for (final a in accts) (a.id, '${a.provider} · ${a.label}')], (v) => setState(() { account = v; model = effort = ctx = null; }))),
               _modelFields(info, kind, model: model, effort: effort, ctx: ctx, onModel: (v) => setState(() => model = v), onEffort: (v) => setState(() => effort = v), onCtx: (v) => setState(() => ctx = v)),
+              _toysSection(ref, kind, toyOverride, (v) => setState(() => toyOverride = v)),
               Labeled('Node', _dropdown<String>(nodeId, [for (final n in nodes) (n.id, '${n.name}${n.online ? '' : ' (offline)'} · docker: ${n.caps.dockerMode}')], (v) => setState(() => node = v), none: 'Auto')),
               if (project != null) Labeled('Branch (optional)', TextField(controller: branch)),
               Labeled('Task', TextField(controller: task, minLines: 4, maxLines: 10, decoration: const InputDecoration(hintText: 'What should it do?'))),
@@ -409,7 +434,7 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
                       'kind': kind,
                       if (project != null) 'project_id': project,
                       'model': ?m,
-                      if (ef != null || cx != null) 'settings': {'effort': ?ef, 'context_size': ?cx},
+                      if (ef != null || cx != null || toyOverride != null) 'settings': {'effort': ?ef, 'context_size': ?cx, if (toyOverride != null) 'disabled_toys': toyOverride!.toList()},
                       'account_id': acct,
                       'node_id': ?nodeId,
                       if (task.text.trim().isNotEmpty) 'task': task.text.trim(),

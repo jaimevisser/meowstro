@@ -118,6 +118,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 		}
 	}
 	go m.scheduler()
+	m.loadCopilotModels()
 	go m.usagePoller()
 	return m, nil
 }

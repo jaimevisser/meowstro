@@ -1,11 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+import 'package:xterm/xterm.dart';
 
 import '../../models/models.dart';
 import '../../state/connection.dart';
-import '../../state/providers.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
 
@@ -126,16 +128,133 @@ Future<void> showTaskDialog(BuildContext context, TaskInfo t) => showDialog<void
 /// Terminal card body: shows the task directly, or the latest task of an agent.
 class TerminalCardBody extends ConsumerWidget {
   final Json data;
-  const TerminalCardBody(this.data, {super.key});
+  final String itemId;
+  const TerminalCardBody(this.data, {super.key, this.itemId = ''});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final taskId = (data['task_id'] ?? '').toString();
-    if (taskId.isNotEmpty) return TaskOutputView(taskId);
-    final agentId = (data['agent_id'] ?? '').toString();
-    if (agentId.isEmpty) return const Center(child: Text('No agent or task linked', style: TextStyle(color: C.dim)));
-    final tasks = ref.watch(tasksProvider(agentId)).value ?? const <TaskInfo>[];
-    if (tasks.isEmpty) return const Center(child: Text('No tasks yet', style: TextStyle(color: C.dim)));
-    final t = tasks.reduce((a, b) => a.startedAt >= b.startedAt ? a : b);
-    return TaskOutputView(t.id, key: ValueKey(t.id));
+    final hasShell = (data['pty_id'] ?? '').toString().isNotEmpty;
+    // A card linked to a task (an agent's shell log, a kitten's command) shows that output; every other card is a live shell.
+    if (taskId.isNotEmpty && !hasShell) return TaskOutputView(taskId);
+    if (itemId.isEmpty) return const Center(child: Text('No terminal', style: TextStyle(color: C.dim)));
+    return InteractiveTerminal(itemId, key: ValueKey('term-$itemId'));
+  }
+}
+
+/// A real terminal: an interactive shell on the node (WS /ws/pty/{id}) rendered by xterm, so typed input,
+/// prompts, colours and full-screen programs all work. Until the shell is attached it shows a blinking cursor.
+class InteractiveTerminal extends ConsumerStatefulWidget {
+  final String itemId;
+  const InteractiveTerminal(this.itemId, {super.key});
+  @override
+  ConsumerState<InteractiveTerminal> createState() => _InteractiveTerminalState();
+}
+
+class _InteractiveTerminalState extends ConsumerState<InteractiveTerminal> {
+  final term = Terminal(maxLines: 5000);
+  WebSocketChannel? _ch;
+  StreamSubscription<dynamic>? _sub;
+  late ByteConversionSink _dec;
+  bool connected = false, exited = false;
+  String? err;
+  Timer? _blink;
+  bool _on = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _dec = const Utf8Decoder(allowMalformed: true).startChunkedConversion(StringConversionSink.withCallback((s) => term.write(s)));
+    _blink = Timer.periodic(const Duration(milliseconds: 530), (_) {
+      if (mounted && !connected) setState(() => _on = !_on);
+    });
+    term.onOutput = (d) => _ch?.sink.add(utf8.encode(d));
+    term.onResize = (w, h, pw, ph) => _ch?.sink.add(jsonEncode({'resize': {'rows': h, 'cols': w}}));
+    _connect();
+  }
+
+  Future<void> _connect() async {
+    setState(() {
+      err = null;
+      exited = false;
+    });
+    try {
+      final api = ref.read(apiProvider);
+      final ws = await api.canvasTerminal(widget.itemId);
+      if (!mounted) return;
+      final ch = WebSocketChannel.connect(api.wsUri(ws));
+      _ch = ch;
+      _sub = ch.stream.listen((m) {
+        if (!mounted) return;
+        if (!connected) setState(() => connected = true);
+        _dec.add(m is String ? utf8.encode(m) : m as List<int>);
+      }, onError: (Object e) {
+        if (mounted) setState(() => err = '$e');
+      }, onDone: () {
+        if (mounted) setState(() => exited = true);
+      });
+      await ch.ready;
+      if (mounted) {
+        setState(() => connected = true);
+        ch.sink.add(jsonEncode({'resize': {'rows': term.viewHeight, 'cols': term.viewWidth}}));
+      }
+    } catch (e) {
+      if (mounted) setState(() => err = '$e');
+    }
+  }
+
+  @override
+  void dispose() {
+    _blink?.cancel();
+    _sub?.cancel();
+    _ch?.sink.close();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(children: [
+      Positioned.fill(
+        child: TerminalView(
+          term,
+          autofocus: true,
+          alwaysShowCursor: true,
+          padding: const EdgeInsets.all(6),
+          textStyle: const TerminalStyle(fontSize: 12),
+          theme: const TerminalTheme(
+            cursor: C.accent,
+            selection: Color(0x55FF9F43),
+            foreground: Color(0xFFD8DCE3),
+            background: C.code,
+            black: Color(0xFF2B2F36),
+            red: Color(0xFFF25F5C),
+            green: Color(0xFF6BD68C),
+            yellow: Color(0xFFFFD166),
+            blue: Color(0xFF6CB6FF),
+            magenta: Color(0xFFC792EA),
+            cyan: Color(0xFF63D8E0),
+            white: Color(0xFFD8DCE3),
+            brightBlack: Color(0xFF5C6370),
+            brightRed: Color(0xFFFF7A78),
+            brightGreen: Color(0xFF8DE8A6),
+            brightYellow: Color(0xFFFFE08A),
+            brightBlue: Color(0xFF8CC8FF),
+            brightMagenta: Color(0xFFD9ACF5),
+            brightCyan: Color(0xFF86E8EE),
+            brightWhite: Color(0xFFFFFFFF),
+            searchHitBackground: Color(0xFFFFFF2B),
+            searchHitBackgroundCurrent: Color(0xFF31FF26),
+            searchHitForeground: Color(0xFF000000),
+          ),
+        ),
+      ),
+      // waiting for the shell: a blinking cursor, like a terminal waiting for input
+      if (!connected && err == null) Positioned(left: 8, top: 8, child: Container(width: 8, height: 15, color: _on ? C.accent : Colors.transparent)),
+      if (err != null || exited)
+        Positioned(
+          right: 8,
+          top: 6,
+          child: OutlinedButton.icon(onPressed: _connect, icon: const Icon(Icons.refresh, size: 14), label: Text(exited ? 'Shell exited · restart' : 'Reconnect', style: const TextStyle(fontSize: 11))),
+        ),
+    ]);
   }
 }

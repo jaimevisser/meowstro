@@ -503,3 +503,60 @@ func TestTerminalRunInCanvasTerminal(t *testing.T) {
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool task_status {"task_id":"terminal"}`}, nil)
 	eventually(t, "status via terminal ref", func() bool { return strings.Contains(e.transcript(ag.ID), "last_output") })
 }
+
+func TestToybox(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var cat struct {
+		Toys []struct {
+			Name   string
+			Locked bool
+		}
+		Defaults map[string][]string
+	}
+	e.must("GET", "/toys", nil, &cat)
+	found := map[string]bool{}
+	for _, x := range cat.Toys {
+		found[x.Name] = x.Locked
+	}
+	if _, ok := found["terminal_run"]; !ok || !found["ask_user"] {
+		t.Fatalf("catalog %+v", found)
+	}
+	if _, hidden := found["approve"]; hidden {
+		t.Fatal("internal tool listed")
+	}
+	// kittens lose terminal_run by default (locked toys cannot be turned off)
+	e.must("PUT", "/toys/defaults", map[string]any{"kind": "agent", "disabled": []string{"terminal_run", "ask_user"}}, nil)
+	e.must("GET", "/toys", nil, &cat)
+	if len(cat.Defaults["agent"]) != 1 || cat.Defaults["agent"][0] != "terminal_run" {
+		t.Fatalf("defaults %+v", cat.Defaults)
+	}
+	var a, b store.Agent
+	e.must("POST", "/agents", map[string]any{"name": "A", "account_id": acc.ID}, &a)
+	e.must("POST", "/agents", map[string]any{"name": "B", "account_id": acc.ID, "settings": map[string]any{"disabled_toys": []string{}}}, &b)
+	for _, id := range []string{a.ID, b.ID} {
+		id := id
+		eventually(t, "idle", func() bool { var x store.Agent; e.must("GET", "/agents/"+id, nil, &x); return x.Status == "idle" })
+		e.must("POST", "/agents/"+id+"/messages", map[string]string{"text": `tool terminal_run {"command":"echo toybox-ok"}`}, nil)
+	}
+	eventually(t, "default applies", func() bool { return strings.Contains(e.transcript(a.ID), "Toybox") })
+	eventually(t, "per-agent override wins", func() bool { return strings.Contains(e.transcript(b.ID), "exit_code") })
+}
+
+func TestCanvasTerminalShell(t *testing.T) {
+	e := newEnv(t)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var item store.CanvasItem
+	e.must("POST", "/projects/"+proj.ID+"/canvas/items", map[string]any{"type": "terminal", "data": map[string]any{}}, &item)
+	var a, b struct{ ID, WS string }
+	e.must("POST", "/canvas/items/"+item.ID+"/terminal", nil, &a)
+	e.must("POST", "/canvas/items/"+item.ID+"/terminal", nil, &b)
+	if a.ID == "" || a.ID != b.ID || !strings.HasPrefix(a.WS, "/ws/pty/") {
+		t.Fatalf("expected one persistent shell, got %+v %+v", a, b)
+	}
+	if e.m.PTY(a.ID) == nil {
+		t.Fatal("shell not running")
+	}
+}

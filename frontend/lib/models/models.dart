@@ -331,10 +331,29 @@ class UsageWindow {
 }
 
 class Usage {
-  final String accountId, label;
+  final String accountId, label, error;
   final List<UsageWindow> windows;
-  const Usage(this.accountId, this.label, this.windows);
-  factory Usage.fromJson(Json j) => Usage(_s(j['account_id']), _s(j['label']), _list(j['windows'], UsageWindow.fromJson));
+  const Usage(this.accountId, this.label, this.windows, {this.error = ''});
+  factory Usage.fromJson(Json j) => Usage(_s(j['account_id']), _s(j['label']), _list(j['windows'], UsageWindow.fromJson), error: _s(j['error']));
+}
+
+/// A toy = one Meowstro MCP tool an agent can use.
+class Toy {
+  final String name, description, group;
+  final bool purrvisorOnly, locked;
+  const Toy({required this.name, this.description = '', this.group = 'Other', this.purrvisorOnly = false, this.locked = false});
+  factory Toy.fromJson(Json j) => Toy(name: _s(j['name']), description: _s(j['description']), group: _s(j['group'], 'Other'), purrvisorOnly: j['purrvisor_only'] == true, locked: j['locked'] == true);
+}
+
+class ToyCatalog {
+  final List<Toy> toys;
+  /// kind ('agent' | 'purrvisor') -> toys turned off by default
+  final Map<String, Set<String>> disabled;
+  const ToyCatalog(this.toys, this.disabled);
+  factory ToyCatalog.fromJson(Json j) => ToyCatalog(_list(j['toys'], Toy.fromJson), {
+        for (final e in _map(j['defaults']).entries) e.key: _strs(e.value).toSet(),
+      });
+  List<Toy> forKind(String kind) => [for (final t in toys) if (kind == 'purrvisor' || !t.purrvisorOnly) t];
 }
 
 class Command {

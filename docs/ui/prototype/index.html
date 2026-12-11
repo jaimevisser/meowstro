@@ -206,7 +206,7 @@ const usage=[
 ];
 function usageHTML(){
   const bar=m=>`<div><div class="bar ${m.p>=90?'hot':m.p>=75?'warn':''}" title="${m.l} ${m.p}% · ${m.r}"><i style="width:${m.p}%"></i>${m.e!=null?`<u style="left:${m.e}%"></u>`:''}</div><div class="bl">${m.l} ${m.p}% · ${m.r}</div></div>`;
-  return `<div class="usage"><h5><span>Usage</span><span>⚙</span></h5>${usage.filter(u=>!u.hide).map(u=>`<div class="u"><span class="n">${u.acct}</span>${bar(u.a)}${bar(u.b)}</div>`).join('')}</div>`;
+  return `<div class="usage"><h5><span>Litter box</span><span>⚙</span></h5>${usage.filter(u=>!u.hide).map(u=>`<div class="u"><span class="n">${u.acct}</span>${bar(u.a)}${bar(u.b)}</div>`).join('')}</div>`;
 }
 /* ---------- state ---------- */
 const S={sel:null,right:null,view:'chat'};
@@ -269,8 +269,8 @@ function accountCard(id,prov,label,proto,cred,nodes,extra=''){
   return `<div class="scard"><div class="hd" data-toggle="${id}" style="cursor:pointer">${cat(id,26)}<b>${prov} · ${label}</b><span class="chip">${proto}</span><span class="chip ${cred==='portable token'?'ok':'warn'}">${cred}</span>${nodes}<span style="flex:1"></span>${extra}<button title="Rename">✎</button><button data-del="${id}" title="Remove">🗑</button><span style="color:var(--dim)">${open?'▴':'▾'}</span></div>
   ${open?`<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px" class="form">
     <b style="font-size:12.5px">Defaults</b><div class="meta">Used when a kitten or Purrvisor has no setting of its own. Applies to every account of this provider.</div>
-    <div class="meta" style="margin-top:8px">Kittens</div><div class="two">${sel('Model',MODELS)}${sel('Effort',EFFORTS)}${sel('Context size',CTXS)}</div>
-    <div class="meta" style="margin-top:8px">Purrvisors</div><div class="two">${sel('Model',MODELS,1)}${sel('Effort',EFFORTS,3)}${sel('Context size',CTXS)}</div></div>`:''}</div>`;
+    <div class="meta" style="margin-top:8px">Purrvisors</div><div class="two">${sel('Model',MODELS,1)}${sel('Effort',EFFORTS,3)}${sel('Context size',CTXS)}</div>
+    <div class="meta" style="margin-top:8px">Kittens</div><div class="two">${sel('Model',MODELS)}${sel('Effort',EFFORTS)}${sel('Context size',CTXS)}</div></div>`:''}</div>`;
 }
 function wizardHTML(){
   const w=S.wiz;if(!w)return '';
@@ -317,7 +317,12 @@ function settingsHTML(){
   <div class="meta"><span style="color:var(--ok)">●</span> Live updates connected</div>
   <div class="scard form"><label>Server URL</label><input type="text" value="http://127.0.0.1:7777"><label>Token (leave empty to keep current)</label><input type="text" placeholder="••••••••">
     <div class="btns"><button class="primary">Reconnect</button></div></div>`;
-  const tabs=[['accounts','Accounts',acc],['nodes','Nodes',nodes],['storage','Storage',storage],['connection','Connection',conn]];
+  const TOYS=[['Terminals',['terminal_run','task_start','task_output','task_send_input']],['Git',['checkpoint','get_diff','open_pr','rebase_onto']],['Canvas',['canvas_add','canvas_update','canvas_link']],['Talking',['ask_user*','post_purr','request_review','screenshot']]];
+  const toyList=(pv)=>TOYS.map(g=>`<div class="meta" style="margin-top:10px">${g[0].toUpperCase()}</div>${g[1].map(n=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" ${n.endsWith('*')?'checked disabled':'checked'}> <code>${n.replace('*','')}</code>${n.endsWith('*')?' <span class="meta">always on</span>':''}</label>`).join('')}`).join('')+(pv?`<div class="meta" style="margin-top:10px">SUPERVISING</div>${['spawn_agent','message_agent','merge_agent_work'].map(n=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" checked> <code>${n}</code></label>`).join('')}`:'');
+  const toybox=`<div class="sh">Toybox</div><div class="meta">Toys are the Meowstro tools agents can play with. These are the defaults for new Purrvisors and kittens; each new cat can adjust them on the new-cat screen.</div>
+  <div class="scard form"><div class="hd"><b>Purrvisors</b><span class="meta">14 of 14 toys on</span></div>${toyList(true)}</div>
+  <div class="scard form"><div class="hd"><b>Kittens</b><span class="meta">12 of 12 toys on</span></div>${toyList(false)}</div>`;
+  const tabs=[['accounts','Accounts',acc],['toybox','Toybox',toybox],['nodes','Nodes',nodes],['storage','Storage',storage],['connection','Connection',conn]];
   return `<div class="tabs"><span class="title">Settings</span></div>
   <div class="settings"><div class="stabs">${tabs.map(t=>`<button data-tab="${t[0]}" class="${S.tab===t[0]?'on':''}">${t[1]}</button>`).join('')}</div>${tabs.find(t=>t[0]===S.tab)[2]}</div>`;
 }
@@ -412,6 +417,7 @@ function newAgentHTML(){
    <div class="two"><div><label>Project</label><select><option>No project (just chat, attach one later)</option>${projects.map(p=>`<option>${p.name}</option>`).join('')}</select></div>
    <div><label>Account</label><select>${accOpts()}</select></div>
    ${sel('Model',MODELS)}<div><label>Node</label><select><option>Auto</option>${nodeOpts()}</select></div></div>
+   <div class="scard"><div class="hd"><b>Toys</b><span class="meta">12 of 12 on · Toybox defaults</span><span style="flex:1"></span>▾</div></div>
    <label>Task</label><textarea placeholder="What should it do?"></textarea>
    <div class="btns"><button class="primary">Spawn</button></div></div></div>`;
 }

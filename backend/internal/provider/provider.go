@@ -41,6 +41,7 @@ type Spec struct {
 	MCPURL            string // per-agent MCP endpoint
 	PermissionMode    string // ask | accept_edits | bypass
 	Model             string
+	Effort            string   // reasoning effort (providers that take it as a flag)
 	AddDirs           []string // extra directories the agent may access (e.g. an attached project worktree)
 }
 

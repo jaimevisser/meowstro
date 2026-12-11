@@ -909,6 +909,9 @@ func toolTerminalRun(ctx context.Context, c *Call) (any, error) {
 			if d == nil {
 				d = map[string]any{}
 			}
+			if pty, _ := d["pty_id"].(string); pty != "" {
+				continue // an interactive shell card: leave it to the user
+			}
 			if old, _ := d["task_id"].(string); old != "" {
 				if ot, err := c.M.DB.GetTask(ctx, old); err == nil && ot.Command == core.ShellTaskCommand {
 					continue // keep the shell log card as it is

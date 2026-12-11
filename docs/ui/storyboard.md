@@ -19,7 +19,7 @@ Interactive version: [prototype/index.html](prototype/index.html) (open in a bro
 
 Panes are resizable. The right pane shows the diff/changed files when the selection has open changes and is hidden otherwise. A compact **usage widget** is pinned to the bottom of the left pane.
 
-### Usage (credit) widget — bottom of the left pane
+### Litter box (usage widget) — bottom of the left pane
 
 One row per logged-in account: name, then two thin bars (short window, long window) coloured green → amber at 75% → red at 90%, with a tooltip/caption showing reset time (e.g. Claude 5h and weekly windows, Copilot premium requests per month). Click the header gear to choose which accounts show. Data comes from `account_usage` (sampled by the node that runs the account; synced to peers). A feed item is raised when an account crosses 90% or is rate-limited, offering to switch agents to another account.
 
@@ -90,3 +90,12 @@ Title-bar badges open a popover: status, capabilities (docker mode, accounts), r
 
 - **Android**: single pane with bottom navigation (Feed · Projects · Agents · Search); chat and diff as pushed screens; canvas read-mostly with pinch zoom.
 - Other desktop OSes reuse the three-pane layout.
+
+
+## Toybox, terminals, litter box (addendum)
+
+- **Settings → Toybox**: two cards (Purrvisors, Kittens) with a switch per toy (MCP tool), grouped (Terminals, Git, Canvas, Talking, Supervising…). The essentials (`whoami`, `set_status`, `report_done`, `ask_user`) are locked on. These are the defaults for new cats; a cat without its own list follows them.
+- **New kitten/Purrvisor screen**: a collapsible *Toys* section starts from the Toybox defaults and can be customised per cat (Reset returns to the defaults).
+- **Settings → Accounts → model defaults** list Purrvisors first, then Kittens, mirroring the sidebar.
+- **Terminal card on the canvas** is a real shell (xterm): typed input is echoed, colours, prompts and full-screen programs work. A new card shows a blinking cursor until the shell attaches. Cards linked to a task (an agent's shell log, a kitten's `terminal_run`) show that output read-only.
+- **Litter box** (formerly Usage): bars fill up as usage grows; the tick marks how far through the period you are. When a meter can't be read the account shows "meter unavailable" with the reason on hover (also in `node.log`).

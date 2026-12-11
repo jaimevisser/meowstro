@@ -9,6 +9,7 @@ import 'connection.dart';
 final projectsProvider = FutureProvider<List<Project>>((ref) => ref.watch(apiProvider).projects());
 final agentsProvider = FutureProvider<List<Agent>>((ref) => ref.watch(apiProvider).agents());
 final feedProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).feed());
+final toysProvider = FutureProvider<ToyCatalog>((ref) => ref.watch(apiProvider).toys());
 final purrsProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).purrs());
 final usageProvider = FutureProvider<List<Usage>>((ref) => ref.watch(apiProvider).usage());
 final providerInfosProvider = FutureProvider<List<ProviderInfo>>((ref) => ref.watch(apiProvider).providers());

@@ -72,3 +72,7 @@ Track per-account usage and rate-limit hits; scheduler prefers accounts with hea
 For Claude accounts the node reads the real subscription usage (percent of the 5-hour session and weekly allowance) from `https://api.anthropic.com/api/oauth/usage` using the account's own OAuth login (sealed token, `.credentials.json` in the account's config dir, or the macOS keychain entry Claude Code keys by that path). It polls every 2 minutes and after each turn. If no token can be read the widget falls back to per-turn dollar cost; `MEOWSTRO_QUOTA_5H` / `MEOWSTRO_QUOTA_WEEK` still turn that into a percentage.
 
 For Copilot accounts the node reads premium-request usage from `https://api.github.com/copilot_internal/user` (the endpoint the Copilot clients use) with the account's sealed GitHub token, the same polling as above, and shows it as the `month` window. The usage widget draws a tick on each bar marking how far through the period you are (5h, week, or billing month), so a bar past its tick means you are burning faster than the period.
+
+## Copilot models
+
+The model list is account specific and changes often, so the node does not hard-code it: it starts `copilot --acp`, sends `initialize` + `session/new` and reads `models.availableModels` (id, name, usage multiplier), refreshing every 30 minutes and caching the result in the `setting` table. The picked model is passed as `--model`, the effort as `--reasoning-effort`. Copilot turns do not get the Meowstro MCP tools yet, so Toybox settings only affect Claude agents for now.

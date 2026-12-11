@@ -449,8 +449,13 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string) {
 	ea := m.withDefaults(bg, a, acc.Provider) // explicit settings win over provider defaults
 	spec := provider.Spec{Command: resolveCommand(acc.Command), Cwd: m.agentCwd(a), Env: env, Prompt: prompt, ProviderSessionID: sess.ProviderSessionID,
 		SystemPrompt: m.ComposeContext(bg, a), MCPURL: m.mcpURL(agentID), PermissionMode: m.permissionMode(bg, a), Model: effectiveModel(ea)}
-	if lvl := agentSetting(ea, "effort"); lvl != "" && acc.Provider == "claude" {
-		spec.Env = append(spec.Env, "CLAUDE_CODE_EFFORT_LEVEL="+lvl)
+	if lvl := agentSetting(ea, "effort"); lvl != "" {
+		switch acc.Provider {
+		case "claude":
+			spec.Env = append(spec.Env, "CLAUDE_CODE_EFFORT_LEVEL="+lvl)
+		case "copilot":
+			spec.Effort = lvl
+		}
 	}
 	if a.WorktreePath != "" && agentSetting(a, "cwd") == "scratch" {
 		spec.AddDirs = []string{a.WorktreePath}

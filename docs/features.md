@@ -108,3 +108,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - Cat adoption screen: re-roll an avatar, keep favourites
 - Import/export a project (DB + repo bundle)
 - [x] Configurable storage location (`GET/POST /storage`, Settings → Storage): move DB, repos, worktrees and scratch dirs to e.g. `~/meowstro`; worktrees, stored paths and Claude session folders are repaired (tested with real git; Claude session-folder rename unverified)
+- [x] Toybox: per-kind default toys (MCP tools) in settings, per-cat override on the new-cat screen
+- [x] Interactive xterm canvas terminals (real shell over `/ws/pty`)
+- [x] Copilot model list (via ACP) and reasoning effort
+- [x] Litter box (usage meter) shows why a meter is unavailable; node.log

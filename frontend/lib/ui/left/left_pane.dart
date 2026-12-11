@@ -238,7 +238,7 @@ class UsageWidget extends ConsumerWidget {
       decoration: const BoxDecoration(color: C.panel, border: Border(top: BorderSide(color: C.line))),
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        const Text('USAGE', style: TextStyle(fontSize: 10.5, letterSpacing: .8, color: C.dim)),
+        const Text('LITTER BOX', style: TextStyle(fontSize: 10.5, letterSpacing: .8, color: C.dim)),
         const SizedBox(height: 6),
         if (usage.isEmpty) const Text('No accounts', style: TextStyle(color: C.dim, fontSize: 11)),
         for (final u in usage)
@@ -246,6 +246,7 @@ class UsageWidget extends ConsumerWidget {
             padding: const EdgeInsets.only(bottom: 6),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(u.label, style: const TextStyle(fontSize: 11.5)),
+              if (u.error.isNotEmpty && u.windows.isEmpty) Tooltip(message: u.error, child: Text('meter unavailable · hover for why', style: const TextStyle(fontSize: 9.5, color: C.warn))),
               for (final w in u.windows)
                 Tooltip(
                   message: w.quota > 0

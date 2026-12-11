@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'toys.dart';
+
 import '../../state/connection.dart';
 import '../../models/models.dart';
 import '../../state/providers.dart';
@@ -13,15 +15,15 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: PageFrame(
         title: 'Settings',
         child: Column(children: [
           const Align(
             alignment: Alignment.centerLeft,
-            child: TabBar(isScrollable: true, tabAlignment: TabAlignment.start, indicatorColor: C.accent, tabs: [Tab(text: 'Accounts'), Tab(text: 'Nodes'), Tab(text: 'Storage'), Tab(text: 'Connection')]),
+            child: TabBar(isScrollable: true, tabAlignment: TabAlignment.start, indicatorColor: C.accent, tabs: [Tab(text: 'Accounts'), Tab(text: 'Toybox'), Tab(text: 'Nodes'), Tab(text: 'Storage'), Tab(text: 'Connection')]),
           ),
-          const Expanded(child: TabBarView(children: [_AccountsTab(), _NodesTab(), _StorageTab(), _ConnectionTab()])),
+          const Expanded(child: TabBarView(children: [_AccountsTab(), ToyboxTab(), _NodesTab(), _StorageTab(), _ConnectionTab()])),
         ]),
       ),
     );
@@ -253,7 +255,7 @@ class _ProviderDefaults extends ConsumerWidget {
         const Text('Used when a kitten or Purrvisor has no setting of its own. Applies to every account of this provider.', style: TextStyle(color: C.dim, fontSize: 11.5)),
         if (!hasAny) const Padding(padding: EdgeInsets.only(top: 8), child: Text('This provider has no model options.', style: TextStyle(color: C.dim))),
         if (hasAny)
-          for (final kind in const [('agent', 'Kittens'), ('purrvisor', 'Purrvisors')]) ...[
+          for (final kind in const [('purrvisor', 'Purrvisors'), ('agent', 'Kittens')]) ...[
             const SizedBox(height: 10),
             Text(kind.$2, style: const TextStyle(fontSize: 12, color: C.dim)),
             const SizedBox(height: 4),

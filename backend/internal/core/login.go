@@ -74,7 +74,8 @@ func (m *Manager) providerCatalog(cl, gh, cp string) []ProviderInfo {
 				{ID: "device", Name: "GitHub device code", Description: "Enter a one-time code on github.com.", Default: true},
 				{ID: "copilot", Name: "Copilot CLI login", Description: "Uses copilot login --device-code."},
 			},
-			Models: []ModelInfo{{"", "Default"}}},
+			Models:  cachedCopilotModels(),
+			Efforts: []ModelInfo{{"", "Default"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}}},
 		{ID: "fake", Name: "Demo provider", Description: "Scripted fake agent for demos and tests", Dev: true, Installed: true,
 			Methods: []LoginMethod{{ID: "none", Name: "No login", Default: true}}, Models: []ModelInfo{{"", "Default"}}},
 	}

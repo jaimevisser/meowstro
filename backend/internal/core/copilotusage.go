@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -26,7 +27,7 @@ func (m *Manager) RefreshCopilotUsage(ctx context.Context, accountID string) err
 		}
 	}
 	if tok == "" {
-		return fmt.Errorf("no GitHub token")
+		return fmt.Errorf("no GitHub token stored for this account (COPILOT_GITHUB_TOKEN); log in again")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -43,7 +44,8 @@ func (m *Manager) RefreshCopilotUsage(ctx context.Context, accountID string) err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return fmt.Errorf("copilot usage endpoint: %s", resp.Status)
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
+		return fmt.Errorf("copilot usage endpoint answered %s: %s", resp.Status, strings.TrimSpace(string(b)))
 	}
 	var body struct {
 		ResetDate string `json:"quota_reset_date"`
@@ -59,7 +61,7 @@ func (m *Manager) RefreshCopilotUsage(ctx context.Context, accountID string) err
 	}
 	q, ok := body.Snapshots["premium_interactions"]
 	if !ok || q.Unlimited {
-		return fmt.Errorf("no metered premium quota")
+		return fmt.Errorf("the plan reports no metered premium quota (unlimited or not provided)")
 	}
 	used := 0.0
 	switch {

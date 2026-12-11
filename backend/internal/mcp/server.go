@@ -153,7 +153,7 @@ func (s *Server) handle(ctx context.Context, agentID string, req rpcReq) map[str
 			return rpcErr(req.ID, -32000, err.Error())
 		}
 		var list []map[string]any
-		for _, t := range s.Tools(a.Kind) {
+		for _, t := range s.toolsFor(ctx, a) {
 			list = append(list, map[string]any{"name": t.Name, "description": t.Description, "inputSchema": json.RawMessage(t.Schema)})
 		}
 		return ok(map[string]any{"tools": list})
@@ -169,7 +169,7 @@ func (s *Server) handle(ctx context.Context, agentID string, req rpcReq) map[str
 		if err != nil {
 			return rpcErr(req.ID, -32000, err.Error())
 		}
-		for _, t := range s.Tools(a.Kind) {
+		for _, t := range s.toolsFor(ctx, a) {
 			if t.Name != p.Name {
 				continue
 			}
@@ -180,7 +180,7 @@ func (s *Server) handle(ctx context.Context, agentID string, req rpcReq) map[str
 			}
 			return ok(map[string]any{"content": []map[string]any{{"type": "text", "text": render(res)}}})
 		}
-		return ok(map[string]any{"content": []map[string]any{{"type": "text", "text": `{"code":"forbidden","message":"unknown tool or not allowed for this agent kind"}`}}, "isError": true})
+		return ok(map[string]any{"content": []map[string]any{{"type": "text", "text": `{"code":"forbidden","message":"unknown tool, not allowed for this agent kind, or turned off for you in the Toybox"}`}}, "isError": true})
 	}
 	return rpcErr(req.ID, -32601, "method not found: "+req.Method)
 }
@@ -217,4 +217,56 @@ func render(v any) string {
 		return fmt.Sprint(v)
 	}
 	return string(b)
+}
+
+// toolsFor returns the tools an agent may use: its kind's tools minus the toys turned off for it.
+func (s *Server) toolsFor(ctx context.Context, a store.Agent) []Tool {
+	off := s.M.DisabledToys(ctx, a)
+	if off["post_purr"] {
+		off["post_to_feed"] = true // alias
+	}
+	var out []Tool
+	for _, t := range s.Tools(a.Kind) {
+		if !off[t.Name] {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// Toy describes one tool for the Toybox settings.
+type Toy struct {
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	Group         string `json:"group"`
+	PurrvisorOnly bool   `json:"purrvisor_only"`
+	Locked        bool   `json:"locked"`
+}
+
+var toyGroups = map[string]string{
+	"whoami": "Basics", "set_status": "Basics", "report_done": "Basics", "list_agents": "Basics", "project_info": "Basics",
+	"ask_user": "Talking", "post_purr": "Talking", "request_review": "Talking", "attach_file": "Talking", "screenshot": "Talking",
+	"terminal_run": "Terminals", "task_start": "Terminals", "task_list": "Terminals", "task_status": "Terminals", "task_output": "Terminals", "task_send_input": "Terminals", "task_stop": "Terminals", "task_wait": "Terminals",
+	"checkpoint": "Git", "get_diff": "Git", "sync_upstream": "Git", "push_branch": "Git", "open_pr": "Git", "rebase_onto": "Git",
+	"canvas_list": "Canvas", "canvas_add": "Canvas", "canvas_update": "Canvas", "canvas_remove": "Canvas", "canvas_link": "Canvas",
+	"search": "Memory & time", "schedule_wakeup": "Memory & time", "cancel_wakeup": "Memory & time",
+}
+
+// Catalog lists every toy (internal ones such as the permission prompt and the post_to_feed alias are hidden).
+func (s *Server) Catalog() []Toy {
+	var out []Toy
+	for _, t := range s.tools {
+		if t.Name == "approve" || t.Name == "post_to_feed" {
+			continue
+		}
+		g := toyGroups[t.Name]
+		if g == "" {
+			g = "Other"
+			if t.PurrvisorOnly {
+				g = "Supervising"
+			}
+		}
+		out = append(out, Toy{Name: t.Name, Description: t.Description, Group: g, PurrvisorOnly: t.PurrvisorOnly, Locked: core.LockedToys[t.Name]})
+	}
+	return out
 }

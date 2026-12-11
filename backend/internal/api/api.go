@@ -269,6 +269,9 @@ func (s *Server) routes() {
 		if err != nil {
 			return err
 		}
+		for i := range u {
+			u[i].Error = s.M.UsageError(u[i].AccountID)
+		}
 		return writeJSON(w, u)
 	})
 
@@ -363,6 +366,13 @@ func (s *Server) routes() {
 		s.M.Bus.Publish("canvas.changed", "", it.ProjectID, map[string]string{"item_id": it.ID})
 		return writeJSON(w, it)
 	})
+	s.handle("POST "+p+"/canvas/items/{id}/terminal", func(w http.ResponseWriter, r *http.Request) error {
+		id, err := s.M.EnsureCanvasTerminal(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]string{"id": id, "ws": "/ws/pty/" + id})
+	})
 	s.handle("PATCH "+p+"/canvas/items/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		var in struct {
 			X, Y, W, H *float64
@@ -421,6 +431,24 @@ func (s *Server) routes() {
 
 	s.agentRoutes(p)
 	s.storageRoutes(p)
+
+	// toybox: which MCP tools agents get
+	s.handle("GET "+p+"/toys", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, map[string]any{"toys": s.MCP.Catalog(), "defaults": s.M.ToyDefaults(r.Context())})
+	})
+	s.handle("PUT "+p+"/toys/defaults", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			Kind     string   `json:"kind"`
+			Disabled []string `json:"disabled"`
+		}
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		if err := s.M.SetToyDefaults(r.Context(), in.Kind, in.Disabled); err != nil {
+			return err
+		}
+		return writeJSON(w, s.M.ToyDefaults(r.Context()))
+	})
 
 	// feed, attachments, search, commands
 	s.handle("GET "+p+"/feed", func(w http.ResponseWriter, r *http.Request) error {

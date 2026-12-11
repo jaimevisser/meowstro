@@ -23,6 +23,9 @@ func (Copilot) Args(spec Spec) []string {
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
+	if spec.Effort != "" {
+		args = append(args, "--reasoning-effort", spec.Effort)
+	}
 	return args
 }
 

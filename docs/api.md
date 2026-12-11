@@ -100,3 +100,11 @@ The user only chooses a provider (and optionally a label); the node picks the pr
    - `action.type = "device_code"`: show the large one-time `code` with a Copy button and an "Open GitHub" button for `url`.
    - `state = "verifying"`: spinner (`step` has the text). `done`: success, `account_id` is set. `failed`: show `error` with a Retry button.
 4. `ws` (`/ws/pty/<id>`) streams the raw CLI output for an optional "Show details" view.
+
+### Toybox, canvas terminals, usage errors
+| Endpoint | Purpose |
+|---|---|
+| `GET /toys` | `{toys: [{name, description, group, purrvisor_only, locked}], defaults: {agent: [disabled…], purrvisor: [disabled…]}}` |
+| `PUT /toys/defaults` `{kind, disabled: []}` | default disabled toys for `agent` / `purrvisor` (locked toys are ignored). An agent's own `settings.disabled_toys` (set at spawn or via PATCH) overrides the default; the MCP server hides and rejects disabled tools. |
+| `POST /canvas/items/{id}/terminal` | ensure the interactive shell behind a canvas terminal card (starts one if needed) → `{id, ws: "/ws/pty/<id>"}`; the shell runs in the card agent's worktree or the project's work folder |
+| `GET /usage` | each entry may carry `error` (why the live meter is unavailable). The node also logs it to `node.log` in its state folder. |

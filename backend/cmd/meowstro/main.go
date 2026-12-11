@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/jaimevisser/meowstro/backend/internal/storage"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -108,6 +109,7 @@ func main() {
 	}
 	switch cmd {
 	case "serve":
+		setupLogging(o.stateDir)
 		if err := runApp(o); err != nil {
 			slog.Error("fatal", "err", err)
 			os.Exit(1)
@@ -200,4 +202,21 @@ func restartSelf() {
 	if err := syscall.Exec(exe, os.Args, os.Environ()); err != nil {
 		slog.Error("restart", "err", err)
 	}
+}
+
+// setupLogging also writes logs to <state dir>/node.log (kept to the last ~5 MB) so problems
+// of a node that runs as a login item can be diagnosed afterwards.
+func setupLogging(dir string) {
+	if dir == "" {
+		return
+	}
+	path := filepath.Join(dir, "node.log")
+	if st, err := os.Stat(path); err == nil && st.Size() > 5<<20 {
+		os.Rename(path, path+".1")
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.MultiWriter(os.Stderr, f), &slog.HandlerOptions{Level: slog.LevelInfo})))
 }

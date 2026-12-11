@@ -74,6 +74,9 @@ class ApiClient {
     final base = Uri.parse(baseUrl);
     return Uri(scheme: base.scheme == 'https' ? 'wss' : 'ws', host: base.host, port: base.hasPort ? base.port : null, path: path, queryParameters: {if (token.isNotEmpty) 'token': token});
   }
+  Future<String> canvasTerminal(String itemId) async => (_m(await _req('POST', '/canvas/items/$itemId/terminal'))['ws'] ?? '').toString();
+  Future<ToyCatalog> toys() async => ToyCatalog.fromJson(_m(await _req('GET', '/toys')));
+  Future<void> setToyDefaults(String kind, List<String> disabled) => _req('PUT', '/toys/defaults', body: {'kind': kind, 'disabled': disabled});
   Future<List<Usage>> usage() async => _l(await _req('GET', '/usage'), Usage.fromJson);
 
   // --- projects
