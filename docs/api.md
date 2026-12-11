@@ -49,6 +49,8 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 | `POST /accounts/{id}/login` | start login PTY on this node → `{ws: "/ws/pty/<id>"}` |
 | `GET /agents/suggest-name` | `{name}`: a random funny cat name not used by a live agent |
 | `POST /agents/{id}/project` `{project_id}` | attach a project-less agent to a project (creates a worktree) or detach with `""`; only agents started without a project (`settings.cwd = "scratch"`) can switch |
+| `GET /storage`, `POST /storage` `{path}` or `{reset: true}` | data location: `{data_dir, default_dir, accounts_dir, state_dir, configurable, last_error, moves}`; POST schedules a move and restarts the node, which moves `meowstro.db`, `node.key`, `repos/`, `work/`, `scratch/` before opening anything and repairs worktrees, stored paths and Claude session folders. Not configurable when `--data` / `MEOWSTRO_DATA` is set. |
+| `PUT /providers/{id}/defaults` `{kind, model, effort, context_size}` | default model settings per provider for `agent` or `purrvisor` |
 | `GET /providers` | provider catalog for the Add account wizard (`installed` says whether the CLI was found on the node) |
 | `POST /logins` `{provider, label?, method?, account_id?}` | start a login wizard run → `Login`. Creates the account when it succeeds; `account_id` re-logs-in an existing account |
 | `GET /logins/{id}`, `POST /logins/{id}/input` `{text}`, `DELETE /logins/{id}` | poll, send a pasted code, cancel |

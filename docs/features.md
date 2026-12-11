@@ -105,3 +105,4 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - Cost dashboards per account
 - Cat adoption screen: re-roll an avatar, keep favourites
 - Import/export a project (DB + repo bundle)
+- [x] Configurable storage location (`GET/POST /storage`, Settings → Storage): move DB, repos, worktrees and scratch dirs to e.g. `~/meowstro`; worktrees, stored paths and Claude session folders are repaired (tested with real git; Claude session-folder rename unverified)

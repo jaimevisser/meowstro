@@ -59,6 +59,8 @@ class ApiClient {
   // --- info / nodes / accounts
   Future<MNode> info() async => MNode.fromJson(_m(_m(await _req('GET', '/info'))['node']));
   Future<List<MNode>> nodes() async => _l(await _req('GET', '/nodes'), MNode.fromJson);
+  Future<Json> storage() async => _m(await _req('GET', '/storage'));
+  Future<void> moveStorage({String? path, bool reset = false}) => _req('POST', '/storage', body: {'path': ?path, 'reset': reset});
   Future<void> addNode(String url, {String? token}) => _req('POST', '/nodes', body: {'url': url, if (token != null && token.isNotEmpty) 'token': token});
   Future<List<Account>> accounts() async => _l(await _req('GET', '/accounts'), Account.fromJson);
   Future<void> patchAccount(String id, Json body) => _req('PATCH', '/accounts/$id', body: body);

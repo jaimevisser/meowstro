@@ -5,6 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/storage"
 	"log/slog"
 	"net"
 	"net/http"
@@ -48,9 +49,12 @@ func defaultDataDir() string {
 }
 
 type options struct {
-	data, listen, name, docker, publicURL string
-	oidcIssuer, oidcClient, oidcGroup     string
-	noLocalToken, showVersion             bool
+	stateDir, accountsDir, defaultDir, storageErr string
+	configurable                                  bool
+	dataSet                                       bool
+	data, listen, name, docker, publicURL         string
+	oidcIssuer, oidcClient, oidcGroup             string
+	noLocalToken, showVersion                     bool
 }
 
 func parseFlags(args []string) options {
@@ -68,7 +72,24 @@ func parseFlags(args []string) options {
 	fs.BoolVar(&o.noLocalToken, "no-local-token", env("MEOWSTRO_NO_LOCAL_TOKEN", "") != "", "disable the local token (OIDC only) [MEOWSTRO_NO_LOCAL_TOKEN]")
 	fs.BoolVar(&o.showVersion, "version", false, "print version")
 	fs.Parse(args)
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "data" {
+			o.dataSet = true
+		}
+	})
 	return o
+}
+
+// resolveStorage picks the data directory: --data / MEOWSTRO_DATA win; otherwise the location chosen in the app
+// (storage pointer in the default dir), executing a pending move first.
+func resolveStorage(o *options) {
+	o.defaultDir = defaultDataDir()
+	explicit := ""
+	if os.Getenv("MEOWSTRO_DATA") != "" || o.dataSet {
+		explicit = o.data
+	}
+	l := storage.Resolve(o.defaultDir, explicit)
+	o.data, o.stateDir, o.accountsDir, o.configurable, o.storageErr = l.Data, l.State, l.Accounts, l.Configurable, l.LastError
 }
 
 func main() {
@@ -78,6 +99,9 @@ func main() {
 		cmd, args = args[0], args[1:]
 	}
 	o := parseFlags(args)
+	if !o.showVersion {
+		resolveStorage(&o)
+	}
 	if o.showVersion {
 		fmt.Println(version)
 		return
@@ -89,11 +113,11 @@ func main() {
 			os.Exit(1)
 		}
 	case "token":
-		if err := os.MkdirAll(o.data, 0o755); err != nil {
+		if err := os.MkdirAll(o.stateDir, 0o755); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		t, err := auth.LoadLocalToken(filepath.Join(o.data, "local-token"))
+		t, err := auth.LoadLocalToken(filepath.Join(o.stateDir, "local-token"))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -125,7 +149,8 @@ func serve(o options, started func(addr string)) error {
 	if mcpBase == "" {
 		mcpBase = "http://127.0.0.1:" + port
 	}
-	m, err := core.New(core.Config{DataDir: o.data, NodeName: o.name, MCPBase: mcpBase, DockerMode: o.docker, Version: version}, db, bus)
+	m, err := core.New(core.Config{DataDir: o.data, NodeName: o.name, MCPBase: mcpBase, DockerMode: o.docker, Version: version,
+		StateDir: o.stateDir, AccountsDir: o.accountsDir, DefaultDir: o.defaultDir, Configurable: o.configurable, StorageError: o.storageErr, Restart: restartSelf}, db, bus)
 	if err != nil {
 		return err
 	}
@@ -133,7 +158,7 @@ func serve(o options, started func(addr string)) error {
 
 	acfg := auth.Config{OIDCIssuer: o.oidcIssuer, OIDCClientID: o.oidcClient, OIDCGroup: o.oidcGroup}
 	if !o.noLocalToken || o.oidcIssuer == "" {
-		tok, err := auth.LoadLocalToken(filepath.Join(o.data, "local-token"))
+		tok, err := auth.LoadLocalToken(filepath.Join(o.stateDir, "local-token"))
 		if err != nil {
 			return err
 		}
@@ -145,7 +170,7 @@ func serve(o options, started func(addr string)) error {
 		return err
 	}
 	slog.Info("meowstro node started", "version", version, "name", o.name, "node_id", m.NodeID, "listen", ln.Addr().String(), "data", o.data,
-		"docker", m.Caps.Docker.Mode, "oidc", o.oidcIssuer != "", "local_token_file", filepath.Join(o.data, "local-token"))
+		"docker", m.Caps.Docker.Mode, "oidc", o.oidcIssuer != "", "local_token_file", filepath.Join(o.stateDir, "local-token"))
 
 	if started != nil {
 		started(ln.Addr().String())
@@ -162,4 +187,17 @@ func serve(o options, started func(addr string)) error {
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return srv.Shutdown(sctx)
+}
+
+// restartSelf replaces the process with a fresh copy of itself (used after a storage move is scheduled).
+func restartSelf() {
+	exe, err := os.Executable()
+	if err != nil {
+		slog.Error("restart", "err", err)
+		return
+	}
+	slog.Info("restarting node")
+	if err := syscall.Exec(exe, os.Args, os.Environ()); err != nil {
+		slog.Error("restart", "err", err)
+	}
 }

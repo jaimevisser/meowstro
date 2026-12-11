@@ -239,6 +239,7 @@ function chatHTML(o){
      <span class="tool">✎ edit backend/internal/store/store.go (+42 −3)</span>
      <span class="tool">▶ go test ./internal/store … ok (0.4s)</span></div></div>`;
   return `<div class="tabs">${cat(o.id,28)}<span class="title">${o.name}</span><span class="pill">${o.acct||o.node||''}</span><span class="pill">${o.sub}</span>
+    <span class="pill" title="Model">🧠 Sonnet ▾</span><span class="pill" title="Reasoning effort">💭 High ▾</span><span class="pill" title="Context size">▦ 1M tokens ▾</span>${isPv?'':'<span class="pill" title="Attach to a project">📁 meowstro ▾</span>'}
     <span class="actions">${isPv?`<button data-go="set:${o.id}">⚙ Settings</button>`:'<button>Terminal</button>'}<button>${S.right?'Hide':'Show'} changes</button></span></div>
     <div class="chat">${msgs}</div><div class="cwrap"><div class="slash" id="slash"></div><div class="composer"><input id="cmp" placeholder="Message ${o.name}…  (/ commands · @ mention · ! shell)" autocomplete="off"><span>📎 ⏎</span></div></div>`;
 }
@@ -250,63 +251,66 @@ function canvasHTML(p){
   <iframe src="canvas.html?embed=1&project=${p.id}" style="flex:1;border:0;width:100%"></iframe>`;
 }
 
-/* ---------- settings ---------- */
-S.tab='accounts';
+/* ---------- settings (mirrors the Flutter app: Accounts · Nodes · Storage · Connection) ---------- */
+S.tab='accounts';S.open={};S.wiz=null;
+const MODELS=['Provider default','Opus','Sonnet','Haiku'],EFFORTS=['Provider default','Low','Medium','High','Max (Opus)'],CTXS=['Provider default','Standard','1M tokens'];
+const sel=(label,opts,v=0)=>`<div><label>${label}</label><select>${opts.map((o,i)=>`<option ${i===v?'selected':''}>${o}</option>`).join('')}</select></div>`;
+function accountCard(id,prov,label,proto,cred,nodes,extra=''){
+  const open=S.open[id];
+  return `<div class="scard"><div class="hd" data-toggle="${id}" style="cursor:pointer">${cat(id,26)}<b>${prov} · ${label}</b><span class="chip">${proto}</span><span class="chip ${cred==='portable token'?'ok':'warn'}">${cred}</span>${nodes}<span style="flex:1"></span>${extra}<button data-del="${id}" title="Remove">🗑</button><span style="color:var(--dim)">${open?'▴':'▾'}</span></div>
+  ${open?`<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px" class="form">
+    <b style="font-size:12.5px">Defaults</b><div class="meta">Used when a kitten or Purrvisor has no setting of its own. Applies to every account of this provider.</div>
+    <div class="meta" style="margin-top:8px">Kittens</div><div class="two">${sel('Model',MODELS)}${sel('Effort',EFFORTS)}${sel('Context size',CTXS)}</div>
+    <div class="meta" style="margin-top:8px">Purrvisors</div><div class="two">${sel('Model',MODELS,1)}${sel('Effort',EFFORTS,3)}${sel('Context size',CTXS)}</div></div>`:''}</div>`;
+}
+function wizardHTML(){
+  const w=S.wiz;if(!w)return '';
+  const step=w.step||1;
+  const provs=[['Claude','Anthropic Claude Code (Pro, Max, Team or Enterprise)'],['GitHub Copilot','GitHub Copilot CLI']];
+  const body=step===1?`<label>Provider</label>${provs.map((p,i)=>`<div class="opt" data-wp="${i}" style="cursor:pointer;border:1px solid ${w.p===i?'var(--accent)':'var(--line)'};border-radius:8px;padding:8px 10px"><div><b>${p[0]}</b><small>${p[1]}</small></div></div>`).join('')}
+      <label>Label</label><input type="text" value="${w.p===1?'GitHub Copilot · personal':'Claude · personal'}">
+      <div class="meta" style="margin-top:6px">No protocol to choose: the node picks the right CLI login for you.</div>
+      <div class="btns"><button class="primary" data-wnext="2">Continue</button><button data-wclose>Cancel</button></div>`
+  :step===2?(w.p===1?`<div class="meta">Enter this code on github.com</div><div style="font-size:34px;letter-spacing:6px;font-weight:700;text-align:center;margin:12px 0">8B01-6E48</div>
+      <div class="btns" style="justify-content:center"><button>Copy code</button><button class="primary" data-wnext="3">Open GitHub</button></div>`
+      :`<div class="meta">Your browser opened to sign in to Claude. If it shows a code, paste it here.</div><input type="text" placeholder="Paste code (optional)" style="margin-top:8px">
+      <div class="btns"><button class="primary" data-wnext="3">Open browser again</button><button data-wclose>Cancel</button></div>`)
+  :`<div style="text-align:center;padding:10px"><div style="font-size:34px">✅</div><b>${w.p===1?'GitHub Copilot':'Claude'} · personal</b><div class="meta">Signed in and ready.</div><div class="btns" style="justify-content:center"><button class="primary" data-wclose>Done</button></div></div>`;
+  return `<div class="scard form" style="border-color:var(--accent)"><b>Add account</b> <span class="meta">· step ${Math.min(step,3)} of 3</span>${body}</div>`;
+}
 function settingsHTML(){
   const acc=`
-  <div class="sh">Accounts</div>
-  <div class="scard"><div class="hd">${cat('claude-personal',26)}<b>claude · personal</b><span class="chip">claude-headless</span><span class="chip ok">portable token</span></div>
-    <div class="meta">Logged in once with <code>claude setup-token</code>; the token is synced (encrypted) to nodes that may use it.</div>
-    <div class="meta"><span class="chip ok">lab-box · ready</span><span class="chip ok">macbook · ready</span></div>
-    <div class="btns"><button>Replace token</button><button>Nodes…</button><button>Remove</button></div></div>
-  <div class="scard"><div class="hd">${cat('claude-work',26)}<b>claude · work</b><span class="chip">claude-headless</span><span class="chip warn">interactive login</span></div>
-    <div class="meta">Rotating OAuth session: log in separately on every node that should use it.</div>
-    <div class="meta"><span class="chip ok">macbook · ready</span><span class="chip off">lab-box · logged out</span></div>
-    <div class="btns"><button class="primary">Log in on lab-box…</button><button>Remove</button></div></div>
-  <div class="scard"><div class="hd">${cat('copilot',26)}<b>copilot</b><span class="chip">acp</span><span class="chip ok">GitHub token</span></div>
-    <div class="meta"><span class="chip ok">lab-box · ready</span><span class="chip">macbook · not allowed</span></div>
-    <div class="btns"><button>Edit</button><button>Remove</button></div></div>
-  <div class="sh">Add account</div>
-  <div class="scard form">
-    <label>Provider</label><select><option>Claude Code</option><option>GitHub Copilot</option><option>Codex</option><option>Gemini CLI</option><option>Custom ACP command…</option></select>
-    <label>Protocol</label><select><option>Claude headless (stream-json)</option><option>ACP</option></select>
-    <label>Label</label><input type="text" placeholder="e.g. personal">
-    <label>Credential</label>
-    <div class="opt"><input type="radio" name="cred" checked><div>Portable token — log in once, sync to nodes<small>Claude <code>setup-token</code>, API key, GitHub token. Recommended for headless nodes.</small></div></div>
-    <div class="opt"><input type="radio" name="cred"><div>Interactive login per node<small>Opens a terminal on each chosen node to run the provider's login.</small></div></div>
-    <label>Allowed nodes</label>
-    <div class="opt"><input type="checkbox" checked> macbook</div><div class="opt"><input type="checkbox" checked> lab-box</div><div class="opt"><input type="checkbox" disabled> nas (offline)</div>
-    <div class="btns"><button class="primary">Create &amp; start login</button><button>Cancel</button></div>
-  </div>`;
+  <div style="display:flex;align-items:center"><div class="sh" style="flex:1">Provider accounts</div><button class="primary" data-wopen>＋ Add account</button></div>
+  ${wizardHTML()}
+  ${accountCard('claude-personal','claude','personal','claude-headless','portable token','<span class="chip ok">lab-box: ready</span><span class="chip ok">macbook: ready</span>')}
+  ${accountCard('claude-work','claude','work','claude-headless','interactive login','<span class="chip ok">macbook: ready</span><span class="chip off">lab-box: logged_out</span>','<button class="primary" data-wopen>Log in</button>')}
+  ${accountCard('copilot','copilot','personal','copilot-cli','portable token','<span class="chip ok">lab-box: ready</span>')}`;
   const nodes=`
-  <div class="sh">Nodes</div>
-  <div class="scard"><div class="hd"><b>macbook</b><span class="chip">this device</span><span class="chip ok">online</span></div>
-    <div class="meta">Local node · Unix socket (no login) · network listener off</div>
-    <div class="meta">docker: <span class="chip warn">host (opt-in off → none)</span> · 2 agents · accounts: claude·personal, claude·work</div>
-    <div class="btns"><button>Node settings</button><button>Enable network listener…</button></div></div>
-  <div class="scard"><div class="hd"><b>lab-box</b><span class="chip">homelab · always on</span><span class="chip ok">online</span></div>
-    <div class="meta">https://lab.example.net · Authentik OIDC · node key registered ✓</div>
-    <div class="meta">docker: <span class="chip ok">isolated</span> · in container · 4 agents · hosts Purrvisors: Whiskers, Mochi</div>
-    <div class="btns"><button>Node settings</button><button>Revoke node key</button><button>Remove</button></div></div>
-  <div class="scard"><div class="hd"><b>nas</b><span class="chip off">offline</span></div>
-    <div class="meta">https://nas.example.net · last seen 3 days ago</div>
-    <div class="btns"><button>Retry</button><button>Remove</button></div></div>
-  <div class="sh">Add node</div>
-  <div class="scard form">
-    <label>Node URL</label><input type="text" placeholder="https://lab.example.net">
-    <div class="opt" style="margin-top:10px"><div>1. Sign in with your identity provider<small>Opens Authentik in the browser; the app registers this node's key with the remote node.</small></div></div>
-    <div class="opt"><div>2. Review capabilities<small>docker mode, available accounts, always-on flag.</small></div></div>
-    <div class="btns"><button class="primary">Sign in with Authentik</button><button>Use pairing code instead</button></div>
-  </div>
-  <div class="sh">This node</div>
-  <div class="scard form">
-    <label>Docker for agents</label><select><option>None</option><option>Host daemon (agents can see all containers)</option><option>Isolated per agent (needs rootless/sysbox)</option></select>
-    <label>Max concurrent agents</label><input type="text" value="8">
-    <label>Authentication for network listener</label><select><option>OIDC (Authentik)</option><option>Off (local socket only)</option></select>
-    <div class="btns"><button class="primary">Save</button></div>
-  </div>`;
+  <div style="display:flex;align-items:center"><div class="sh" style="flex:1">Nodes</div><button class="primary">＋ Add node</button></div>
+  <div class="scard"><div class="hd"><span style="color:var(--ok)">●</span><b>macbook (this device)</b></div>
+    <div class="meta"><span class="chip">local</span><span class="chip">docker: none</span><span class="chip">darwin/arm64</span><span class="chip">gh</span><span class="chip">browser</span></div></div>
+  <div class="scard"><div class="hd"><span style="color:var(--ok)">●</span><b>lab-box</b></div>
+    <div class="meta"><span class="chip">https://lab.example.net</span><span class="chip">docker: isolated</span><span class="chip">linux/amd64</span><span class="chip">container</span><span class="chip">gh</span></div></div>
+  <div class="scard"><div class="hd"><span style="color:var(--bad)">●</span><b>nas</b></div>
+    <div class="meta"><span class="chip">https://nas.example.net</span><span class="chip">seen 3d ago</span></div></div>
+  <div class="meta">Add node asks for the node URL and an optional pairing token / code.</div>`;
+  const storage=`
+  <div class="sh">Storage</div>
+  <div class="meta">Where this node keeps its database, project repositories (bare clones) and agent worktrees. Pick a folder like ~/meowstro to browse repos and back everything up in one place.</div>
+  <div class="scard form"><label>Current location</label><code>~/Library/Application Support/Meowstro</code>
+    <div style="margin-top:8px"><span class="chip">meowstro.db</span><span class="chip">node.key</span><span class="chip">repos/</span><span class="chip">work/ (worktrees)</span><span class="chip">scratch/</span></div>
+    <div class="meta" style="margin-top:6px">Stays in the default folder: the local token and provider account logins (credentials live in the keychain, keyed to that path).</div>
+    <label>Move everything to</label><input type="text" placeholder="~/meowstro">
+    <div class="btns"><button class="primary">Move and restart</button><button>Use ~/meowstro</button><button>Back to default</button></div>
+    <div class="meta" style="margin-top:6px">Confirmation: the node restarts, so running kittens and terminals are interrupted. Worktrees and sessions are repaired automatically. Fixed (read-only) when the node runs with <code>--data</code> / <code>MEOWSTRO_DATA</code>, e.g. in Docker.</div></div>`;
+  const conn=`
+  <div class="sh">Connection</div>
+  <div class="meta"><span style="color:var(--ok)">●</span> Live updates connected</div>
+  <div class="scard form"><label>Server URL</label><input type="text" value="http://127.0.0.1:7777"><label>Token (leave empty to keep current)</label><input type="text" placeholder="••••••••">
+    <div class="btns"><button class="primary">Reconnect</button></div></div>`;
+  const tabs=[['accounts','Accounts',acc],['nodes','Nodes',nodes],['storage','Storage',storage],['connection','Connection',conn]];
   return `<div class="tabs"><span class="title">Settings</span></div>
-  <div class="settings"><div class="stabs"><button data-tab="accounts" class="${S.tab==='accounts'?'on':''}">Accounts</button><button data-tab="nodes" class="${S.tab==='nodes'?'on':''}">Nodes</button></div>${S.tab==='accounts'?acc:nodes}</div>`;
+  <div class="settings"><div class="stabs">${tabs.map(t=>`<button data-tab="${t[0]}" class="${S.tab===t[0]?'on':''}">${t[1]}</button>`).join('')}</div>${tabs.find(t=>t[0]===S.tab)[2]}</div>`;
 }
 
 /* ---------- slash commands (see docs/slash-commands.md) ---------- */
@@ -390,15 +394,16 @@ function newProjectHTML(){
   <div class="scard">${repo('jaimevisser/meowstro','private · updated today')}${repo('jaimevisser/lab-site','public · 3 days ago')}${repo('jaimevisser/dotfiles','private · 2 weeks ago')}</div>
   <div class="meta">Cloned onto: <span class="chip ok">lab-box</span><span class="chip">macbook</span> — change under Project settings.</div></div>`;
 }
+const CATNAMES=['Sir Pounce-a-lot','Catrick Swayze','Meowzart','Dr. Zoomies','Admiral Fluffington','Chairman Meow','Biscuit','Count Catula'];
 function newAgentHTML(){
-  const seed='ag-new-'+(S.seed||1);
-  return `<div class="tabs">${cat(seed,28)}<span class="title">Spawn agent</span></div><div class="settings"><div class="scard form">
-   <div style="display:flex;gap:14px;align-items:flex-end">${cat(seed,64)}<div style="flex:1"><label>Name</label><input type="text" placeholder="auto (Biscuit, Pixel…)"></div><button id="reroll">🎲 Re-roll cat</button></div>
-   <div class="two"><div><label>Project</label><select>${projects.map(p=>`<option>${p.name}</option>`).join('')}</select></div><div><label>Branch</label><input type="text" placeholder="agent/<name>/<slug>"></div>
-   <div><label>Account</label><select>${accOpts()}</select></div><div><label>Node</label><select><option>Auto</option>${nodeOpts()}</select></div></div>
-   <label>Task</label><textarea placeholder="What should this agent do?"></textarea>
-   <div class="opt"><input type="checkbox"> Allow failover to another node</div>
-   <div class="opt"><input type="checkbox" checked> Report to Purrvisor: Whiskers</div>
+  const seed='ag-new-'+(S.seed||1),name=CATNAMES[(S.seed||1)%CATNAMES.length];
+  return `<div class="tabs">${cat(seed,28)}<span class="title">New kitten or Purrvisor</span></div><div class="settings"><div class="scard form">
+   <div style="display:flex;gap:14px;align-items:flex-end">${cat(seed,64)}<button id="reroll">🎲 Re-roll</button><div class="stabs" style="margin:0"><button class="on">Kitten</button><button>Purrvisor</button></div></div>
+   <label>Name</label><input type="text" value="${name}"><div class="meta">Leave as is for a funny cat name (🎲 suggests another)</div>
+   <div class="two"><div><label>Project</label><select><option>No project (just chat, attach one later)</option>${projects.map(p=>`<option>${p.name}</option>`).join('')}</select></div>
+   <div><label>Account</label><select>${accOpts()}</select></div>
+   ${sel('Model',MODELS)}<div><label>Node</label><select><option>Auto</option>${nodeOpts()}</select></div></div>
+   <label>Task</label><textarea placeholder="What should it do?"></textarea>
    <div class="btns"><button class="primary">Spawn</button></div></div></div>`;
 }
 function specialHTML(){const s=S.sel;
@@ -424,6 +429,11 @@ function renderAll(){
   wireComposer();
   document.querySelectorAll('#center [data-go]').forEach(e=>e.onclick=()=>{S.sel=e.dataset.go;S.right=null;renderAll()});
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;renderAll()});
+  document.querySelectorAll('[data-toggle]').forEach(e=>e.onclick=()=>{S.open[e.dataset.toggle]=!S.open[e.dataset.toggle];renderAll()});
+  document.querySelectorAll('[data-wopen]').forEach(e=>e.onclick=()=>{S.wiz={step:1,p:0};renderAll()});
+  document.querySelectorAll('[data-wclose]').forEach(e=>e.onclick=()=>{S.wiz=null;renderAll()});
+  document.querySelectorAll('[data-wp]').forEach(e=>e.onclick=()=>{S.wiz.p=+e.dataset.wp;renderAll()});
+  document.querySelectorAll('[data-wnext]').forEach(e=>e.onclick=()=>{S.wiz.step=+e.dataset.wnext;renderAll()});
   const c=$('closeR');if(c)c.onclick=()=>{S.right=null;renderAll()};
 }
 S.sel='ag-biscuit';S.right='diff';renderAll();

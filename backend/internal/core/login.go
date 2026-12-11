@@ -312,7 +312,7 @@ func (m *Manager) cleanupLogin(ctx context.Context, l *Login, failed bool) {
 	}
 	if failed && created {
 		if err := m.DB.DeleteAccount(ctx, l.AccountID); err == nil {
-			_ = os.RemoveAll(filepath.Join(m.Cfg.DataDir, "accounts", l.AccountID))
+			_ = os.RemoveAll(filepath.Join(m.Cfg.AccountsRoot(), l.AccountID))
 			m.Bus.Publish("account.updated", "", "", map[string]string{"account_id": l.AccountID})
 		}
 	}

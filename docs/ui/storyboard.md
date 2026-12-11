@@ -25,9 +25,12 @@ One row per logged-in account: name, then two thin bars (short window, long wind
 
 ## Left pane, top to bottom
 
-0. **⚙ Settings** icon at the very top-left, above search. Opens Settings in the centre pane with two tabs:
+0. **⚙ Settings** icon at the very top-left, above search. Opens Settings in the centre pane with four tabs (the prototype mirrors the app):
    - **Accounts**: list of provider accounts with per-node login status and credential kind (portable token vs interactive login); *Add account* wizard: choose a provider card (Claude, GitHub Copilot), optional label, then guided sign-in (browser opens, or a one-time code is shown with a Copy button); no protocol choice and no terminal (optional "Show details").
+   - Each account card expands to **Defaults**: model, effort and context size per provider, separately for kittens and Purrvisors.
    - **Nodes**: list of nodes (this device, homelab, offline ones) with docker mode, agents, accounts; *Add node* flow (URL → sign in with OIDC → review capabilities, pairing code as fallback); settings for this node (docker mode, max agents, listener auth).
+   - **Storage**: where the node keeps its database, project repos and worktrees (e.g. `~/meowstro`); *Move and restart* relocates everything, read-only when the data dir is fixed by flag/env (Docker).
+   - **Connection**: server URL and token, live-update status.
 
 1. **Search** — FTS across projects, agents, transcripts, feed. ⌘K focuses.
 2. **Needs you** — feed cards (cat avatar of the asker, title, source). Click → center shows that agent's chat scrolled to the message; right shows the diff if the item carries one. Badge shows count.

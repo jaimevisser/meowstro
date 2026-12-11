@@ -396,3 +396,18 @@ func TestProviderDefaults(t *testing.T) {
 		t.Fatalf("unknown provider: %d", code)
 	}
 }
+
+func TestStorageInfo(t *testing.T) {
+	e := newEnv(t)
+	var st struct {
+		DataDir      string `json:"data_dir"`
+		Configurable bool   `json:"configurable"`
+	}
+	e.must("GET", "/storage", nil, &st)
+	if st.DataDir == "" || st.Configurable {
+		t.Fatalf("storage %+v", st) // test nodes use an explicit data dir, so it is not configurable
+	}
+	if code := e.do("POST", "/storage", map[string]any{"path": "/tmp/x"}, nil); code != 400 {
+		t.Fatalf("move on a fixed data dir: %d", code)
+	}
+}

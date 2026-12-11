@@ -48,6 +48,10 @@ Try it without an LLM: add an account with provider `fake` in Settings, create a
 
 CI (GitHub Actions): `release.yml` computes the version and calls `macos.yml` and `docker.yml`, builds node binaries, creates the release and commits `Casks/meowstro.rb` (`ci/update-cask.sh`); `ci.yml` (Go + Flutter checks); `docker.yml` (multi-arch image to `ghcr.io/<owner>/meowstro-node`; build-only on PRs); `macos.yml` (builds the all-in-one `Meowstro.app` with the node embedded as a menu-bar helper, DMG + zip; optional Developer ID signing and notarization via secrets `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`).
 
+## Where data lives
+
+By default in `~/Library/Application Support/Meowstro` (macOS) or `~/.local/share/meowstro`: `meowstro.db`, `repos/` (bare clones), `work/` (agent worktrees), `scratch/`. Settings → Storage moves all of it to a folder of your choice such as `~/meowstro`. Provider account logins and the local token stay in the default folder. `--data` / `MEOWSTRO_DATA` pins the location (Docker uses `/data`).
+
 ## Repo layout
 
 ```

@@ -28,6 +28,30 @@ type Config struct {
 	MCPBase    string // base URL agents use to reach this node's MCP endpoint, e.g. http://127.0.0.1:7777
 	DockerMode string // none | host | isolated (explicit opt-in)
 	Version    string
+
+	// Storage layout (see internal/storage). Empty values fall back to DataDir.
+	StateDir     string // pointer file and local token
+	AccountsDir  string // provider account homes
+	DefaultDir   string // the default data location
+	Configurable bool   // the data dir can be changed from the UI
+	StorageError string // last failed move
+	Restart      func() // re-executes the node (set by main)
+}
+
+// AccountsRoot is where provider account homes live.
+func (c Config) AccountsRoot() string {
+	if c.AccountsDir != "" {
+		return c.AccountsDir
+	}
+	return filepath.Join(c.DataDir, "accounts")
+}
+
+// StateRoot is where the storage pointer and local token live.
+func (c Config) StateRoot() string {
+	if c.StateDir != "" {
+		return c.StateDir
+	}
+	return c.DataDir
 }
 
 // Manager owns all runtime state of a node.
@@ -61,8 +85,8 @@ func badf(format string, a ...any) error {
 
 // New creates the manager, ensuring node identity, keys and directories exist.
 func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
-	for _, d := range []string{"repos", "work", "accounts", "scratch"} {
-		if err := os.MkdirAll(filepath.Join(cfg.DataDir, d), 0o755); err != nil {
+	for _, d := range []string{filepath.Join(cfg.DataDir, "repos"), filepath.Join(cfg.DataDir, "work"), filepath.Join(cfg.DataDir, "scratch"), cfg.AccountsRoot()} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
 			return nil, err
 		}
 	}
@@ -258,7 +282,7 @@ func (m *Manager) NewAccount(ctx context.Context, a store.Account, token string)
 	if err != nil {
 		return a, err
 	}
-	home := filepath.Join(m.Cfg.DataDir, "accounts", a.ID, "home")
+	home := filepath.Join(m.Cfg.AccountsRoot(), a.ID, "home")
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return a, err
 	}

@@ -420,6 +420,7 @@ func (s *Server) routes() {
 	})
 
 	s.agentRoutes(p)
+	s.storageRoutes(p)
 
 	// feed, attachments, search, commands
 	s.handle("GET "+p+"/feed", func(w http.ResponseWriter, r *http.Request) error {
