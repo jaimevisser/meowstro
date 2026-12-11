@@ -81,8 +81,8 @@ class ProviderInfo {
   final String id, name, description, cliPath, installHint;
   final bool dev, installed;
   final List<LoginMethod> methods;
-  final List<ModelOption> models;
-  const ProviderInfo({required this.id, this.name = '', this.description = '', this.dev = false, this.installed = true, this.cliPath = '', this.installHint = '', this.methods = const [], this.models = const []});
+  final List<ModelOption> models, efforts, contexts;
+  const ProviderInfo({required this.id, this.name = '', this.description = '', this.dev = false, this.installed = true, this.cliPath = '', this.installHint = '', this.methods = const [], this.models = const [], this.efforts = const [], this.contexts = const []});
   factory ProviderInfo.fromJson(Json j) => ProviderInfo(
         id: _s(j['id']),
         name: _s(j['name'], _s(j['id'])),
@@ -93,6 +93,8 @@ class ProviderInfo {
         installHint: _s(j['install_hint']),
         methods: _list(j['methods'], LoginMethod.fromJson),
         models: _list(j['models'], ModelOption.fromJson),
+        efforts: _list(j['efforts'], ModelOption.fromJson),
+        contexts: _list(j['contexts'], ModelOption.fromJson),
       );
 
   LoginMethod? get defaultMethod => methods.isEmpty ? null : (methods.where((m) => m.isDefault).firstOrNull ?? methods.first);
@@ -178,6 +180,8 @@ class Agent {
   /// Started without a project: works in a scratch dir and can attach to any project later.
   bool get isScratch => !isPurrvisor && settings['cwd'] == 'scratch';
   String get model => (settings['model'] ?? '').toString();
+  String get effort => (settings['effort'] ?? '').toString();
+  String get contextSize => (settings['context_size'] ?? '').toString();
   factory Agent.fromJson(Json j) => Agent(
         id: _s(j['id']),
         name: _s(j['name']),

@@ -90,7 +90,7 @@ class _Header extends ConsumerWidget {
           child: Wrap(spacing: 6, runSpacing: 4, alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: [
             if (a.accountLabel.isNotEmpty) Pill(a.accountLabel, icon: Icons.key),
             if (a.nodeName.isNotEmpty) Pill(a.nodeName, icon: Icons.dns_outlined),
-            if (a.model.isNotEmpty) Pill(a.model, icon: Icons.memory),
+            _SettingChips(a),
             if (a.isScratch) _ProjectSwitcher(a),
             if (a.branch.isNotEmpty) Pill(a.branch, icon: Icons.call_split),
             for (final t in tasks.take(4))
@@ -278,5 +278,43 @@ class _ProjectSwitcher extends ConsumerWidget {
       ],
       child: Pill(current?.name ?? 'No project', icon: Icons.folder_outlined),
     );
+  }
+}
+
+/// Dropdown chips for model, effort and context size; only shown for what the agent's provider supports.
+class _SettingChips extends ConsumerWidget {
+  final Agent a;
+  const _SettingChips(this.a);
+
+  Widget _chip(BuildContext context, WidgetRef ref, {required String key, required IconData icon, required String tip, required List<ModelOption> options, required String current, bool enabled = true, String? disabledTip}) {
+    final shown = options.where((o) => o.id == current).firstOrNull?.name ?? (current.isEmpty ? options.first.name : current);
+    final chip = Pill(shown, icon: icon);
+    if (!enabled) return Tooltip(message: disabledTip ?? tip, child: Opacity(opacity: .5, child: chip));
+    return PopupMenuButton<String>(
+      tooltip: tip,
+      initialValue: current,
+      onSelected: (v) async {
+        await guarded(context, () => ref.read(apiProvider).patchAgent(a.id, {'settings': {key: v.isEmpty ? null : v}}), ok: 'Applies from the next message');
+        ref.invalidate(agentsProvider);
+      },
+      itemBuilder: (_) => [for (final o in options) PopupMenuItem(value: o.id, child: Text(o.name))],
+      child: chip,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accts = ref.watch(accountsProvider).value ?? const <Account>[];
+    final infos = ref.watch(providerInfosProvider).value ?? const <ProviderInfo>[];
+    final prov = accts.where((x) => x.id == a.accountId).firstOrNull?.provider;
+    final info = infos.where((p) => p.id == prov).firstOrNull;
+    if (info == null) return const SizedBox.shrink();
+    final efforts = [for (final e in info.efforts) if (e.id != 'max' || a.model == 'opus') e];
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      if (info.models.length > 1) ...[_chip(context, ref, key: 'model', icon: Icons.memory, tip: 'Model', options: info.models, current: a.model), const SizedBox(width: 6)],
+      if (efforts.length > 1) ...[_chip(context, ref, key: 'effort', icon: Icons.psychology_outlined, tip: 'Reasoning effort', options: efforts, current: a.effort), const SizedBox(width: 6)],
+      if (info.contexts.length > 1)
+        _chip(context, ref, key: 'context_size', icon: Icons.data_array, tip: 'Context size', options: info.contexts, current: a.contextSize, enabled: a.model.isNotEmpty && a.model != 'haiku', disabledTip: 'Pick Opus or Sonnet to change the context size'),
+    ]);
   }
 }

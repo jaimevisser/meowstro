@@ -28,7 +28,7 @@ CanvasEdge {id, project_id, from_item, to_item, label}
 Task     {id, agent_id, name, command, cwd, state: "running|exited|failed|killed|timeout", exit_code, started_at, ended_at}
 Usage    {account_id, label, windows: [{window, used, quota, percent, resets_at}]}
 Command  {name, args, description, scope: "both|agent|purrvisor", handler: "ui|node|provider|prompt"}
-Provider {id: "claude|copilot|fake", name, description, dev: bool, installed: bool, cli_path, install_hint, models: [{id, name}],  // id "" = default
+Provider {id: "claude|copilot|fake", name, description, dev: bool, installed: bool, cli_path, install_hint, models, efforts, contexts: [{id, name}],  // id "" = default; empty list = unsupported
           methods: [{id, name, description, default: bool}]}
 Login    {id, provider, method, label, account_id, state: "starting|action|verifying|done|failed|cancelled",
           step, action: null | {type: "open_url", url, paste: bool, prompt}
@@ -60,7 +60,7 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 | `POST /projects/{id}/canvas/items`, `PATCH /canvas/items/{id}`, `DELETE /canvas/items/{id}` | canvas items |
 | `POST /projects/{id}/canvas/edges`, `DELETE /canvas/edges/{id}` | canvas edges |
 | `GET /agents?kind=&project_id=`, `POST /agents` | list / spawn `{name? (default: funny cat name), kind, project_id? (optional for agents), project_ids?, account_id, model?, node_id?, task?, context?, settings?, parent_id?, branch?}` |
-| `GET /agents/{id}`, `PATCH /agents/{id}` `{name?, context?, settings?, avatar_seed?}`, `DELETE /agents/{id}` | read/edit/archive |
+| `GET /agents/{id}`, `PATCH /agents/{id}` (settings are merged, `null` deletes a key; `model`, `effort`, `context_size` apply from the next turn) `{name?, context?, settings?, avatar_seed?}`, `DELETE /agents/{id}` | read/edit/archive |
 | `GET /agents/{id}/messages?after_seq=` | transcript |
 | `POST /agents/{id}/messages` `{text}` | send a message (slash commands are handled here) |
 | `POST /agents/{id}/cancel` | interrupt the current turn |

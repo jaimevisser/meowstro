@@ -349,6 +349,10 @@ func TestProjectlessAgentSwitchesProjects(t *testing.T) {
 		t.Fatalf("agent %+v settings %s", ag, ag.Settings)
 	}
 
+	e.must("PATCH", "/agents/"+ag.ID, map[string]any{"settings": map[string]any{"effort": "high", "context_size": "1m"}}, &ag)
+	if st := string(ag.Settings); !strings.Contains(st, `"model":"opus"`) || !strings.Contains(st, `"effort":"high"`) || !strings.Contains(st, `"cwd":"scratch"`) {
+		t.Fatalf("settings not merged: %s", st)
+	}
 	e.must("POST", "/agents/"+ag.ID+"/project", map[string]any{"project_id": p1.ID}, &ag)
 	if ag.ProjectID != p1.ID || ag.WorktreePath == "" || ag.Branch == "" {
 		t.Fatalf("attach p1: %+v", ag)

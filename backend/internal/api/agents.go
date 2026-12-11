@@ -66,6 +66,26 @@ func (s *Server) agentRoutes(p string) {
 			return err
 		}
 		id := r.PathValue("id")
+		if len(in.Settings) > 0 { // merge into existing settings; null values delete a key
+			cur, err := s.M.DB.GetAgent(r.Context(), id)
+			if err != nil {
+				return err
+			}
+			merged := map[string]any{}
+			_ = json.Unmarshal(cur.Settings, &merged)
+			var patch map[string]any
+			if err := json.Unmarshal(in.Settings, &patch); err != nil {
+				return core.ErrBadRequest
+			}
+			for k, v := range patch {
+				if v == nil {
+					delete(merged, k)
+				} else {
+					merged[k] = v
+				}
+			}
+			in.Settings, _ = json.Marshal(merged)
+		}
 		if err := s.M.DB.UpdateAgent(r.Context(), id, in.Name, in.Context, in.AvatarSeed, in.Settings); err != nil {
 			return err
 		}

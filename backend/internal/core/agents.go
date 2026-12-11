@@ -148,6 +148,15 @@ func (m *Manager) SuggestName(ctx context.Context) string {
 	return free[mrand.IntN(len(free))]
 }
 
+// effectiveModel combines the model setting with the context size ("1m" selects the 1M-token variant).
+func effectiveModel(a store.Agent) string {
+	model := agentSetting(a, "model")
+	if model != "" && agentSetting(a, "context_size") == "1m" && !strings.HasSuffix(model, "[1m]") {
+		model += "[1m]"
+	}
+	return model
+}
+
 // agentSetting reads a string key from the agent's settings JSON.
 func agentSetting(a store.Agent, key string) string {
 	var set map[string]any
@@ -438,7 +447,10 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string) {
 		return
 	}
 	spec := provider.Spec{Command: resolveCommand(acc.Command), Cwd: m.agentCwd(a), Env: env, Prompt: prompt, ProviderSessionID: sess.ProviderSessionID,
-		SystemPrompt: m.ComposeContext(bg, a), MCPURL: m.mcpURL(agentID), PermissionMode: m.permissionMode(bg, a), Model: agentSetting(a, "model")}
+		SystemPrompt: m.ComposeContext(bg, a), MCPURL: m.mcpURL(agentID), PermissionMode: m.permissionMode(bg, a), Model: effectiveModel(a)}
+	if lvl := agentSetting(a, "effort"); lvl != "" && acc.Provider == "claude" {
+		spec.Env = append(spec.Env, "CLAUDE_CODE_EFFORT_LEVEL="+lvl)
+	}
 	if a.WorktreePath != "" && agentSetting(a, "cwd") == "scratch" {
 		spec.AddDirs = []string{a.WorktreePath}
 	}

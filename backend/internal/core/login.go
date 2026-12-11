@@ -34,6 +34,8 @@ type ProviderInfo struct {
 	InstallHint string        `json:"install_hint"`
 	Methods     []LoginMethod `json:"methods"`
 	Models      []ModelInfo   `json:"models"`
+	Efforts     []ModelInfo   `json:"efforts"`  // reasoning effort levels, empty when unsupported
+	Contexts    []ModelInfo   `json:"contexts"` // context window sizes, empty when unsupported
 }
 
 // ModelInfo is a selectable model; an empty ID means the provider default.
@@ -54,7 +56,9 @@ func (m *Manager) Providers() []ProviderInfo {
 				{ID: "login", Name: "Sign in with browser", Description: "Signs in this node only.", Default: true},
 				{ID: "token", Name: "Long-lived token", Description: "One-year token that can be shared with other nodes (subscription plans only)."},
 			},
-			Models: []ModelInfo{{"", "Default"}, {"opus", "Opus"}, {"sonnet", "Sonnet"}, {"haiku", "Haiku"}}},
+			Models:   []ModelInfo{{"", "Default"}, {"opus", "Opus"}, {"sonnet", "Sonnet"}, {"haiku", "Haiku"}},
+			Efforts:  []ModelInfo{{"", "Default"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}, {"max", "Max"}},
+			Contexts: []ModelInfo{{"", "Standard"}, {"1m", "1M tokens"}}},
 		{ID: "copilot", Name: "GitHub Copilot", Description: "GitHub Copilot CLI", Installed: cp != "" && gh != "", CLIPath: cp,
 			InstallHint: "Install with: brew install copilot-cli gh",
 			Methods: []LoginMethod{
