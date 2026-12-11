@@ -1,0 +1,90 @@
+name: Release
+# Every push to main that touches the product builds and publishes version YYYY.MM.N
+# (N counts up within the month), like SentryManager: macOS app, node binaries, Docker image,
+# a GitHub release and the Homebrew cask.
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", "frontend/**", "ci/**", "deploy/**", ".github/workflows/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: v
+        run: |
+          prefix="$(date -u +%Y.%m)."
+          last="$(git tag -l "${prefix}*" | sed "s/^${prefix}//" | grep -E '^[0-9]+$' | sort -n | tail -1 || true)"
+          echo "version=${prefix}$(( ${last:-0} + 1 ))" >> "$GITHUB_OUTPUT"
+
+  mac:
+    needs: version
+    uses: ./.github/workflows/macos.yml
+    with: { version: "${{ needs.version.outputs.version }}" }
+    secrets: inherit
+
+  docker:
+    needs: version
+    uses: ./.github/workflows/docker.yml
+    with: { version: "${{ needs.version.outputs.version }}" }
+
+  node-binaries:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Build
+        working-directory: backend
+        run: |
+          mkdir -p ../dist
+          for t in linux/amd64 linux/arm64 darwin/arm64 darwin/amd64; do
+            os=${t%/*}; arch=${t#*/}
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=${{ needs.version.outputs.version }}" -o "../dist/meowstro-node-$os-$arch" ./cmd/meowstro
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: node-binaries, path: dist/* }
+
+  publish:
+    needs: [version, mac, docker, node-binaries]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Create release
+        run: |
+          ls -l dist
+          gh release create "$VERSION" dist/* --title "$VERSION" --target "${{ github.sha }}" --generate-notes
+      - name: Update Homebrew cask
+        run: |
+          ci/update-cask.sh "$VERSION" "dist/Meowstro-${VERSION}-macos.zip"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/meowstro.rb
+          git commit -m "chore(cask): meowstro ${VERSION} [skip ci]"
+          for _ in 1 2 3; do
+            if git pull --rebase origin main && git push origin HEAD:main; then exit 0; fi
+            sleep 5
+          done
+          exit 1

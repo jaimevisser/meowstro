@@ -1,21 +1,23 @@
 name: macOS app
+# Build check on pull requests; reusable build called by release.yml.
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-    paths: ["backend/**", "frontend/**", "ci/**", ".github/workflows/macos.yml"]
   pull_request:
     paths: ["backend/**", "frontend/**", "ci/**", ".github/workflows/macos.yml"]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
 
 permissions:
-  contents: write   # to attach the build to a GitHub release on tags
+  contents: read
 
 jobs:
   build:
     runs-on: macos-15
     env:
-      VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('0.0.0-{0}', github.run_number) }}
+      VERSION: ${{ inputs.version || format('0.0.0-{0}', github.run_number) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -89,32 +91,3 @@ jobs:
         with:
           name: Meowstro-macos
           path: dist/*
-
-      - name: Attach to release
-        if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          generate_release_notes: true
-
-  node-binaries:
-    # Standalone node binaries (no UI) for Linux/macOS, e.g. for bare-metal homelab nodes.
-    runs-on: ubuntu-latest
-    if: github.ref_type == 'tag'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
-      - name: Build
-        working-directory: backend
-        run: |
-          mkdir -p ../dist
-          for t in linux/amd64 linux/arm64 darwin/arm64 darwin/amd64; do
-            os=${t%/*}; arch=${t#*/}
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=${{ github.ref_name }}" -o "../dist/meowstro-node-$os-$arch" ./cmd/meowstro
-          done
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*

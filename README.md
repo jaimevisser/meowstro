@@ -14,6 +14,19 @@ An agent orchestration tool. Run coding agents (Claude, and anything that speaks
 - **Everything in one SQLite file** per node — portable and easy to back up.
 - **Flutter frontend** (macOS first, Android and others later) with a three-pane layout and randomly generated cartoon-cat avatars.
 
+## Install (Homebrew)
+
+Every push to `main` that touches the product publishes a release numbered `YYYY.MM.N` (N counts up within the month): the macOS app, standalone node binaries, the Docker image and an updated cask.
+
+```sh
+export HOMEBREW_GITHUB_API_TOKEN=$(gh auth token)   # only while the repo is private
+brew tap jaimevisser/meowstro https://github.com/jaimevisser/meowstro
+brew install --cask meowstro
+brew upgrade --cask meowstro                          # update to the latest build
+```
+
+Docker node: `docker pull ghcr.io/jaimevisser/meowstro-node:latest` (or a version tag such as `2026.12.1`).
+
 ## Quick start
 
 ```sh
@@ -30,7 +43,7 @@ cd frontend && flutter run -d macos                # reads the local token autom
 
 Try it without an LLM: add an account with provider `fake` in Settings, create an empty project, spawn an agent and send `tool task_start {"command":"echo hi"}`. The `fake` provider executes scripted directives (`say`, `tool <name> <json>`, `sleep`).
 
-CI (GitHub Actions): `ci.yml` (Go + Flutter checks), `docker.yml` (multi-arch image to `ghcr.io/<owner>/meowstro-node`), `macos.yml` (builds the all-in-one `Meowstro.app` with the node embedded as a menu-bar helper, DMG + zip; optional Developer ID signing and notarization via secrets `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`).
+CI (GitHub Actions): `release.yml` computes the version and calls `macos.yml` and `docker.yml`, builds node binaries, creates the release and commits `Casks/meowstro.rb` (`ci/update-cask.sh`); `ci.yml` (Go + Flutter checks); `docker.yml` (multi-arch image to `ghcr.io/<owner>/meowstro-node`; build-only on PRs); `macos.yml` (builds the all-in-one `Meowstro.app` with the node embedded as a menu-bar helper, DMG + zip; optional Developer ID signing and notarization via secrets `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`).
 
 ## Repo layout
 
