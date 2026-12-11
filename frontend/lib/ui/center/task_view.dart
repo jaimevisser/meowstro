@@ -157,6 +157,7 @@ class _InteractiveTerminalState extends ConsumerState<InteractiveTerminal> {
   late ByteConversionSink _dec;
   bool connected = false, exited = false;
   String? err;
+  final _focus = FocusNode(debugLabel: 'canvas terminal');
   Timer? _blink;
   bool _on = true;
 
@@ -205,6 +206,7 @@ class _InteractiveTerminalState extends ConsumerState<InteractiveTerminal> {
   @override
   void dispose() {
     _blink?.cancel();
+    _focus.dispose();
     _sub?.cancel();
     _ch?.sink.close();
     super.dispose();
@@ -214,9 +216,14 @@ class _InteractiveTerminalState extends ConsumerState<InteractiveTerminal> {
   Widget build(BuildContext context) {
     return Stack(children: [
       Positioned.fill(
-        child: TerminalView(
+        // A raw pointer listener always takes keyboard focus on click, whatever the surrounding card gestures do.
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (_) => _focus.requestFocus(),
+          child: TerminalView(
           term,
-          autofocus: true,
+          focusNode: _focus,
+          autofocus: false,
           alwaysShowCursor: true,
           padding: const EdgeInsets.all(6),
           textStyle: const TerminalStyle(fontSize: 12),
@@ -245,6 +252,7 @@ class _InteractiveTerminalState extends ConsumerState<InteractiveTerminal> {
             searchHitBackgroundCurrent: Color(0xFF31FF26),
             searchHitForeground: Color(0xFF000000),
           ),
+        ),
         ),
       ),
       // waiting for the shell: a blinking cursor, like a terminal waiting for input
