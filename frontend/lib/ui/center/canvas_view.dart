@@ -413,7 +413,7 @@ class _Card extends StatelessWidget {
         child: Stack(children: [
           Column(children: [
             GestureDetector(
-              onPanUpdate: (u) => onMove(u.delta.dx / scale, u.delta.dy / scale),
+              onPanUpdate: (u) => onMove(u.delta.dx, u.delta.dy),
               onPanEnd: (_) => onDragEnd(),
               onPanCancel: onDragEnd,
               child: MouseRegion(
@@ -437,7 +437,7 @@ class _Card extends StatelessWidget {
             right: 0,
             bottom: 0,
             child: GestureDetector(
-              onPanUpdate: (u) => onResize(u.delta.dx / scale, u.delta.dy / scale),
+              onPanUpdate: (u) => onResize(u.delta.dx, u.delta.dy),
               onPanEnd: (_) => onDragEnd(),
               child: const MouseRegion(cursor: SystemMouseCursors.resizeDownRight, child: SizedBox(width: 18, height: 18, child: Icon(Icons.south_east, size: 12, color: C.dim))),
             ),
