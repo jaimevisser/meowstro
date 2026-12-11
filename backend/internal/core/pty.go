@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/creack/pty"
 )
@@ -109,6 +110,43 @@ func (p *PTY) Subscribe() ([]byte, <-chan []byte, func()) {
 			close(ch)
 		}
 		p.mu.Unlock()
+	}
+}
+
+// WaitReady blocks until a freshly started shell has printed its prompt and gone quiet (or the timeout
+// passes). Typing before that can lose input: shells such as zsh discard typeahead while initialising.
+func (p *PTY) WaitReady(timeout time.Duration) {
+	backlog, out, unsub := p.Subscribe()
+	defer unsub()
+	deadline := time.After(timeout)
+	const quiet = 300 * time.Millisecond
+	seen := len(backlog) > 0
+	t := time.NewTimer(quiet)
+	defer t.Stop()
+	for {
+		select {
+		case _, ok := <-out:
+			if !ok {
+				return
+			}
+			seen = true
+			if !t.Stop() {
+				select {
+				case <-t.C:
+				default:
+				}
+			}
+			t.Reset(quiet)
+		case <-t.C:
+			if seen {
+				return
+			}
+			t.Reset(quiet)
+		case <-p.done:
+			return
+		case <-deadline:
+			return
+		}
 	}
 }
 

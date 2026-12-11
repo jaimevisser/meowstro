@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -448,6 +449,10 @@ func TestEscalationPurrsAndShellMirror(t *testing.T) {
 	}
 }
 
+// outputLine matches the command output (at the start of a line), not just the echoed command; shells differ in
+// what they print between the echo and the output (bash adds \r after its bracketed-paste reset).
+var outputLine = regexp.MustCompile(`[\r\n]hello-shared`)
+
 func TestSharedTerminal(t *testing.T) {
 	e := newEnv(t)
 	var acc store.Account
@@ -482,7 +487,7 @@ func TestSharedTerminal(t *testing.T) {
 		}
 		back, _, unsub := p.Subscribe()
 		unsub()
-		return strings.Contains(core.StripANSI(string(back)), "\nhello-shared")
+		return outputLine.MatchString(core.StripANSI(string(back)))
 	})
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool terminal_read {}`}, nil)
 	eventually(t, "agent reads it back", func() bool { return strings.Count(e.transcript(ag.ID), "hello-shared") >= 4 })

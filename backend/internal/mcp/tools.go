@@ -898,6 +898,7 @@ func toolTerminalSend(ctx context.Context, c *Call) (any, error) {
 	if p == nil {
 		return nil, bad("terminal is not running")
 	}
+	p.WaitReady(5 * time.Second)
 	_, out, unsub := p.Subscribe()
 	defer unsub()
 	text := a.Text
