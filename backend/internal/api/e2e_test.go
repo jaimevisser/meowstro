@@ -465,3 +465,41 @@ func TestEscalationPurrsAndShellMirror(t *testing.T) {
 		t.Fatalf("purr %+v", purrs[0])
 	}
 }
+
+func TestTerminalRunInCanvasTerminal(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"name": "Kit", "project_id": proj.ID, "account_id": acc.ID}, &ag)
+	// the user drops a terminal card on the canvas (no process attached)
+	var item store.CanvasItem
+	e.must("POST", "/projects/"+proj.ID+"/canvas/items", map[string]any{"type": "terminal", "x": 10, "y": 10, "data": map[string]any{"agent_id": ag.ID}}, &item)
+	eventually(t, "idle", func() bool { var a store.Agent; e.must("GET", "/agents/"+ag.ID, nil, &a); return a.Status == "idle" })
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool terminal_run {"command":"echo hello-canvas"}`}, nil)
+	var d struct {
+		TaskID string `json:"task_id"`
+	}
+	eventually(t, "terminal card linked to the command", func() bool {
+		var canvas struct {
+			Items []store.CanvasItem `json:"items"`
+		}
+		e.must("GET", "/projects/"+proj.ID+"/canvas", nil, &canvas)
+		for _, it := range canvas.Items {
+			if it.ID == item.ID {
+				json.Unmarshal(it.Data, &d)
+			}
+		}
+		return d.TaskID != ""
+	})
+	eventually(t, "command output", func() bool {
+		var out struct{ Output string }
+		e.must("GET", "/tasks/"+d.TaskID+"/output", nil, &out)
+		return strings.Contains(out.Output, "hello-canvas")
+	})
+	// the card id (or "terminal") works wherever a task id is expected
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool task_status {"task_id":"terminal"}`}, nil)
+	eventually(t, "status via terminal ref", func() bool { return strings.Contains(e.transcript(ag.ID), "last_output") })
+}

@@ -12,7 +12,7 @@ import (
 // To keep that activity visible we mirror every command and its output into one read-only "Shell" task
 // per agent and pin it to the project canvas as a terminal card.
 
-const shellTaskCommand = "(agent shell)"
+const ShellTaskCommand = "(agent shell)"
 
 type shellMirror struct {
 	mu       sync.Mutex
@@ -30,14 +30,14 @@ func (m *Manager) shellTask(ctx context.Context, a store.Agent) (string, error) 
 	if sm.taskID == "" {
 		ts, _ := m.DB.ListTasks(ctx, a.ID)
 		for _, t := range ts {
-			if t.Command == shellTaskCommand {
+			if t.Command == ShellTaskCommand {
 				sm.taskID, sm.onCanvas = t.ID, true // an earlier run already pinned it
 				break
 			}
 		}
 	}
 	if sm.taskID == "" {
-		t, err := m.DB.CreateTask(ctx, store.Task{AgentID: a.ID, Name: "Shell", Command: shellTaskCommand, Cwd: m.agentCwd(a), Detached: true})
+		t, err := m.DB.CreateTask(ctx, store.Task{AgentID: a.ID, Name: "Shell", Command: ShellTaskCommand, Cwd: m.agentCwd(a), Detached: true})
 		if err != nil {
 			return "", err
 		}

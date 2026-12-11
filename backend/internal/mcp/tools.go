@@ -129,6 +129,7 @@ func allTools() []Tool {
 			}
 			return map[string]any{"task_id": t.ID, "name": t.Name, "state": t.State}, nil
 		}},
+		{Name: "terminal_run", Description: "Run a shell command in the project's canvas terminal (a terminal item on the canvas; pass item_id to pick one) and wait for it. Returns the output and exit code. If it is still running after timeout_secs (default 30, max 120) you get a task_id to follow with task_output / task_status / task_send_input; use task_start for long-running work instead.", Schema: `{"type":"object","properties":{"command":{"type":"string"},"item_id":{"type":"string","description":"canvas terminal item id (default: the project's terminal)"},"timeout_secs":{"type":"integer"}},"required":["command"]}`, Run: toolTerminalRun},
 		{Name: "task_list", Description: "Your background tasks.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			return c.M.DB.ListTasks(ctx, c.Agent.ID)
 		}},
@@ -142,10 +143,11 @@ func allTools() []Tool {
 			if err := c.Bind(&a); err != nil {
 				return nil, err
 			}
-			if _, err := ownTask(ctx, c, a.TaskID); err != nil {
+			t, err := ownTask(ctx, c, a.TaskID)
+			if err != nil {
 				return nil, err
 			}
-			return "sent", c.M.TaskInput(a.TaskID, a.Text)
+			return "sent", c.M.TaskInput(t.ID, a.Text)
 		}},
 		{Name: "task_stop", Description: "Terminate a task.", Schema: `{"type":"object","properties":{"task_id":{"type":"string"}},"required":["task_id"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
@@ -154,10 +156,11 @@ func allTools() []Tool {
 			if err := c.Bind(&a); err != nil {
 				return nil, err
 			}
-			if _, err := ownTask(ctx, c, a.TaskID); err != nil {
+			t, err := ownTask(ctx, c, a.TaskID)
+			if err != nil {
 				return nil, err
 			}
-			return "stopping", c.M.StopTask(a.TaskID)
+			return "stopping", c.M.StopTask(t.ID)
 		}},
 		{Name: "task_wait", Description: "Wait (max 60s) for a task to finish. Discouraged: prefer ending your turn and waiting for the notification.", Schema: `{"type":"object","properties":{"task_id":{"type":"string"},"timeout_secs":{"type":"integer"}},"required":["task_id"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
@@ -235,7 +238,14 @@ func allTools() []Tool {
 				return nil, err
 			}
 			items, edges, err := c.M.DB.Canvas(ctx, pid)
-			return map[string]any{"items": items, "edges": edges}, err
+			out := map[string]any{"items": items, "edges": edges}
+			for _, it := range items {
+				if it.Type == "terminal" {
+					out["terminal_note"] = "Terminal items are views on tasks, not live shells. Run a command in one with terminal_run(command, item_id); read output with task_output(task_id = item id or data.task_id)."
+					break
+				}
+			}
+			return out, err
 		}},
 		{Name: "canvas_add", Description: "Add an item to the project canvas. type: note{title,text} | diagram{title,mermaid} | file{title,path} | image{title,attachment_id} | terminal{task_id}.", Schema: `{"type":"object","properties":{"project":{"type":"string"},"type":{"type":"string","enum":["note","diagram","file","image","terminal"]},"data":{"type":"object"},"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}},"required":["type","data"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
@@ -560,8 +570,15 @@ func projectArg(ctx context.Context, c *Call) (string, error) {
 	return "", bad("project %q not found or not accessible", a.Project)
 }
 
+// ownTask loads one of the caller's tasks. The id may also be a canvas terminal item id (or the word
+// "terminal"), which resolves to the task that terminal is showing.
 func ownTask(ctx context.Context, c *Call, id string) (store.Task, error) {
 	t, err := c.M.DB.GetTask(ctx, id)
+	if err != nil {
+		if tid := terminalTaskID(ctx, c, id); tid != "" {
+			t, err = c.M.DB.GetTask(ctx, tid)
+		}
+	}
 	if err != nil {
 		return t, err
 	}
@@ -569,6 +586,26 @@ func ownTask(ctx context.Context, c *Call, id string) (store.Task, error) {
 		return t, bad("task belongs to another agent")
 	}
 	return t, nil
+}
+
+// terminalTaskID maps a canvas terminal item (by id, or "terminal" for the project's first one) to its task id.
+func terminalTaskID(ctx context.Context, c *Call, ref string) string {
+	if c.Agent.ProjectID == "" {
+		return ""
+	}
+	items, _, _ := c.M.DB.Canvas(ctx, c.Agent.ProjectID)
+	for _, it := range items {
+		if it.Type != "terminal" || (it.ID != ref && ref != "terminal") {
+			continue
+		}
+		var d struct {
+			TaskID string `json:"task_id"`
+		}
+		if json.Unmarshal(it.Data, &d) == nil && d.TaskID != "" {
+			return d.TaskID
+		}
+	}
+	return ""
 }
 
 // child resolves an agent the caller manages.
@@ -835,4 +872,73 @@ func toolGetDiff(ctx context.Context, c *Call) (any, error) {
 		d = d[:60000] + "\n…(truncated)"
 	}
 	return map[string]any{"files": files, "diff": d}, err
+}
+
+func toolTerminalRun(ctx context.Context, c *Call) (any, error) {
+	var a struct {
+		Command     string
+		ItemID      string `json:"item_id"`
+		TimeoutSecs int    `json:"timeout_secs"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if a.TimeoutSecs <= 0 {
+		a.TimeoutSecs = 30
+	}
+	if a.TimeoutSecs > 120 {
+		a.TimeoutSecs = 120
+	}
+	no := false
+	t, err := c.M.StartTask(ctx, c.Agent.ID, core.TaskSpec{Name: "terminal", Command: a.Command, WakeOn: core.WakeOn{Exit: &no}})
+	if err != nil {
+		return nil, err
+	}
+	// show it in the canvas terminal
+	if pid := c.Agent.ProjectID; pid != "" {
+		items, _, _ := c.M.DB.Canvas(ctx, pid)
+		for _, it := range items {
+			if it.Type != "terminal" || (a.ItemID != "" && it.ID != a.ItemID) {
+				continue
+			}
+			var d map[string]any
+			json.Unmarshal(it.Data, &d)
+			if a.ItemID == "" && d["agent_id"] != nil && d["agent_id"] != c.Agent.ID {
+				continue
+			}
+			if d == nil {
+				d = map[string]any{}
+			}
+			if old, _ := d["task_id"].(string); old != "" {
+				if ot, err := c.M.DB.GetTask(ctx, old); err == nil && ot.Command == core.ShellTaskCommand {
+					continue // keep the shell log card as it is
+				}
+			}
+			d["task_id"], d["agent_id"] = t.ID, c.Agent.ID
+			nd, _ := json.Marshal(d)
+			c.M.DB.UpdateCanvasItem(ctx, it.ID, nil, nil, nil, nil, nil, nd)
+			c.M.Bus.Publish("canvas.changed", c.Agent.ID, pid, map[string]string{"item_id": it.ID})
+			break
+		}
+	}
+	deadline := time.Now().Add(time.Duration(a.TimeoutSecs) * time.Second)
+	for {
+		cur, err := c.M.DB.GetTask(ctx, t.ID)
+		if err != nil {
+			return nil, err
+		}
+		if cur.State != "running" || time.Now().After(deadline) {
+			out, _, _ := c.M.DB.TaskOutput(ctx, t.ID, 0)
+			res := map[string]any{"task_id": t.ID, "state": cur.State, "exit_code": cur.ExitCode, "output": tailLines(core.StripANSI(string(out)), 200)}
+			if cur.State == "running" {
+				res["note"] = "still running; follow it with task_output / task_status / task_send_input"
+			}
+			return res, nil
+		}
+		select {
+		case <-time.After(200 * time.Millisecond):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }
