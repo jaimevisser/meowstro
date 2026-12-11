@@ -20,7 +20,8 @@ Every push to `main` that touches the product publishes a release numbered `YYYY
 
 ```sh
 export HOMEBREW_GITHUB_API_TOKEN=$(gh auth token)   # only while the repo is private
-brew tap jaimevisser/meowstro https://github.com/jaimevisser/meowstro
+brew tap jaimevisser/meowstro git@github.com:jaimevisser/meowstro.git   # SSH URL while private; https works once public
+brew trust jaimevisser/meowstro                       # newer Homebrew refuses untrusted third-party taps
 brew install --cask meowstro
 brew upgrade --cask meowstro                          # update to the latest build
 ```
