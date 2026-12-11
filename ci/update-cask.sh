@@ -15,11 +15,22 @@ cask "meowstro" do
   version "$VERSION"
   sha256 "$SHA"
 
-  # Release assets are fetched through the API so private repositories work with HOMEBREW_GITHUB_API_TOKEN.
+  # Release assets are fetched through the API so private repositories work: the token comes from
+  # HOMEBREW_GITHUB_API_TOKEN, else from the gh CLI. Harmless once the repository is public.
+  token = ENV["HOMEBREW_GITHUB_API_TOKEN"].to_s
+  if token.empty?
+    gh = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"].find { |path| File.executable?(path) }
+    token = begin
+      gh ? IO.popen([gh, "auth", "token"], err: File::NULL, &:read).to_s.strip : ""
+    rescue StandardError
+      ""
+    end
+  end
+
   url "https://api.github.com/repos/$REPO/releases/assets/$ID",
       header: [
         "Accept: application/octet-stream",
-        "Authorization: Bearer #{ENV.fetch("HOMEBREW_GITHUB_API_TOKEN", "")}",
+        "Authorization: Bearer #{token}",
       ]
   name "Meowstro"
   desc "Agent orchestration: Purrvisors, agents and a canvas, with an embedded node"

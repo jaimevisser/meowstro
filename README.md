@@ -19,7 +19,7 @@ An agent orchestration tool. Run coding agents (Claude, and anything that speaks
 Every push to `main` that touches the product publishes a release numbered `YYYY.MM.N` (N counts up within the month): the macOS app, standalone node binaries, the Docker image and an updated cask.
 
 ```sh
-export HOMEBREW_GITHUB_API_TOKEN=$(gh auth token)   # only while the repo is private
+# while the repo is private the cask uses your `gh auth login` token (or HOMEBREW_GITHUB_API_TOKEN)
 brew tap jaimevisser/meowstro git@github.com:jaimevisser/meowstro.git   # SSH URL while private; https works once public
 brew trust jaimevisser/meowstro                       # newer Homebrew refuses untrusted third-party taps
 brew install --cask meowstro
