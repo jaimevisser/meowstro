@@ -338,7 +338,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
 
   String _accountName(Login l) {
     final a = ref.read(accountsProvider).value?.where((a) => a.id == l.accountId).firstOrNull;
-    if (a != null) return '${a.provider} · ${a.label}';
+    if (a != null) return a.label;
     return l.label.isNotEmpty ? l.label : (widget.accountLabel ?? 'Account added');
   }
 }

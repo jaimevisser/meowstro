@@ -14,13 +14,16 @@ import 'toys.dart';
 
 String _newSeed() => 'cat-${Random().nextInt(1 << 30).toRadixString(36)}';
 
-Widget _dropdown<T>(T? value, List<(T, String)> items, void Function(T?) onChanged, {String? none}) => DropdownButtonFormField<T>(
+Widget _dropdown<T>(T? value, List<(T, String)> items, void Function(T?) onChanged, {String? none, String? Function(T)? providerOf}) => DropdownButtonFormField<T>(
       key: ValueKey(value),
       initialValue: items.any((e) => e.$1 == value) ? value : null,
       isExpanded: true,
-      items: [if (none != null) DropdownMenuItem<T>(value: null, child: Text(none, style: const TextStyle(color: C.dim))), for (final e in items) DropdownMenuItem<T>(value: e.$1, child: Text(e.$2))],
+      items: [if (none != null) DropdownMenuItem<T>(value: null, child: Text(none, style: const TextStyle(color: C.dim))), for (final e in items) DropdownMenuItem<T>(value: e.$1, child: providerOf?.call(e.$1) == null ? Text(e.$2) : Row(children: [ProviderIcon(providerOf!(e.$1)!), const SizedBox(width: 8), Flexible(child: Text(e.$2, overflow: TextOverflow.ellipsis))]))],
       onChanged: onChanged,
     );
+
+Widget _accountDropdown(List<Account> accts, String? value, void Function(String?) onChanged, {String? none}) =>
+    _dropdown<String>(value, [for (final a in accts) (a.id, a.label)], onChanged, none: none, providerOf: (id) => accts.where((a) => a.id == id).firstOrNull?.provider);
 
 ProviderInfo? _infoFor(WidgetRef ref, String? accountId) {
   final accts = ref.watch(accountsProvider).value ?? const <Account>[];
@@ -149,7 +152,7 @@ class _ProjectSettingsState extends ConsumerState<ProjectSettingsScreen> {
               const SizedBox(height: 18),
               const Text('Agent defaults', style: TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(height: 10),
-              Labeled('Account', _dropdown<String>(account, [for (final a in accts) (a.id, '${a.provider} · ${a.label}')], (v) => setState(() => account = v), none: 'No default')),
+              Labeled('Account', _accountDropdown(accts, account, (v) => setState(() => account = v), none: 'No default')),
               Labeled('Node', _dropdown<String>(node, [for (final n in nodes) (n.id, n.name)], (v) => setState(() => node = v), none: 'No default')),
               Labeled('Branch prefix', TextField(controller: prefix, decoration: const InputDecoration(hintText: 'agent/'))),
               SwitchListTile(value: autoCheckpoint, onChanged: (v) => setState(() => autoCheckpoint = v), title: const Text('Auto-checkpoint'), dense: true, contentPadding: EdgeInsets.zero),
@@ -304,7 +307,7 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
                           selected: projects.contains(p.id),
                           onSelected: isNew ? (v) => setState(() => v ? projects.add(p.id) : projects.remove(p.id)) : null),
                   ])),
-              Labeled('Account', _dropdown<String>(acct, [for (final a in accts) (a.id, '${a.provider} · ${a.label}')], isNew ? (v) => setState(() { account = v; model = effort = ctx = null; }) : (_) {})),
+              Labeled('Account', _accountDropdown(accts, acct, isNew ? (v) => setState(() { account = v; model = effort = ctx = null; }) : (_) {})),
               if (isNew) _modelFields(info, 'purrvisor', model: model, effort: effort, ctx: ctx, onModel: (v) => setState(() => model = v), onEffort: (v) => setState(() => effort = v), onCtx: (v) => setState(() => ctx = v)),
               if (isNew) _toysSection(ref, 'purrvisor', toyOverride, (v) => setState(() => toyOverride = v)),
               Labeled('Host node', _dropdown<String>(nodeId, [for (final n in nodes) (n.id, '${n.name}${n.online ? '' : ' (offline)'} · docker: ${n.caps.dockerMode}')], isNew ? (v) => setState(() => node = v) : (_) {}, none: 'Default (always-on node)')),
@@ -415,7 +418,7 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
               const SizedBox(height: 14),
               Labeled('Name', TextField(controller: name, decoration: InputDecoration(helperText: 'Leave as is for a funny cat name', suffixIcon: IconButton(tooltip: 'Another funny cat name', icon: const Icon(Icons.casino_outlined, size: 16), onPressed: _suggest)))),
               Labeled('Project', _dropdown<String>(project, [for (final p in projects) (p.id, p.name)], (v) => setState(() => project = v), none: 'No project (just chat, attach one later)')),
-              Labeled('Account', _dropdown<String>(acct, [for (final a in accts) (a.id, '${a.provider} · ${a.label}')], (v) => setState(() { account = v; model = effort = ctx = null; }))),
+              Labeled('Account', _accountDropdown(accts, acct, (v) => setState(() { account = v; model = effort = ctx = null; }))),
               _modelFields(info, kind, model: model, effort: effort, ctx: ctx, onModel: (v) => setState(() => model = v), onEffort: (v) => setState(() => effort = v), onCtx: (v) => setState(() => ctx = v)),
               _toysSection(ref, kind, toyOverride, (v) => setState(() => toyOverride = v)),
               Labeled('Node', _dropdown<String>(nodeId, [for (final n in nodes) (n.id, '${n.name}${n.online ? '' : ' (offline)'} · docker: ${n.caps.dockerMode}')], (v) => setState(() => node = v), none: 'Auto')),

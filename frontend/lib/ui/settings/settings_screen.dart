@@ -223,7 +223,7 @@ class _AccountCardState extends ConsumerState<_AccountCard> {
       child: Column(children: [
         ListTile(
           onTap: () => setState(() => open = !open),
-          title: Text('${a.provider} · ${a.label}'),
+          title: Row(children: [ProviderIcon(a.provider, size: 18), const SizedBox(width: 8), Flexible(child: Text(a.label))]),
           subtitle: Wrap(spacing: 6, children: [
             Pill(a.protocol),
             Pill(a.credentialKind == 'token' ? 'portable token' : 'interactive login'),

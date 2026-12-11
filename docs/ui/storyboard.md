@@ -96,6 +96,8 @@ Title-bar badges open a popover: status, capabilities (docker mode, accounts), r
 
 ## Toybox, terminals, litter box (addendum)
 
+- **Accounts are shown the same everywhere** (Litter box, chat header chip, account cards, account pickers on the new-cat forms): a small provider icon (Claude, Copilot, …) followed by the name the user gave the account. Renaming an account updates all of them.
+
 - **Settings → Toybox**: one table, a row per toy (grouped: Built-in, Terminals, Git, Canvas, Talking, Supervising…) with the label in front and a checkbox column each for Purrvisor and Kitten (Purrvisor-only toys show — for kittens). The essentials (`whoami`, `set_status`, `report_done`, `ask_user`) are locked on. These are the defaults for new cats; a cat without its own list follows them.
 - Each Toybox group is **collapsible** (collapsed by default); its header shows how many toys are on (`4/6 on`), per column in the table, so the state is visible while collapsed. The per-cat Toys section behaves the same.
 - **New kitten/Purrvisor screen**: a collapsible *Toys* section starts from the Toybox defaults and can be customised per cat (Reset returns to the defaults).

@@ -255,7 +255,7 @@ class UsageWidget extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(u.label, style: const TextStyle(fontSize: 11.5)),
+              AccountTag(u.accountId, fallback: u.label, style: const TextStyle(fontSize: 11.5), iconSize: 13),
               if (u.error.isNotEmpty && u.windows.isEmpty) Tooltip(message: u.error, child: Text('meter unavailable · hover for why', style: const TextStyle(fontSize: 9.5, color: C.warn))),
               for (final w in u.windows)
                 Tooltip(

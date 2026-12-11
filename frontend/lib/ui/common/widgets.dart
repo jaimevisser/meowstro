@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../models/models.dart';
+import '../../state/providers.dart';
 import '../theme.dart';
 
 class StatusDot extends StatefulWidget {
@@ -31,7 +34,8 @@ class Pill extends StatelessWidget {
   final String text;
   final Color? dot;
   final IconData? icon;
-  const Pill(this.text, {super.key, this.dot, this.icon});
+  final Widget? leading;
+  const Pill(this.text, {super.key, this.dot, this.icon, this.leading});
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -39,9 +43,56 @@ class Pill extends StatelessWidget {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           if (dot != null) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.circle, size: 8, color: dot)),
           if (icon != null) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(icon, size: 12, color: C.dim)),
+          if (leading != null) Padding(padding: const EdgeInsets.only(right: 4), child: leading),
           Text(text, style: const TextStyle(fontSize: 11, color: C.dim)),
         ]),
       );
+}
+
+/// Small icon for a provider service (claude, copilot, …).
+class ProviderIcon extends StatelessWidget {
+  final String provider;
+  final double size;
+  const ProviderIcon(this.provider, {super.key, this.size = 14});
+  @override
+  Widget build(BuildContext context) {
+    final (icon, color) = switch (provider) {
+      'claude' => (Icons.auto_awesome, const Color(0xFFD97757)),
+      'copilot' => (Icons.smart_toy_outlined, const Color(0xFF8B7CF6)),
+      'fake' => (Icons.science_outlined, C.dim),
+      _ => (Icons.memory, C.dim),
+    };
+    return Tooltip(message: provider, child: Icon(icon, size: size, color: color));
+  }
+}
+
+/// Provider icon followed by the account name the user gave it. Resolves the account by id so renames show up everywhere.
+class AccountTag extends ConsumerWidget {
+  final String accountId;
+  final String fallback;
+  final TextStyle? style;
+  final double iconSize;
+  const AccountTag(this.accountId, {super.key, this.fallback = '', this.style, this.iconSize = 14});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final a = (ref.watch(accountsProvider).value ?? const <Account>[]).where((a) => a.id == accountId).firstOrNull;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      if (a != null) Padding(padding: const EdgeInsets.only(right: 5), child: ProviderIcon(a.provider, size: iconSize)),
+      Flexible(child: Text(a?.label ?? fallback, style: style, overflow: TextOverflow.ellipsis)),
+    ]);
+  }
+}
+
+/// A Pill for an account: provider icon + user-given name.
+class AccountPill extends ConsumerWidget {
+  final String accountId;
+  final String fallback;
+  const AccountPill(this.accountId, {super.key, this.fallback = ''});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final a = (ref.watch(accountsProvider).value ?? const <Account>[]).where((a) => a.id == accountId).firstOrNull;
+    return Pill(a?.label ?? fallback, leading: a == null ? const Icon(Icons.key, size: 12, color: C.dim) : ProviderIcon(a.provider, size: 12));
+  }
 }
 
 class SectionHeader extends StatelessWidget {

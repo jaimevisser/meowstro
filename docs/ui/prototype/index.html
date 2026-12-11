@@ -175,7 +175,8 @@ function cat(id,size=30){
 
 /* ---------- mock data ---------- */
 const projects=[{id:'p-meowstro',name:'meowstro',sub:'github · 3 agents'},{id:'p-labsite',name:'lab-site',sub:'github · 1 agent'},{id:'p-homeauto',name:'home-automation',sub:'mesh (no upstream)'}];
-const purrvisors=[{id:'pv-whiskers',name:'Whiskers',sub:'meowstro, lab-site · working',st:'working',acct:'claude · personal'},{id:'pv-mochi',name:'Mochi',sub:'home-automation · idle',st:'idle',acct:'claude · work'}];
+const PIC={claude:['✳','#d97757'],copilot:['◈','#8b7cf6']};const pic=p=>`<span style="color:${PIC[p][1]}" title="${p}">${PIC[p][0]}</span>`;const accTag=s=>{const[p,n]=s.split('|');return pic(p)+' '+n};
+const purrvisors=[{id:'pv-whiskers',name:'Whiskers',sub:'meowstro, lab-site · working',st:'working',acct:'claude|personal'},{id:'pv-mochi',name:'Mochi',sub:'home-automation · idle',st:'idle',acct:'claude|work'}];
 const agents=[
  {id:'ag-biscuit',name:'Biscuit',sub:'meowstro · feat/sqlite-store',st:'working',node:'macbook',diff:true},
  {id:'ag-pixel',name:'Pixel',sub:'meowstro · feat/flutter-shell',st:'working',node:'lab-box',diff:true},
@@ -193,13 +194,13 @@ const purrs=[
 const DIFF=[['hunk','@@ backend/internal/store/migrations/0001_init.sql @@'],['ln',' CREATE TABLE project ('],['add','+  upstream_kind TEXT NOT NULL DEFAULT \'none\','],['add','+  upstream_url  TEXT,'],['del','-  remote TEXT,'],['ln','   name TEXT NOT NULL'],['ln',' );'],['hunk','@@ backend/internal/store/store.go @@'],['add','+func Open(path string) (*DB, error) {'],['add','+    db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)")'],['del','-    db, err := sql.Open("sqlite3", path)'],['ln','     return &DB{db}, err'],['ln',' }']];
 
 const usage=[
- {acct:'claude · personal',a:{l:'5h',p:62,r:'resets 2h 10m',e:57},b:{l:'week',p:41,r:'resets Mon',e:35}},
- {acct:'claude · work',a:{l:'5h',p:12,r:'resets 4h 02m',e:19},b:{l:'week',p:88,r:'resets Mon',e:35}},
- {acct:'copilot',a:{l:'month',p:77,r:'resets in 9d',e:70},b:{l:'month',p:77,r:'231/300 premium',e:70},hide:true},
+ {acct:'claude|personal',a:{l:'5h',p:62,r:'resets 2h 10m',e:57},b:{l:'week',p:41,r:'resets Mon',e:35}},
+ {acct:'claude|work',a:{l:'5h',p:12,r:'resets 4h 02m',e:19},b:{l:'week',p:88,r:'resets Mon',e:35}},
+ {acct:'copilot|personal',a:{l:'month',p:77,r:'resets in 9d',e:70},b:{l:'month',p:77,r:'231/300 premium',e:70},hide:true},
 ];
 function usageHTML(){
   const bar=m=>`<div><div class="bar ${m.p>=90?'hot':m.p>=75?'warn':''}" title="${m.l} ${m.p}% · ${m.r}"><i style="width:${m.p}%"></i>${m.e!=null?`<u style="left:${m.e}%"></u>`:''}</div><div class="bl">${m.l} ${m.p}% · ${m.r}</div></div>`;
-  return `<div class="usage"><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill ok">macbook (local)</span><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill ok">lab-box · docker: isolated</span><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill off">nas · offline</span></div><h5><span>Litter box</span><span>⚙</span></h5>${usage.filter(u=>!u.hide).map(u=>`<div class="u"><span class="n">${u.acct}</span>${bar(u.a)}${bar(u.b)}</div>`).join('')}</div>`;
+  return `<div class="usage"><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill ok">macbook (local)</span><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill ok">lab-box · docker: isolated</span><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill off">nas · offline</span></div><h5><span>Litter box</span><span>⚙</span></h5>${usage.filter(u=>!u.hide).map(u=>`<div class="u"><span class="n">${accTag(u.acct)}</span>${bar(u.a)}${bar(u.b)}</div>`).join('')}</div>`;
 }
 /* ---------- state ---------- */
 const S={sel:null,right:null,view:'chat'};
@@ -260,7 +261,7 @@ function chatHTML(o){
      <span class="tool">⚙ read_file backend/internal/store/migrations/0001_init.sql</span>
      <span class="tool">✎ edit backend/internal/store/store.go (+42 −3)</span>
      <span class="shell"><b>$</b> go test ./internal/store<br><i>ok  	meowstro/internal/store	0.412s</i></span></div></div>`;
-  return `<div class="tabs">${cat(o.id,28)}<span class="title">${o.name}</span><span class="pill">${o.acct||o.node||''}</span><span class="pill">${o.sub}</span>
+  return `<div class="tabs">${cat(o.id,28)}<span class="title">${o.name}</span><span class="pill">${o.acct?accTag(o.acct):(o.node||'')}</span><span class="pill">${o.sub}</span>
     <span class="pill" title="Model">🧠 Sonnet ▾</span><span class="pill" title="Reasoning effort">💭 High ▾</span><span class="pill" title="Context size">▦ 1M tokens ▾</span>${isPv?'':'<span class="pill" title="Attach to a project">📁 meowstro ▾</span>'}
     <span class="actions">${isPv?`<button data-go="set:${o.id}">⚙ Settings</button>`:'<button>Terminal</button>'}<button>${S.right?'Hide':'Show'} changes</button></span></div>
     <div class="chat">${msgs}</div><div class="cwrap"><div class="slash" id="slash"></div><div class="composer"><input id="cmp" placeholder="Message ${o.name}…  (/ commands · @ mention · ! shell)" autocomplete="off"><span>📎 ⏎</span></div></div>`;
@@ -279,7 +280,7 @@ const MODELS=['Provider default','Opus','Sonnet','Haiku'],EFFORTS=['Provider def
 const sel=(label,opts,v=0)=>`<div><label>${label}</label><select>${opts.map((o,i)=>`<option ${i===v?'selected':''}>${o}</option>`).join('')}</select></div>`;
 function accountCard(id,prov,label,proto,cred,nodes,extra=''){
   const open=S.open[id];
-  return `<div class="scard"><div class="hd" data-toggle="${id}" style="cursor:pointer">${cat(id,26)}<b>${prov} · ${label}</b><span class="chip">${proto}</span><span class="chip ${cred==='portable token'?'ok':'warn'}">${cred}</span>${nodes}<span style="flex:1"></span>${extra}<button title="Rename">✎</button><button data-del="${id}" title="Remove">🗑</button><span style="color:var(--dim)">${open?'▴':'▾'}</span></div>
+  return `<div class="scard"><div class="hd" data-toggle="${id}" style="cursor:pointer">${cat(id,26)}<b>${pic(prov)} ${label}</b><span class="chip">${proto}</span><span class="chip ${cred==='portable token'?'ok':'warn'}">${cred}</span>${nodes}<span style="flex:1"></span>${extra}<button title="Rename">✎</button><button data-del="${id}" title="Remove">🗑</button><span style="color:var(--dim)">${open?'▴':'▾'}</span></div>
   ${open?`<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px" class="form">
     <b style="font-size:12.5px">Defaults</b><div class="meta">Used when a kitten or Purrvisor has no setting of its own. Applies to every account of this provider.</div>
     <div class="meta" style="margin-top:8px">Purrvisors</div><div class="two">${sel('Model',MODELS,1)}${sel('Effort',EFFORTS,3)}${sel('Context size',CTXS)}</div>
@@ -359,7 +360,7 @@ function wireComposer(){
 }
 
 /* ---------- project / Purrvisor / new-thing forms ---------- */
-function accOpts(){return '<option>claude · personal</option><option>claude · work</option><option>copilot</option>'}
+function accOpts(){return '<option>✳ personal</option><option>✳ work</option><option>◈ personal</option>'}
 function nodeOpts(){return '<option>lab-box (always on · docker isolated)</option><option>macbook (docker none)</option>'}
 function projectSettingsHTML(id){
   const p=projects.find(x=>x.id===id)||projects[0];

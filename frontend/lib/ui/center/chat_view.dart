@@ -88,7 +88,7 @@ class _Header extends ConsumerWidget {
         const Spacer(),
         Flexible(
           child: Wrap(spacing: 6, runSpacing: 4, alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            if (a.accountLabel.isNotEmpty) Pill(a.accountLabel, icon: Icons.key),
+            if (a.accountLabel.isNotEmpty) AccountPill(a.accountId, fallback: a.accountLabel),
             if (a.nodeName.isNotEmpty) Pill(a.nodeName, icon: Icons.dns_outlined),
             _SettingChips(a),
             if (a.isScratch) _ProjectSwitcher(a),
