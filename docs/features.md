@@ -38,12 +38,14 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [~] Claude headless stream-json adapter (M2)
 - [ ] ACP adapter (M4)
 - [x] Normalized transcript + session resume (M2)
-- [~] Permission requests surfaced to feed (M2)
+- [x] No approval prompts by default: agents run with bypass permissions inside their worktree; kittens ask their Purrvisor when in doubt, Purrvisors escalate to the user as a Hairball (`permission_mode: ask` stays opt-in)
 - [~] Per-account usage / credit tracking (windows, resets) feeding the UI widget; feed alert at 90% / rate-limit (M4)
 
 ### Agent MCP server (see [mcp-tools.md](mcp-tools.md))
 - [x] Per-agent MCP server with scoped tokens, kind-based tool filtering, audit via `event` (M2)
-- [x] Context/status/feed tools: whoami, set_status, report_done, ask_user, post_to_feed, request_review, attach_file (M2)
+- [x] Context/status/feed tools: whoami, set_status, report_done, ask_user, post_purr (alias post_to_feed), request_review, attach_file (M2)
+- [x] Purrs feed: progress updates posted by agents (mainly Purrvisors) shown in the main pane, with unread badge
+- [x] An agent's built-in shell commands are mirrored into a read-only Shell terminal card on the project canvas
 - [~] Git tools via node: checkpoint, get_diff, sync_upstream, push_branch, open_pr, rebase_onto (M2)
 - [ ] screenshot + preview_url (proxied task ports) (M4)
 - [x] Pokes: notifications into sessions from tasks, answers, children, wake-ups (M2)
@@ -85,7 +87,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [~] Composer with slash-command autocomplete, `@` mentions and `!` shell; custom commands from markdown (M2)
 
 - [~] macOS app shell with three-pane layout (resizable) (M1)
-- [~] Left pane: search, "Needs you" feed, projects, Purrvisors, kittens (M1)
+- [~] Left pane: search, Hairballs and Purrs entries (each opens a feed in the main pane), projects, Purrvisors, kittens (M1)
 - [~] Procedural cartoon-cat avatars (colors, markings, eyes) from seed (M1)
 - [~] Center: chat view for agents/Purrvisors (M2)
 - [~] Center: infinite canvas for projects (M5)

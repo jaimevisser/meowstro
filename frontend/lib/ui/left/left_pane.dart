@@ -34,6 +34,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
     final projects = ref.watch(projectsProvider).value ?? const <Project>[];
     final agents = ref.watch(agentsProvider).value ?? const <Agent>[];
     final feed = ref.watch(feedProvider).value ?? const <FeedItem>[];
+    final unreadPurrs = (ref.watch(purrsProvider).value ?? const <FeedItem>[]).where((f) => f.state == 'open').length;
     final pmap = {for (final p in projects) p.id: p};
     final purrs = agents.where((a) => a.isPurrvisor).toList();
     final workers = agents.where((a) => !a.isPurrvisor).toList();
@@ -78,10 +79,22 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
           child: q.trim().isNotEmpty
               ? _SearchResults(agents: agents, projects: projects)
               : ListView(padding: const EdgeInsets.only(bottom: 8), children: [
-                  if (feed.isNotEmpty) ...[
-                    SectionHeader('Needs you', trailing: _Badge(feed.length)),
-                    for (final f in feed) _NeedsCard(f, selected: sel.feedId == f.id),
-                  ],
+                  _Row(
+                    leading: Icon(Icons.warning_amber_rounded, size: 20, color: feed.isEmpty ? C.dim : C.accent),
+                    title: 'Hairballs',
+                    sub: feed.isEmpty ? 'Nothing needs you' : '${feed.length} need${feed.length == 1 ? 's' : ''} you',
+                    selected: sel.view == AppView.hairballs,
+                    onTap: () => nav.go(AppView.hairballs),
+                    trailing: feed.isEmpty ? null : _Badge(feed.length),
+                  ),
+                  _Row(
+                    leading: Icon(Icons.favorite_border, size: 20, color: unreadPurrs == 0 ? C.dim : C.accent),
+                    title: 'Purrs',
+                    sub: unreadPurrs == 0 ? 'Progress updates' : '$unreadPurrs new',
+                    selected: sel.view == AppView.purrs,
+                    onTap: () => nav.go(AppView.purrs),
+                    trailing: unreadPurrs == 0 ? null : _Badge(unreadPurrs),
+                  ),
                   SectionHeader('Projects', trailing: TinyIcon(Icons.add, 'Add project', () => nav.go(AppView.addProject))),
                   for (final p in projects)
                     _Row(
@@ -143,7 +156,8 @@ class _Row extends StatefulWidget {
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback? onCog;
-  const _Row({required this.leading, required this.title, required this.sub, this.status, required this.selected, required this.onTap, this.onCog});
+  final Widget? trailing;
+  const _Row({required this.leading, required this.title, required this.sub, this.status, required this.selected, required this.onTap, this.onCog, this.trailing});
   @override
   State<_Row> createState() => _RowState();
 }
@@ -171,34 +185,8 @@ class _RowState extends State<_Row> {
                 if (widget.sub.isNotEmpty) Text(widget.sub, style: const TextStyle(color: C.dim, fontSize: 11), overflow: TextOverflow.ellipsis),
               ])),
               if (widget.onCog != null && (hover || widget.selected)) TinyIcon(Icons.settings, 'Settings', widget.onCog!, size: 15),
+              if (widget.trailing != null) Padding(padding: const EdgeInsets.only(left: 4), child: widget.trailing),
               if (widget.status != null) Padding(padding: const EdgeInsets.only(left: 4), child: StatusDot(widget.status!)),
-            ]),
-          ),
-        ),
-      );
-}
-
-class _NeedsCard extends ConsumerWidget {
-  final FeedItem f;
-  final bool selected;
-  const _NeedsCard(this.f, {required this.selected});
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => Padding(
-        padding: const EdgeInsets.fromLTRB(10, 3, 10, 3),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: () => ref.read(selectionProvider.notifier).go(AppView.agent, id: f.agentId, feedId: f.id),
-          child: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: C.panel2, borderRadius: BorderRadius.circular(8), border: Border.all(color: selected ? C.accent : C.line)),
-            child: Row(children: [
-              CatAvatar(f.avatarSeed, size: 26),
-              const SizedBox(width: 8),
-              Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(f.title, style: const TextStyle(fontSize: 12.5), maxLines: 2, overflow: TextOverflow.ellipsis),
-                Text('${f.agentName} · ${f.kind}', style: const TextStyle(color: C.dim, fontSize: 11)),
-              ])),
             ]),
           ),
         ),
@@ -228,7 +216,7 @@ class _SearchResults extends ConsumerWidget {
                     if (h.kind == 'project') {
                       nav.go(AppView.project, id: h.refId);
                     } else if (h.kind == 'feed') {
-                      nav.go(AppView.empty, feedId: h.refId);
+                      nav.go(AppView.hairballs);
                     } else if (agents.any((a) => a.id == h.refId)) {
                       nav.go(AppView.agent, id: h.refId);
                     } else if (projects.any((p) => p.id == h.refId)) {

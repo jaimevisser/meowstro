@@ -34,11 +34,11 @@ func (Claude) Args(spec Spec) []string {
 		args = append(args, "--mcp-config", string(cfg))
 	}
 	switch spec.PermissionMode {
-	case "bypass":
+	default: // bypass (the default): agents are not micro-managed
 		args = append(args, "--dangerously-skip-permissions")
 	case "accept_edits":
 		args = append(args, "--permission-mode", "acceptEdits")
-	default: // ask: edits auto-accepted, everything else goes through the feed
+	case "ask": // opt-in only: edits auto-accepted, everything else goes through the feed
 		args = append(args, "--permission-mode", "acceptEdits")
 		if spec.MCPURL != "" {
 			args = append(args, "--permission-prompt-tool", "mcp__meowstro__approve")
@@ -115,6 +115,7 @@ func ParseClaudeLine(line []byte) []Event {
 		var blocks []struct {
 			Type  string          `json:"type"`
 			Text  string          `json:"text"`
+			ID    string          `json:"id"`
 			Name  string          `json:"name"`
 			Input json.RawMessage `json:"input"`
 		}
@@ -128,20 +129,21 @@ func ParseClaudeLine(line []byte) []Event {
 					out = append(out, Event{Kind: EvText, Text: b.Text})
 				}
 			case "tool_use":
-				out = append(out, Event{Kind: EvToolUse, Name: b.Name, Input: b.Input})
+				out = append(out, Event{Kind: EvToolUse, Name: b.Name, ToolID: b.ID, Input: b.Input})
 			}
 		}
 	case "user":
 		var blocks []struct {
-			Type    string          `json:"type"`
-			Content json.RawMessage `json:"content"`
+			Type      string          `json:"type"`
+			ToolUseID string          `json:"tool_use_id"`
+			Content   json.RawMessage `json:"content"`
 		}
 		if json.Unmarshal(m.Message.Content, &blocks) != nil {
 			return nil
 		}
 		for _, b := range blocks {
 			if b.Type == "tool_result" {
-				out = append(out, Event{Kind: EvToolResult, Text: flattenContent(b.Content)})
+				out = append(out, Event{Kind: EvToolResult, ToolID: b.ToolUseID, Text: flattenContent(b.Content)})
 			}
 		}
 	case "result":

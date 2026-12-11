@@ -28,7 +28,7 @@ A **node** is one backend instance. The UI connects to one or more nodes; nodes 
 | `internal/task` | background task PTYs, output ring, wake-up triggers, poke into sessions |
 | `internal/canvas` | canvas item/edge CRUD, terminal attach |
 | `internal/sandbox` | docker capability detection and per-agent container isolation |
-| `internal/feed` | "needs you" feed, attachments |
+| `internal/feed` | Hairballs (needs-you) and Purrs (updates) feeds, attachments |
 | `cmd/meowstro` | entrypoint; `serve`, `pair`, `login` subcommands |
 | `app/mac` | menu-bar wrapper (see [Packaging](#packaging)) |
 

@@ -12,7 +12,7 @@ import (
 // FeedSpec creates a feed item ("needs you").
 type FeedSpec struct {
 	AgentID     string
-	Kind        string // question | message | approval | diff
+	Kind        string // question | approval | diff (Hairballs) | purr (progress update) | message
 	Title       string
 	Body        string
 	Options     []string
@@ -46,7 +46,7 @@ func (m *Manager) PostFeed(ctx context.Context, s FeedSpec) (store.FeedItem, err
 		m.setStatus(a, "waiting", truncate(s.Title, 120))
 	}
 	m.Bus.Publish("feed.created", a.ID, a.ProjectID, f)
-	if m.Notify != nil {
+	if m.Notify != nil && s.Kind != "purr" {
 		m.Notify(a.Name+": "+f.Title, truncate(f.Body, 200))
 	}
 	return f, nil

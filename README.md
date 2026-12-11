@@ -78,7 +78,7 @@ docs/
 open docs/ui/prototype/index.html
 ```
 
-Click through projects (canvas: drag to pan, ⌘/ctrl+scroll to zoom), Purrvisors and agents (chat + diff pane) and the "Needs you" feed.
+Click through projects (canvas: drag to pan, ⌘/ctrl+scroll to zoom), Purrvisors and agents (chat + diff pane) the Hairballs feed (things that need you) and Purrs (progress updates).
 
 ## Contributing / agents
 

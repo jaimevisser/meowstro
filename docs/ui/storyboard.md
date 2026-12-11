@@ -8,7 +8,7 @@ Interactive version: [prototype/index.html](prototype/index.html) (open in a bro
 ┌────────────────┬──────────────────────────────────────┬───────────────────────┐
 │ LEFT (280)     │ CENTER (flex)                        │ RIGHT (400, optional) │
 │ 🔍 Search ⌘K   │  chat  — when agent/Purrvisor chosen │  diff / changed files │
-│ NEEDS YOU (3)  │  canvas — when project chosen        │  for the agent or the │
+│ 🧶 Hairballs 3 │  canvas — when project chosen        │  for the agent or the │
 │ PROJECTS       │                                      │  selected feed item   │
 │ PURRVISORS     │                                      │                       │
 │ KITTENS        │                                      │                       │
@@ -33,7 +33,7 @@ One row per logged-in account: name, then two thin bars (short window, long wind
    - **Connection**: server URL and token, live-update status.
 
 1. **Search** — FTS across projects, agents, transcripts, feed. ⌘K focuses.
-2. **Needs you** — feed cards (cat avatar of the asker, title, source). Click → center shows that agent's chat scrolled to the message; right shows the diff if the item carries one. Badge shows count.
+2. **Hairballs** and **Purrs** — two entries, no list of items in the sidebar. *Hairballs* (badge = open count) opens a feed in the main pane of everything that needs the user: questions escalated by Purrvisors (kittens ask their Purrvisor first), reviews/diffs (button opens the diff in the right pane). Free-text questions get an answer box. *Purrs* (badge = unread) opens a feed of progress updates that Purrvisors post with `post_purr`; "Mark all read" clears the badge.
 3. **Projects** (header has ＋ to add a project) — folder icon, name, upstream kind (github / mesh), agent count; a ⚙ appears on hover at the right and opens **Project settings** in the centre pane.
 4. **Purrvisors** (header ＋ creates one; ⚙ on hover opens its settings) — cat icon at left, name, projects covered, status dot.
 5. **Kittens** (working agents) (header ＋ opens the spawn form) — cat icon, name, `project · branch`, status dot (pulsing green = working, orange = waiting on you, grey = idle).
@@ -77,8 +77,8 @@ When an agent starts a long command (`task_start`) a task chip appears in its ch
 ### 6. Chat with a Purrvisor
 Same chat, but `spawn_agent` calls render as orange cards that link to the spawned agent. Questions use option buttons and may include images (rendered app screenshots) inline.
 
-### 7. Needs-you flow
-A Purrvisor asks "Approve schema migration?" → feed card appears at the top-left with badge → click → chat + right-pane diff open together → press Approve → card disappears; Purrvisor resumes.
+### 7. Hairball flow
+A kitten is unsure → asks its Purrvisor → the Purrvisor is unsure too → a Hairball appears (badge on the Hairballs entry) → open Hairballs → answer or press Approve → the card disappears and the Purrvisor resumes and relays the answer. Agents never ask permission to run commands. Meanwhile progress shows up under Purrs.
 
 ### 8. Spawn dialog
 Pick kind (agent / Purrvisor), project(s), account, node (badges show docker mode & load), task prompt. Preview of the generated cat; re-roll button.

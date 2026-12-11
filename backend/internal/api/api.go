@@ -428,7 +428,15 @@ func (s *Server) routes() {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, fs)
+		// Hairballs (default) never include Purrs; ?kind=purr returns only the Purrs, newest 100.
+		wantPurr := r.URL.Query().Get("kind") == "purr"
+		out := []store.FeedItem{}
+		for _, f := range fs {
+			if (f.Kind == "purr") == wantPurr && len(out) < 100 {
+				out = append(out, f)
+			}
+		}
+		return writeJSON(w, out)
 	})
 	s.handle("POST "+p+"/feed/{id}/answer", func(w http.ResponseWriter, r *http.Request) error {
 		var in struct{ Answer string }

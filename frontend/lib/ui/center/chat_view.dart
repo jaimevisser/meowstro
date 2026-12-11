@@ -223,7 +223,8 @@ class AttachmentImage extends ConsumerWidget {
 class FeedCard extends ConsumerWidget {
   final FeedItem f;
   final bool highlighted;
-  const FeedCard(this.f, {super.key, this.highlighted = false});
+  final bool showAgent;
+  const FeedCard(this.f, {super.key, this.highlighted = false, this.showAgent = false});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final api = ref.read(apiProvider);
@@ -234,14 +235,17 @@ class FeedCard extends ConsumerWidget {
       decoration: BoxDecoration(color: C.panel, border: Border.all(color: highlighted ? C.accent : C.line, width: highlighted ? 1.5 : 1), borderRadius: BorderRadius.circular(10)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Icon(Icons.notifications_active_outlined, size: 15, color: C.accent),
-          const SizedBox(width: 6),
+          if (showAgent) ...[CatAvatar(f.avatarSeed, size: 22), const SizedBox(width: 6), Text('${f.agentName}  ', style: const TextStyle(color: C.dim, fontSize: 12))] else ...[
+            const Icon(Icons.notifications_active_outlined, size: 15, color: C.accent),
+            const SizedBox(width: 6),
+          ],
           Expanded(child: Text(f.title, style: const TextStyle(fontWeight: FontWeight.w600))),
           Text(relTime(f.createdAt), style: const TextStyle(color: C.dim, fontSize: 11)),
         ]),
         if (f.body.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: SelectableText(f.body)),
         for (final a in f.attachments) Padding(padding: const EdgeInsets.only(top: 8), child: AttachmentImage(a, width: 360)),
         const SizedBox(height: 10),
+        if (f.kind == 'question' && opts.isEmpty) _ReplyField(f),
         Wrap(spacing: 8, runSpacing: 6, children: [
           for (var i = 0; i < opts.length; i++)
             i == 0
@@ -252,6 +256,38 @@ class FeedCard extends ConsumerWidget {
         ]),
       ]),
     );
+  }
+}
+
+class _ReplyField extends ConsumerStatefulWidget {
+  final FeedItem f;
+  const _ReplyField(this.f);
+  @override
+  ConsumerState<_ReplyField> createState() => _ReplyFieldState();
+}
+
+class _ReplyFieldState extends ConsumerState<_ReplyField> {
+  final _c = TextEditingController();
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: TextField(
+          controller: _c,
+          decoration: InputDecoration(hintText: 'Type an answer…', isDense: true, suffixIcon: IconButton(icon: const Icon(Icons.send, size: 16), onPressed: _send)),
+          onSubmitted: (_) => _send(),
+        ),
+      );
+
+  void _send() {
+    final t = _c.text.trim();
+    if (t.isEmpty) return;
+    guarded(context, () => ref.read(apiProvider).answerFeed(widget.f.id, t));
   }
 }
 

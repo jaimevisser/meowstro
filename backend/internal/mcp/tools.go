@@ -51,7 +51,7 @@ func allTools() []Tool {
 		{Name: "list_agents", Description: "Agents working on your project(s) (to avoid collisions).", Schema: `{"type":"object","properties":{"project":{"type":"string"}}}`, Run: toolListAgents},
 
 		// ---- talking to the user ----
-		{Name: "ask_user", Description: "Ask the user a question via the feed. Returns immediately; the answer arrives later as a notification.", Schema: `{"type":"object","properties":{"question":{"type":"string"},"body":{"type":"string","description":"markdown details"},"options":{"type":"array","items":{"type":"string"}},"attachments":{"type":"array","items":{"type":"string"},"description":"attachment ids"}},"required":["question"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "ask_user", Description: "Ask for a decision or information you cannot work out yourself. If a Purrvisor supervises you the question goes to it (it answers with message_agent, or escalates to the user); otherwise it becomes a Hairball in the user's Needs-you feed. Returns immediately; the answer arrives later as a notification. Don't ask for permission to run commands or edit files, just do the work.", Schema: `{"type":"object","properties":{"question":{"type":"string"},"body":{"type":"string","description":"markdown details"},"options":{"type":"array","items":{"type":"string"}},"attachments":{"type":"array","items":{"type":"string"},"description":"attachment ids"}},"required":["question"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Question, Body       string
 				Options, Attachments []string
@@ -59,14 +59,25 @@ func allTools() []Tool {
 			if err := c.Bind(&a); err != nil {
 				return nil, err
 			}
+			if sup, err := c.M.DB.GetAgent(ctx, c.Agent.ParentID); c.Agent.ParentID != "" && err == nil && sup.Kind == "purrvisor" && sup.EndedAt == 0 {
+				text := fmt.Sprintf("%s (agent id %s) asks you: %s", c.Agent.Name, c.Agent.ID, a.Question)
+				if a.Body != "" {
+					text += "\n\n" + a.Body
+				}
+				if len(a.Options) > 0 {
+					text += "\nOptions: " + strings.Join(a.Options, " | ")
+				}
+				text += "\n\nAnswer with message_agent. If you cannot decide this yourself, escalate with ask_user (it goes to the user as a Hairball) and relay the answer."
+				c.M.Poke(sup.ID, text)
+				return map[string]string{"note": "Question sent to your Purrvisor " + sup.Name + ". End your turn or continue other work; the answer will arrive as a notification."}, nil
+			}
 			f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "question", Title: a.Question, Body: a.Body, Options: a.Options, Attachments: a.Attachments})
 			if err != nil {
 				return nil, err
 			}
-			c.M.NotifyParent(ctx, c.Agent, "question", fmt.Sprintf("%s is asking the user: %s", c.Agent.Name, a.Question))
-			return map[string]string{"feed_id": f.ID, "note": "Question posted. End your turn or continue other work; the answer will arrive as a notification."}, nil
+			return map[string]string{"feed_id": f.ID, "note": "Question posted for the user. End your turn or continue other work; the answer will arrive as a notification."}, nil
 		}},
-		{Name: "post_to_feed", Description: "Post a message (markdown, optional images) to the user's feed.", Schema: `{"type":"object","properties":{"markdown":{"type":"string"},"title":{"type":"string"},"attachments":{"type":"array","items":{"type":"string"}}},"required":["markdown"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "post_to_feed", Description: "Post a progress update (markdown, optional images) to the user's Purrs feed. Purrs are informational and never block you; use ask_user when you need an answer.", Schema: `{"type":"object","properties":{"markdown":{"type":"string"},"title":{"type":"string"},"attachments":{"type":"array","items":{"type":"string"}}},"required":["markdown"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Markdown, Title string
 				Attachments     []string
@@ -74,7 +85,21 @@ func allTools() []Tool {
 			if err := c.Bind(&a); err != nil {
 				return nil, err
 			}
-			f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "message", Title: ifEmpty(a.Title, firstLine(a.Markdown), "Message"), Body: a.Markdown, Attachments: a.Attachments})
+			f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "purr", Title: ifEmpty(a.Title, firstLine(a.Markdown), "Message"), Body: a.Markdown, Attachments: a.Attachments})
+			if err != nil {
+				return nil, err
+			}
+			return map[string]string{"feed_id": f.ID}, nil
+		}},
+		{Name: "post_purr", Description: "Post a progress update (markdown, optional images) to the user's Purrs feed. Purrs are informational and never block you; use ask_user when you need an answer.", Schema: `{"type":"object","properties":{"markdown":{"type":"string"},"title":{"type":"string"},"attachments":{"type":"array","items":{"type":"string"}}},"required":["markdown"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct {
+				Markdown, Title string
+				Attachments     []string
+			}
+			if err := c.Bind(&a); err != nil {
+				return nil, err
+			}
+			f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "purr", Title: ifEmpty(a.Title, firstLine(a.Markdown), "Message"), Body: a.Markdown, Attachments: a.Attachments})
 			if err != nil {
 				return nil, err
 			}
@@ -578,7 +603,7 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 		return nil, err
 	}
 	changes := c.M.AgentView(ctx, c.Agent).Changes
-	f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "message", Title: c.Agent.Name + " finished", Body: a.Summary})
+	f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "purr", Title: c.Agent.Name + " finished", Body: a.Summary})
 	if err != nil {
 		return nil, err
 	}

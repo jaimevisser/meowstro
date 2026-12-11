@@ -411,3 +411,57 @@ func TestStorageInfo(t *testing.T) {
 		t.Fatalf("move on a fixed data dir: %d", code)
 	}
 }
+
+func TestEscalationPurrsAndShellMirror(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID,
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"bash echo hi\",\"name\":\"Kid\"}"}, &pv)
+	var kids []store.Agent
+	eventually(t, "kid spawned", func() bool { e.must("GET", "/agents?kind=agent", nil, &kids); return len(kids) == 1 })
+	kid := kids[0]
+
+	// the kitten's built-in shell shows up as a terminal on the project canvas
+	var canvas struct {
+		Items []store.CanvasItem `json:"items"`
+	}
+	eventually(t, "terminal card", func() bool {
+		e.must("GET", "/projects/"+proj.ID+"/canvas", nil, &canvas)
+		return len(canvas.Items) == 1 && canvas.Items[0].Type == "terminal"
+	})
+	var d struct {
+		TaskID string `json:"task_id"`
+	}
+	json.Unmarshal(canvas.Items[0].Data, &d)
+	eventually(t, "shell output", func() bool {
+		var out struct{ Output string }
+		e.must("GET", "/tasks/"+d.TaskID+"/output", nil, &out)
+		return strings.Contains(out.Output, "$ echo hi") && strings.Contains(out.Output, "ran: echo hi")
+	})
+
+	// a kitten's question goes to its Purrvisor, not the user
+	eventually(t, "kid idle", func() bool { var a store.Agent; e.must("GET", "/agents/"+kid.ID, nil, &a); return a.Status == "idle" })
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool ask_user {"question":"tabs or spaces?"}`}, nil)
+	eventually(t, "purrvisor asked", func() bool { return strings.Contains(e.transcript(pv.ID), "tabs or spaces?") })
+	var hairballs []store.FeedItem
+	e.must("GET", "/feed?state=open", nil, &hairballs)
+	if len(hairballs) != 0 {
+		t.Fatalf("kitten question leaked to the user: %+v", hairballs)
+	}
+
+	// the Purrvisor escalates -> Hairball; progress updates -> Purrs
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "tool ask_user {\"question\":\"ship it?\"}\ntool post_purr {\"title\":\"Halfway\",\"markdown\":\"2 of 4 done\"}"}, nil)
+	eventually(t, "hairball", func() bool { e.must("GET", "/feed?state=open", nil, &hairballs); return len(hairballs) == 1 })
+	if hairballs[0].Kind != "question" {
+		t.Fatalf("hairball %+v", hairballs[0])
+	}
+	var purrs []store.FeedItem
+	eventually(t, "purr", func() bool { e.must("GET", "/feed?kind=purr", nil, &purrs); return len(purrs) == 1 })
+	if purrs[0].Title != "Halfway" || purrs[0].AgentName != "Whiskers" {
+		t.Fatalf("purr %+v", purrs[0])
+	}
+}

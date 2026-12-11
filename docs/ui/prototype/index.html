@@ -47,6 +47,8 @@
   .status.waiting { background: var(--accent); }
   .status.idle { background: var(--dim); }
   @keyframes pulse { 50% { opacity: .35; } }
+  .badge { background: var(--accent); color: #000; border-radius: 9px; padding: 0 6px; font-size: 11px; }
+  .fcard { display: flex; gap: 10px; margin: 8px auto; max-width: 700px; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
   .needs { margin: 4px 8px; padding: 8px; background: #2a2218; border: 1px solid #5a4222; border-radius: 8px; cursor: pointer; display: flex; gap: 9px; }
   .needs:hover { border-color: var(--accent); }
   .needs .sub { color: #c9b08a; }
@@ -185,9 +187,13 @@ const agents=[
  {id:'ag-tofu',name:'Tofu',sub:'lab-site · fix/nav-bug',st:'waiting',node:'lab-box',diff:true},
 ];
 const feed=[
- {id:'f1',from:'pv-whiskers',title:'Approve schema migration?',sub:'Whiskers · asks a question',diff:true},
- {id:'f2',from:'ag-tofu',title:'Needs permission: run docker compose up',sub:'Tofu · lab-box',diff:false},
- {id:'f3',from:'pv-whiskers',title:'Screenshot: new feed layout',sub:'Whiskers · message with image',diff:false},
+ {id:'f1',from:'pv-whiskers',title:'Approve schema migration?',sub:'Whiskers · asks a question',diff:true,opts:['Approve','Request changes']},
+ {id:'f2',from:'pv-whiskers',title:'Which port should the preview server use?',sub:'Whiskers · escalated from Tofu',diff:false,reply:true},
+];
+const purrs=[
+ {id:'u1',from:'pv-whiskers',title:'Schema work is halfway',body:'Biscuit finished the SQLite store; Tofu is wiring the Flutter shell. Next: merge both and run the e2e suite.',when:'4m ago',unread:true},
+ {id:'u2',from:'pv-whiskers',title:'Biscuit finished',body:'All tests pass on feat/sqlite-store (3 files, +58 −9).',when:'1h ago',unread:true},
+ {id:'u3',from:'pv-whiskers',title:'Kicked off the migration work',body:'Spawned two kittens in separate worktrees.',when:'3h ago',unread:false},
 ];
 const DIFF=[['hunk','@@ backend/internal/store/migrations/0001_init.sql @@'],['ln',' CREATE TABLE project ('],['add','+  upstream_kind TEXT NOT NULL DEFAULT \'none\','],['add','+  upstream_url  TEXT,'],['del','-  remote TEXT,'],['ln','   name TEXT NOT NULL'],['ln',' );'],['hunk','@@ backend/internal/store/store.go @@'],['add','+func Open(path string) (*DB, error) {'],['add','+    db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)")'],['del','-    db, err := sql.Open("sqlite3", path)'],['ln','     return &DB{db}, err'],['ln',' }']];
 
@@ -208,8 +214,8 @@ function rowCat(o,extra='',cog=false){return `<div class="row ${S.sel===o.id?'se
 function renderLeft(){
   $('left').innerHTML=`<div class="lefttop"><button class="gear ${S.sel==='settings'?'on':''}" id="gear" title="Settings">⚙</button><b>Meowstro</b></div><div class="scroll">
   <div class="search"><span>🔍 Search projects, agents, chats…</span><span>⌘K</span></div>
-  <h4>Needs you <b>${feed.length}</b></h4>
-  ${feed.map(f=>`<div class="needs" data-feed="${f.id}">${cat(f.from,28)}<div class="t"><div>${f.title}</div><div class="sub">${f.sub}</div></div></div>`).join('')}
+  <div class="row ${S.sel==='hairballs'?'sel':''}" data-go="hairballs"><span class="folder">🧶</span><div class="t"><div>Hairballs</div><div class="sub">${feed.length?feed.length+' need you':'Nothing needs you'}</div></div>${feed.length?`<b class="badge">${feed.length}</b>`:''}</div>
+  <div class="row ${S.sel==='purrs'?'sel':''}" data-go="purrs"><span class="folder">💗</span><div class="t"><div>Purrs</div><div class="sub">${purrs.filter(x=>x.unread).length?purrs.filter(x=>x.unread).length+' new':'Progress updates'}</div></div>${purrs.some(x=>x.unread)?`<b class="badge">${purrs.filter(x=>x.unread).length}</b>`:''}</div>
   <h4>Projects<button class="plus" data-go="new:project" title="Add project">＋</button></h4>
   ${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div><button class="cog" data-go="set:${p.id}" title="Project settings">⚙</button></div>`).join('')}
   <h4>Purrvisors<button class="plus" data-go="new:purrvisor" title="New Purrvisor">＋</button></h4>${purrvisors.map(p=>rowCat(p,'',true)).join('')}
@@ -218,10 +224,11 @@ function renderLeft(){
   $('gear').onclick=()=>{S.sel='settings';S.right=null;renderAll()};
   document.querySelectorAll('#left [data-id]').forEach(e=>e.onclick=()=>select(e.dataset.id));
   document.querySelectorAll('[data-go]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();S.sel=e.dataset.go;S.right=null;renderAll()});
-  document.querySelectorAll('#left [data-feed]').forEach(e=>e.onclick=()=>openFeed(e.dataset.feed));
 }
 function select(id){S.sel=id;const a=agents.find(x=>x.id===id);S.right=a&&a.diff?'diff':null;renderAll()}
-function openFeed(id){const f=feed.find(x=>x.id===id);S.sel=f.from;S.right=f.diff?'diff':null;S.focusFeed=id;renderAll()}
+function feedPageHTML(isPurrs){
+  const card=f=>`<div class="fcard">${cat(f.from,26)}<div style="flex:1"><div><b>${f.title}</b> <span class="sub">${(purrvisors.concat(agents).find(a=>a.id===f.from)||{}).name||''}${f.when?' · '+f.when:''}</span></div>${f.body?`<div style="margin-top:6px">${f.body}</div>`:''}${f.opts?`<div class="askbar">${f.opts.map((o,i)=>`<button class="${i?'':'primary'}">${o}</button>`).join('')}${f.diff?'<button>View diff</button>':''}<button>Dismiss</button></div>`:''}${f.reply?`<div class="askbar"><input placeholder="Type an answer…" style="flex:1"><button class="primary">Send</button><button>Dismiss</button></div>`:''}</div>${f.unread?'<span class="status working"></span>':''}</div>`;
+  return `<div class="tabs"><span class="title">${isPurrs?'Purrs':'Hairballs'}</span>${isPurrs?'<span class="actions"><button>Mark all read</button></span>':''}</div><div class="chat">${(isPurrs?purrs:feed).map(card).join('')}</div>`}
 
 function chatHTML(o){
   const isPv=o.id.startsWith('pv-');
@@ -408,6 +415,8 @@ function newAgentHTML(){
 }
 function specialHTML(){const s=S.sel;
   if(s==='settings')return settingsHTML();
+  if(s==='hairballs')return feedPageHTML(false);
+  if(s==='purrs')return feedPageHTML(true);
   if(s.startsWith('set:')){const id=s.slice(4);return id.startsWith('p-')?projectSettingsHTML(id):purrvisorSettingsHTML(id)}
   if(s==='new:project')return newProjectHTML();if(s==='new:purrvisor')return purrvisorSettingsHTML(null);if(s==='new:agent')return newAgentHTML();
   return null}

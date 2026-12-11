@@ -36,3 +36,10 @@ func TestClaudeArgs(t *testing.T) {
 		t.Error("bypass should not use prompt tool")
 	}
 }
+
+func TestClaudeDefaultsToNoApprovals(t *testing.T) {
+	args := strings.Join(Claude{}.Args(Spec{Prompt: "x", MCPURL: "http://x/mcp/t"}), " ")
+	if !strings.Contains(args, "--dangerously-skip-permissions") || strings.Contains(args, "permission-prompt-tool") {
+		t.Fatalf("default must not prompt for approval: %s", args)
+	}
+}

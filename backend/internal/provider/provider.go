@@ -23,6 +23,7 @@ type Event struct {
 	Kind      string
 	Text      string
 	Name      string
+	ToolID    string // links tool_use and tool_result
 	Input     json.RawMessage
 	SessionID string
 	CostUSD   float64

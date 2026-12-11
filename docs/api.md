@@ -70,7 +70,7 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 | `GET /agents/{id}/diff?path=` | `{path, unified}` (no path = whole diff) |
 | `POST /agents/{id}/merge` `{strategy?}`, `POST /agents/{id}/commit` `{message?}` | git actions on the worktree |
 | `GET /agents/{id}/tasks`, `GET /tasks/{id}/output?since=`, `POST /tasks/{id}/input` `{text}`, `POST /tasks/{id}/stop` | background tasks |
-| `GET /feed?state=open`, `POST /feed/{id}/answer` `{answer}`, `POST /feed/{id}/dismiss` | "needs you" feed |
+| `GET /feed?state=open`, `GET /feed?kind=purr`, `POST /feed/{id}/answer` `{answer}`, `POST /feed/{id}/dismiss` | Hairballs (`question`/`approval`/`diff` items that need the user; the default list) and Purrs (`kind=purr`: progress updates from agents, newest 100, any state; `open` = unread, dismiss = mark read) |
 | `GET /attachments/{id}`, `POST /attachments` (raw body + `Content-Type`) | image bytes |
 | `GET /search?q=` | `[{kind, ref_id, title, snippet}]` |
 | `GET /commands?agent=` | `[Command]` for the composer autocomplete |

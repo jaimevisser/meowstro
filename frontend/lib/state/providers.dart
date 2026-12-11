@@ -9,6 +9,7 @@ import 'connection.dart';
 final projectsProvider = FutureProvider<List<Project>>((ref) => ref.watch(apiProvider).projects());
 final agentsProvider = FutureProvider<List<Agent>>((ref) => ref.watch(apiProvider).agents());
 final feedProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).feed());
+final purrsProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).purrs());
 final usageProvider = FutureProvider<List<Usage>>((ref) => ref.watch(apiProvider).usage());
 final providerInfosProvider = FutureProvider<List<ProviderInfo>>((ref) => ref.watch(apiProvider).providers());
 final nodesProvider = FutureProvider<List<MNode>>((ref) => ref.watch(apiProvider).nodes());
@@ -31,7 +32,7 @@ final diffProvider = FutureProvider.family<String, DiffQuery>((ref, q) => ref.wa
 
 // ---- selection ---------------------------------------------------------
 
-enum AppView { empty, project, agent, settings, projectSettings, purrvisorSettings, newPurrvisor, addProject, spawn }
+enum AppView { empty, hairballs, purrs, project, agent, settings, projectSettings, purrvisorSettings, newPurrvisor, addProject, spawn }
 
 class Selection {
   final AppView view;

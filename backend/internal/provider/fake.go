@@ -16,6 +16,7 @@ import (
 //
 //	say <text>                     -> assistant text
 //	tool <name> <json args>        -> calls the agent's MCP tool and reports the result
+//	bash <command>                 -> runs like the built-in shell tool (use `+"`bash <cmd>`"+`; output is the echoed command)
 //	sleep <ms>                     -> wait
 //
 // Any other prompt is echoed ("You said: ...").
@@ -43,6 +44,13 @@ func (Fake) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 			case <-ctx.Done():
 				return ctx.Err()
 			}
+		case strings.HasPrefix(line, "bash "):
+			handled = true
+			cmd := strings.TrimPrefix(line, "bash ")
+			in, _ := json.Marshal(map[string]string{"command": cmd})
+			id := fmt.Sprint("toolu_", time.Now().UnixNano())
+			emit(Event{Kind: EvToolUse, Name: "Bash", ToolID: id, Input: in})
+			emit(Event{Kind: EvToolResult, ToolID: id, Text: "ran: " + cmd})
 		case strings.HasPrefix(line, "tool "):
 			handled = true
 			rest := strings.TrimPrefix(line, "tool ")

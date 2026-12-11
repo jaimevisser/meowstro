@@ -14,19 +14,56 @@ import '../theme.dart';
 String _newSeed() => 'cat-${Random().nextInt(1 << 30).toRadixString(36)}';
 
 Widget _dropdown<T>(T? value, List<(T, String)> items, void Function(T?) onChanged, {String? none}) => DropdownButtonFormField<T>(
+      key: ValueKey(value),
       initialValue: items.any((e) => e.$1 == value) ? value : null,
       isExpanded: true,
       items: [if (none != null) DropdownMenuItem<T>(value: null, child: Text(none, style: const TextStyle(color: C.dim))), for (final e in items) DropdownMenuItem<T>(value: e.$1, child: Text(e.$2))],
       onChanged: onChanged,
     );
 
-/// Model choices of the provider behind [accountId]; empty id means the provider default.
-List<(String, String)> _modelItems(WidgetRef ref, String? accountId) {
+ProviderInfo? _infoFor(WidgetRef ref, String? accountId) {
   final accts = ref.watch(accountsProvider).value ?? const <Account>[];
   final infos = ref.watch(providerInfosProvider).value ?? const <ProviderInfo>[];
   final prov = accts.where((a) => a.id == accountId).firstOrNull?.provider;
-  final models = infos.where((p) => p.id == prov).firstOrNull?.models ?? const <ModelOption>[];
-  return [for (final m in models) if (m.id.isNotEmpty) (m.id, m.name)];
+  return infos.where((p) => p.id == prov).firstOrNull;
+}
+
+List<(String, String)> _opts(List<ModelOption> l) => [for (final m in l) if (m.id.isNotEmpty) (m.id, m.name)];
+
+/// What a new kitten/Purrvisor starts with: the user's pick, else the provider default for [kind] (null = provider default).
+String? _withDefault(ProviderInfo? info, String kind, String field, String? picked) {
+  if (picked != null) return picked;
+  final d = info?.defaultFor(kind, field) ?? '';
+  return d.isEmpty ? null : d;
+}
+
+/// Account to preselect: the user's pick, else the default account of the project(s), else the first account.
+String? _defaultAccount(List<Account> accts, String? picked, Iterable<Project> ps) {
+  bool ok(String? id) => id != null && accts.any((a) => a.id == id);
+  if (ok(picked)) return picked;
+  for (final p in ps) {
+    final id = p.settings['default_account_id']?.toString();
+    if (ok(id)) return id;
+  }
+  return accts.firstOrNull?.id;
+}
+
+String? _defaultNode(String? picked, Iterable<Project> ps) {
+  if (picked != null) return picked;
+  for (final p in ps) {
+    final id = p.settings['default_node_id']?.toString();
+    if (id != null && id.isNotEmpty) return id;
+  }
+  return null;
+}
+
+/// Model / effort / context-size dropdowns prefilled from the provider defaults.
+Widget _modelFields(ProviderInfo? info, String kind, {required String? model, required String? effort, required String? ctx, required void Function(String?) onModel, required void Function(String?) onEffort, required void Function(String?) onCtx}) {
+  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Labeled('Model', _dropdown<String>(_withDefault(info, kind, 'model', model), _opts(info?.models ?? const []), onModel, none: 'Default')),
+    if (info != null && info.efforts.isNotEmpty) Labeled('Effort', _dropdown<String>(_withDefault(info, kind, 'effort', effort), _opts(info.efforts), onEffort, none: 'Default')),
+    if (info != null && info.contexts.isNotEmpty) Labeled('Context size', _dropdown<String>(_withDefault(info, kind, 'context_size', ctx), _opts(info.contexts), onCtx, none: 'Standard')),
+  ]);
 }
 
 // ---------------------------------------------------------------- project settings
@@ -155,7 +192,7 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
   final Set<String> projects = {};
   bool pSpawn = true, pMessage = true, pMerge = false, pAddProjects = false;
   String notify = 'normal';
-  String? loadedFor, model;
+  String? loadedFor, model, effort, ctx;
 
   @override
   void initState() {
@@ -213,6 +250,9 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
     final allProjects = ref.watch(projectsProvider).value ?? const <Project>[];
     final accts = ref.watch(accountsProvider).value ?? const <Account>[];
     final nodes = ref.watch(nodesProvider).value ?? const <MNode>[];
+    final acct = isNew ? _defaultAccount(accts, account, allProjects.where((p) => projects.contains(p.id))) : account;
+    final nodeId = isNew ? _defaultNode(node, allProjects.where((p) => projects.contains(p.id))) : node;
+    final info = _infoFor(ref, acct);
     return PageFrame(
       title: isNew ? 'New Purrvisor' : 'Purrvisor settings · ${name.text}',
       child: ListView(padding: const EdgeInsets.all(20), children: [
@@ -242,9 +282,9 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
                           selected: projects.contains(p.id),
                           onSelected: isNew ? (v) => setState(() => v ? projects.add(p.id) : projects.remove(p.id)) : null),
                   ])),
-              Labeled('Account', _dropdown<String>(account, [for (final a in accts) (a.id, '${a.provider} · ${a.label}')], isNew ? (v) => setState(() { account = v; model = null; }) : (_) {})),
-              if (isNew) Labeled('Model', _dropdown<String>(model, _modelItems(ref, account), (v) => setState(() => model = v), none: 'Default')),
-              Labeled('Host node', _dropdown<String>(node, [for (final n in nodes) (n.id, '${n.name}${n.online ? '' : ' (offline)'} · docker: ${n.caps.dockerMode}')], isNew ? (v) => setState(() => node = v) : (_) {}, none: 'Default (always-on node)')),
+              Labeled('Account', _dropdown<String>(acct, [for (final a in accts) (a.id, '${a.provider} · ${a.label}')], isNew ? (v) => setState(() { account = v; model = effort = ctx = null; }) : (_) {})),
+              if (isNew) _modelFields(info, 'purrvisor', model: model, effort: effort, ctx: ctx, onModel: (v) => setState(() => model = v), onEffort: (v) => setState(() => effort = v), onCtx: (v) => setState(() => ctx = v)),
+              Labeled('Host node', _dropdown<String>(nodeId, [for (final n in nodes) (n.id, '${n.name}${n.online ? '' : ' (offline)'} · docker: ${n.caps.dockerMode}')], isNew ? (v) => setState(() => node = v) : (_) {}, none: 'Default (always-on node)')),
               if (!isNew) const Text('Projects, account and node can only be chosen at creation (PATCH /agents/{id} does not accept them).', style: TextStyle(color: C.dim, fontSize: 11.5)),
               const SizedBox(height: 14),
               const Text('Limits', style: TextStyle(fontWeight: FontWeight.w600)),
@@ -268,16 +308,17 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
                   String? newId;
                   final ok = await guarded(context, () async {
                     if (isNew) {
-                      if (account == null) throw ApiException('Pick an account');
+                      if (acct == null) throw ApiException('Pick an account');
+                      final m = _withDefault(info, 'purrvisor', 'model', model), ef = _withDefault(info, 'purrvisor', 'effort', effort), cx = _withDefault(info, 'purrvisor', 'context_size', ctx);
                       final a = await api.spawnAgent({
                         'name': name.text.trim(),
                         'kind': 'purrvisor',
                         'project_ids': projects.toList(),
-                        'account_id': account,
-                        if (node != null) 'node_id': node,
+                        'account_id': acct,
+                        'node_id': ?nodeId,
                         'context': role.text,
-                        'settings': _settings,
-                        if (model != null) 'model': model,
+                        'settings': {..._settings, 'effort': ?ef, 'context_size': ?cx},
+                        'model': ?m,
                       });
                       newId = a.id;
                       await api.patchAgent(a.id, {'avatar_seed': seed});
@@ -309,7 +350,7 @@ class SpawnScreen extends ConsumerStatefulWidget {
 class _SpawnState extends ConsumerState<SpawnScreen> {
   final name = TextEditingController(), task = TextEditingController(), branch = TextEditingController();
   String seed = _newSeed(), kind = 'agent';
-  String? account, node, project, model;
+  String? account, node, project, model, effort, ctx;
 
   @override
   void initState() {
@@ -329,6 +370,10 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
     final projects = ref.watch(projectsProvider).value ?? const <Project>[];
     final accts = ref.watch(accountsProvider).value ?? const <Account>[];
     final nodes = ref.watch(nodesProvider).value ?? const <MNode>[];
+    final chosen = projects.where((p) => p.id == project);
+    final acct = _defaultAccount(accts, account, chosen);
+    final nodeId = _defaultNode(node, chosen);
+    final info = _infoFor(ref, acct);
     return PageFrame(
       title: 'New kitten or Purrvisor',
       child: ListView(padding: const EdgeInsets.all(20), children: [
@@ -341,14 +386,14 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
                 const SizedBox(width: 12),
                 OutlinedButton.icon(onPressed: () => setState(() => seed = _newSeed()), icon: const Icon(Icons.casino_outlined, size: 16), label: const Text('Re-roll')),
                 const SizedBox(width: 16),
-                SegmentedButton<String>(segments: const [ButtonSegment(value: 'agent', label: Text('Kitten')), ButtonSegment(value: 'purrvisor', label: Text('Purrvisor'))], selected: {kind}, onSelectionChanged: (s) => setState(() => kind = s.first)),
+                SegmentedButton<String>(segments: const [ButtonSegment(value: 'agent', label: Text('Kitten')), ButtonSegment(value: 'purrvisor', label: Text('Purrvisor'))], selected: {kind}, onSelectionChanged: (s) => setState(() { kind = s.first; model = effort = ctx = null; })),
               ]),
               const SizedBox(height: 14),
               Labeled('Name', TextField(controller: name, decoration: InputDecoration(helperText: 'Leave as is for a funny cat name', suffixIcon: IconButton(tooltip: 'Another funny cat name', icon: const Icon(Icons.casino_outlined, size: 16), onPressed: _suggest)))),
               Labeled('Project', _dropdown<String>(project, [for (final p in projects) (p.id, p.name)], (v) => setState(() => project = v), none: 'No project (just chat, attach one later)')),
-              Labeled('Account', _dropdown<String>(account, [for (final a in accts) (a.id, '${a.provider} · ${a.label}')], (v) => setState(() { account = v; model = null; }))),
-              Labeled('Model', _dropdown<String>(model, _modelItems(ref, account), (v) => setState(() => model = v), none: 'Default')),
-              Labeled('Node', _dropdown<String>(node, [for (final n in nodes) (n.id, '${n.name}${n.online ? '' : ' (offline)'} · docker: ${n.caps.dockerMode}')], (v) => setState(() => node = v), none: 'Auto')),
+              Labeled('Account', _dropdown<String>(acct, [for (final a in accts) (a.id, '${a.provider} · ${a.label}')], (v) => setState(() { account = v; model = effort = ctx = null; }))),
+              _modelFields(info, kind, model: model, effort: effort, ctx: ctx, onModel: (v) => setState(() => model = v), onEffort: (v) => setState(() => effort = v), onCtx: (v) => setState(() => ctx = v)),
+              Labeled('Node', _dropdown<String>(nodeId, [for (final n in nodes) (n.id, '${n.name}${n.online ? '' : ' (offline)'} · docker: ${n.caps.dockerMode}')], (v) => setState(() => node = v), none: 'Auto')),
               if (project != null) Labeled('Branch (optional)', TextField(controller: branch)),
               Labeled('Task', TextField(controller: task, minLines: 4, maxLines: 10, decoration: const InputDecoration(hintText: 'What should it do?'))),
               FilledButton(
@@ -357,14 +402,16 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
                   final nav = ref.read(selectionProvider.notifier);
                   String? id;
                   final ok = await guarded(context, () async {
-                    if (account == null) throw ApiException('Pick an account');
+                    if (acct == null) throw ApiException('Pick an account');
+                    final m = _withDefault(info, kind, 'model', model), ef = _withDefault(info, kind, 'effort', effort), cx = _withDefault(info, kind, 'context_size', ctx);
                     final a = await api.spawnAgent({
                       if (name.text.trim().isNotEmpty) 'name': name.text.trim(),
                       'kind': kind,
                       if (project != null) 'project_id': project,
-                      if (model != null) 'model': model,
-                      'account_id': account,
-                      if (node != null) 'node_id': node,
+                      'model': ?m,
+                      if (ef != null || cx != null) 'settings': {'effort': ?ef, 'context_size': ?cx},
+                      'account_id': acct,
+                      'node_id': ?nodeId,
                       if (task.text.trim().isNotEmpty) 'task': task.text.trim(),
                       if (branch.text.trim().isNotEmpty) 'branch': branch.text.trim(),
                     });
