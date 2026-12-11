@@ -58,6 +58,10 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       ref.invalidate(boopsProvider);
     } else if (t == 'node.status') {
       ref.invalidate(nodesProvider);
+      // agents, accounts and projects carry node names, which may just have changed
+      ref.invalidate(agentsProvider);
+      ref.invalidate(accountsProvider);
+      ref.invalidate(projectsProvider);
     } else if (t == 'usage.updated' || t == 'account.updated') {
       ref.invalidate(usageProvider);
       if (t == 'account.updated') ref.invalidate(accountsProvider);

@@ -123,6 +123,9 @@ Future<void> _renameNode(BuildContext context, WidgetRef ref, MNode n) async {
   if (v == null || v.isEmpty || v == n.name || !context.mounted) return;
   await guarded(context, () => ref.read(apiProvider).renameNode(n.id, v), ok: 'Renamed');
   ref.invalidate(nodesProvider);
+  ref.invalidate(agentsProvider);
+  ref.invalidate(accountsProvider);
+  ref.invalidate(projectsProvider);
 }
 
 class AddNodeDialog extends ConsumerStatefulWidget {
