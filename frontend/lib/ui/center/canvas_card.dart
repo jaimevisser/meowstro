@@ -51,7 +51,7 @@ class CanvasCard extends StatelessWidget {
           ]),
         );
       case 'terminal':
-        body = TerminalCardBody(d, itemId: item.id);
+        body = TerminalCardBody(d, itemId: item.id, onActivate: onTap);
       case 'image':
         body = Center(child: AttachmentImage((d['attachment_id'] ?? '').toString()));
       default:

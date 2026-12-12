@@ -132,7 +132,8 @@ Future<void> showTaskDialog(BuildContext context, TaskInfo t) => showDialog<void
 class TerminalCardBody extends ConsumerStatefulWidget {
   final Json data;
   final String itemId;
-  const TerminalCardBody(this.data, {super.key, this.itemId = ''});
+  final VoidCallback? onActivate; // the card was clicked: select it
+  const TerminalCardBody(this.data, {super.key, this.itemId = '', this.onActivate});
   @override
   ConsumerState<TerminalCardBody> createState() => _TerminalCardBodyState();
 }
@@ -145,7 +146,7 @@ class _TerminalCardBodyState extends ConsumerState<TerminalCardBody> {
     final taskId = (widget.data['task_id'] ?? '').toString();
     final hasShell = (widget.data['pty_id'] ?? '').toString().isNotEmpty;
     if (widget.itemId.isEmpty) return const Center(child: Text('No terminal', style: TextStyle(color: C.dim)));
-    if (taskId.isEmpty || hasShell || _shell) return InteractiveTerminal(widget.itemId, key: ValueKey('term-${widget.itemId}'));
+    if (taskId.isEmpty || hasShell || _shell) return InteractiveTerminal(widget.itemId, key: ValueKey('term-${widget.itemId}'), onActivate: widget.onActivate);
     return Stack(children: [
       Positioned.fill(child: TaskOutputView(taskId)),
       Positioned(
@@ -157,11 +158,25 @@ class _TerminalCardBodyState extends ConsumerState<TerminalCardBody> {
   }
 }
 
+/// Decodes shell output bytes (UTF-8, tolerant of sequences split across chunks) and writes each chunk to [term] as it
+/// arrives. Not `StringConversionSink.withCallback`: that one only delivers on close, so nothing would ever show.
+ByteConversionSink terminalFeed(Terminal term) => const Utf8Decoder(allowMalformed: true).startChunkedConversion(_TerminalSink(term));
+
+class _TerminalSink implements Sink<String> {
+  final Terminal term;
+  _TerminalSink(this.term);
+  @override
+  void add(String data) => term.write(data);
+  @override
+  void close() {}
+}
+
 /// A real terminal: an interactive shell on the node (WS /ws/pty/{id}) rendered by xterm, so typed input,
 /// prompts, colours and full-screen programs all work. Until the shell is attached it shows a blinking cursor.
 class InteractiveTerminal extends ConsumerStatefulWidget {
   final String itemId;
-  const InteractiveTerminal(this.itemId, {super.key});
+  final VoidCallback? onActivate;
+  const InteractiveTerminal(this.itemId, {super.key, this.onActivate});
   @override
   ConsumerState<InteractiveTerminal> createState() => _InteractiveTerminalState();
 }
@@ -180,7 +195,7 @@ class _InteractiveTerminalState extends ConsumerState<InteractiveTerminal> {
   @override
   void initState() {
     super.initState();
-    _dec = const Utf8Decoder(allowMalformed: true).startChunkedConversion(StringConversionSink.withCallback((s) => term.write(s)));
+    _dec = terminalFeed(term);
     _blink = Timer.periodic(const Duration(milliseconds: 530), (_) {
       if (mounted && !connected) setState(() => _on = !_on);
     });
@@ -235,7 +250,10 @@ class _InteractiveTerminalState extends ConsumerState<InteractiveTerminal> {
         // A raw pointer listener always takes keyboard focus on click, whatever the surrounding card gestures do.
         child: Listener(
           behavior: HitTestBehavior.translucent,
-          onPointerDown: (_) => _focus.requestFocus(),
+          onPointerDown: (_) {
+            _focus.requestFocus();
+            widget.onActivate?.call(); // the terminal's own gestures win the tap, so select the card here
+          },
           // The terminal owns the wheel (scrollback; arrow keys in full-screen programs): claim it so the canvas
           // does not pan underneath. Ctrl/Cmd + wheel still zooms the canvas.
           onPointerSignal: (e) {
