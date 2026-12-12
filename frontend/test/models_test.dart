@@ -53,4 +53,11 @@ void main() {
     expect(classifyDiffLine('@@ -1 +1 @@'), DiffKind.hunk);
     expect(classifyDiffLine(' ctx'), DiffKind.context);
   });
+
+  test('a listed GitHub repo is added by its owner/name', () {
+    // what GET /github/repos returns: no url field
+    final r = GithubRepo.fromJson({'name': 'acme/widgets', 'description': 'd', 'private': false, 'updated_at': '2026-01-01T00:00:00Z'});
+    expect(r.name, 'acme/widgets');
+    expect(r.url, 'acme/widgets');
+  });
 }

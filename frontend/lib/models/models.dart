@@ -432,8 +432,12 @@ class FileChange {
 class GithubRepo {
   final String name, url, description;
   const GithubRepo(this.name, this.url, this.description);
-  factory GithubRepo.fromJson(Json j) => GithubRepo(
-      _s(j['name'] ?? j['full_name'] ?? j['nameWithOwner']), _s(j['url'] ?? j['clone_url'] ?? j['html_url']), _s(j['description']));
+  /// The node lists repos as `owner/name` and clones GitHub projects from that same string, so it doubles as the URL.
+  factory GithubRepo.fromJson(Json j) {
+    final name = _s(j['name'] ?? j['full_name'] ?? j['nameWithOwner']);
+    final url = _s(j['url'] ?? j['clone_url'] ?? j['html_url']);
+    return GithubRepo(name, url.isEmpty ? name : url, _s(j['description']));
+  }
 }
 
 /// Frame from WS /ws/events.
