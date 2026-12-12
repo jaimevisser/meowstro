@@ -1,0 +1,105 @@
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../api/api_client.dart';
+import '../../models/models.dart';
+import '../../state/connection.dart';
+import '../../state/providers.dart';
+import '../common/cat_painter.dart';
+import '../common/widgets.dart';
+import 'form_helpers.dart';
+
+class SpawnScreen extends ConsumerStatefulWidget {
+  const SpawnScreen({super.key});
+  @override
+  ConsumerState<SpawnScreen> createState() => _SpawnState();
+}
+
+class _SpawnState extends ConsumerState<SpawnScreen> {
+  final name = TextEditingController(), task = TextEditingController(), branch = TextEditingController();
+  String seed = newCatSeed(), kind = 'agent';
+  String? account, node, project, model, effort, ctx;
+  Set<String>? toyOverride;
+
+  @override
+  void initState() {
+    super.initState();
+    _suggest();
+  }
+
+  Future<void> _suggest() async {
+    try {
+      final n = await ref.read(apiProvider).suggestName();
+      if (mounted) setState(() => name.text = n);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final projects = ref.watch(projectsProvider).value ?? const <Project>[];
+    final accts = ref.watch(accountsProvider).value ?? const <Account>[];
+    final nodes = ref.watch(nodesProvider).value ?? const <MNode>[];
+    final chosen = projects.where((p) => p.id == project);
+    final acct = defaultAccount(accts, account, chosen);
+    final nodeId = defaultNode(node, chosen);
+    final info = infoFor(ref, acct);
+    return PageFrame(
+      title: 'New kitten or Purrvisor',
+      child: ListView(padding: const EdgeInsets.all(20), children: [
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                CatAvatar(seed, size: 64),
+                const SizedBox(width: 12),
+                OutlinedButton.icon(onPressed: () => setState(() => seed = newCatSeed()), icon: const Icon(Icons.casino_outlined, size: 16), label: const Text('Re-roll')),
+                const SizedBox(width: 16),
+                SegmentedButton<String>(segments: const [ButtonSegment(value: 'agent', label: Text('Kitten')), ButtonSegment(value: 'purrvisor', label: Text('Purrvisor'))], selected: {kind}, onSelectionChanged: (s) => setState(() { kind = s.first; model = effort = ctx = null; toyOverride = null; })),
+              ]),
+              const SizedBox(height: 14),
+              Labeled('Name', TextField(controller: name, decoration: InputDecoration(helperText: 'Leave as is for a funny cat name', suffixIcon: IconButton(tooltip: 'Another funny cat name', icon: const Icon(Icons.casino_outlined, size: 16), onPressed: _suggest)))),
+              Labeled('Project', dropdownField<String>(project, [for (final p in projects) (p.id, p.name)], (v) => setState(() => project = v), none: 'No project (just chat, attach one later)')),
+              Labeled('Account', accountDropdown(accts, acct, (v) => setState(() { account = v; model = effort = ctx = null; }))),
+              modelFields(info, kind, model: model, effort: effort, ctx: ctx, onModel: (v) => setState(() => model = v), onEffort: (v) => setState(() => effort = v), onCtx: (v) => setState(() => ctx = v)),
+              toysSection(ref, kind, toyOverride, (v) => setState(() => toyOverride = v)),
+              Labeled('Node', dropdownField<String>(nodeId, [for (final n in nodes) (n.id, '${n.name}${n.online ? '' : ' (offline)'} · docker: ${n.caps.dockerMode}')], (v) => setState(() => node = v), none: 'Auto')),
+              if (project != null) Labeled('Branch (optional)', TextField(controller: branch)),
+              Labeled('Task', TextField(controller: task, minLines: 4, maxLines: 10, decoration: const InputDecoration(hintText: 'What should it do?'))),
+              FilledButton(
+                onPressed: () async {
+                  final api = ref.read(apiProvider);
+                  final nav = ref.read(selectionProvider.notifier);
+                  String? id;
+                  final ok = await guarded(context, () async {
+                    if (acct == null) throw ApiException('Pick an account');
+                    final m = withDefault(info, kind, 'model', model), ef = withDefault(info, kind, 'effort', effort), cx = withDefault(info, kind, 'context_size', ctx);
+                    final a = await api.spawnAgent({
+                      if (name.text.trim().isNotEmpty) 'name': name.text.trim(),
+                      'kind': kind,
+                      if (project != null) 'project_id': project,
+                      'model': ?m,
+                      if (ef != null || cx != null || toyOverride != null) 'settings': {'effort': ?ef, 'context_size': ?cx, if (toyOverride != null) 'disabled_toys': toyOverride!.toList()},
+                      'account_id': acct,
+                      'node_id': ?nodeId,
+                      if (task.text.trim().isNotEmpty) 'task': task.text.trim(),
+                      if (branch.text.trim().isNotEmpty) 'branch': branch.text.trim(),
+                    });
+                    id = a.id;
+                    await api.patchAgent(a.id, {'avatar_seed': seed});
+                  });
+                  ref.invalidate(agentsProvider);
+                  if (ok && id != null) nav.go(AppView.agent, id: id!);
+                },
+                child: const Text('Spawn'),
+              ),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- add project

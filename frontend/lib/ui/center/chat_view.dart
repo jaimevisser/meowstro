@@ -353,7 +353,6 @@ class _ReplyFieldState extends ConsumerState<_ReplyField> {
 }
 
 // Used by composer to resolve seeds in tests / widgets.
-String seedOf(Agent a) => a.avatarSeed;
 
 /// Lets an agent that started without a project attach to (or leave) a project.
 class _ProjectSwitcher extends ConsumerWidget {

@@ -13,7 +13,10 @@ import 'common/cat_painter.dart';
 import 'common/split_pane.dart';
 import 'left/left_pane.dart';
 import 'right/diff_pane.dart';
-import 'settings/forms.dart';
+import 'settings/add_project.dart';
+import 'settings/project_settings.dart';
+import 'settings/purrvisor_form.dart';
+import 'settings/spawn_screen.dart';
 import 'settings/settings_screen.dart';
 import 'theme.dart';
 
