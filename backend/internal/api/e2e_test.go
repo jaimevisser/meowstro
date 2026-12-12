@@ -220,7 +220,7 @@ func TestPurrvisorSpawnsAgents(t *testing.T) {
 	var pv store.Agent
 	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID,
 		"context": "You lead.", "settings": map[string]any{"max_children": 1},
-		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"say child working\",\"name\":\"Kid\"}\ntool spawn_agent {\"project\":\"p1\",\"task\":\"say second\"}"}, &pv)
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"say child working\",\"name\":\"Kid\",\"enabled_toys\":[]}\ntool spawn_agent {\"project\":\"p1\",\"task\":\"say second\",\"enabled_toys\":[]}"}, &pv)
 	if pv.WorktreePath != "" || pv.Kind != "purrvisor" || len(pv.ProjectIDs) != 1 {
 		t.Fatalf("purrvisor %+v", pv)
 	}
@@ -421,7 +421,7 @@ func TestEscalationPurrsAndShellMirror(t *testing.T) {
 	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
 	var pv store.Agent
 	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID,
-		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"bash echo hi\",\"name\":\"Kid\"}"}, &pv)
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"bash echo hi\",\"name\":\"Kid\",\"enabled_toys\":[\"builtin_shell\"]}"}, &pv)
 	var kids []store.Agent
 	eventually(t, "kid spawned", func() bool { e.must("GET", "/agents?kind=agent", nil, &kids); return len(kids) == 1 })
 	kid := kids[0]
@@ -632,4 +632,55 @@ func TestRenameNode(t *testing.T) {
 	if code := e.do("PATCH", "/nodes/nope", map[string]any{"name": "x"}, nil); code != 404 {
 		t.Fatalf("unknown node should be 404, got %d", code)
 	}
+}
+
+func TestSpawnWithEnabledToys(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	// the user switched terminal_send off for kittens: a Purrvisor cannot grant it
+	e.must("PUT", "/toys/defaults", map[string]any{"kind": "agent", "disabled": []string{"terminal_send"}}, nil)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID, "settings": map[string]any{"max_children": 5},
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"say a\"}\n" + // no enabled_toys
+			"tool spawn_agent {\"project\":\"p1\",\"task\":\"say b\",\"enabled_toys\":[\"terminal_send\"]}\n" + // not offered to kittens
+			"tool spawn_agent {\"project\":\"p1\",\"task\":\"say c\",\"enabled_toys\":[\"nope\"]}\n" + // unknown
+			"tool spawn_agent {\"project\":\"p1\",\"task\":\"say d\",\"effort\":\"max\",\"enabled_toys\":[]}\n" + // fake has no effort levels
+			"tool list_toys {}\n" +
+			"tool spawn_agent {\"project\":\"p1\",\"task\":\"say ok\",\"name\":\"Kid\",\"notify_on\":\"none\",\"enabled_toys\":[\"terminal_read\",\"canvas_add\"]}"}, &pv)
+	eventually(t, "all spawn attempts answered", func() bool {
+		tr := e.transcript(pv.ID)
+		return strings.Contains(tr, "enabled_toys is required") && strings.Contains(tr, "not available for kittens: terminal_send") &&
+			strings.Contains(tr, "not available for kittens: nope") && strings.Contains(tr, "effort is not supported") &&
+			strings.Contains(tr, "always_on") && strings.Contains(tr, "agent_id")
+	})
+	if tr := e.transcript(pv.ID); strings.Contains(tr, `"name": "terminal_send"`) {
+		t.Fatalf("list_toys offered a toy the user disabled for kittens:\n%s", tr)
+	}
+	var kids []store.Agent
+	e.must("GET", "/agents?kind=agent", nil, &kids)
+	if len(kids) != 1 || kids[0].Name != "Kid" {
+		t.Fatalf("only the valid spawn should have created a kitten: %+v", kids)
+	}
+	var set struct {
+		Enabled  []string `json:"enabled_toys"`
+		NotifyOn string   `json:"notify_on"`
+	}
+	json.Unmarshal(kids[0].Settings, &set)
+	if strings.Join(set.Enabled, ",") != "canvas_add,terminal_read" || set.NotifyOn != "none" {
+		t.Fatalf("kitten settings %s", kids[0].Settings)
+	}
+	// the allow-list is enforced: a listed toy works, an unlisted one is hidden and rejected, locked ones stay on
+	eventually(t, "kid idle", func() bool {
+		var a store.Agent
+		e.must("GET", "/agents/"+kids[0].ID, nil, &a)
+		return a.Status == "idle"
+	})
+	e.must("POST", "/agents/"+kids[0].ID+"/messages", map[string]string{"text": "tool task_list {}\ntool whoami {}"}, nil)
+	eventually(t, "unlisted toy rejected, whoami still works", func() bool {
+		tr := e.transcript(kids[0].ID)
+		return strings.Contains(tr, "Toybox") && strings.Contains(tr, "model_source")
+	})
 }

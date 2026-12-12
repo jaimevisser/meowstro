@@ -29,7 +29,7 @@ const noArgs = `{"type":"object","properties":{}}`
 func allTools() []Tool {
 	return []Tool{
 		// ---- context and status ----
-		{Name: "whoami", Description: "Your identity, project(s), worktree, node capabilities and limits.", Schema: noArgs, Run: toolWhoami},
+		{Name: "whoami", Description: "Your identity, the model you run on (provider, model, effort, context size), project(s), worktree, node capabilities and limits.", Schema: noArgs, Run: toolWhoami},
 		{Name: "set_status", Description: "Set a short status line shown under your name in the UI.", Schema: `{"type":"object","properties":{"text":{"type":"string"},"state":{"type":"string","enum":["working","waiting","blocked"]}},"required":["text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Text, State string }
 			if err := c.Bind(&a); err != nil {
@@ -397,43 +397,9 @@ func allTools() []Tool {
 			us, _ := c.M.DB.ListUsage(ctx)
 			return map[string]any{"accounts": accs, "usage": us}, err
 		}},
-		{Name: "spawn_agent", PurrvisorOnly: true, Description: "Spawn an agent in its own worktree. notify_on: done (default) | question | all | none.", Schema: `{"type":"object","properties":{"project":{"type":"string"},"task":{"type":"string"},"name":{"type":"string"},"account":{"type":"string"},"node":{"type":"string"},"branch":{"type":"string"},"notify_on":{"type":"string","enum":["done","question","all","none"]}},"required":["project","task"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
-			var a struct{ Project, Task, Name, Account, Node, Branch, NotifyOn string }
-			if err := c.Bind(&a); err != nil {
-				return nil, err
-			}
-			ps, _ := c.M.DB.ListProjects(ctx)
-			pid := ""
-			for _, p := range ps {
-				if p.ID == a.Project || strings.EqualFold(p.Name, a.Project) {
-					pid = p.ID
-				}
-			}
-			if pid == "" {
-				return nil, bad("unknown project %q", a.Project)
-			}
-			acc := ""
-			if a.Account != "" {
-				accs, _ := c.M.DB.ListAccounts(ctx)
-				for _, x := range accs {
-					if x.ID == a.Account || strings.EqualFold(x.Label, a.Account) {
-						acc = x.ID
-					}
-				}
-				if acc == "" {
-					return nil, bad("unknown account %q", a.Account)
-				}
-			}
-			var settings json.RawMessage
-			if a.NotifyOn != "" {
-				settings, _ = json.Marshal(map[string]string{"notify_on": a.NotifyOn})
-			}
-			na, err := c.M.SpawnChild(ctx, c.Agent, core.SpawnSpec{Kind: "agent", ProjectID: pid, Task: a.Task, Name: a.Name, AccountID: acc, NodeID: a.Node, Branch: a.Branch, Settings: settings})
-			if err != nil {
-				return nil, err
-			}
-			return map[string]string{"agent_id": na.ID, "name": na.Name, "branch": na.Branch}, nil
-		}},
+		{Name: "spawn_agent", PurrvisorOnly: true, Description: "Spawn a kitten in its own worktree. enabled_toys is required: the tools the kitten gets (see list_toys; whoami, ask_user, set_status and report_done are always on, so [] means essentials only). Optional model/effort/context_size (see list_models); without them the kitten gets the node's defaults. notify_on: done (default) | question | all | none.", Schema: spawnSchema, Run: toolSpawnAgent},
+		{Name: "list_toys", PurrvisorOnly: true, Description: "The tools you may give a kitten through spawn_agent's enabled_toys (the user's Toybox limits what is offered).", Schema: noArgs, Run: toolListToys},
+		{Name: "list_models", PurrvisorOnly: true, Description: "Models, effort levels and context sizes a kitten can use on an account (default: your own), plus the node's defaults for kittens.", Schema: `{"type":"object","properties":{"account":{"type":"string"}}}`, Run: toolListModels},
 		{Name: "message_agent", PurrvisorOnly: true, Description: "Send a message to an agent you spawned.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"text":{"type":"string"}},"required":["agent","text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Agent, Text string }
 			if err := c.Bind(&a); err != nil {
@@ -629,7 +595,7 @@ func toolWhoami(ctx context.Context, c *Call) (any, error) {
 	if a.Kind == "purrvisor" {
 		mc, md = 4, 1
 	}
-	return map[string]any{"agent": a, "node": c.M.Cfg.NodeName, "capabilities": c.M.Caps, "max_children": mc, "max_depth": md}, nil
+	return map[string]any{"agent": a, "model": c.M.AgentModel(ctx, c.Agent), "node": c.M.Cfg.NodeName, "capabilities": c.M.Caps, "max_children": mc, "max_depth": md}, nil
 }
 
 func toolReportDone(ctx context.Context, c *Call) (any, error) {

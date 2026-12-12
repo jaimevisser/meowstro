@@ -30,7 +30,7 @@ Pokes are truncated; the agent pulls details with the read tools below.
 
 | Tool | Purpose |
 |---|---|
-| `whoami()` | own id/name/kind, project(s), worktree path + branch, node, account, node capabilities (docker mode, browser available), limits, pending tasks |
+| `whoami()` | own id/name/kind, the model it runs on (`model`: provider, model incl. 1M variant, effort, context size, `model_source`: `setting` \| `node default` \| `provider default`), project(s), worktree path + branch, node, account, node capabilities (docker mode, browser available), limits, pending tasks |
 | `set_status(text, state?)` | short status line shown under the agent in the left pane (`working`/`waiting`/`blocked`) |
 | `report_done(summary, branch?, needs_review?)` | declare the work finished; creates a feed message (and a diff item if there are changes), marks agent `done`, pokes the parent Purrvisor |
 | `list_agents(project?)` | other agents on the same project (name, branch, status, files touched) to avoid collisions |
@@ -99,7 +99,9 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 | `list_projects()` | projects the Purrvisor may access, with replicas and open agents |
 | `list_nodes()` | peers with status, capabilities (docker mode, browser), load, accounts available |
 | `list_accounts()` | provider accounts usable on each node, with current usage/headroom ([providers.md](providers.md)) |
-| `spawn_agent(project, task, node?, account?, branch?, failover?, notify_on?)` | create an agent in its own worktree on a chosen/auto-selected node; `notify_on: done \| question \| all` controls pokes back to the Purrvisor |
+| `spawn_agent(project, task, enabled_toys, name?, node?, account?, branch?, model?, effort?, context_size?, failover?, notify_on?)` | create a kitten in its own worktree on a chosen/auto-selected node. **`enabled_toys` is required**: an explicit allow-list of the toys (Meowstro tools and `builtin_*` provider tools) the kitten gets; the locked essentials (`whoami`, `set_status`, `report_done`, `ask_user`) are always on, so `[]` means essentials only. It is stored as the kitten's `settings.enabled_toys` and beats `disabled_toys` and the Toybox defaults; toys added in later versions stay off. Only toys the Toybox offers kittens can be granted (what the user disabled for kittens is refused). `model`/`effort`/`context_size` are checked against the account's provider (see `list_models`); left out they come from the node's defaults. `notify_on: done \| question \| all \| none` controls pokes back to the Purrvisor |
+| `list_toys()` | the toys a kitten may be given through `enabled_toys` (name, group, description, providers) and the always-on essentials |
+| `list_models(account?)` | models, effort levels and context sizes available on an account (default: the Purrvisor's own), plus the node's kitten defaults |
 | `list_agents(filter?)` | all agents it spawned (or any in its projects) |
 | `message_agent(agent_id, text)` | send a message into a child's session (queued if mid-turn) |
 | `read_agent_transcript(agent_id, since?, tail?)` | read a child's chat |

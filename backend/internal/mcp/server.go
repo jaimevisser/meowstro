@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
@@ -221,7 +222,14 @@ func render(v any) string {
 
 // toolsFor returns the tools an agent may use: its kind's tools minus the toys turned off for it.
 func (s *Server) toolsFor(ctx context.Context, a store.Agent) []Tool {
-	off := s.M.DisabledToys(ctx, a)
+	names := []string{}
+	for _, t := range s.tools {
+		if t.Name != "post_to_feed" { // alias of post_purr, follows it below
+			names = append(names, t.Name)
+		}
+	}
+	names = append(names, core.NativeToyIDs()...)
+	off := s.M.DisabledToys(ctx, a, names)
 	if off["post_purr"] {
 		off["post_to_feed"] = true // alias
 	}
@@ -255,30 +263,38 @@ var toyGroups = map[string]string{
 }
 
 // Catalog lists every toy (internal ones such as the permission prompt and the post_to_feed alias are hidden).
-func (s *Server) Catalog() []Toy {
-	var out []Toy
-	for _, n := range core.NativeToys {
-		var ps []string
-		if len(n.Claude) > 0 {
-			ps = append(ps, "Claude")
-		}
-		if len(n.Copilot) > 0 {
-			ps = append(ps, "Copilot")
-		}
-		out = append(out, Toy{Name: n.ID, Description: n.Label + ": " + n.Description, Group: "Built-in", Builtin: true, Providers: strings.Join(ps, " · ")})
-	}
-	for _, t := range s.tools {
-		if t.Name == "approve" || t.Name == "post_to_feed" {
-			continue
-		}
-		g := toyGroups[t.Name]
-		if g == "" {
-			g = "Other"
-			if t.PurrvisorOnly {
-				g = "Supervising"
+func (s *Server) Catalog() []Toy { return toyCatalog() }
+
+var (
+	catalogOnce sync.Once
+	catalog     []Toy
+)
+
+func toyCatalog() []Toy {
+	catalogOnce.Do(func() {
+		for _, n := range core.NativeToys {
+			var ps []string
+			if len(n.Claude) > 0 {
+				ps = append(ps, "Claude")
 			}
+			if len(n.Copilot) > 0 {
+				ps = append(ps, "Copilot")
+			}
+			catalog = append(catalog, Toy{Name: n.ID, Description: n.Label + ": " + n.Description, Group: "Built-in", Builtin: true, Providers: strings.Join(ps, " · ")})
 		}
-		out = append(out, Toy{Name: t.Name, Description: t.Description, Group: g, PurrvisorOnly: t.PurrvisorOnly, Locked: core.LockedToys[t.Name]})
-	}
-	return out
+		for _, t := range allTools() {
+			if t.Name == "approve" || t.Name == "post_to_feed" {
+				continue
+			}
+			g := toyGroups[t.Name]
+			if g == "" {
+				g = "Other"
+				if t.PurrvisorOnly {
+					g = "Supervising"
+				}
+			}
+			catalog = append(catalog, Toy{Name: t.Name, Description: t.Description, Group: g, PurrvisorOnly: t.PurrvisorOnly, Locked: core.LockedToys[t.Name]})
+		}
+	})
+	return catalog
 }

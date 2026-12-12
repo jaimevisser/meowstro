@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
@@ -77,4 +78,76 @@ func (m *Manager) withDefaults(ctx context.Context, a store.Agent, provider stri
 	fill("context_size", d.ContextSize)
 	a.Settings, _ = json.Marshal(set)
 	return a
+}
+
+// AgentModelView is what an agent actually runs on, for whoami.
+type AgentModelView struct {
+	Provider    string `json:"provider"`
+	Model       string `json:"model"`        // effective model, incl. the 1M-context variant; "" = the provider CLI's own default
+	Effort      string `json:"effort"`       // "" = provider default
+	ContextSize string `json:"context_size"` // "" = standard
+	Source      string `json:"model_source"` // "setting" (set on this agent) | "node default" (Settings → Models) | "provider default"
+}
+
+// AgentModel resolves an agent's model settings the way a turn does: its own settings win over the node's defaults
+// for its kind, which win over whatever the provider CLI picks.
+func (m *Manager) AgentModel(ctx context.Context, a store.Agent) AgentModelView {
+	v := AgentModelView{}
+	if acc, err := m.DB.GetAccount(ctx, a.AccountID); err == nil {
+		v.Provider = acc.Provider
+	}
+	ea := m.withDefaults(ctx, a, v.Provider)
+	v.Model, v.Effort, v.ContextSize = effectiveModel(ea), agentSetting(ea, "effort"), agentSetting(ea, "context_size")
+	switch {
+	case agentSetting(a, "model") != "":
+		v.Source = "setting"
+	case agentSetting(ea, "model") != "":
+		v.Source = "node default"
+	default:
+		v.Source = "provider default"
+	}
+	return v
+}
+
+// ValidateModelChoice checks a model / effort / context size against what the provider offers, so a Purrvisor
+// cannot start a kitten on a value the provider's CLI would reject.
+func (m *Manager) ValidateModelChoice(provider, model, effort, contextSize string) error {
+	var info *ProviderInfo
+	for _, p := range m.Providers() {
+		if p.ID == provider {
+			p := p
+			info = &p
+		}
+	}
+	if info == nil {
+		return badf("unknown provider %q", provider)
+	}
+	check := func(what, val string, opts []ModelInfo, skipIfUnknown bool) error {
+		if val == "" {
+			return nil
+		}
+		var ids []string
+		for _, o := range opts {
+			if o.ID == val {
+				return nil
+			}
+			if o.ID != "" {
+				ids = append(ids, o.ID)
+			}
+		}
+		if len(ids) == 0 {
+			if skipIfUnknown {
+				return nil // e.g. Copilot's model list could not be fetched
+			}
+			return badf("%s is not supported by %s", what, info.Name)
+		}
+		return badf("%s %q is not available on %s; choose one of: %s", what, val, info.Name, strings.Join(ids, ", "))
+	}
+	if err := check("model", model, info.Models, true); err != nil {
+		return err
+	}
+	if err := check("effort", effort, info.Efforts, false); err != nil {
+		return err
+	}
+	return check("context_size", contextSize, info.Contexts, false)
 }

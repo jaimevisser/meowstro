@@ -65,6 +65,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [~] Purrvisor settings: role/purpose context (AGENTS.md-like) with templates, project access, account, host node, limits and permissions (M4)
 - [x] Purrvisor agent kind with multi-project access (M4)
 - [x] Orchestration MCP tools: spawn_agent, message_agent, read_agent_transcript, merge_agent_work, list_nodes/accounts (M4)
+- [x] Purrvisors pick each kitten's tools (`enabled_toys`, required allow-list, limited to what the Toybox offers kittens) and model/effort/context size at spawn; `list_toys`/`list_models`; `whoami` reports the model
 - [x] Spawn limits (depth, children, budget) (M4)
 - [~] Feed messages with images / rendered app screenshots (M4)
 

@@ -9,7 +9,7 @@ import (
 )
 
 // Toys are the Meowstro MCP tools an agent may use. The Toybox settings choose which are on by default per
-// agent kind; an agent can override with its own settings.disabled_toys list.
+// agent kind; an agent can override with its own settings.disabled_toys list, or be restricted to settings.enabled_toys.
 
 const toyDefaultsKey = "toy_defaults"
 
@@ -56,8 +56,34 @@ func cleanToys(in []string) []string {
 	return out
 }
 
-// DisabledToys is the set of toys turned off for an agent: its own list when it has one, else the default for its kind.
-func (m *Manager) DisabledToys(ctx context.Context, a store.Agent) map[string]bool {
+// enabledToys is an agent's explicit allow-list (settings.enabled_toys). A Purrvisor sets it when it spawns a
+// kitten: only the listed toys (plus the locked ones) are on, whatever the defaults say and whatever toys get added later.
+func enabledToys(a store.Agent) ([]string, bool) {
+	var s struct {
+		Enabled *[]string `json:"enabled_toys"`
+	}
+	if json.Unmarshal(a.Settings, &s) != nil || s.Enabled == nil {
+		return nil, false
+	}
+	return *s.Enabled, true
+}
+
+// DisabledToys is the set of toys turned off for an agent, out of catalog (every toy name the caller knows about).
+// Precedence: the agent's allow-list (enabled_toys), else its own disabled_toys list, else the default for its kind.
+func (m *Manager) DisabledToys(ctx context.Context, a store.Agent, catalog []string) map[string]bool {
+	if on, ok := enabledToys(a); ok {
+		allowed := map[string]bool{}
+		for _, n := range on {
+			allowed[n] = true
+		}
+		out := map[string]bool{}
+		for _, n := range catalog {
+			if !allowed[n] && !LockedToys[n] {
+				out[n] = true
+			}
+		}
+		return out
+	}
 	var s struct {
 		Disabled *[]string `json:"disabled_toys"`
 	}
@@ -70,6 +96,15 @@ func (m *Manager) DisabledToys(ctx context.Context, a store.Agent) map[string]bo
 	out := map[string]bool{}
 	for _, n := range cleanToys(list) {
 		out[n] = true
+	}
+	return out
+}
+
+// NativeToyIDs lists the ids of the provider built-in toys.
+func NativeToyIDs() []string {
+	out := make([]string, 0, len(NativeToys))
+	for _, t := range NativeToys {
+		out = append(out, t.ID)
 	}
 	return out
 }

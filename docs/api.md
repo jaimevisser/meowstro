@@ -106,7 +106,7 @@ The user only chooses a provider (and optionally a label); the node picks the pr
 | Endpoint | Purpose |
 |---|---|
 | `GET /toys` | `{toys: [{name, description, group, purrvisor_only, locked}], defaults: {agent: [disabled…], purrvisor: [disabled…]}}` |
-| `PUT /toys/defaults` `{kind, disabled: []}` | default disabled toys for `agent` / `purrvisor` (locked toys are ignored). An agent's own `settings.disabled_toys` (set at spawn or via PATCH) overrides the default; the MCP server hides and rejects disabled tools. |
+| `PUT /toys/defaults` `{kind, disabled: []}` | default disabled toys for `agent` / `purrvisor` (locked toys are ignored). An agent's own `settings.disabled_toys` (set at spawn or via PATCH) overrides the default, and `settings.enabled_toys` (set by a Purrvisor's `spawn_agent`) is an allow-list that beats both: only those toys plus the locked ones are on; the MCP server hides and rejects disabled tools. |
 | `POST /canvas/items/{id}/terminal` | ensure the interactive shell behind a canvas terminal card (starts one if needed) → `{id, ws: "/ws/pty/<id>"}`; the shell runs in the card agent's worktree (for a task card: the task's agent) or the project's work folder; lifecycle is logged (`canvas terminal:`, `pty ws:`, `shell exited`, `terminal_send/read`) with byte counts only, never typed or printed content |
 | `GET /usage` | each entry may carry `error` (why the live meter is unavailable). The node also logs it to `node.log` in its state folder. |
 
