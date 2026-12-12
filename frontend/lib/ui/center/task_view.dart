@@ -233,10 +233,7 @@ class _InteractiveTerminalState extends ConsumerState<InteractiveTerminal> {
     return Stack(children: [
       Positioned.fill(
         // A raw pointer listener always takes keyboard focus on click, whatever the surrounding card gestures do.
-        child: TapRegion(
-          // like a note: clicking elsewhere ends the interaction and gives the keyboard back
-          onTapOutside: (_) => _focus.unfocus(),
-          child: Listener(
+        child: Listener(
           behavior: HitTestBehavior.translucent,
           onPointerDown: (_) => _focus.requestFocus(),
           // The terminal owns the wheel (scrollback; arrow keys in full-screen programs): claim it so the canvas
@@ -278,7 +275,6 @@ class _InteractiveTerminalState extends ConsumerState<InteractiveTerminal> {
             searchHitBackgroundCurrent: Color(0xFF31FF26),
             searchHitForeground: Color(0xFF000000),
           ),
-        ),
         ),
         ),
       ),
