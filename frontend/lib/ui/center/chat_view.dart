@@ -84,10 +84,13 @@ class _Header extends ConsumerWidget {
         const SizedBox(width: 8),
         StatusDot(a.status),
         const SizedBox(width: 4),
-        Flexible(child: Text(a.statusText.isEmpty ? a.status : a.statusText, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: C.dim, fontSize: 11.5))),
+        // Status text is laid out first at its natural width (capped); chips get the rest.
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Text(a.statusText.isEmpty ? a.status : a.statusText, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: C.dim, fontSize: 11.5)),
+        ),
         const SizedBox(width: 12),
-        Flexible(
-          flex: 3,
+        Expanded(
           child: Wrap(spacing: 6, runSpacing: 4, alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: [
             if (a.accountLabel.isNotEmpty) AccountPill(a.accountId, fallback: a.accountLabel),
             if (a.nodeName.isNotEmpty) Pill(a.nodeName, icon: Icons.dns_outlined),
