@@ -30,6 +30,10 @@ jobs:
           last="$(git tag -l "${prefix}*" | sed "s/^${prefix}//" | grep -E '^[0-9]+$' | sort -n | tail -1 || true)"
           echo "version=${prefix}$(( ${last:-0} + 1 ))" >> "$GITHUB_OUTPUT"
 
+  # Tests and static checks run in parallel with the (slower) builds; publish waits for them.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   mac:
     needs: version
     uses: ./.github/workflows/macos.yml
@@ -62,7 +66,7 @@ jobs:
         with: { name: node-binaries, path: dist/* }
 
   publish:
-    needs: [version, mac, docker, node-binaries]
+    needs: [version, ci, mac, docker, node-binaries]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
