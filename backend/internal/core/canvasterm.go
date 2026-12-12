@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,15 +25,26 @@ func (m *Manager) EnsureCanvasTerminal(ctx context.Context, itemID string) (stri
 	}
 	data := map[string]any{}
 	_ = json.Unmarshal(it.Data, &data)
-	if id, _ := data["pty_id"].(string); id != "" && m.PTY(id) != nil {
-		return id, nil
+	staleID, _ := data["pty_id"].(string)
+	if staleID != "" && m.PTY(staleID) != nil {
+		slog.Debug("canvas terminal: attach to running shell", "item", it.ID, "pty", staleID)
+		return staleID, nil
 	}
 	cwd := filepath.Join(m.Cfg.DataDir, "work", it.ProjectID)
 	var env []string
-	if aid, _ := data["agent_id"].(string); aid != "" {
+	aid, _ := data["agent_id"].(string)
+	if tid, _ := data["task_id"].(string); aid == "" && tid != "" {
+		// a card that shows a task: its shell runs where that task ran
+		if t, err := m.DB.GetTask(ctx, tid); err == nil {
+			aid = t.AgentID
+		}
+	}
+	if aid != "" {
 		if a, err := m.DB.GetAgent(ctx, aid); err == nil {
 			cwd = m.agentCwd(a)
 			env, _ = m.AccountEnv(ctx, a.AccountID, false)
+		} else {
+			slog.Warn("canvas terminal: agent not found, using project folder", "item", it.ID, "agent", aid, "err", err)
 		}
 	}
 	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
@@ -53,8 +65,10 @@ func (m *Manager) EnsureCanvasTerminal(ctx context.Context, itemID string) (stri
 	}
 	id, err := m.StartShell(env, cwd, shell)
 	if err != nil {
+		slog.Error("canvas terminal: shell failed to start", "item", it.ID, "shell", shell, "cwd", cwd, "err", err)
 		return "", err
 	}
+	slog.Info("canvas terminal: shell started", "item", it.ID, "pty", id, "shell", shell, "cwd", cwd, "agent", aid, "replaced_stale_pty", staleID)
 	data["pty_id"] = id
 	nd, _ := json.Marshal(data)
 	m.DB.UpdateCanvasItem(ctx, it.ID, nil, nil, nil, nil, nil, nd)

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
@@ -39,6 +40,7 @@ func (s *Server) canvasRoutes(p string) {
 	s.handle("POST "+p+"/canvas/items/{id}/terminal", func(w http.ResponseWriter, r *http.Request) error {
 		id, err := s.M.EnsureCanvasTerminal(r.Context(), r.PathValue("id"))
 		if err != nil {
+			slog.Warn("canvas terminal: attach failed", "item", r.PathValue("id"), "err", err)
 			return err
 		}
 		return writeJSON(w, map[string]string{"id": id, "ws": "/ws/pty/" + id})

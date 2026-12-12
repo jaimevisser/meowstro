@@ -127,19 +127,33 @@ Future<void> showTaskDialog(BuildContext context, TaskInfo t) => showDialog<void
       ),
     );
 
-/// Terminal card body: shows the task directly, or the latest task of an agent.
-class TerminalCardBody extends ConsumerWidget {
+/// Terminal card body: a live shell. A card that was created for a task shows that task's output first (with an
+/// "Open shell" button once the task has finished) so the history stays readable; the shell takes over on demand.
+class TerminalCardBody extends ConsumerStatefulWidget {
   final Json data;
   final String itemId;
   const TerminalCardBody(this.data, {super.key, this.itemId = ''});
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final taskId = (data['task_id'] ?? '').toString();
-    final hasShell = (data['pty_id'] ?? '').toString().isNotEmpty;
-    // A card linked to a task (an agent's shell log, a kitten's command) shows that output; every other card is a live shell.
-    if (taskId.isNotEmpty && !hasShell) return TaskOutputView(taskId);
-    if (itemId.isEmpty) return const Center(child: Text('No terminal', style: TextStyle(color: C.dim)));
-    return InteractiveTerminal(itemId, key: ValueKey('term-$itemId'));
+  ConsumerState<TerminalCardBody> createState() => _TerminalCardBodyState();
+}
+
+class _TerminalCardBodyState extends ConsumerState<TerminalCardBody> {
+  bool _shell = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final taskId = (widget.data['task_id'] ?? '').toString();
+    final hasShell = (widget.data['pty_id'] ?? '').toString().isNotEmpty;
+    if (widget.itemId.isEmpty) return const Center(child: Text('No terminal', style: TextStyle(color: C.dim)));
+    if (taskId.isEmpty || hasShell || _shell) return InteractiveTerminal(widget.itemId, key: ValueKey('term-${widget.itemId}'));
+    return Stack(children: [
+      Positioned.fill(child: TaskOutputView(taskId)),
+      Positioned(
+        right: 8,
+        top: 6,
+        child: OutlinedButton.icon(onPressed: () => setState(() => _shell = true), icon: const Icon(Icons.terminal, size: 14), label: const Text('Open shell', style: TextStyle(fontSize: 11))),
+      ),
+    ]);
   }
 }
 

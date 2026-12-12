@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/coder/websocket"
 	"github.com/jaimevisser/meowstro/backend/internal/auth"
@@ -220,6 +221,7 @@ func (s *Server) wsEvents(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) wsPTY(w http.ResponseWriter, r *http.Request) error {
 	p := s.M.PTY(r.PathValue("id"))
 	if p == nil {
+		slog.Warn("pty ws: no such shell (exited or node restarted)", "pty", r.PathValue("id"))
 		return store.ErrNotFound
 	}
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{"*"}})
@@ -230,24 +232,37 @@ func (s *Server) wsPTY(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	backlog, out, unsub := p.Subscribe()
 	defer unsub()
+	// Lifecycle and byte counts only: what is typed or printed (passwords!) is never logged.
+	var inBytes, outBytes int64
+	ptyID := r.PathValue("id")
+	slog.Info("pty ws: connected", "pty", ptyID, "backlog_bytes", len(backlog))
+	defer func() {
+		slog.Info("pty ws: closed", "pty", ptyID, "bytes_in", atomic.LoadInt64(&inBytes), "bytes_out", atomic.LoadInt64(&outBytes))
+	}()
 	go func() { // client -> pty
 		defer c.CloseNow()
 		for {
 			typ, b, err := c.Read(ctx)
 			if err != nil {
+				slog.Debug("pty ws: read ended", "pty", ptyID, "err", err)
 				return
 			}
 			if typ == websocket.MessageText && strings.HasPrefix(string(b), `{"resize"`) {
 				var rz struct{ Resize struct{ Rows, Cols uint16 } }
 				if json.Unmarshal(b, &rz) == nil {
+					slog.Debug("pty ws: resize", "pty", ptyID, "rows", rz.Resize.Rows, "cols", rz.Resize.Cols)
 					p.Resize(rz.Resize.Rows, rz.Resize.Cols)
 				}
 				continue
 			}
-			p.Write(b)
+			atomic.AddInt64(&inBytes, int64(len(b)))
+			if _, err := p.Write(b); err != nil {
+				slog.Warn("pty ws: write to shell failed", "pty", ptyID, "err", err)
+			}
 		}
 	}()
 	if len(backlog) > 0 {
+		atomic.AddInt64(&outBytes, int64(len(backlog)))
 		if c.Write(ctx, websocket.MessageBinary, backlog) != nil {
 			return nil
 		}
@@ -256,9 +271,11 @@ func (s *Server) wsPTY(w http.ResponseWriter, r *http.Request) error {
 		select {
 		case b, ok := <-out:
 			if !ok {
+				slog.Info("pty ws: shell ended, closing", "pty", ptyID)
 				c.Close(websocket.StatusNormalClosure, "exited")
 				return nil
 			}
+			atomic.AddInt64(&outBytes, int64(len(b)))
 			if c.Write(ctx, websocket.MessageBinary, b) != nil {
 				return nil
 			}

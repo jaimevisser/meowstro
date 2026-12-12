@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -252,10 +253,11 @@ func (m *Manager) StartShell(env []string, cwd string, argv ...string) (string, 
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = cwd
 	cmd.Env = append(env, "TERM=xterm-256color")
-	p, err := StartPTY(cmd, nil, func(int, bool) {
+	p, err := StartPTY(cmd, nil, func(code int, killed bool) {
 		m.mu.Lock()
 		delete(m.ptys, id)
 		m.mu.Unlock()
+		slog.Info("shell exited", "pty", id, "code", code, "killed", killed)
 	})
 	if err != nil {
 		return "", err

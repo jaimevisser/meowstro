@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
@@ -37,7 +38,9 @@ func toolTerminalSend(ctx context.Context, c *Call) (any, error) {
 	if a.Enter == nil || *a.Enter {
 		text += "\r"
 	}
+	slog.Info("terminal_send", "agent", c.Agent.ID, "item", item, "bytes", len(text), "enter", a.Enter == nil || *a.Enter)
 	if _, err := p.Write([]byte(text)); err != nil {
+		slog.Warn("terminal_send: write failed", "agent", c.Agent.ID, "item", item, "err", err)
 		return nil, err
 	}
 	var got []byte
@@ -62,6 +65,7 @@ loop:
 			return nil, ctx.Err()
 		}
 	}
+	slog.Info("terminal_send: output", "agent", c.Agent.ID, "item", item, "bytes", len(got))
 	return map[string]string{"item_id": item, "output": tailLines(core.StripANSI(string(got)), 200)}, nil
 }
 
@@ -85,5 +89,6 @@ func toolTerminalRead(ctx context.Context, c *Call) (any, error) {
 	}
 	backlog, _, unsub := p.Subscribe()
 	unsub()
+	slog.Info("terminal_read", "agent", c.Agent.ID, "item", item, "backlog_bytes", len(backlog))
 	return map[string]string{"item_id": item, "output": tailLines(core.StripANSI(string(backlog)), a.Lines)}, nil
 }
