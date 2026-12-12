@@ -1,10 +1,7 @@
 name: CI
-# Pushes to main that touch the product are checked by release.yml (this workflow runs there in parallel with the
-# builds and gates publishing); the push trigger here only covers everything else, e.g. docs-only pushes.
+# Pull requests run this directly; pushes to main run it from release.yml, in parallel with the builds, where it
+# gates publishing (so there is no separate push trigger here).
 on:
-  push:
-    branches: [main]
-    paths-ignore: ["backend/**", "frontend/**", "ci/**", "deploy/**", ".github/workflows/**"]
   pull_request:
   workflow_call:
 
