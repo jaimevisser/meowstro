@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -217,9 +219,19 @@ class _InteractiveTerminalState extends ConsumerState<InteractiveTerminal> {
     return Stack(children: [
       Positioned.fill(
         // A raw pointer listener always takes keyboard focus on click, whatever the surrounding card gestures do.
-        child: Listener(
+        child: TapRegion(
+          // like a note: clicking elsewhere ends the interaction and gives the keyboard back
+          onTapOutside: (_) => _focus.unfocus(),
+          child: Listener(
           behavior: HitTestBehavior.translucent,
           onPointerDown: (_) => _focus.requestFocus(),
+          // The terminal owns the wheel (scrollback; arrow keys in full-screen programs): claim it so the canvas
+          // does not pan underneath. Ctrl/Cmd + wheel still zooms the canvas.
+          onPointerSignal: (e) {
+            if (e is PointerScrollEvent && !HardwareKeyboard.instance.isMetaPressed && !HardwareKeyboard.instance.isControlPressed) {
+              GestureBinding.instance.pointerSignalResolver.register(e, (_) {});
+            }
+          },
           child: TerminalView(
           term,
           focusNode: _focus,
@@ -252,6 +264,7 @@ class _InteractiveTerminalState extends ConsumerState<InteractiveTerminal> {
             searchHitBackgroundCurrent: Color(0xFF31FF26),
             searchHitForeground: Color(0xFF000000),
           ),
+        ),
         ),
         ),
       ),

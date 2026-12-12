@@ -187,7 +187,9 @@ class _CanvasViewState extends ConsumerState<CanvasView> {
                   if (zoomKey) {
                     _zoomAt(e.localPosition, math.exp(-e.scrollDelta.dy / 300));
                   } else {
-                    setState(() => pan -= e.scrollDelta);
+                    // A scrollable under the cursor (terminal scrollback, a long note) claims the wheel first via the
+                    // pointer-signal arbiter; only an unclaimed wheel pans the canvas.
+                    GestureBinding.instance.pointerSignalResolver.register(e, (_) => setState(() => pan -= e.scrollDelta));
                   }
                 }
               },
