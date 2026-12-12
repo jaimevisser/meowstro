@@ -72,3 +72,16 @@ func LookCLI(name string) string {
 	}
 	return ""
 }
+
+// cliCommand is exec.CommandContext for a tool that may live outside the node's own PATH (a login item starts with
+// /usr/bin:/bin only, which hides Homebrew's gh and docker): the binary is found with LookCLI and the child gets
+// CLIPath, so tools it spawns itself (gh runs git) are found too.
+func cliCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
+	bin := LookCLI(name)
+	if bin == "" {
+		bin = name
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = append(os.Environ(), "PATH="+CLIPath())
+	return cmd
+}

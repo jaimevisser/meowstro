@@ -175,12 +175,12 @@ func (m *Manager) RefreshCapabilities() {
 	m.Caps = c
 }
 
-func has(bin string) bool { _, err := exec.LookPath(bin); return err == nil }
+func has(bin string) bool { return LookCLI(bin) != "" }
 
 func dockerWorks() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, "docker", "info").Run() == nil
+	return cliCommand(ctx, "docker", "info").Run() == nil
 }
 
 func inContainer() bool {

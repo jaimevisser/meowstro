@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -28,7 +27,7 @@ func (m *Manager) ListGitHubRepos(ctx context.Context, q string) ([]GHRepo, erro
 	if !has("gh") {
 		return nil, badf("gh is not installed on this node")
 	}
-	out, err := exec.CommandContext(ctx, "gh", "repo", "list", "--limit", "100", "--json", "nameWithOwner,description,isPrivate,updatedAt").Output()
+	out, err := cliCommand(ctx, "gh", "repo", "list", "--limit", "100", "--json", "nameWithOwner,description,isPrivate,updatedAt").Output()
 	if err != nil {
 		return nil, badf("gh repo list failed (is gh logged in?): %v", err)
 	}
@@ -53,7 +52,7 @@ func (m *Manager) ListGitHubRepos(ctx context.Context, q string) ([]GHRepo, erro
 
 func ghCloner(ctx context.Context, url, dest string) error {
 	if has("gh") && ghRepoRe.MatchString(url) {
-		cmd := exec.CommandContext(ctx, "gh", "repo", "clone", url, dest, "--", "--bare")
+		cmd := cliCommand(ctx, "gh", "repo", "clone", url, dest, "--", "--bare")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return badf("gh repo clone: %v: %s", err, strings.TrimSpace(string(out)))
 		}
@@ -140,7 +139,7 @@ func (m *Manager) OpenPR(ctx context.Context, agentID, title, body string) (stri
 	if title == "" {
 		title = a.Name + ": " + wt.Branch
 	}
-	cmd := exec.CommandContext(ctx, "gh", "pr", "create", "--title", title, "--body", body, "--base", proj.DefaultBranch, "--head", wt.Branch)
+	cmd := cliCommand(ctx, "gh", "pr", "create", "--title", title, "--body", body, "--base", proj.DefaultBranch, "--head", wt.Branch)
 	cmd.Dir = wt.Path
 	out, err := cmd.CombinedOutput()
 	if err != nil {
