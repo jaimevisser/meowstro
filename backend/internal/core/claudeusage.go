@@ -7,25 +7,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
-
-	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
 // Live subscription usage for Claude accounts, read from the same endpoint the Claude apps use
 // (percent of the 5-hour session and weekly allowance). Needs the account's OAuth login token.
 
 const claudeUsageURL = "https://api.anthropic.com/api/oauth/usage"
-
-var liveUsage sync.Map // accountID → true once a live reading succeeded (cost accounting is then skipped)
 
 type usageWindow struct {
 	Utilization *float64 `json:"utilization"`
@@ -129,74 +123,8 @@ func (m *Manager) RefreshClaudeUsage(ctx context.Context, accountID string) erro
 		got = true
 	}
 	if got {
-		liveUsage.Store(accountID, true)
+		m.liveUsage.Store(accountID, true)
 		m.Bus.Publish("usage.updated", "", "", map[string]string{"account_id": accountID})
 	}
 	return nil
-}
-
-func (m *Manager) refreshAllClaudeUsage() {
-	accs, err := m.DB.ListAccounts(m.ctx)
-	if err != nil {
-		return
-	}
-	var copilots []string
-	for _, a := range accs {
-		if a.Provider == "copilot" {
-			copilots = append(copilots, a.ID)
-		}
-	}
-	m.maybeRefreshCopilotModels(copilots)
-	for _, a := range accs {
-		var err error
-		switch a.Provider {
-		case "claude":
-			err = m.RefreshClaudeUsage(m.ctx, a.ID)
-		case "copilot":
-			err = m.RefreshCopilotUsage(m.ctx, a.ID)
-		default:
-			continue
-		}
-		m.noteUsage(a, err)
-	}
-}
-
-var usageErrs sync.Map // accountID → last error text ("" = fine)
-
-// UsageError is why the live meter of an account is unavailable ("" when it works).
-func (m *Manager) UsageError(accountID string) string {
-	v, _ := usageErrs.Load(accountID)
-	s, _ := v.(string)
-	return s
-}
-
-// noteUsage records the outcome of a usage refresh and logs when it changes.
-func (m *Manager) noteUsage(a store.Account, err error) {
-	msg := ""
-	if err != nil {
-		msg = err.Error()
-	}
-	if old, _ := usageErrs.Load(a.ID); old != msg || (err == nil && old == nil) {
-		if err != nil {
-			slog.Warn("usage meter unavailable", "provider", a.Provider, "account", a.Label, "err", msg)
-		} else {
-			slog.Info("usage meter working", "provider", a.Provider, "account", a.Label)
-		}
-	}
-	usageErrs.Store(a.ID, msg)
-}
-
-// usagePoller keeps Claude subscription usage fresh.
-func (m *Manager) usagePoller() {
-	t := time.NewTicker(2 * time.Minute)
-	defer t.Stop()
-	m.refreshAllClaudeUsage()
-	for {
-		select {
-		case <-m.ctx.Done():
-			return
-		case <-t.C:
-			m.refreshAllClaudeUsage()
-		}
-	}
 }

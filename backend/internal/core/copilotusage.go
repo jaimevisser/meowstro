@@ -77,7 +77,7 @@ func (m *Manager) RefreshCopilotUsage(ctx context.Context, accountID string) err
 		resets = t.UnixMilli()
 	}
 	m.DB.PutUsage(ctx, accountID, "month", used, 100, resets)
-	liveUsage.Store(accountID, true)
+	m.liveUsage.Store(accountID, true)
 	m.Bus.Publish("usage.updated", "", "", map[string]string{"account_id": accountID})
 	return nil
 }

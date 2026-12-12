@@ -1,0 +1,79 @@
+package core
+
+import (
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+// usageState is the live-usage bookkeeping of a Manager.
+type usageState struct {
+	liveUsage sync.Map // accountID → true once a live reading succeeded (cost accounting is then skipped)
+	usageErrs sync.Map // accountID → last error text ("" = fine)
+}
+
+func (m *Manager) refreshAllUsage() {
+	accs, err := m.DB.ListAccounts(m.ctx)
+	if err != nil {
+		return
+	}
+	var copilots []string
+	for _, a := range accs {
+		if a.Provider == "copilot" {
+			copilots = append(copilots, a.ID)
+		}
+	}
+	m.maybeRefreshCopilotModels(copilots)
+	for _, a := range accs {
+		var err error
+		switch a.Provider {
+		case "claude":
+			err = m.RefreshClaudeUsage(m.ctx, a.ID)
+		case "copilot":
+			err = m.RefreshCopilotUsage(m.ctx, a.ID)
+		default:
+			continue
+		}
+		m.noteUsage(a, err)
+	}
+}
+
+// UsageError is why the live meter of an account is unavailable ("" when it works).
+func (m *Manager) UsageError(accountID string) string {
+	v, _ := m.usageErrs.Load(accountID)
+	s, _ := v.(string)
+	return s
+}
+
+// noteUsage records the outcome of a usage refresh and logs when it changes.
+func (m *Manager) noteUsage(a store.Account, err error) {
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	if old, _ := m.usageErrs.Load(a.ID); old != msg || (err == nil && old == nil) {
+		if err != nil {
+			slog.Warn("usage meter unavailable", "provider", a.Provider, "account", a.Label, "err", msg)
+		} else {
+			slog.Info("usage meter working", "provider", a.Provider, "account", a.Label)
+		}
+	}
+	m.usageErrs.Store(a.ID, msg)
+}
+
+// usagePoller keeps the usage meters (Claude, Copilot) and the Copilot model list fresh.
+func (m *Manager) usagePoller() {
+	t := time.NewTicker(2 * time.Minute)
+	defer t.Stop()
+	m.refreshAllUsage()
+	for {
+		select {
+		case <-m.ctx.Done():
+			return
+		case <-t.C:
+			m.refreshAllUsage()
+		}
+	}
+}

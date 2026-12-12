@@ -62,6 +62,7 @@ type Manager struct {
 	NodeID string
 	Caps   store.Capabilities
 
+	usageState
 	mu       sync.Mutex
 	runners  map[string]*runner
 	tokens   map[string]string // mcp token -> agent id
@@ -392,7 +393,7 @@ func (m *Manager) refreshAccountUsage(accountID string) {
 
 // RecordUsage adds cost to the rolling 5h and weekly windows of an account.
 func (m *Manager) RecordUsage(ctx context.Context, accountID string, cost float64) {
-	if _, live := liveUsage.Load(accountID); live {
+	if _, live := m.liveUsage.Load(accountID); live {
 		// real percentages come from the provider; just re-read them soon after a turn
 		go func() {
 			time.Sleep(3 * time.Second)
