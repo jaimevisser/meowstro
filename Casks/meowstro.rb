@@ -1,6 +1,6 @@
 cask "meowstro" do
-  version "2026.12.27"
-  sha256 "3b485548af4a4a96ff88ba3433b2cd2495ca227b80654dc18754a44029387f55"
+  version "2026.12.28"
+  sha256 "81498a713d21f098baacf3c9340cd2b33a1a859b91c3d5de748053ee8f6cfbfe"
 
   # Release assets are fetched through the API so private repositories work: the token comes from
   # HOMEBREW_GITHUB_API_TOKEN, else from the gh CLI. Harmless once the repository is public.
@@ -14,7 +14,7 @@ cask "meowstro" do
     end
   end
 
-  url "https://api.github.com/repos/jaimevisser/meowstro/releases/assets/869691337",
+  url "https://api.github.com/repos/jaimevisser/meowstro/releases/assets/869727998",
       header: [
         "Accept: application/octet-stream",
         "Authorization: Bearer #{token}",
