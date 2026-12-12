@@ -26,6 +26,24 @@ void main() {
     expect(specs.length, greaterThan(10));
   });
 
+  test('bow tie colour is deterministic, varies by seed, and never changes the cat itself', () {
+    expect(catBowFor('abc'), catBowFor('abc'));
+    expect({for (var i = 0; i < 40; i++) catBowFor('seed$i')}.length, greaterThan(3));
+    expect(catBow, contains(catBowFor('whatever')));
+    // matches the prototype's JS (docs/ui/prototype/index.html), computed under node
+    const bows = {'pv-whiskers': '#E5484D', 'pv-mochi': '#FFC53D', '01HZX3K9Q2': '#FFC53D', 'meowstro': '#E5484D', 'é☃': '#FFC53D'};
+    bows.forEach((seed, c) => expect(catBowFor(seed), c, reason: seed));
+    // fur/eyes/marks come from a separate generator: the golden specs above stay valid
+    expect(catSpecFor('pv-whiskers').fur, '#f4ede2');
+  });
+
+  testWidgets('purrvisor avatars render with a bow tie', (t) async {
+    for (var i = 0; i < 10; i++) {
+      await t.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: CatAvatar('s$i', size: 40, bowtie: true)));
+    }
+    expect(tester(t), isTrue);
+  });
+
   testWidgets('painter renders without error for every mark', (t) async {
     for (var i = 0; i < 40; i++) {
       await t.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: CatAvatar('s$i', size: 40)));

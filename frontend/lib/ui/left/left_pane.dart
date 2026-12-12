@@ -117,7 +117,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                   SectionHeader('Purrvisors', trailing: TinyIcon(Icons.add, 'New Purrvisor', () => nav.go(AppView.newPurrvisor))),
                   for (final a in purrs)
                     _Row(
-                      leading: CatAvatar(a.avatarSeed, size: 26),
+                      leading: CatAvatar(a.avatarSeed, size: 26, bowtie: true),
                       title: a.name,
                       sub: [
                         (a.projectIds.isEmpty ? [a.projectId] : a.projectIds).map((id) => pmap[id]?.name ?? '').where((s) => s.isNotEmpty).join(', '),

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../common/agent_cat.dart';
 import '../../models/models.dart';
 import '../../state/connection.dart';
 import '../../state/providers.dart';
@@ -78,7 +79,7 @@ class _Header extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: const BoxDecoration(color: C.panel, border: Border(bottom: BorderSide(color: C.line))),
       child: Row(children: [
-        CatAvatar(a.avatarSeed, size: 32),
+        CatAvatar(a.avatarSeed, size: 32, bowtie: a.isPurrvisor),
         const SizedBox(width: 10),
         Text(a.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
         const SizedBox(width: 8),
@@ -211,7 +212,7 @@ class MessageBubble extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(mainAxisAlignment: isUser ? MainAxisAlignment.end : MainAxisAlignment.start, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (!isUser) Padding(padding: const EdgeInsets.only(right: 8), child: CatAvatar(agent.avatarSeed, size: 28)),
+        if (!isUser) Padding(padding: const EdgeInsets.only(right: 8), child: CatAvatar(agent.avatarSeed, size: 28, bowtie: agent.isPurrvisor)),
         Flexible(
           child: Container(
             constraints: const BoxConstraints(maxWidth: 680),
@@ -300,7 +301,7 @@ class FeedCard extends ConsumerWidget {
       decoration: BoxDecoration(color: C.panel, border: Border.all(color: highlighted ? C.accent : C.line, width: highlighted ? 1.5 : 1), borderRadius: BorderRadius.circular(10)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          if (showAgent) ...[CatAvatar(f.avatarSeed, size: 22), const SizedBox(width: 6), Text('${f.agentName}  ', style: const TextStyle(color: C.dim, fontSize: 12))] else ...[
+          if (showAgent) ...[AgentCat(agentId: f.agentId, seed: f.avatarSeed, size: 22), const SizedBox(width: 6), Text('${f.agentName}  ', style: const TextStyle(color: C.dim, fontSize: 12))] else ...[
             const Icon(Icons.notifications_active_outlined, size: 15, color: C.accent),
             const SizedBox(width: 6),
           ],

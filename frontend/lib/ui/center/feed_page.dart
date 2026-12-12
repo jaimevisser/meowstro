@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../common/agent_cat.dart';
 import '../../models/models.dart';
 import '../../state/connection.dart';
 import '../../state/providers.dart';
-import '../common/cat_painter.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
 import 'chat_view.dart';
@@ -65,7 +65,7 @@ class _PurrCard extends ConsumerWidget {
       decoration: BoxDecoration(color: C.panel, border: Border.all(color: unread ? C.accent : C.line), borderRadius: BorderRadius.circular(10)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          CatAvatar(f.avatarSeed, size: 26),
+          AgentCat(agentId: f.agentId, seed: f.avatarSeed, size: 26),
           const SizedBox(width: 8),
           Expanded(child: Text(f.title, style: const TextStyle(fontWeight: FontWeight.w600))),
           Text('${f.agentName} · ${relTime(f.createdAt)}', style: const TextStyle(color: C.dim, fontSize: 11)),

@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../common/agent_cat.dart';
 import '../../models/models.dart';
 import '../../state/connection.dart';
 import '../../state/providers.dart';
-import '../common/cat_painter.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
 
@@ -49,7 +49,7 @@ class _BoopCard extends ConsumerWidget {
         decoration: BoxDecoration(color: C.panel, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(10)),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(padding: const EdgeInsets.only(top: 14, right: 8), child: Tooltip(message: b.enabled ? 'Active' : 'Paused', child: Container(width: 8, height: 8, decoration: BoxDecoration(color: b.enabled ? C.ok : C.dim, shape: BoxShape.circle)))),
-          CatAvatar(b.avatarSeed, size: 34),
+          AgentCat(agentId: b.agentId, seed: b.avatarSeed, size: 34),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

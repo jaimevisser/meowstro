@@ -35,6 +35,12 @@ const catFur = ['#e8a35c', '#9aa0a8', '#2f2f35', '#f4ede2', '#c9794a', '#7a5b45'
 const catEye = ['#7ed957', '#ffd23f', '#5ec8ff', '#ff9f43', '#c792ea'];
 const catMark = ['none', 'patch', 'stripes', 'mask', 'bicolor', 'tuxedo', 'star'];
 
+/// Purrvisors wear a bow tie like the logo's. Its colour comes from its own hash of the seed (not the fur/eye
+/// generator), so adding it never changes how an existing cat looks.
+const catBow = ['#E5484D', '#3E9BFF', '#9B6BFF', '#2FBF71', '#FFC53D', '#FF6FB5', '#14B8C6', '#F97316'];
+
+String catBowFor(String seed) => catBow[(catRng(catHash('$seed:bowtie'))() * catBow.length).floor()];
+
 class CatSpec {
   final String fur, alt, eye, mark;
   const CatSpec(this.fur, this.alt, this.eye, this.mark);
@@ -62,7 +68,11 @@ Color _c(String hex) => Color(0xFF000000 | int.parse(hex.substring(1), radix: 16
 class CatPainter extends CustomPainter {
   final String seed;
   final CatSpec spec;
-  CatPainter(this.seed) : spec = catSpecFor(seed);
+  final bool bowtie;
+  final String bowColor;
+  CatPainter(this.seed, {this.bowtie = false, String? bowColor})
+      : spec = catSpecFor(seed),
+        bowColor = bowColor ?? catBowFor(seed);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -138,17 +148,33 @@ class CatPainter extends CustomPainter {
           ..moveTo(12, 62)..lineTo(28, 65)..moveTo(12, 72)..lineTo(28, 69)
           ..moveTo(88, 62)..lineTo(72, 65)..moveTo(88, 72)..lineTo(72, 69),
         whisk);
+    if (bowtie) {
+      final bow = _c(bowColor);
+      final fill = Paint()..color = bow;
+      final edge = Paint()
+        ..color = bow
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeJoin = StrokeJoin.round;
+      for (final p in [poly([50, 92, 36, 85, 36, 99]), poly([50, 92, 64, 85, 64, 99])]) {
+        canvas.drawPath(p, fill);
+        canvas.drawPath(p, edge);
+      }
+      canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(46, 87, 8, 10), const Radius.circular(2.5)), Paint()..color = Color.lerp(bow, const Color(0xFF000000), .25)!);
+    }
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(CatPainter old) => old.seed != seed;
+  bool shouldRepaint(CatPainter old) => old.seed != seed || old.bowtie != bowtie || old.bowColor != bowColor;
 }
 
 class CatAvatar extends StatelessWidget {
   final String seed;
   final double size;
-  const CatAvatar(this.seed, {super.key, this.size = 30});
+  final bool bowtie; // purrvisors
+  final String? bowColor; // default: derived from the seed
+  const CatAvatar(this.seed, {super.key, this.size = 30, this.bowtie = false, this.bowColor});
   @override
-  Widget build(BuildContext context) => RepaintBoundary(child: CustomPaint(size: Size(size, size), painter: CatPainter(seed)));
+  Widget build(BuildContext context) => RepaintBoundary(child: CustomPaint(size: Size(size, size), painter: CatPainter(seed, bowtie: bowtie, bowColor: bowColor)));
 }

@@ -40,7 +40,7 @@ One row per logged-in account: name, then two thin bars (short window, long wind
 4. **Purrvisors** (header ＋ creates one; ⚙ on hover opens its settings) — cat icon at left, name, projects covered, status dot.
 5. **Kittens** (working agents) (header ＋ opens the spawn form) — cat icon, name, `project · branch`, status dot (pulsing green = working, orange = waiting on you, grey = idle).
 
-Avatars are deterministic from `avatar_seed`: fur colour, marking (patch, stripes, mask, bicolour, tuxedo, star, none), eye colour, ear/nose tint. Same seed → same cat on every device.
+Avatars are deterministic from `avatar_seed`: fur colour, marking (patch, stripes, mask, bicolour, tuxedo, star, none), eye colour, ear/nose tint. Same seed → same cat on every device. **Purrvisors wear a bow tie** like the logo's, in a colour derived from their seed (kittens go without); the bow has its own hash, so it never changes the cat underneath.
 
 ## Storyboard
 

@@ -95,7 +95,7 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
             constraints: const BoxConstraints(maxWidth: 720),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                CatAvatar(seed, size: 64),
+                CatAvatar(seed, size: 64, bowtie: true),
                 const SizedBox(width: 14),
                 Expanded(child: Labeled('Name', TextField(controller: name, onChanged: (_) => setState(() {}), decoration: InputDecoration(suffixIcon: isNew ? IconButton(tooltip: 'Another funny cat name', icon: const Icon(Icons.casino_outlined, size: 16), onPressed: () async { final n = await ref.read(apiProvider).suggestName(); if (mounted) setState(() => name.text = n); }) : null)))),
                 const SizedBox(width: 10),

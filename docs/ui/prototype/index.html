@@ -148,7 +148,9 @@ function rng(seed){let a=seed;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a
 const FUR=['#e8a35c','#9aa0a8','#2f2f35','#f4ede2','#c9794a','#7a5b45','#b9c3cf','#d9b38c'];
 const EYE=['#7ed957','#ffd23f','#5ec8ff','#ff9f43','#c792ea'];
 const MARK=['none','patch','stripes','mask','bicolor','tuxedo','star'];
-function cat(id,size=30){
+const BOW=['#E5484D','#3E9BFF','#9B6BFF','#2FBF71','#FFC53D','#FF6FB5','#14B8C6','#F97316'];
+/* Purrvisors (ids pv-*) wear a bow tie like the logo; its colour has its own hash so the cat itself never changes. */
+function cat(id,size=30,bow=id.startsWith('pv-')){
   const r=rng(hash(id)), pick=a=>a[Math.floor(r()*a.length)];
   const fur=pick(FUR), alt=pick(FUR.filter(c=>c!==fur)), eye=pick(EYE), mark=pick(MARK);
   const earIn='#f2a0b0', dark=(fur==='#2f2f35');
@@ -170,6 +172,7 @@ function cat(id,size=30){
     <path d="M45 66h10l-5 6z" fill="${earIn}"/>
     <path d="M50 72q-5 7-11 4M50 72q5 7 11 4" stroke="${dark?'#999':'#333'}" stroke-width="2" fill="none" stroke-linecap="round"/>
     <path d="M12 62l16 3M12 72l16-3M88 62l-16 3M88 72l-16-3" stroke="${dark?'#999':'#555'}" stroke-width="1.5" stroke-linecap="round"/>
+    ${bow?(()=>{const b=BOW[Math.floor(rng(hash(id+':bowtie'))()*BOW.length)];return `<g fill="${b}" stroke="${b}" stroke-width="1.6" stroke-linejoin="round"><path d="M50 92L36 85V99z"/><path d="M50 92L64 85V99z"/></g><rect x="46" y="87" width="8" height="10" rx="2.5" fill="${b}" style="filter:brightness(.75)"/>`})():''}
   </svg>`;
 }
 
@@ -398,10 +401,10 @@ You are Whiskers, the lead Purrvisor for my side projects.
 Short status updates. Include a screenshot when UI changed.`;
 function purrvisorSettingsHTML(id){
   const pv=purrvisors.find(x=>x.id===id),isNew=!pv,seed=pv?pv.id:'pv-new-'+(S.seed||1);
-  return `<div class="tabs">${cat(seed,28)}<span class="title">${isNew?'New Purrvisor':pv.name+' · settings'}</span>
+  return `<div class="tabs">${cat(seed,28,true)}<span class="title">${isNew?'New Purrvisor':pv.name+' · settings'}</span>
     <span class="actions">${isNew?'':`<button data-go="${pv.id}">← Chat</button>`}</span></div>
   <div class="settings">
-  <div class="sh">Identity</div><div class="scard form"><div style="display:flex;gap:14px;align-items:flex-end">${cat(seed,64)}<div style="flex:1"><label>Name</label><input type="text" value="${isNew?'':pv.name}" placeholder="Whiskers"></div><button id="reroll">🎲 Re-roll cat</button></div></div>
+  <div class="sh">Identity</div><div class="scard form"><div style="display:flex;gap:14px;align-items:flex-end">${cat(seed,64,true)}<div style="flex:1"><label>Name</label><input type="text" value="${isNew?'':pv.name}" placeholder="Whiskers"></div><button id="reroll">🎲 Re-roll cat</button></div></div>
   <div class="sh">Role &amp; context</div><div class="scard form">
     <div class="meta">Works like an AGENTS.md for this Purrvisor: its purpose and general role. Markdown. Injected into every session, before project contexts.</div>
     <label>Start from template</label><select><option>Blank</option><option>Project lead</option><option>Reviewer</option><option>Release manager</option><option>Research assistant</option></select>

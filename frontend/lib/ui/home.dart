@@ -172,7 +172,7 @@ class _EmptyState extends ConsumerWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 380),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const CatAvatar('meowstro', size: 96),
+          const CatAvatar('meowstro', size: 96, bowtie: true, bowColor: '#E5484D'),
           const SizedBox(height: 12),
           const Text('Welcome to Meowstro', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
           const SizedBox(height: 12),
