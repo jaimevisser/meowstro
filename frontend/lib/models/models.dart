@@ -189,6 +189,9 @@ class Agent {
   String get model => (settings['model'] ?? '').toString();
   String get effort => (settings['effort'] ?? '').toString();
   String get contextSize => (settings['context_size'] ?? '').toString();
+  /// Allow-list chosen when a Purrvisor spawned this kitten (null = not set; then [disabledToys] or the Toybox defaults apply).
+  Set<String>? get enabledToys => settings['enabled_toys'] is List ? _strs(settings['enabled_toys']).toSet() : null;
+  Set<String>? get disabledToys => settings['disabled_toys'] is List ? _strs(settings['disabled_toys']).toSet() : null;
   factory Agent.fromJson(Json j) => Agent(
         id: _s(j['id']),
         name: _s(j['name']),

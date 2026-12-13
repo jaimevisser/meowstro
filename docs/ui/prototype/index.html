@@ -253,7 +253,7 @@ function chatHTML(o){
   const isPv=o.id.startsWith('pv-');
   const msgs=isPv?`
    <div class="msg user"><div class="bubble">Split the storage work and the Flutter shell between two agents, then ping me when the schema needs a decision.</div></div>
-   <div class="msg">${cat(o.id,32)}<div class="bubble">On it. Spawning two agents in separate worktrees.
+   <div class="msg">${cat(o.id,32)}<div class="bubble">On it. Spawning <b>two agents</b> in separate worktrees; each gets only the <code>toys</code> its task needs.
      <span class="tool spawn">🐾 spawn_agent(project=meowstro, task="SQLite store", node=macbook)</span>
      <span class="tool spawn">🐾 spawn_agent(project=meowstro, task="Flutter shell", node=lab-box)</span></div></div>
    <div class="msg">${cat(o.id,32)}<div class="bubble">Biscuit changed <code>project.remote</code> into upstream_kind/upstream_url. Okay to migrate?
@@ -264,7 +264,7 @@ function chatHTML(o){
      <span class="tool">⚙ read_file backend/internal/store/migrations/0001_init.sql</span>
      <span class="tool">✎ edit backend/internal/store/store.go (+42 −3)</span>
      <span class="shell"><b>$</b> go test ./internal/store<br><i>ok  	meowstro/internal/store	0.412s</i></span></div></div>`;
-  return `<div class="tabs">${cat(o.id,28)}<span class="title">${o.name}</span><span class="pill">${o.acct?accTag(o.acct):(o.node||'')}</span><span class="pill">${o.sub}</span>
+  return `<div class="tabs">${cat(o.id,28)}<span class="title">${o.name}</span><span class="pill">${o.acct?accTag(o.acct):(o.node||'')}</span><span class="pill">${o.sub}</span><span class="pill" title="Toys: 6 of 24 on (chosen by its Purrvisor)">6/24 toys</span>
     <span class="pill" title="Model">🧠 Sonnet ▾</span><span class="pill" title="Reasoning effort">💭 High ▾</span><span class="pill" title="Context size">▦ 1M tokens ▾</span>${isPv?'':'<span class="pill" title="Attach to a project">📁 meowstro ▾</span>'}
     <span class="actions">${isPv?`<button data-go="set:${o.id}">⚙ Settings</button>`:'<button>Terminal</button>'}<button>${S.right?'Hide':'Show'} changes</button></span></div>
     <div class="chat">${msgs}</div><div class="cwrap"><div class="slash" id="slash"></div><div class="composer"><input id="cmp" placeholder="Message ${o.name}…  (/ commands · @ mention · ! shell)" autocomplete="off"><span>📎 ⏎</span></div></div>`;

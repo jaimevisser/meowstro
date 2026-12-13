@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../common/agent_cat.dart';
+import '../common/markdown_text.dart';
 import '../../models/models.dart';
 import '../../state/connection.dart';
 import '../../state/providers.dart';
@@ -74,7 +75,7 @@ class _PurrCard extends ConsumerWidget {
             ref.invalidate(purrsProvider);
           }),
         ]),
-        if (f.body.isNotEmpty && f.body != f.title) Padding(padding: const EdgeInsets.only(top: 6), child: SelectableText(f.body)),
+        if (f.body.isNotEmpty && f.body != f.title) Padding(padding: const EdgeInsets.only(top: 6), child: MarkdownText(f.body, fontSize: 13.5)),
         for (final a in f.attachments) Padding(padding: const EdgeInsets.only(top: 8), child: AttachmentImage(a, width: 360)),
       ]),
     );

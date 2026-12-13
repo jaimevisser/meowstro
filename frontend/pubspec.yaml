@@ -41,6 +41,7 @@ dependencies:
   url_launcher: ^6.3.3
   xterm: ^4.0.0
   flutter_svg: ^2.5.1
+  flutter_markdown_plus: ^1.1.0
 
 dev_dependencies:
   flutter_test:

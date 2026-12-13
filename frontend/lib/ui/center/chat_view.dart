@@ -4,12 +4,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../common/agent_cat.dart';
+import '../common/markdown_text.dart';
 import '../../models/models.dart';
 import '../../state/connection.dart';
 import '../../state/providers.dart';
 import '../common/cat_painter.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
+import 'agent_toys.dart';
 import 'composer.dart';
 import 'task_view.dart';
 
@@ -96,6 +98,7 @@ class _Header extends ConsumerWidget {
             if (a.accountLabel.isNotEmpty) AccountPill(a.accountId, fallback: a.accountLabel),
             if (a.nodeName.isNotEmpty) Pill(a.nodeName, icon: Icons.dns_outlined),
             _SettingChips(a),
+            ToysChip(a),
             if (a.isScratch) _ProjectSwitcher(a),
             if (a.branch.isNotEmpty) Pill(a.branch, icon: Icons.call_split),
             for (final t in tasks.take(4))
@@ -194,7 +197,7 @@ class MessageBubble extends ConsumerWidget {
     for (final c in m.content) {
       switch (c.type) {
         case 'text':
-          if (c.text.isNotEmpty) parts.add(SelectableText(c.text, style: const TextStyle(height: 1.45)));
+          if (c.text.isNotEmpty) parts.add(isUser ? SelectableText(c.text, style: const TextStyle(height: 1.45)) : MarkdownText(c.text));
         case 'tool_use':
           parts.add(ToolChip(c));
         case 'tool_result':
@@ -308,7 +311,7 @@ class FeedCard extends ConsumerWidget {
           Expanded(child: Text(f.title, style: const TextStyle(fontWeight: FontWeight.w600))),
           Text(relTime(f.createdAt), style: const TextStyle(color: C.dim, fontSize: 11)),
         ]),
-        if (f.body.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: SelectableText(f.body)),
+        if (f.body.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: MarkdownText(f.body, fontSize: 13.5)),
         for (final a in f.attachments) Padding(padding: const EdgeInsets.only(top: 8), child: AttachmentImage(a, width: 360)),
         const SizedBox(height: 10),
         if (f.kind == 'question' && opts.isEmpty) _ReplyField(f),
