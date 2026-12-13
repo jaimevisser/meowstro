@@ -178,14 +178,28 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
                 child: Text(isNew ? 'Create Purrvisor' : 'Save'),
               ),
               if (!isNew && _agent != null) ...[
-                const SizedBox(height: 28),
-                const Divider(),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(foregroundColor: C.bad, side: const BorderSide(color: C.bad)),
-                  icon: const Icon(Icons.logout, size: 16),
-                  label: Text('Retire ${name.text.trim().isEmpty ? 'this cat' : name.text.trim()}'),
-                  onPressed: () => retireAgent(context, ref, _agent!),
+                const SizedBox(height: 32),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(border: Border.all(color: C.bad.withValues(alpha: .4)), borderRadius: BorderRadius.circular(10)),
+                  child: Row(children: [
+                    const Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('Retire', style: TextStyle(fontWeight: FontWeight.w600)),
+                        SizedBox(height: 2),
+                        Text('Stops this cat and removes it from the lists. Its worktree and history stay on disk.', style: TextStyle(color: C.dim, fontSize: 12)),
+                      ]),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(foregroundColor: C.bad, side: const BorderSide(color: C.bad)),
+                      icon: const Icon(Icons.logout, size: 16),
+                      label: Text('Retire ${name.text.trim().isEmpty ? 'this cat' : name.text.trim()}'),
+                      onPressed: () => retireAgent(context, ref, _agent!),
+                    ),
+                  ]),
                 ),
+                const SizedBox(height: 24),
               ],
             ]),
           ),
