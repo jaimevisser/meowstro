@@ -82,6 +82,8 @@ Same chat, but `spawn_agent` calls render as orange cards that link to the spawn
 ### 7. Hairball flow
 A kitten is unsure → asks its Purrvisor → the Purrvisor is unsure too → a Hairball appears (badge on the Hairballs entry) → open Hairballs → answer or press Approve → the card disappears and the Purrvisor resumes and relays the answer. Agents never ask permission to run commands. Meanwhile progress shows up under Purrs.
 
+**Reopening.** The app remembers the last view (project canvas, agent chat, Hairballs, Purrs, Boops, Settings, a project's or Purrvisor's settings) and opens it again on the next start, once the three welcome steps are done (account, project, Purrvisor). Until then the welcome steps show. If the remembered project or agent no longer exists, or the user already clicked something, the app doesn't jump. One-off forms (new Purrvisor, add project, spawn) are not remembered.
+
 **Markdown in chat and feeds.** Assistant messages in the chat and the bodies of Purrs, Hairballs and reviews render markdown: headings, bold/italic/strikethrough, inline code, lists, quotes, rules, tables and links (http/https/mailto only; they open externally). Fenced code is monospace, scrolls horizontally and has a copy button. Text stays selectable, and half-written markdown while a message streams renders as plain text until it completes. Your own messages stay plain text.
 
 **Toys chip.** The chat header has a `N/M toys` chip next to the model chips. It opens the agent's toy list with switches (grouped like Settings → Toybox). For a kitten a Purrvisor spawned, the list is its `enabled_toys` allow-list (everything else off, locked essentials always on) and saving keeps it an allow-list; other cats edit `disabled_toys`, or follow the Toybox defaults.

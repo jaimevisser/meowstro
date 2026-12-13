@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
 import 'connection.dart';
@@ -45,11 +46,57 @@ class Selection {
   const Selection(this.view, {this.id = '', this.feedId = '', this.diffPath = '', this.forceDiff = false});
 }
 
+/// Views that are remembered across restarts; forms and one-off screens (new Purrvisor, add project, spawn) are not.
+const _restorable = {AppView.hairballs, AppView.purrs, AppView.boops, AppView.project, AppView.agent, AppView.settings, AppView.projectSettings, AppView.purrvisorSettings};
+const _lastViewKey = 'last_view', _lastIdKey = 'last_id';
+
 class SelectionNotifier extends Notifier<Selection> {
+  bool _navigated = false;
+
   @override
-  Selection build() => const Selection(AppView.empty);
-  void go(AppView v, {String id = '', String feedId = '', String diffPath = '', bool forceDiff = false}) =>
-      state = Selection(v, id: id, feedId: feedId, diffPath: diffPath, forceDiff: forceDiff);
+  Selection build() {
+    listenSelf((_, next) {
+      if (_restorable.contains(next.view)) _save(next);
+    });
+    _restore();
+    return const Selection(AppView.empty);
+  }
+
+  Future<void> _save(Selection s) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_lastViewKey, s.view.name);
+    await prefs.setString(_lastIdKey, s.id);
+  }
+
+  /// Reopens where the user left off, once the first-run steps (account, project, Purrvisor) are done and the remembered
+  /// project/agent still exists. Never overrides a choice the user has already made.
+  Future<void> _restore() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final view = AppView.values.where((v) => v.name == prefs.getString(_lastViewKey)).firstOrNull;
+      final id = prefs.getString(_lastIdKey) ?? '';
+      if (view == null || !_restorable.contains(view)) return;
+      final accounts = await ref.read(accountsProvider.future);
+      final projects = await ref.read(projectsProvider.future);
+      final agents = await ref.read(agentsProvider.future);
+      if (accounts.isEmpty || projects.isEmpty || !agents.any((a) => a.isPurrvisor)) return;
+      final exists = switch (view) {
+        AppView.project || AppView.projectSettings => projects.any((p) => p.id == id),
+        AppView.agent || AppView.purrvisorSettings => agents.any((a) => a.id == id),
+        _ => true,
+      };
+      if (!exists || _navigated || !ref.mounted) return;
+      state = Selection(view, id: id);
+    } catch (_) {
+      // Remembering the last view is a convenience; the empty state is the fallback.
+    }
+  }
+
+  void go(AppView v, {String id = '', String feedId = '', String diffPath = '', bool forceDiff = false}) {
+    _navigated = true;
+    state = Selection(v, id: id, feedId: feedId, diffPath: diffPath, forceDiff: forceDiff);
+  }
+
   void setDiffPath(String p) => state = Selection(state.view, id: state.id, feedId: state.feedId, diffPath: p, forceDiff: state.forceDiff);
 }
 
