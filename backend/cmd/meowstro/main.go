@@ -182,11 +182,15 @@ func serve(o options, started func(addr string)) error {
 
 	acfg := auth.Config{OIDCIssuer: o.oidcIssuer, OIDCClientID: o.oidcClient, OIDCGroup: o.oidcGroup, PairingFile: filepath.Join(o.stateDir, pairingKeyFile)}
 	if !o.noPairingKey {
+		_, statErr := os.Stat(acfg.PairingFile)
 		k, err := auth.LoadSecretFile(acfg.PairingFile)
 		if err != nil {
 			return err
 		}
 		acfg.PairingKey = k
+		if statErr != nil { // first start: tell a headless operator how to get the key
+			slog.Info("pairing key created; show it with `meowstro pair` (in Docker: `docker compose exec meowstro meowstro pair`) and add this node from another one with its URL and that key", "file", acfg.PairingFile)
+		}
 	}
 	if !o.noLocalToken || o.oidcIssuer == "" {
 		tok, err := auth.LoadLocalToken(filepath.Join(o.stateDir, "local-token"))

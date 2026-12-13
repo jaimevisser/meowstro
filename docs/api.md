@@ -4,7 +4,7 @@ JSON over HTTP plus one WebSocket for live events. Used by the Flutter client an
 
 ## Auth
 
-- **Local listener** (default `127.0.0.1:7777`): `Authorization: Bearer <local token>`. The token is generated on first start and stored at `<data>/local-token` (mode 0600); the macOS app reads it from there. The Docker image prints it once and can disable it when OIDC is configured.
+- **Local listener** (default `127.0.0.1:7777`): `Authorization: Bearer <local token>`. The token is generated on first start and stored at `<data>/local-token` (mode 0600); the macOS app reads it from there. Show it with `meowstro token` (Docker: `docker compose exec meowstro meowstro token`); it can be disabled when OIDC is configured.
 - **Pairing key**: `Authorization: Bearer <pairing key>` from `<state>/pairing-key` (`meowstro pair`), used by other nodes. Same API access as the local token, except `GET /pairing` and `POST /pairing/rotate` answer `403` to it. 10 wrong credentials from one address within a minute answer `429` for the rest of the minute.
 - **OIDC listener**: `Authorization: Bearer <JWT from the configured issuer>` (see [auth.md](auth.md)).
 - `GET /healthz` is open. For WebSockets pass `?token=` (browsers/Flutter cannot set headers on every platform).
