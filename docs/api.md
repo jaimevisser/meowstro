@@ -57,7 +57,7 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 | `GET /usage` | `[Usage]` for the usage widget |
 | `GET /projects`, `POST /projects` `{name, upstream_kind, upstream_url?}` | list/create (GitHub clones on create) |
 | `GET /projects/{id}`, `PATCH /projects/{id}` `{name?, default_branch?, context?, settings?}` | read/edit |
-| `GET /github/repos?q=` | repos via `gh` for the Add project sheet |
+| `GET /github/repos?q=` | repos via `gh` for the Add project sheet; each entry: `name` (`owner/name`), `url` (clone URL), `description`, `private`, `updated_at` |
 | `GET /projects/{id}/canvas` | `{items: [CanvasItem], edges: [CanvasEdge]}` |
 | `POST /projects/{id}/canvas/items`, `PATCH /canvas/items/{id}`, `DELETE /canvas/items/{id}` | canvas items |
 | `POST /projects/{id}/canvas/edges`, `DELETE /canvas/edges/{id}` | canvas edges |

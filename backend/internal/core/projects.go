@@ -17,6 +17,7 @@ var ghRepoRe = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
 // GHRepo is a GitHub repository listed through gh.
 type GHRepo struct {
 	Name        string `json:"name"`
+	URL         string `json:"url"`
 	Description string `json:"description"`
 	Private     bool   `json:"private"`
 	UpdatedAt   string `json:"updated_at"`
@@ -27,12 +28,13 @@ func (m *Manager) ListGitHubRepos(ctx context.Context, q string) ([]GHRepo, erro
 	if !has("gh") {
 		return nil, badf("gh is not installed on this node")
 	}
-	out, err := cliCommand(ctx, "gh", "repo", "list", "--limit", "100", "--json", "nameWithOwner,description,isPrivate,updatedAt").Output()
+	out, err := cliCommand(ctx, "gh", "repo", "list", "--limit", "100", "--json", "nameWithOwner,url,description,isPrivate,updatedAt").Output()
 	if err != nil {
 		return nil, badf("gh repo list failed (is gh logged in?): %v", err)
 	}
 	var raw []struct {
 		NameWithOwner string `json:"nameWithOwner"`
+		URL           string `json:"url"`
 		Description   string `json:"description"`
 		IsPrivate     bool   `json:"isPrivate"`
 		UpdatedAt     string `json:"updatedAt"`
@@ -44,7 +46,11 @@ func (m *Manager) ListGitHubRepos(ctx context.Context, q string) ([]GHRepo, erro
 	q = strings.ToLower(q)
 	for _, r := range raw {
 		if q == "" || strings.Contains(strings.ToLower(r.NameWithOwner+" "+r.Description), q) {
-			res = append(res, GHRepo{Name: r.NameWithOwner, Description: r.Description, Private: r.IsPrivate, UpdatedAt: r.UpdatedAt})
+			u := r.URL
+			if u == "" {
+				u = "https://github.com/" + r.NameWithOwner
+			}
+			res = append(res, GHRepo{Name: r.NameWithOwner, URL: u, Description: r.Description, Private: r.IsPrivate, UpdatedAt: r.UpdatedAt})
 		}
 	}
 	return res, nil
