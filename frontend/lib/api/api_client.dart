@@ -62,7 +62,10 @@ class ApiClient {
   Future<Json> storage() async => _m(await _req('GET', '/storage'));
   Future<void> moveStorage({String? path, bool reset = false}) => _req('POST', '/storage', body: {'path': ?path, 'reset': reset});
   Future<void> renameNode(String id, String name) => _req('PATCH', '/nodes/$id', body: {'name': name});
-  Future<void> addNode(String url, {String? token}) => _req('POST', '/nodes', body: {'url': url, if (token != null && token.isNotEmpty) 'token': token});
+  Future<void> addNode(String url, {String? key}) => _req('POST', '/nodes', body: {'url': url, if (key != null && key.isNotEmpty) 'key': key});
+  /// This node's pairing key (what other nodes need to pair with it): `{enabled, key}`.
+  Future<Json> pairing() async => _m(await _req('GET', '/pairing'));
+  Future<Json> rotatePairing() async => _m(await _req('POST', '/pairing/rotate'));
   Future<List<Account>> accounts() async => _l(await _req('GET', '/accounts'), Account.fromJson);
   Future<void> patchAccount(String id, Json body) => _req('PATCH', '/accounts/$id', body: body);
   Future<void> deleteAccount(String id) => _req('DELETE', '/accounts/$id');

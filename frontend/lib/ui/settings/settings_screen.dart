@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'toys.dart';
@@ -79,6 +80,7 @@ class _NodesTab extends ConsumerWidget {
         FilledButton.icon(onPressed: () => showDialog<void>(context: context, builder: (_) => const AddNodeDialog()), icon: const Icon(Icons.add, size: 16), label: const Text('Add cat tree')),
       ]),
       const SizedBox(height: 12),
+      const _PairingKeyCard(),
       nodes.when(
         loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
         error: (e, _) => Text('$e', style: const TextStyle(color: C.bad)),
@@ -128,6 +130,76 @@ Future<void> _renameNode(BuildContext context, WidgetRef ref, MNode n) async {
   ref.invalidate(projectsProvider);
 }
 
+/// This node's pairing key: the one thing another node needs (with the URL) to pair with it. Rotating it cuts off nodes paired with the old key.
+class _PairingKeyCard extends ConsumerStatefulWidget {
+  const _PairingKeyCard();
+  @override
+  ConsumerState<_PairingKeyCard> createState() => _PairingKeyCardState();
+}
+
+class _PairingKeyCardState extends ConsumerState<_PairingKeyCard> {
+  Json? info;
+  bool shown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ref.read(apiProvider).pairing().then((v) => mounted ? setState(() => info = v) : null, onError: (_) {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final i = info;
+    if (i == null) return const SizedBox.shrink();
+    final key = (i['key'] ?? '').toString();
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Pairing key of this node', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(
+            i['enabled'] == true
+                ? 'Other nodes pair with this one using its URL and this key. Treat it like a password; rotating it cuts off nodes paired with the old key.'
+                : 'Pairing is switched off on this node (--no-pairing-key).',
+            style: const TextStyle(color: C.dim, fontSize: 12),
+          ),
+          if (i['enabled'] == true) ...[
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: SelectableText(shown ? key : '•' * 24, style: mono)),
+              TinyIcon(shown ? Icons.visibility_off_outlined : Icons.visibility_outlined, shown ? 'Hide' : 'Show', () => setState(() => shown = !shown)),
+              TinyIcon(Icons.copy, 'Copy', () async {
+                await Clipboard.setData(ClipboardData(text: key));
+                if (context.mounted) toast(context, 'Pairing key copied');
+              }),
+              TextButton(
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('Rotate pairing key?'),
+                      content: const Text('Nodes paired with the current key lose access until you give them the new one.'),
+                      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Rotate'))],
+                    ),
+                  );
+                  if (ok != true || !context.mounted) return;
+                  await guarded(context, () async {
+                    final v = await ref.read(apiProvider).rotatePairing();
+                    if (mounted) setState(() { info = v; shown = true; });
+                  }, ok: 'New pairing key created');
+                },
+                child: const Text('Rotate'),
+              ),
+            ]),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
 class AddNodeDialog extends ConsumerStatefulWidget {
   const AddNodeDialog({super.key});
   @override
@@ -143,7 +215,7 @@ class _AddNodeDialogState extends ConsumerState<AddNodeDialog> {
           width: 420,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Labeled('Node URL', TextField(controller: url, decoration: const InputDecoration(hintText: 'https://lab-box:7777'))),
-            Labeled('Pairing token / code (optional)', TextField(controller: token, obscureText: true)),
+            Labeled('Pairing key', TextField(controller: token, obscureText: true, decoration: const InputDecoration(hintText: 'run `meowstro pair` on that node'))),
           ]),
         ),
         actions: [
@@ -151,7 +223,7 @@ class _AddNodeDialogState extends ConsumerState<AddNodeDialog> {
           FilledButton(
               onPressed: () async {
                 final nav = Navigator.of(context);
-                final ok = await guarded(context, () => ref.read(apiProvider).addNode(url.text.trim(), token: token.text.trim()), ok: 'Cat tree added');
+                final ok = await guarded(context, () => ref.read(apiProvider).addNode(url.text.trim(), key: token.text.trim()), ok: 'Cat tree added');
                 ref.invalidate(nodesProvider);
                 if (ok) nav.pop();
               },

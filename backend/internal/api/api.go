@@ -74,6 +74,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		status, code = http.StatusNotFound, "not_found"
 	case errors.Is(err, core.ErrBadRequest):
 		status, code = http.StatusBadRequest, "bad_request"
+	case errors.Is(err, core.ErrForbidden):
+		status, code = http.StatusForbidden, "forbidden"
 	}
 	msg := strings.TrimPrefix(err.Error(), core.ErrBadRequest.Error()+": ")
 	if status == http.StatusInternalServerError {
@@ -131,13 +133,16 @@ func (s *Server) routes() {
 }
 
 func (s *Server) addNode(w http.ResponseWriter, r *http.Request) error {
-	var in struct{ URL, Token string }
+	var in struct{ URL, Token, Key string }
 	if err := bind(r, &in); err != nil {
 		return err
 	}
+	if in.Key != "" { // the peer's pairing key (`meowstro pair`); "token" stays accepted for older clients
+		in.Token = in.Key
+	}
 	url := strings.TrimRight(strings.TrimSpace(in.URL), "/")
-	if url == "" {
-		return core.ErrBadRequest
+	if url == "" || !(strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://")) {
+		return errors.Join(core.ErrBadRequest, errors.New("url must start with http:// or https://"))
 	}
 	req, _ := http.NewRequestWithContext(r.Context(), "GET", url+"/api/v1/info", nil)
 	if in.Token != "" {
@@ -148,6 +153,9 @@ func (s *Server) addNode(w http.ResponseWriter, r *http.Request) error {
 		return errors.Join(core.ErrBadRequest, err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return errors.Join(core.ErrBadRequest, errors.New("the peer rejected the pairing key (run `meowstro pair` on it to see the current one)"))
+	}
 	if resp.StatusCode != 200 {
 		return errors.Join(core.ErrBadRequest, errors.New("peer answered "+resp.Status))
 	}

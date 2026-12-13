@@ -5,6 +5,7 @@ JSON over HTTP plus one WebSocket for live events. Used by the Flutter client an
 ## Auth
 
 - **Local listener** (default `127.0.0.1:7777`): `Authorization: Bearer <local token>`. The token is generated on first start and stored at `<data>/local-token` (mode 0600); the macOS app reads it from there. The Docker image prints it once and can disable it when OIDC is configured.
+- **Pairing key**: `Authorization: Bearer <pairing key>` from `<state>/pairing-key` (`meowstro pair`), used by other nodes. Same API access as the local token, except `GET /pairing` and `POST /pairing/rotate` answer `403` to it. 10 wrong credentials from one address within a minute answer `429` for the rest of the minute.
 - **OIDC listener**: `Authorization: Bearer <JWT from the configured issuer>` (see [auth.md](auth.md)).
 - `GET /healthz` is open. For WebSockets pass `?token=` (browsers/Flutter cannot set headers on every platform).
 
@@ -43,12 +44,13 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 | Method & path | Purpose |
 |---|---|
 | `GET /info` | `{node: Node, version}` |
-| `GET /nodes`, `POST /nodes` `{url, token?}`, `PATCH /nodes/{id}` `{name}` | list peers, add/pair a peer, rename a node (the local node keeps its new name across restarts; a peer is only relabelled locally) |
+| `GET /nodes`, `POST /nodes` `{url, key?}` (`token` accepted as an alias; `key` is the peer's pairing key, `url` must be http(s); a wrong key answers `400` "the peer rejected the pairing key"), `PATCH /nodes/{id}` `{name}` | list peers, add/pair a peer, rename a node (the local node keeps its new name across restarts; a peer is only relabelled locally) |
 | `GET /accounts`, `POST /accounts` `{provider, protocol, label, command?, credential_kind, token?}` | provider accounts |
 | `PATCH /accounts/{id}`, `DELETE /accounts/{id}` | edit/remove |
 | `POST /accounts/{id}/login` | start login PTY on this node → `{ws: "/ws/pty/<id>"}` |
 | `GET /agents/suggest-name` | `{name}`: a random funny cat name not used by a live agent |
 | `POST /agents/{id}/project` `{project_id}` | attach a project-less agent to a project (creates a worktree) or detach with `""`; only agents started without a project (`settings.cwd = "scratch"`) can switch |
+| `GET /pairing`, `POST /pairing/rotate` | this node's pairing key `{enabled, key}`; rotate replaces it (nodes paired with the old key get `401`). Not for pairing-key callers (`403`); rotating while pairing is disabled is `400` |
 | `GET /storage`, `POST /storage` `{path}` or `{reset: true}` | data location: `{data_dir, default_dir, accounts_dir, state_dir, configurable, last_error, moves}`; POST schedules a move and restarts the node, which moves `meowstro.db`, `node.key`, `repos/`, `work/`, `scratch/` before opening anything and repairs worktrees, stored paths and Claude session folders. Not configurable when `--data` / `MEOWSTRO_DATA` is set. |
 | `PUT /providers/{id}/defaults` `{kind, model, effort, context_size}` | default model settings per provider for `agent` or `purrvisor` |
 | `GET /providers` | provider catalog for the Add account wizard (`installed` says whether the CLI was found on the node) |

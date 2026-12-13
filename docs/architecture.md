@@ -29,12 +29,12 @@ A **node** is one backend instance. The UI connects to one or more nodes; nodes 
 | `internal/canvas` | canvas item/edge CRUD, terminal attach |
 | `internal/sandbox` | docker capability detection and per-agent container isolation |
 | `internal/feed` | Hairballs (needs-you) and Purrs (updates) feeds, attachments |
-| `cmd/meowstro` | entrypoint; `serve`, `pair`, `login` subcommands |
+| `cmd/meowstro` | entrypoint; `serve`, `token` and `pair` subcommands (`pair` prints the pairing key) |
 | `app/mac` | menu-bar wrapper (see [Packaging](#packaging)) |
 
 ## Node mesh
 
-- **Auth**: OIDC (Authentik) for humans, signed node keys for node↔node, Unix-socket local trust for a standalone Mac node. See [auth.md](auth.md).
+- **Auth**: a local token for the local app, a **pairing key** for node↔node (headless nodes need no identity provider; planned upgrade to signed calls with swapped node keys), optional OIDC (Authentik) for humans on network listeners. See [auth.md](auth.md).
 - **Capabilities** are advertised and refreshed on connect (`node.capabilities` JSON):
   ```json
   { "os": "linux", "arch": "arm64", "in_container": true,

@@ -36,6 +36,7 @@ Docker node: `docker pull ghcr.io/jaimevisser/meowstro-node:latest` (or a versio
 # Node (needs git; gh and the claude CLI for real work)
 cd backend && go run ./cmd/meowstro serve          # listens on 127.0.0.1:7777, data in the OS app-data dir
 go run ./cmd/meowstro token                        # local token the app uses
+go run ./cmd/meowstro pair                         # pairing key other nodes use to pair with this one
 
 # Docker node (homelab)
 docker compose -f deploy/docker-compose.yml up -d

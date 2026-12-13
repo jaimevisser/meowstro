@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/jaimevisser/meowstro/backend/internal/auth"
 	"github.com/jaimevisser/meowstro/backend/internal/core"
 )
 
@@ -18,6 +19,28 @@ func (s *Server) nodeRoutes(p string) {
 		return writeJSON(w, ns)
 	})
 	s.handle("POST "+p+"/nodes", s.addNode)
+	// The pairing key other nodes use to pair with this one. A paired node (pairing credential) can neither read nor
+	// rotate it, so a peer cannot extend its own access.
+	s.handle("GET "+p+"/pairing", func(w http.ResponseWriter, r *http.Request) error {
+		if auth.KindOf(r.Context()) == auth.KindPairing {
+			return core.ErrForbidden
+		}
+		k := s.Auth.PairingKey()
+		return writeJSON(w, map[string]any{"enabled": k != "", "key": k})
+	})
+	s.handle("POST "+p+"/pairing/rotate", func(w http.ResponseWriter, r *http.Request) error {
+		if auth.KindOf(r.Context()) == auth.KindPairing {
+			return core.ErrForbidden
+		}
+		if s.Auth.PairingKey() == "" {
+			return errors.Join(core.ErrBadRequest, errors.New("pairing is disabled on this node"))
+		}
+		k, err := s.Auth.RotatePairingKey()
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]any{"enabled": true, "key": k})
+	})
 	s.handle("PATCH "+p+"/nodes/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		var in struct{ Name string }
 		if err := bind(r, &in); err != nil {

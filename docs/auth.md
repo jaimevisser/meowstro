@@ -1,13 +1,14 @@
 # Authentication
 
-> **Implementation status:** the node accepts a local bearer token (file in the data dir) and/or OIDC JWTs (`--oidc-issuer/--oidc-client-id/--oidc-group`). The local listener is loopback TCP rather than a Unix socket. Node keys and signed node↔node calls are not implemented; peers are added with a URL and a bearer token (`POST /nodes`).
+> **Implementation status:** the node accepts three credentials as `Authorization: Bearer`: the **local token** (`<state>/local-token`, for the local app), the **pairing key** (`<state>/pairing-key`, for other nodes) and, optionally, OIDC JWTs (`--oidc-issuer/--oidc-client-id/--oidc-group`). Pairing is by URL + pairing key (`POST /nodes {url, key}`). The local listener is loopback TCP rather than a Unix socket. Exchanging node public keys and signed node↔node calls (the "Upgrade" below) are not implemented yet; until then a paired node calls its peer with the pairing key as a bearer.
 
 ## Principles
 
 - A node is either **local-trust** (only reachable by the local user) or **authenticated** (reachable over the network). A node may be both: a Mac node serves a Unix socket without login *and* optionally a network listener that requires auth.
-- Humans authenticate with **OIDC** (e.g. Authentik). Nodes authenticate to each other with **node credentials**, not user tokens, so a user's token expiry or logout never kills a running mesh.
+- Nodes authenticate to each other with a **pairing key**, not with a human login, so headless nodes (a homelab box, a Docker container) need no browser, no identity provider and no UI to join the mesh, and a user's token expiry or logout never kills a running mesh.
+- Humans authenticate to a node with the **local token** (the local app) or, optionally, **OIDC** (e.g. Authentik) for network access.
 
-## Human → node (OIDC)
+## Human → node (OIDC, optional)
 
 - Node config: `issuer`, `client_id`, optional `allowed_groups` / `allowed_subs`. The node is a resource server: it validates JWT access tokens via OIDC discovery + JWKS (signature, `iss`, `aud`, `exp`, group claim).
 - The Flutter app is a public client using **authorization code + PKCE** through the system browser (loopback redirect on desktop, custom scheme on Android). Refresh tokens are kept in the OS keychain.
@@ -20,12 +21,24 @@
 - Optional network listener is off by default; enabling it requires OIDC config (so you can reach your Mac node from elsewhere, if you choose to).
 - The same rule applies to Linux nodes run as a user service.
 
-## Node ↔ node
+## Node ↔ node (pairing key)
 
-1. On the Mac, the user adds the lab node by URL. The app runs the OIDC flow against the lab node (user proves identity).
-2. The Mac *node* generates an Ed25519 keypair and registers its public key with the lab node using that authenticated session (`POST /mesh/register`). The lab node stores `{node_id, pubkey, user_sub}` and returns its own public key.
-3. From then on node↔node calls are signed (HTTP message signature or short-lived JWT signed by the node key). Revoking = deleting the registration (UI: Nodes → Remove). No shared secret on the wire.
-4. For OIDC-less homelab setups, the original one-time-code pairing remains as a fallback that ends in the same keypair registration.
+Three different secrets live in a node's state/data dir; they are never interchangeable:
+
+| File | Purpose | Leaves the node? |
+|---|---|---|
+| `local-token` | the local app (and `meowstro token`) | to the local app only |
+| `pairing-key` | other nodes pair with this node (and `meowstro pair`) | yes, deliberately: you give it to the node you pair from |
+| `node.key` | AES key that encrypts secrets in the database | never |
+
+1. **Open port, key required.** A headless node listens on the network and every route except `/healthz` needs a credential. The pairing key is created on first start (mode 0600), shown by `meowstro pair`, and by the app in Settings → Cat Trees on a node that has a UI. Disable it with `--no-pairing-key` (`MEOWSTRO_NO_PAIRING_KEY=1`) for OIDC-only deployments.
+2. **Pairing.** On the other node (Settings → Cat Trees → Add) enter the URL and the pairing key (`POST /nodes {url, key}`). The node verifies the key against `GET /info` of the peer, stores the peer with the key, and from then on calls it with the key. A wrong key is refused with a message saying so.
+3. **Rotation / revocation.** `POST /pairing/rotate` (Settings → Rotate) replaces the key; nodes paired with the old key get `401` until given the new one. A node paired with the pairing key can use the API but can neither read nor rotate the key, so a peer cannot extend its own access. Removing a peer on your side (Nodes → Remove) just forgets it.
+4. **Protection of the key.** Comparison is constant-time; a client address that presents 10 wrong credentials in a minute gets `429` until the minute is over; `serve` refuses a non-loopback `--listen` when no credential at all is configured. The key travels as a bearer token, so put TLS in front of a node that is reachable beyond a trusted network (reverse proxy, Tailscale, SSH tunnel).
+
+### Upgrade (planned, M3)
+
+After the first authenticated call the two nodes swap **Ed25519 public keys** (`POST /mesh/register`, signed with the key each node generates). Node↔node calls are then signed (HTTP message signature or short-lived JWT), the pairing key is only needed for the first exchange and can be rotated or switched off without breaking existing pairs. Revoking a peer deletes its registration. OIDC remains optional and only concerns humans.
 
 Node keys are what encrypt shared secrets between nodes (see [providers.md](providers.md#credential-sync)).
 

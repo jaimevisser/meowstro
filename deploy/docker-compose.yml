@@ -1,6 +1,7 @@
 # Meowstro node for an always-on homelab machine.
 #   docker compose up -d
 #   docker compose exec meowstro meowstro token     # local token for the app (if not using OIDC)
+#   docker compose exec meowstro meowstro pair      # pairing key: add this node from another one with its URL + this key
 services:
   meowstro:
     image: ghcr.io/jaimevisser/meowstro-node:latest
@@ -17,6 +18,7 @@ services:
       # MEOWSTRO_OIDC_CLIENT_ID: meowstro
       # MEOWSTRO_OIDC_GROUP: meowstro-users
       # MEOWSTRO_NO_LOCAL_TOKEN: "1"   # OIDC only
+      # MEOWSTRO_NO_PAIRING_KEY: "1"  # do not accept the pairing key (other nodes cannot pair)
       # Agents cannot start containers from inside this container (docker mode "none").
       # MEOWSTRO_DOCKER: none
 volumes:

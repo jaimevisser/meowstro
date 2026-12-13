@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -27,7 +28,10 @@ type env struct {
 	m   *core.Manager
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvAuth(t, auth.Config{}) }
+
+// newEnvAuth starts a node; the local token is always set, other credentials come from cfg.
+func newEnvAuth(t *testing.T, cfg auth.Config) *env {
 	t.Helper()
 	dir := t.TempDir()
 	db, err := store.Open(filepath.Join(dir, "m.db"))
@@ -44,7 +48,8 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	tok := "test-token-test-token-test-token-0123"
-	srv := httptest.NewUnstartedServer(api.New(m, auth.New(auth.Config{LocalToken: tok})).Handler())
+	cfg.LocalToken = tok
+	srv := httptest.NewUnstartedServer(api.New(m, auth.New(cfg)).Handler())
 	srv.Listener.Close()
 	srv.Listener = ln
 	srv.Start()
@@ -697,4 +702,80 @@ func TestSpawnWithEnabledToys(t *testing.T) {
 		tr := e.transcript(kids[0].ID)
 		return strings.Contains(tr, "Toybox") && strings.Contains(tr, "model_source")
 	})
+}
+
+// Nodes pair with a key: a headless node's pairing key is all a peer needs, and the key can be rotated.
+func TestPairingKey(t *testing.T) {
+	dir := t.TempDir()
+	key, err := auth.LoadSecretFile(filepath.Join(dir, "pairing-key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lab := newEnvAuth(t, auth.Config{PairingKey: key, PairingFile: filepath.Join(dir, "pairing-key")})
+	mac := newEnv(t)
+
+	// wrong key is refused with a helpful message and nothing is stored
+	var errBody map[string]any
+	if code := mac.do("POST", "/nodes", map[string]string{"url": lab.url, "key": "not-the-key-not-the-key-not-the-key"}, &errBody); code != 400 {
+		t.Fatalf("wrong key: want 400, got %d", code)
+	}
+	if !strings.Contains(fmt.Sprint(errBody), "pairing key") {
+		t.Fatalf("message should mention the pairing key: %v", errBody)
+	}
+	// the right key pairs
+	var n store.Node
+	if code := mac.do("POST", "/nodes", map[string]string{"url": lab.url, "key": key}, &n); code != 200 || n.ID != lab.m.NodeID {
+		t.Fatalf("pair: %d %+v", code, n)
+	}
+	// non-http urls are refused
+	if code := mac.do("POST", "/nodes", map[string]string{"url": "file:///etc/passwd", "key": key}, nil); code != 400 {
+		t.Fatalf("file url: want 400, got %d", code)
+	}
+
+	// a peer using the pairing key can use the API but can neither read nor rotate the key
+	peer := *lab
+	peer.tok = key
+	if code := peer.do("GET", "/info", nil, nil); code != 200 {
+		t.Fatalf("peer /info: %d", code)
+	}
+	if code := peer.do("GET", "/pairing", nil, nil); code != 403 {
+		t.Fatalf("peer GET /pairing: want 403, got %d", code)
+	}
+	if code := peer.do("POST", "/pairing/rotate", nil, nil); code != 403 {
+		t.Fatalf("peer rotate: want 403, got %d", code)
+	}
+
+	// the node's owner (local token) can read and rotate it; the old key then stops working
+	var pk struct {
+		Enabled bool
+		Key     string
+	}
+	if code := lab.do("GET", "/pairing", nil, &pk); code != 200 || !pk.Enabled || pk.Key != key {
+		t.Fatalf("GET /pairing: %d %+v", code, pk)
+	}
+	if code := lab.do("POST", "/pairing/rotate", nil, &pk); code != 200 || pk.Key == key || len(pk.Key) < 32 {
+		t.Fatalf("rotate: %d %+v", code, pk)
+	}
+	if code := peer.do("GET", "/info", nil, nil); code != 401 {
+		t.Fatalf("old key after rotate: want 401, got %d", code)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "pairing-key")); strings.TrimSpace(string(b)) != pk.Key {
+		t.Fatal("rotated key was not persisted")
+	}
+	peer.tok = pk.Key
+	if code := peer.do("GET", "/info", nil, nil); code != 200 {
+		t.Fatalf("new key: %d", code)
+	}
+}
+
+// With pairing disabled there is nothing to rotate and the endpoint says so.
+func TestPairingDisabled(t *testing.T) {
+	e := newEnv(t)
+	var pk struct{ Enabled bool }
+	if code := e.do("GET", "/pairing", nil, &pk); code != 200 || pk.Enabled {
+		t.Fatalf("want disabled, got %d %+v", code, pk)
+	}
+	if code := e.do("POST", "/pairing/rotate", nil, nil); code != 400 {
+		t.Fatalf("rotate while disabled: want 400, got %d", code)
+	}
 }

@@ -12,8 +12,9 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] Event log + resumable event stream (M1)
 
 ### Node mesh
-- [~] OIDC (Authentik) auth for network listeners; Unix-socket local trust for standalone Mac (M3)
-- [ ] Node keypairs registered via authenticated session; signed node↔node calls (M3)
+- [x] Pairing key: headless nodes pair by URL + key (`meowstro pair`, `POST /nodes {url,key}`), key rotation, constant-time check, per-address failed-attempt limit, refuse credential-less non-loopback listen (tests: `TestPairingKey`, auth tests)
+- [~] OIDC (Authentik) auth for network listeners, optional; loopback TCP with local token for standalone Mac (M3)
+- [ ] Peers swap Ed25519 public keys after pairing; signed node↔node calls; pairing key only for the first exchange (M3)
 - [ ] Oplog + HLC last-writer-wins sync of shared state between connected nodes (M3)
 - [ ] Agent leases, fencing epochs, opt-in failover, WIP checkpoints to peers (M3)
 - [x] Capability advertisement (os, docker mode, accounts, load) (M3)
@@ -98,7 +99,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [~] Right pane: diff / changed files for agents and feed items (M2)
 - [~] Feed: answer questions, approve, view images (M4)
 - [~] Node switcher / status badges (docker mode, online) (M3)
-- [~] Settings (⚙ top-left of left pane): Accounts (add, log in per node, tokens) and Nodes (add via OIDC, capabilities, docker mode) (M2/M3)
+- [~] Settings (⚙ top-left of left pane): Accounts (add, log in per node, tokens) and Nodes (pairing key card with copy/rotate, add by URL + key, capabilities, docker mode) (M2/M3)
 - [~] Account management and login terminal (M2)
 - [ ] Android layout (single pane + bottom nav) (later)
 - [ ] Windows / Linux / iOS / web (later)

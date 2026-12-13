@@ -33,7 +33,7 @@ A node that has run alone simply has its own rows. On first connect, op logs are
 - If the owner is unreachable past the lease TTL and the agent has `failover = true`, another node that (a) holds a ready login for its account and (b) holds a replica of the project claims it: `epoch += 1`, resumes the session, continues. When the original node returns it sees the higher epoch, stops its copy and syncs back (**fencing**). With only two nodes there is no quorum, so failover is opt-in per agent and always visible in the feed ("Whiskers moved to lab-box").
 - **Resuming on a new node**: the normalized transcript is replicated, but a provider's native session state (e.g. Claude's session file) lives in the account home. Order of preference: (1) replicate the provider session file as part of the session (Claude: small JSONL), resume natively; (2) otherwise start a fresh session seeded with the transcript summary + last N turns. Adapter declares which it supports.
 - **Work in flight**: worktrees are node-local, so agents **checkpoint**: periodic WIP commits to `refs/meowstro/wip/<agent>` pushed to a peer replica (`mesh` remote). A failover agent starts its worktree from the latest checkpoint; uncommitted changes since then are lost (documented, and the checkpoint interval is configurable).
-- A sleeping laptop is just "offline": the lab node keeps its own Purrvisors and agents running; the UI can connect to the lab node directly via OIDC while the Mac is away.
+- A sleeping laptop is just "offline": the lab node keeps its own Purrvisors and agents running; the UI can connect to the lab node directly (its URL plus the local token or OIDC) while the Mac is away.
 
 ## UI implication
 

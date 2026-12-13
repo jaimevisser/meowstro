@@ -80,6 +80,9 @@ type Manager struct {
 // ErrBadRequest marks user errors (HTTP 400).
 var ErrBadRequest = errors.New("bad request")
 
+// ErrForbidden: the caller is authenticated but not allowed to do this.
+var ErrForbidden = errors.New("forbidden")
+
 func badf(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrBadRequest, fmt.Sprintf(format, a...))
 }

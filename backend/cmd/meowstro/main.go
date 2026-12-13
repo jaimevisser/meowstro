@@ -25,6 +25,10 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
+// pairingKeyFile holds the key other nodes use to pair with this one (separate from the local app token and from node.key,
+// which encrypts secrets at rest and never leaves the node).
+const pairingKeyFile = "pairing-key"
+
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
@@ -55,7 +59,7 @@ type options struct {
 	dataSet                                       bool
 	data, listen, name, docker, publicURL         string
 	oidcIssuer, oidcClient, oidcGroup             string
-	noLocalToken, showVersion                     bool
+	noLocalToken, noPairingKey, showVersion       bool
 }
 
 func parseFlags(args []string) options {
@@ -71,6 +75,7 @@ func parseFlags(args []string) options {
 	fs.StringVar(&o.oidcClient, "oidc-client-id", env("MEOWSTRO_OIDC_CLIENT_ID", ""), "OIDC client id (expected audience) [MEOWSTRO_OIDC_CLIENT_ID]")
 	fs.StringVar(&o.oidcGroup, "oidc-group", env("MEOWSTRO_OIDC_GROUP", ""), "required group claim value [MEOWSTRO_OIDC_GROUP]")
 	fs.BoolVar(&o.noLocalToken, "no-local-token", env("MEOWSTRO_NO_LOCAL_TOKEN", "") != "", "disable the local token (OIDC only) [MEOWSTRO_NO_LOCAL_TOKEN]")
+	fs.BoolVar(&o.noPairingKey, "no-pairing-key", env("MEOWSTRO_NO_PAIRING_KEY", "") != "", "do not accept the pairing key (other nodes cannot pair; OIDC only) [MEOWSTRO_NO_PAIRING_KEY]")
 	fs.BoolVar(&o.showVersion, "version", false, "print version")
 	fs.Parse(args)
 	fs.Visit(func(f *flag.Flag) {
@@ -125,8 +130,25 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Println(t)
+	case "pair":
+		// Prints what another node needs to pair with this one: the pairing key (created on first use).
+		if o.noPairingKey {
+			fmt.Fprintln(os.Stderr, "pairing is disabled (--no-pairing-key)")
+			os.Exit(1)
+		}
+		if err := os.MkdirAll(o.stateDir, 0o755); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		k, err := auth.LoadSecretFile(filepath.Join(o.stateDir, pairingKeyFile))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println(k)
+		fmt.Fprintf(os.Stderr, "Pairing key for this node. On the other node: Settings -> Cat trees -> Add, with this node's URL (listening on %s) and this key.\n", o.listen)
 	default:
-		fmt.Fprintf(os.Stderr, "usage: meowstro [serve|token] [flags]\n")
+		fmt.Fprintf(os.Stderr, "usage: meowstro [serve|token|pair] [flags]\n")
 		os.Exit(2)
 	}
 }
@@ -158,7 +180,14 @@ func serve(o options, started func(addr string)) error {
 	}
 	defer m.Close()
 
-	acfg := auth.Config{OIDCIssuer: o.oidcIssuer, OIDCClientID: o.oidcClient, OIDCGroup: o.oidcGroup}
+	acfg := auth.Config{OIDCIssuer: o.oidcIssuer, OIDCClientID: o.oidcClient, OIDCGroup: o.oidcGroup, PairingFile: filepath.Join(o.stateDir, pairingKeyFile)}
+	if !o.noPairingKey {
+		k, err := auth.LoadSecretFile(acfg.PairingFile)
+		if err != nil {
+			return err
+		}
+		acfg.PairingKey = k
+	}
 	if !o.noLocalToken || o.oidcIssuer == "" {
 		tok, err := auth.LoadLocalToken(filepath.Join(o.stateDir, "local-token"))
 		if err != nil {
@@ -166,13 +195,18 @@ func serve(o options, started func(addr string)) error {
 		}
 		acfg.LocalToken = tok
 	}
-	srv := &http.Server{Addr: o.listen, Handler: api.New(m, auth.New(acfg)).Handler(), ReadHeaderTimeout: 10 * time.Second}
+	authn := auth.New(acfg)
+	if !auth.IsLoopback(o.listen) && !authn.Enabled() {
+		return fmt.Errorf("refusing to listen on %s without any credential: enable the local token, the pairing key or OIDC", o.listen)
+	}
+	srv := &http.Server{Addr: o.listen, Handler: api.New(m, authn).Handler(), ReadHeaderTimeout: 10 * time.Second}
 	ln, err := net.Listen("tcp", o.listen)
 	if err != nil {
 		return err
 	}
 	slog.Info("meowstro node started", "version", version, "name", o.name, "node_id", m.NodeID, "listen", ln.Addr().String(), "data", o.data,
-		"docker", m.Caps.Docker.Mode, "oidc", o.oidcIssuer != "", "local_token_file", filepath.Join(o.stateDir, "local-token"))
+		"docker", m.Caps.Docker.Mode, "oidc", o.oidcIssuer != "", "local_token_file", filepath.Join(o.stateDir, "local-token"),
+		"pairing", !o.noPairingKey, "pairing_key_file", acfg.PairingFile)
 
 	if started != nil {
 		started(ln.Addr().String())
