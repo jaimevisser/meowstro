@@ -137,6 +137,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       status: a.status,
                       selected: sel.view == AppView.agent && sel.id == a.id,
                       onTap: () => nav.go(AppView.agent, id: a.id),
+                      onCog: () => nav.go(AppView.purrvisorSettings, id: a.id),
                     ),
                   if (projects.isEmpty && agents.isEmpty)
                     const Padding(padding: EdgeInsets.all(16), child: Text('Nothing here yet. Add a provider account (⚙), a project (＋), then a Purrvisor.', style: TextStyle(color: C.dim, fontSize: 12))),

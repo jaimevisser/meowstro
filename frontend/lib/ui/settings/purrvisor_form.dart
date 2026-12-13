@@ -9,6 +9,7 @@ import '../../state/providers.dart';
 import '../common/cat_painter.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
+import '../center/agent_toys.dart';
 import 'form_helpers.dart';
 
 class PurrvisorFormScreen extends ConsumerStatefulWidget {
@@ -42,6 +43,9 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
   }
 
   bool get isNew => widget.agentId == null;
+  Agent? get _agent => isNew ? null : ref.read(agentsProvider).value?.where((a) => a.id == widget.agentId).firstOrNull;
+  /// Purrvisors get the full form; kittens only the settings that apply to them (name, cat, context, toys).
+  bool get isPv => _agent?.isPurrvisor ?? true;
 
   void _load(Agent a) {
     if (loadedFor == a.id) return;
@@ -88,26 +92,26 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
     final nodeId = isNew ? defaultNode(node, allProjects.where((p) => projects.contains(p.id))) : node;
     final info = infoFor(ref, acct);
     return PageFrame(
-      title: isNew ? 'New Purrvisor' : 'Purrvisor settings · ${name.text}',
+      title: isNew ? 'New Purrvisor' : '${isPv ? 'Purrvisor' : 'Kitten'} settings · ${name.text}',
       child: ListView(padding: const EdgeInsets.all(20), children: [
         Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                CatAvatar(seed, size: 64, bowtie: true),
+                CatAvatar(seed, size: 64, bowtie: isPv),
                 const SizedBox(width: 14),
                 Expanded(child: Labeled('Name', TextField(controller: name, onChanged: (_) => setState(() {}), decoration: InputDecoration(suffixIcon: isNew ? IconButton(tooltip: 'Another funny cat name', icon: const Icon(Icons.casino_outlined, size: 16), onPressed: () async { final n = await ref.read(apiProvider).suggestName(); if (mounted) setState(() => name.text = n); }) : null)))),
                 const SizedBox(width: 10),
                 OutlinedButton.icon(onPressed: () => setState(() => seed = newCatSeed()), icon: const Icon(Icons.casino_outlined, size: 16), label: const Text('Re-roll cat')),
               ]),
-              const Text('Role & context', style: TextStyle(fontWeight: FontWeight.w600)),
+              Text(isPv ? 'Role & context' : 'Context', style: const TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(height: 6),
-              Wrap(spacing: 6, children: [for (final t in purrvisorTemplates.entries) ActionChip(label: Text(t.key, style: const TextStyle(fontSize: 11.5)), onPressed: () => setState(() => role.text = t.value))]),
+              if (isPv) Wrap(spacing: 6, children: [for (final t in purrvisorTemplates.entries) ActionChip(label: Text(t.key, style: const TextStyle(fontSize: 11.5)), onPressed: () => setState(() => role.text = t.value))]),
               const SizedBox(height: 6),
-              TextField(controller: role, minLines: 6, maxLines: 16, style: mono, decoration: const InputDecoration(hintText: 'Works like an AGENTS.md for this Purrvisor (markdown)')),
+              TextField(controller: role, minLines: 6, maxLines: 16, style: mono, decoration: InputDecoration(hintText: isPv ? 'Works like an AGENTS.md for this Purrvisor (markdown)' : 'Extra instructions for this kitten (markdown)')),
               const SizedBox(height: 16),
-              Labeled(
+              if (isPv) Labeled(
                   'Project access',
                   Wrap(spacing: 6, runSpacing: 4, children: [
                     for (final p in allProjects)
@@ -121,6 +125,12 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
               if (isNew) toysSection(ref, 'purrvisor', toyOverride, (v) => setState(() => toyOverride = v)),
               Labeled('Host node', dropdownField<String>(nodeId, [for (final n in nodes) (n.id, '${n.name}${n.online ? '' : ' (offline)'} · docker: ${n.caps.dockerMode}')], isNew ? (v) => setState(() => node = v) : (_) {}, none: 'Default (always-on node)')),
               if (!isNew) const Text('Projects, account and node can only be chosen at creation (PATCH /agents/{id} does not accept them).', style: TextStyle(color: C.dim, fontSize: 11.5)),
+              if (!isNew && _agent != null) ...[
+                const SizedBox(height: 10),
+                Row(children: [const Text('Toys', style: TextStyle(fontWeight: FontWeight.w600)), const SizedBox(width: 10), ToysChip(_agent!)]),
+                if (!isPv) const Text('Model, effort and context size are in the chat header.', style: TextStyle(color: C.dim, fontSize: 11.5)),
+              ],
+              if (isPv) ...[
               const SizedBox(height: 14),
               const Text('Limits', style: TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
@@ -135,6 +145,7 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
               SwitchListTile(value: pMerge, onChanged: (v) => setState(() => pMerge = v), title: const Text('Merge / open PRs without asking'), dense: true, contentPadding: EdgeInsets.zero),
               SwitchListTile(value: pAddProjects, onChanged: (v) => setState(() => pAddProjects = v), title: const Text('Add projects'), dense: true, contentPadding: EdgeInsets.zero),
               Labeled('Notification level', dropdownField<String>(notify, const [('quiet', 'Quiet'), ('normal', 'Normal'), ('verbose', 'Verbose')], (v) => setState(() => notify = v ?? 'normal'))),
+              ],
               const SizedBox(height: 8),
               FilledButton(
                 onPressed: () async {
@@ -158,7 +169,7 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
                       newId = a.id;
                       await api.patchAgent(a.id, {'avatar_seed': seed});
                     } else {
-                      await api.patchAgent(widget.agentId!, {'name': name.text.trim(), 'context': role.text, 'settings': _settings, 'avatar_seed': seed});
+                      await api.patchAgent(widget.agentId!, {'name': name.text.trim(), 'context': role.text, if (isPv) 'settings': _settings, 'avatar_seed': seed});
                     }
                   }, ok: 'Saved');
                   ref.invalidate(agentsProvider);
@@ -166,6 +177,16 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
                 },
                 child: Text(isNew ? 'Create Purrvisor' : 'Save'),
               ),
+              if (!isNew && _agent != null) ...[
+                const SizedBox(height: 28),
+                const Divider(),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(foregroundColor: C.bad, side: const BorderSide(color: C.bad)),
+                  icon: const Icon(Icons.logout, size: 16),
+                  label: Text('Retire ${name.text.trim().isEmpty ? 'this cat' : name.text.trim()}'),
+                  onPressed: () => retireAgent(context, ref, _agent!),
+                ),
+              ],
             ]),
           ),
         ),
@@ -183,3 +204,26 @@ const purrvisorTemplates = {
   'Reviewer': 'You review changes made by other agents. Read diffs carefully, run tests, and ask the user for approval before merging.',
   'Release manager': 'You prepare releases: collect merged changes, update the changelog, bump versions, and ask for approval before tagging.',
 };
+
+/// Asks for confirmation, then retires (archives) the cat: its work is stopped and it leaves the lists. Its worktree state stays recorded.
+Future<void> retireAgent(BuildContext context, WidgetRef ref, Agent a) async {
+  final kittens = a.isPurrvisor ? (ref.read(agentsProvider).value ?? const <Agent>[]).where((k) => k.parentId == a.id).length : 0;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('Retire ${a.name}?'),
+      content: Text('${a.name} stops working and disappears from the lists. Running tasks are killed; the worktree and history stay on disk.'
+          '${kittens > 0 ? ' $kittens kitten${kittens == 1 ? '' : 's'} it spawned keep going.' : ''}'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: C.bad), onPressed: () => Navigator.pop(ctx, true), child: const Text('Retire')),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  final api = ref.read(apiProvider);
+  final nav = ref.read(selectionProvider.notifier);
+  final done = await guarded(context, () => api.deleteAgent(a.id), ok: '${a.name} retired');
+  ref.invalidate(agentsProvider);
+  if (done) nav.go(AppView.empty);
+}

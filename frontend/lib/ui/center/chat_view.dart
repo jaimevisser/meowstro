@@ -26,9 +26,19 @@ class _ChatViewState extends ConsumerState<ChatView> {
   final _scroll = ScrollController();
   final List<String> localNotes = [];
 
-  void _toBottom() => WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+  /// Jumps to the newest message. The list builds lazily, so its extent grows while we jump: repeat for a few frames.
+  void _toBottom([int frames = 4]) => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scroll.hasClients) return;
+        final before = _scroll.position.maxScrollExtent;
+        _scroll.jumpTo(before);
+        if (frames > 1) _toBottom(frames - 1);
       });
+
+  @override
+  void initState() {
+    super.initState();
+    _toBottom(); // opening a chat whose messages are already loaded shows the end of the conversation
+  }
 
   @override
   void dispose() {
@@ -112,7 +122,7 @@ class _Header extends ConsumerWidget {
               TextButton(
                   onPressed: () => ref.read(selectionProvider.notifier).go(AppView.agent, id: a.id, forceDiff: true),
                   child: Text('${a.changes.files} files +${a.changes.added} -${a.changes.removed}', style: const TextStyle(fontSize: 11.5))),
-            if (a.isPurrvisor) TinyIcon(Icons.settings, 'Purrvisor settings', () => ref.read(selectionProvider.notifier).go(AppView.purrvisorSettings, id: a.id)),
+            TinyIcon(Icons.settings, a.isPurrvisor ? 'Purrvisor settings' : 'Kitten settings', () => ref.read(selectionProvider.notifier).go(AppView.purrvisorSettings, id: a.id)),
           ]),
         ),
       ]),
