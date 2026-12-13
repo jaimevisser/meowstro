@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,6 +86,10 @@ func allTools() []Tool {
 			if err := c.Bind(&a); err != nil {
 				return nil, err
 			}
+			if strings.TrimSpace(a.Markdown) == "" {
+				slog.Warn("post_purr rejected: empty markdown", "agent", c.Agent.ID, "args", truncate(string(c.Args), 200))
+				return nil, fmt.Errorf("markdown is required: post_purr(markdown, title?, attachments?); got arguments %s", truncate(string(c.Args), 200))
+			}
 			f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "purr", Title: ifEmpty(a.Title, firstLine(a.Markdown), "Message"), Body: a.Markdown, Attachments: a.Attachments})
 			if err != nil {
 				return nil, err
@@ -98,6 +103,10 @@ func allTools() []Tool {
 			}
 			if err := c.Bind(&a); err != nil {
 				return nil, err
+			}
+			if strings.TrimSpace(a.Markdown) == "" {
+				slog.Warn("post_purr rejected: empty markdown", "agent", c.Agent.ID, "args", truncate(string(c.Args), 200))
+				return nil, fmt.Errorf("markdown is required: post_purr(markdown, title?, attachments?); got arguments %s", truncate(string(c.Args), 200))
 			}
 			f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "purr", Title: ifEmpty(a.Title, firstLine(a.Markdown), "Message"), Body: a.Markdown, Attachments: a.Attachments})
 			if err != nil {

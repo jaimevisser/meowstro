@@ -447,6 +447,20 @@ func TestEscalationPurrsAndShellMirror(t *testing.T) {
 	if purrs[0].Title != "Halfway" || purrs[0].AgentName != "Whiskers" {
 		t.Fatalf("purr %+v", purrs[0])
 	}
+
+	// a purr without `markdown` (wrong argument name) is rejected instead of stored as an empty "Message"
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "tool post_purr {\"text\":\"wrong field\"}\ntool post_purr {\"title\":\"Done\",\"markdown\":\"all done\"}"}, nil)
+	eventually(t, "second purr", func() bool { e.must("GET", "/feed?kind=purr", nil, &purrs); return len(purrs) >= 2 })
+	time.Sleep(200 * time.Millisecond)
+	e.must("GET", "/feed?kind=purr", nil, &purrs)
+	if len(purrs) != 2 {
+		t.Fatalf("empty purr was stored: %+v", purrs)
+	}
+	for _, p := range purrs {
+		if p.Body == "" {
+			t.Fatalf("purr with empty body: %+v", p)
+		}
+	}
 }
 
 // outputLine matches the command output (at the start of a line), not just the echoed command; shells differ in

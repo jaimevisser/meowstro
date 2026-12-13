@@ -40,7 +40,7 @@ Pokes are truncated; the agent pulls details with the read tools below.
 | Tool | Purpose |
 |---|---|
 | `ask_user(question, options?, attachments?, blocking?)` | a kitten with a live Purrvisor parent sends the question to that Purrvisor (poke; it answers with `message_agent` or escalates); otherwise creates a Hairball `question` feed item; returns immediately — the answer arrives as a poke (`blocking: true` only for short waits) |
-| `post_purr(markdown, title?, attachments?)` (alias `post_to_feed`) | progress update with optional images, shown in the user's Purrs feed (never blocks, no notification) |
+| `post_purr(markdown, title?, attachments?)` (alias `post_to_feed`) | progress update with optional images, shown in the user's Purrs feed (never blocks, no notification). `markdown` is required: an empty or missing one is rejected with an error and logged (a purr used to be stored with an empty body titled "Message") |
 | `request_review(message?)` | feed `diff` item for the current worktree changes; user can approve, comment, discard (comments are poked back) |
 | `attach_file(path, mime?)` | store an image/file from the worktree as an `attachment`, returns `attachment_id` for use in the tools above |
 | `screenshot(target, wait?)` | capture a rendered page/app: `target` is a URL, a task port (`task:<id>:3000`) or a window; returns an `attachment_id`. Needs a headless browser; capability-gated |
