@@ -33,5 +33,6 @@ Meowstro: agent orchestration tool. Go backend ("node"), Flutter frontend. Read 
 ## Workflow
 
 - Small, focused commits; conventional-commit style messages (`feat:`, `fix:`, `docs:`).
+- Several AI agents may work in this repo at once (e.g. backend/docs vs. frontend). For anything that crosses the `backend/` ↔ `frontend/` boundary, leave a short note in [docs/handoff/](docs/handoff/README.md), check that folder at the start of a task and before shipping, and delete notes you have handled. Pull with rebase before pushing.
 - Ask before large architectural deviations from `docs/architecture.md`; if you change the design, update the doc in the same commit.
 - Verify claims: run the build/tests you touch and report real output.
