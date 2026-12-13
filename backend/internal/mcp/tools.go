@@ -78,13 +78,20 @@ func allTools() []Tool {
 			}
 			return map[string]string{"feed_id": f.ID, "note": "Question posted for the user. End your turn or continue other work; the answer will arrive as a notification."}, nil
 		}},
-		{Name: "post_to_feed", Description: "Post a progress update (markdown, optional images) to the user's Purrs feed. Purrs are informational and never block you; use ask_user when you need an answer.", Schema: `{"type":"object","properties":{"markdown":{"type":"string"},"title":{"type":"string"},"attachments":{"type":"array","items":{"type":"string"}}},"required":["markdown"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "post_to_feed", Description: "Post a progress update to the user's Purrs feed. Call it as post_purr(markdown, title?); markdown is required. Purrs are informational and never block you; use ask_user when you need an answer.", Schema: `{"type":"object","properties":{"markdown":{"type":"string","description":"The update text, in markdown. Required; the argument is named markdown, not text or message."},"title":{"type":"string","description":"Optional short plain-text headline; defaults to the first line of markdown."},"attachments":{"type":"array","items":{"type":"string"},"description":"attachment_ids from attach_file or screenshot."}},"required":["markdown"],"additionalProperties":false}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
-				Markdown, Title string
-				Attachments     []string
+				Markdown, Title     string
+				Text, Body, Message string // common mistakes for markdown: accepted
+				Attachments         []string
 			}
 			if err := c.Bind(&a); err != nil {
 				return nil, err
+			}
+			if strings.TrimSpace(a.Markdown) == "" {
+				a.Markdown = ifEmpty(a.Text, a.Body, a.Message)
+				if a.Markdown != "" {
+					slog.Warn("post_purr: used an alias argument for markdown", "agent", c.Agent.ID, "args", truncate(string(c.Args), 200))
+				}
 			}
 			if strings.TrimSpace(a.Markdown) == "" {
 				slog.Warn("post_purr rejected: empty markdown", "agent", c.Agent.ID, "args", truncate(string(c.Args), 200))
@@ -96,13 +103,20 @@ func allTools() []Tool {
 			}
 			return map[string]string{"feed_id": f.ID}, nil
 		}},
-		{Name: "post_purr", Description: "Post a progress update (markdown, optional images) to the user's Purrs feed. Purrs are informational and never block you; use ask_user when you need an answer.", Schema: `{"type":"object","properties":{"markdown":{"type":"string"},"title":{"type":"string"},"attachments":{"type":"array","items":{"type":"string"}}},"required":["markdown"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "post_purr", Description: "Post a progress update to the user's Purrs feed. Call it as post_purr(markdown, title?); markdown is required. Purrs are informational and never block you; use ask_user when you need an answer.", Schema: `{"type":"object","properties":{"markdown":{"type":"string","description":"The update text, in markdown. Required; the argument is named markdown, not text or message."},"title":{"type":"string","description":"Optional short plain-text headline; defaults to the first line of markdown."},"attachments":{"type":"array","items":{"type":"string"},"description":"attachment_ids from attach_file or screenshot."}},"required":["markdown"],"additionalProperties":false}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
-				Markdown, Title string
-				Attachments     []string
+				Markdown, Title     string
+				Text, Body, Message string // common mistakes for markdown: accepted
+				Attachments         []string
 			}
 			if err := c.Bind(&a); err != nil {
 				return nil, err
+			}
+			if strings.TrimSpace(a.Markdown) == "" {
+				a.Markdown = ifEmpty(a.Text, a.Body, a.Message)
+				if a.Markdown != "" {
+					slog.Warn("post_purr: used an alias argument for markdown", "agent", c.Agent.ID, "args", truncate(string(c.Args), 200))
+				}
 			}
 			if strings.TrimSpace(a.Markdown) == "" {
 				slog.Warn("post_purr rejected: empty markdown", "agent", c.Agent.ID, "args", truncate(string(c.Args), 200))
