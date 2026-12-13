@@ -15,6 +15,8 @@ final toysProvider = FutureProvider<ToyCatalog>((ref) => ref.watch(apiProvider).
 final purrsProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).purrs());
 final usageProvider = FutureProvider<List<Usage>>((ref) => ref.watch(apiProvider).usage());
 final providerInfosProvider = FutureProvider<List<ProviderInfo>>((ref) => ref.watch(apiProvider).providers());
+/// This node's pairing key info `{enabled, key}`.
+final pairingProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) => ref.watch(apiProvider).pairing());
 final nodesProvider = FutureProvider<List<MNode>>((ref) => ref.watch(apiProvider).nodes());
 final accountsProvider = FutureProvider<List<Account>>((ref) => ref.watch(apiProvider).accounts());
 final commandsProvider = FutureProvider.family<List<Command>, String>((ref, agentId) => ref.watch(apiProvider).commands(agent: agentId));
