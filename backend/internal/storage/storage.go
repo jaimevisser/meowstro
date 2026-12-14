@@ -7,7 +7,9 @@
 // Stays in the state directory: the pointer file and the local API token (the app looks for it there).
 // The provider account homes live in <data>/accounts; a node that still has them in <state>/accounts copies them
 // over once at start (see MigrateAccounts). Note: Claude Code on macOS keys its keychain credential on the config
-// dir path, so a browser-login Claude account may ask to log in again after the move.
+// dir path, so after the move a browser-login account cannot be confirmed: MarkLoginsLoggedOut sets such accounts
+// to logged_out once (the UI then asks for a new login; token accounts are unaffected, keychain entries are never
+// touched) and the old folder is kept.
 package storage
 
 import (

@@ -229,3 +229,47 @@ func FixAccountHomes(db *sql.DB, oldRoot, newRoot string) (int64, error) {
 	n, _ := res.RowsAffected()
 	return n, nil
 }
+
+// reloginMarker records that the post-migration login check ran (it runs once per migration).
+const reloginMarker = ".meowstro-relogin-checked"
+
+// MarkLoginsLoggedOut runs once after a migration of the account homes: Claude Code on macOS keeps its browser-login
+// credential in the keychain under a name derived from the config dir path, so after the homes moved a login-based
+// account cannot be confirmed any more. Such accounts (credential kind login, not a local model) whose home under
+// accountsRoot has no credentials file are set to logged_out so the UI asks for a new login. Keychain entries are
+// never read or edited. Returns the labels of the accounts that were marked.
+func MarkLoginsLoggedOut(db *sql.DB, accountsRoot string) ([]string, error) {
+	if _, err := os.Stat(filepath.Join(accountsRoot, AccountsMarker)); err != nil {
+		return nil, nil // no migration happened here
+	}
+	if _, err := os.Stat(filepath.Join(accountsRoot, reloginMarker)); err == nil {
+		return nil, nil // already checked
+	}
+	rows, err := db.Query(`SELECT an.account_id, an.node_id, an.home_path, pa.label FROM account_node an JOIN provider_account pa ON pa.id=an.account_id
+		WHERE an.status='ready' AND pa.credential_kind='login' AND pa.protocol NOT IN ('local-llm','fake')`)
+	if err != nil {
+		return nil, err
+	}
+	type row struct{ id, node, home, label string }
+	var todo []row
+	for rows.Next() {
+		var r row
+		if rows.Scan(&r.id, &r.node, &r.home, &r.label) == nil && strings.HasPrefix(r.home, accountsRoot+string(filepath.Separator)) {
+			if _, err := os.Stat(filepath.Join(r.home, ".claude", ".credentials.json")); err != nil { // credential not confirmable
+				todo = append(todo, r)
+			}
+		}
+	}
+	rows.Close()
+	var labels []string
+	for _, r := range todo {
+		if _, err := db.Exec(`UPDATE account_node SET status='logged_out' WHERE account_id=? AND node_id=?`, r.id, r.node); err != nil {
+			return labels, err
+		}
+		labels = append(labels, r.label)
+	}
+	if err := os.WriteFile(filepath.Join(accountsRoot, reloginMarker), nil, 0o600); err != nil {
+		return labels, err
+	}
+	return labels, nil
+}
