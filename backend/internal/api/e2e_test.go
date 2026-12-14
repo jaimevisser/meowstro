@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -1216,4 +1217,178 @@ func TestSupervisedReportUsesFreshChanges(t *testing.T) {
 		tr := e.transcript(pv.ID)
 		return strings.Contains(tr, "Kid finished: edited just now") && strings.Contains(tr, "changes: 1 files")
 	})
+}
+
+type catPage struct {
+	Items   []store.CatMessage `json:"items"`
+	HasMore bool               `json:"has_more"`
+}
+
+func TestCatMessages(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID,
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"say working\",\"name\":\"Kid\",\"enabled_toys\":[\"request_review\"]}"}, &pv)
+	var kids []store.Agent
+	eventually(t, "kid spawned", func() bool { e.must("GET", "/agents?kind=agent", nil, &kids); return len(kids) == 1 })
+	kid := kids[0]
+	var msgs []store.Message
+	eventually(t, "kid replied to its task", func() bool {
+		e.must("GET", "/agents/"+kid.ID, nil, &kid)
+		e.must("GET", "/agents/"+kid.ID+"/messages", nil, &msgs)
+		return kid.Status == "idle" && len(msgs) >= 2
+	})
+
+	// the spawn task is a prompt from the Purrvisor, attributed in the kitten's chat
+	if len(msgs) == 0 || msgs[0].From == nil || msgs[0].From.ID != pv.ID || msgs[0].From.Name != "Whiskers" || msgs[0].From.Kind != "purrvisor" || msgs[0].Role != "user" {
+		t.Fatalf("first kitten message not from the Purrvisor: %+v", msgs)
+	}
+	var page catPage
+	e.must("GET", "/agents/"+kid.ID+"/cat-messages", nil, &page)
+	if len(page.Items) != 1 || page.Items[0].Kind != "prompt" || page.Items[0].From.ID != pv.ID || page.Items[0].To.ID != kid.ID ||
+		page.Items[0].Text != "say working" || page.Items[0].ChatMessageID != msgs[0].ID || page.HasMore {
+		t.Fatalf("spawn record: %+v", page)
+	}
+	prompt := page.Items[0]
+
+	// message_agent: default kind, answer with reply_to, note; an invalid kind is refused and leaves no record
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool message_agent {"agent":"Kid","text":"also do Y"}`}, nil)
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool ask_user {"question":"tabs or spaces?","body":"details"}`}, nil)
+	var q store.CatMessage
+	eventually(t, "question", func() bool {
+		e.must("GET", "/agents/"+pv.ID+"/cat-messages?kind=question", nil, &page)
+		if len(page.Items) == 1 {
+			q = page.Items[0]
+		}
+		return len(page.Items) == 1
+	})
+	if q.From.ID != kid.ID || q.To.ID != pv.ID || !strings.Contains(q.Text, "tabs or spaces?") || strings.Contains(q.Text, "Answer with message_agent") {
+		t.Fatalf("question %+v", q)
+	}
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": fmt.Sprintf(`tool message_agent {"agent":"Kid","text":"spaces","kind":"answer","reply_to":%q}
+tool message_agent {"agent":"Kid","text":"fyi","kind":"note"}
+tool message_agent {"agent":"Kid","text":"bad","kind":"shout"}`, q.ID)}, nil)
+	eventually(t, "answer and note", func() bool {
+		e.must("GET", "/agents/"+kid.ID+"/cat-messages?with="+pv.ID+"&limit=200", nil, &page)
+		return len(page.Items) == 5 // prompt, default prompt, question, answer, note
+	})
+	time.Sleep(200 * time.Millisecond)
+	e.must("GET", "/agents/"+kid.ID+"/cat-messages", nil, &page)
+	if len(page.Items) != 5 || page.Items[0].Kind != "note" || page.Items[1].Kind != "answer" || page.Items[1].ReplyTo != q.ID || page.Items[2].Kind != "question" ||
+		page.Items[3].Kind != "prompt" || page.Items[3].Text != "also do Y" || page.Items[4].ID != prompt.ID {
+		t.Fatalf("records (newest first): %+v", page.Items)
+	}
+	// the kitten's chat shows the sender and keeps the model-facing "Message from" text
+	e.must("GET", "/agents/"+kid.ID+"/messages", nil, &msgs)
+	found := false
+	for _, m := range msgs {
+		if m.From != nil && m.From.ID == pv.ID && strings.Contains(string(m.Content), "Message from Whiskers: spaces") && m.Role == "user" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("answer not attributed in the kitten's chat: %+v", msgs)
+	}
+
+	// report_done and request_review
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": "tool request_review {\"message\":\"look\"}\ntool report_done {\"summary\":\"all done\"}"}, nil)
+	eventually(t, "review and report", func() bool {
+		e.must("GET", "/agents/"+pv.ID+"/cat-messages?with="+kid.ID+"&limit=200", nil, &page)
+		kinds := map[string]bool{}
+		for _, it := range page.Items {
+			kinds[it.Kind] = true
+		}
+		return kinds["review"] && kinds["report"]
+	})
+	e.must("GET", "/agents/"+pv.ID+"/cat-messages?kind=report", nil, &page)
+	if len(page.Items) != 1 || page.Items[0].Text != "all done" || page.Items[0].From.ID != kid.ID {
+		t.Fatalf("report %+v", page.Items)
+	}
+	e.must("GET", "/agents/"+pv.ID+"/cat-messages?kind=review", nil, &page)
+	if len(page.Items) != 1 || page.Items[0].Text != "look" {
+		t.Fatalf("review %+v", page.Items)
+	}
+
+	// paging: before + has_more, and filters
+	var all catPage
+	e.must("GET", "/agents/"+kid.ID+"/cat-messages?limit=200", nil, &all)
+	if len(all.Items) != 7 {
+		t.Fatalf("want 7 records, got %d", len(all.Items))
+	}
+	e.must("GET", "/agents/"+kid.ID+"/cat-messages?limit=3", nil, &page)
+	if len(page.Items) != 3 || !page.HasMore || page.Items[0].ID != all.Items[0].ID {
+		t.Fatalf("page 1: %+v", page)
+	}
+	var page2 catPage
+	e.must("GET", "/agents/"+kid.ID+"/cat-messages?limit=3&before="+page.Items[2].ID, nil, &page2)
+	if len(page2.Items) != 3 || !page2.HasMore || page2.Items[0].ID != all.Items[3].ID {
+		t.Fatalf("page 2: %+v", page2)
+	}
+	e.must("GET", "/agents/"+kid.ID+"/cat-messages?limit=3&before="+page2.Items[2].ID, nil, &page)
+	if len(page.Items) != 1 || page.HasMore {
+		t.Fatalf("last page: %+v", page)
+	}
+	e.must("GET", "/agents/"+kid.ID+"/cat-messages?with=nobody", nil, &page)
+	if len(page.Items) != 0 {
+		t.Fatalf("with filter: %+v", page)
+	}
+	if code := e.do("GET", "/agents/nope/cat-messages", nil, nil); code != 404 {
+		t.Fatalf("unknown agent: %d", code)
+	}
+	for _, q := range []string{"kind=bogus", "limit=0", "limit=201", "limit=x"} {
+		if code := e.do("GET", "/agents/"+kid.ID+"/cat-messages?"+q, nil, nil); code != 400 {
+			t.Fatalf("%s: %d", q, code)
+		}
+	}
+
+	// cat_message.created events were published with the record as payload
+	evs, _ := e.m.DB.ListEvents(context.Background(), 0, 1000)
+	n := 0
+	for _, ev := range evs {
+		if ev.Type == "cat_message.created" {
+			n++
+			var cm store.CatMessage
+			if err := json.Unmarshal(ev.Payload, &cm); err != nil || cm.ID == "" || cm.From.Name == "" || cm.Kind == "" {
+				t.Fatalf("event payload %s", ev.Payload)
+			}
+		}
+	}
+	if n != 7 {
+		t.Fatalf("want 7 cat_message.created events, got %d", n)
+	}
+
+	// an ended Purrvisor still resolves in from/CatRef
+	e.must("DELETE", "/agents/"+pv.ID, nil, nil)
+	e.must("GET", "/agents/"+kid.ID+"/cat-messages?limit=200", nil, &all)
+	for _, it := range all.Items {
+		for _, r := range []store.CatRef{it.From, it.To} {
+			if r.Name == "" || r.AvatarSeed == "" || r.Kind == "" {
+				t.Fatalf("unresolved ref %+v", it)
+			}
+		}
+	}
+	e.must("GET", "/agents/"+kid.ID+"/messages", nil, &msgs)
+	if msgs[0].From == nil || msgs[0].From.Name != "Whiskers" {
+		t.Fatalf("from after archive: %+v", msgs[0].From)
+	}
+
+	// an unsupervised agent talks to the feed, not to a cat
+	var solo store.Agent
+	e.must("POST", "/agents", map[string]any{"name": "Solo", "project_id": proj.ID, "account_id": acc.ID, "task": "say hi"}, &solo)
+	eventually(t, "solo idle", func() bool { e.must("GET", "/agents/"+solo.ID, nil, &solo); return solo.Status == "idle" })
+	e.must("POST", "/agents/"+solo.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"solo done"}`}, nil)
+	eventually(t, "solo done", func() bool { e.must("GET", "/agents/"+solo.ID, nil, &solo); return solo.Status == "done" })
+	e.must("GET", "/agents/"+solo.ID+"/cat-messages", nil, &page)
+	if len(page.Items) != 0 {
+		t.Fatalf("unsupervised report_done made cat messages: %+v", page.Items)
+	}
+	var purrs []store.FeedItem
+	e.must("GET", "/feed?kind=purr", nil, &purrs)
+	if len(purrs) == 0 {
+		t.Fatal("unsupervised report_done lost its purr")
+	}
 }

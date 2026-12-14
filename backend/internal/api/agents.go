@@ -116,6 +116,34 @@ func (s *Server) agentRoutes(p string) {
 		}
 		return writeJSON(w, ms)
 	})
+	s.handle("GET "+p+"/agents/{id}/cat-messages", func(w http.ResponseWriter, r *http.Request) error {
+		id := r.PathValue("id")
+		if _, err := s.M.DB.GetAgent(r.Context(), id); err != nil {
+			return err
+		}
+		q := r.URL.Query()
+		kind := q.Get("kind")
+		if kind != "" && !store.CatMessageKinds[kind] {
+			return core.ErrBadRequest
+		}
+		limit := 50
+		if v := q.Get("limit"); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > 200 {
+				return core.ErrBadRequest
+			}
+			limit = n
+		}
+		items, err := s.M.DB.ListCatMessages(r.Context(), id, q.Get("with"), kind, q.Get("before"), limit+1)
+		if err != nil {
+			return err
+		}
+		more := len(items) > limit
+		if more {
+			items = items[:limit]
+		}
+		return writeJSON(w, map[string]any{"items": items, "has_more": more})
+	})
 	s.handle("POST "+p+"/agents/{id}/messages", func(w http.ResponseWriter, r *http.Request) error {
 		var in struct{ Text string }
 		if err := bind(r, &in); err != nil {

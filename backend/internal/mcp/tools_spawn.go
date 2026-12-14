@@ -177,7 +177,7 @@ func toolSpawnAgent(ctx context.Context, c *Call) (any, error) {
 		}
 	}
 	settings, _ := json.Marshal(set)
-	na, err := c.M.SpawnChild(ctx, c.Agent, core.SpawnSpec{Kind: "agent", ProjectID: pid, Task: a.Task, Name: a.Name, AccountID: acc.ID, NodeID: a.Node, Branch: a.Branch, Settings: settings})
+	na, err := c.M.SpawnChild(ctx, c.Agent, core.SpawnSpec{Kind: "agent", ProjectID: pid, Task: a.Task, TaskFrom: c.Agent.ID, Name: a.Name, AccountID: acc.ID, NodeID: a.Node, Branch: a.Branch, Settings: settings})
 	if err != nil {
 		return nil, err
 	}

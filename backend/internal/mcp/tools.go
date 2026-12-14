@@ -68,8 +68,11 @@ func allTools() []Tool {
 				if len(a.Options) > 0 {
 					text += "\nOptions: " + strings.Join(a.Options, " | ")
 				}
+				record := strings.TrimPrefix(text, fmt.Sprintf("%s (agent id %s) asks you: ", c.Agent.Name, c.Agent.ID))
 				text += "\n\nAnswer with message_agent. If you cannot decide this yourself, escalate with ask_user (it goes to the user as a Hairball) and relay the answer."
-				c.M.Poke(sup.ID, text)
+				if _, err := c.M.SendCatMessage(ctx, core.CatSpec{From: c.Agent, To: sup, Kind: "question", Text: record, Deliver: text}); err != nil {
+					return nil, err
+				}
 				return map[string]string{"note": "Question sent to your Purrvisor " + sup.Name + ". End your turn or continue other work; the answer will arrive as a notification."}, nil
 			}
 			f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "question", Title: a.Question, Body: a.Body, Options: a.Options, Attachments: a.Attachments})
@@ -137,7 +140,13 @@ func allTools() []Tool {
 				if a.Message != "" {
 					text += "\n\n" + a.Message
 				}
-				c.M.Poke(sup.ID, text)
+				record := a.Message
+				if record == "" {
+					record = "Please review my changes (" + changeSummary(ch) + ")."
+				}
+				if _, err := c.M.SendCatMessage(ctx, core.CatSpec{From: c.Agent, To: sup, Kind: "review", Text: record, Deliver: text}); err != nil {
+					return nil, err
+				}
 				return map[string]string{"note": "Review request sent to your Purrvisor " + sup.Name + "."}, nil
 			}
 			f, err := c.M.RequestReview(ctx, c.Agent.ID, a.Message)
@@ -432,16 +441,29 @@ func allTools() []Tool {
 		{Name: "spawn_agent", PurrvisorOnly: true, Description: "Spawn a kitten in its own worktree. enabled_toys is required: the tools the kitten gets (see list_toys; whoami, ask_user, set_status and report_done are always on, so [] means essentials only). Optional model/effort/context_size (see list_models); without them the kitten gets the node's defaults. notify_on: done (default) | question | all | none.", Schema: spawnSchema, Run: toolSpawnAgent},
 		{Name: "list_toys", PurrvisorOnly: true, Description: "The tools you may give a kitten through spawn_agent's enabled_toys (the user's Toybox limits what is offered).", Schema: noArgs, Run: toolListToys},
 		{Name: "list_models", PurrvisorOnly: true, Description: "Models, effort levels and context sizes a kitten can use on an account (default: your own), plus the node's defaults for kittens.", Schema: `{"type":"object","properties":{"account":{"type":"string"}}}`, Run: toolListModels},
-		{Name: "message_agent", PurrvisorOnly: true, Description: "Send a message to an agent you spawned.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"text":{"type":"string"}},"required":["agent","text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
-			var a struct{ Agent, Text string }
+		{Name: "message_agent", PurrvisorOnly: true, Description: "Send a message to an agent you spawned. It is recorded as a message from you (the user can browse it) and the recipient sees who sent it. kind: prompt (default; an instruction), answer (to a question it asked; pass reply_to) or note (FYI).", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"text":{"type":"string"},"kind":{"type":"string","enum":["prompt","answer","note"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"}},"required":["agent","text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct {
+				Agent, Text, Kind string
+				ReplyTo           string `json:"reply_to"`
+			}
 			if err := c.Bind(&a); err != nil {
 				return nil, err
+			}
+			if a.Kind == "" {
+				a.Kind = "prompt"
+			}
+			if a.Kind != "prompt" && a.Kind != "answer" && a.Kind != "note" {
+				return nil, bad("kind must be prompt, answer or note")
 			}
 			t, err := child(ctx, c, a.Agent)
 			if err != nil {
 				return nil, err
 			}
-			return "sent", c.M.Send(ctx, t.ID, "Message from "+c.Agent.Name+": "+a.Text, "system")
+			cm, err := c.M.SendCatMessage(ctx, core.CatSpec{From: c.Agent, To: t, Kind: a.Kind, Text: a.Text, ReplyTo: a.ReplyTo})
+			if err != nil {
+				return nil, err
+			}
+			return map[string]string{"status": "sent", "message_id": cm.ID}, nil
 		}},
 		{Name: "read_agent_transcript", PurrvisorOnly: true, Description: "Read a child agent's recent chat.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"since_seq":{"type":"integer"},"tail":{"type":"integer"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
@@ -649,7 +671,13 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 		} else {
 			text += " (no file changes)"
 		}
-		c.M.NotifyParent(ctx, c.Agent, "done", text)
+		summary := strings.TrimSpace(a.Summary)
+		if summary == "" {
+			summary = "(no summary)"
+		}
+		if _, err := c.M.SendCatMessage(ctx, core.CatSpec{From: c.Agent, To: sup, Kind: "report", Text: summary, Deliver: text, RecordOnly: !core.WouldNotifyParent(c.Agent, "done")}); err != nil {
+			return nil, err
+		}
 		return map[string]string{"note": "Reported to your Purrvisor " + sup.Name + "."}, nil
 	}
 	f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "purr", Title: c.Agent.Name + " finished", Body: a.Summary})
