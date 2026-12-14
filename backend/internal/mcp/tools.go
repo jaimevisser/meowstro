@@ -387,16 +387,29 @@ func allTools() []Tool {
 			}
 			return c.M.DB.Search(ctx, a.Query, 20)
 		}},
-		{Name: "schedule_wakeup", Description: "Poke yourself later instead of sleeping: after in_secs seconds, with a note.", Schema: `{"type":"object","properties":{"in_secs":{"type":"integer"},"note":{"type":"string"}},"required":["in_secs","note"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "schedule_wakeup", Description: "Poke yourself later instead of sleeping: after in_secs seconds, with a note. With on_start=true it is a standing boop instead: you are poked with the note every time the node starts (until cancel_wakeup); in_secs is ignored. Returns {id}.", Schema: `{"type":"object","properties":{"in_secs":{"type":"integer"},"note":{"type":"string"},"on_start":{"type":"boolean"}},"required":["note"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
-				InSecs int `json:"in_secs"`
-				Note   string
+				InSecs  int `json:"in_secs"`
+				Note    string
+				OnStart bool `json:"on_start"`
 			}
 			if err := c.Bind(&a); err != nil {
 				return nil, err
 			}
+			if strings.TrimSpace(a.Note) == "" {
+				return nil, errors.New("note is required")
+			}
+			if a.OnStart {
+				return c.M.DB.AddStartWakeup(ctx, c.Agent.ID, a.Note)
+			}
+			if a.InSecs <= 0 {
+				return nil, errors.New("in_secs is required (or set on_start=true)")
+			}
 			w, err := c.M.ScheduleWakeup(ctx, c.Agent.ID, time.Now().Add(time.Duration(a.InSecs)*time.Second), a.Note)
 			return w, err
+		}},
+		{Name: "list_wakeups", Description: "List your pending wake-ups: [{id, kind (once|on_start), at, note}].", Schema: `{"type":"object","properties":{}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			return c.M.DB.ListWakeups(ctx, c.Agent.ID)
 		}},
 		{Name: "cancel_wakeup", Description: "Cancel a scheduled wake-up.", Schema: `{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ ID string }

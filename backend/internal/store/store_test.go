@@ -249,3 +249,50 @@ func TestCatPairsAndCC(t *testing.T) {
 		t.Fatalf("cc must be an array: %+v", got)
 	}
 }
+
+func TestStartWakeups(t *testing.T) {
+	db, n, acc, p := setup(t)
+	ctx := context.Background()
+	mk := func(name string) Agent {
+		a, err := db.CreateAgent(ctx, Agent{Name: name, Kind: "purrvisor", ProjectID: p.ID, NodeID: n.ID, AccountID: acc.ID, Status: "idle"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	a, b := mk("A"), mk("B")
+	w1, err := db.AddStartWakeup(ctx, a.ID, "check the cats")
+	if err != nil || w1.Kind != "on_start" || w1.At != 0 {
+		t.Fatalf("add: %+v %v", w1, err)
+	}
+	if dup, _ := db.AddStartWakeup(ctx, a.ID, "check the cats"); dup.ID != w1.ID {
+		t.Fatal("an identical note for the same agent must return the existing wake-up")
+	}
+	if other, _ := db.AddStartWakeup(ctx, b.ID, "check the cats"); other.ID == w1.ID {
+		t.Fatal("another agent gets its own")
+	}
+	db.AddWakeup(ctx, a.ID, Now()-1000, "was due while down") // a one-off that came due while the node was off
+	if ws, _ := db.ListWakeups(ctx, a.ID); len(ws) != 2 || ws[0].Kind != "on_start" || ws[1].Kind != "once" {
+		t.Fatalf("list: %+v", ws)
+	}
+	due, _ := db.DueWakeups(ctx, Now())
+	if len(due) != 1 || due[0].Note != "was due while down" || due[0].Kind != "once" {
+		t.Fatalf("due: %+v (on_start must never be due)", due)
+	}
+	if again, _ := db.DueWakeups(ctx, Now()); len(again) != 0 {
+		t.Fatal("a one-off fires once")
+	}
+	for i := 0; i < 2; i++ { // standing: still pending after being read, any number of starts
+		if ws, _ := db.StartWakeups(ctx); len(ws) != 2 {
+			t.Fatalf("start wakeups round %d: %+v", i, ws)
+		}
+	}
+	db.EndAgent(ctx, b.ID)
+	if ws, _ := db.StartWakeups(ctx); len(ws) != 1 || ws[0].AgentID != a.ID {
+		t.Fatalf("ended agents are skipped: %+v", ws)
+	}
+	db.CancelWakeup(ctx, w1.ID, a.ID)
+	if ws, _ := db.StartWakeups(ctx); len(ws) != 0 {
+		t.Fatalf("cancelled: %+v", ws)
+	}
+}

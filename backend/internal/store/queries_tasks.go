@@ -212,12 +212,13 @@ func (db *DB) GetUsage(ctx context.Context, accountID, window string) (used, quo
 type Wakeup struct {
 	ID      string `json:"id"`
 	AgentID string `json:"agent_id"`
-	At      int64  `json:"at"`
+	At      int64  `json:"at"` // unix ms; 0 for an on_start wake-up
 	Note    string `json:"note"`
+	Kind    string `json:"kind"` // once | on_start
 }
 
 func (db *DB) AddWakeup(ctx context.Context, agentID string, at int64, note string) (Wakeup, error) {
-	w := Wakeup{ID: NewID(), AgentID: agentID, At: at, Note: note}
+	w := Wakeup{ID: NewID(), AgentID: agentID, At: at, Note: note, Kind: "once"}
 	_, err := db.ExecContext(ctx, `INSERT INTO wakeup(id,agent_id,at,note) VALUES(?,?,?,?)`, w.ID, agentID, at, note)
 	return w, err
 }
@@ -227,9 +228,42 @@ func (db *DB) CancelWakeup(ctx context.Context, id, agentID string) error {
 	return err
 }
 
-// DueWakeups returns and marks done all wakeups due at or before now.
-func (db *DB) DueWakeups(ctx context.Context, now int64) ([]Wakeup, error) {
-	rows, err := db.QueryContext(ctx, `UPDATE wakeup SET done=1 WHERE done=0 AND at<=? RETURNING id,agent_id,at,note`, now)
+// AddStartWakeup adds a standing wake-up that fires at every node start until cancelled. An identical note for the
+// same agent returns the existing one instead of a duplicate.
+func (db *DB) AddStartWakeup(ctx context.Context, agentID, note string) (Wakeup, error) {
+	var w Wakeup
+	err := db.QueryRowContext(ctx, `SELECT id,agent_id,at,note,kind FROM wakeup WHERE agent_id=? AND kind='on_start' AND done=0 AND note=?`, agentID, note).
+		Scan(&w.ID, &w.AgentID, &w.At, &w.Note, &w.Kind)
+	if err == nil {
+		return w, nil
+	}
+	w = Wakeup{ID: NewID(), AgentID: agentID, Note: note, Kind: "on_start"}
+	_, err = db.ExecContext(ctx, `INSERT INTO wakeup(id,agent_id,at,note,kind) VALUES(?,?,0,?,'on_start')`, w.ID, agentID, note)
+	return w, err
+}
+
+// ListWakeups returns an agent's pending wake-ups (standing ones first).
+func (db *DB) ListWakeups(ctx context.Context, agentID string) ([]Wakeup, error) {
+	rows, err := db.QueryContext(ctx, `SELECT id,agent_id,at,note,kind FROM wakeup WHERE agent_id=? AND done=0 ORDER BY (kind='once'), at, id`, agentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Wakeup{}
+	for rows.Next() {
+		var w Wakeup
+		if err := rows.Scan(&w.ID, &w.AgentID, &w.At, &w.Note, &w.Kind); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// StartWakeups returns the standing on_start wake-ups of agents that have not ended (they stay pending).
+func (db *DB) StartWakeups(ctx context.Context) ([]Wakeup, error) {
+	rows, err := db.QueryContext(ctx, `SELECT w.id,w.agent_id,w.at,w.note,w.kind FROM wakeup w JOIN agent a ON a.id=w.agent_id
+		WHERE w.kind='on_start' AND w.done=0 AND a.ended_at IS NULL ORDER BY w.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +271,26 @@ func (db *DB) DueWakeups(ctx context.Context, now int64) ([]Wakeup, error) {
 	var out []Wakeup
 	for rows.Next() {
 		var w Wakeup
-		if err := rows.Scan(&w.ID, &w.AgentID, &w.At, &w.Note); err != nil {
+		if err := rows.Scan(&w.ID, &w.AgentID, &w.At, &w.Note, &w.Kind); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// DueWakeups returns and marks done all one-off wakeups due at or before now (also those that came due while the
+// node was down). Standing on_start wake-ups are never due this way.
+func (db *DB) DueWakeups(ctx context.Context, now int64) ([]Wakeup, error) {
+	rows, err := db.QueryContext(ctx, `UPDATE wakeup SET done=1 WHERE done=0 AND kind='once' AND at<=? RETURNING id,agent_id,at,note,kind`, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Wakeup
+	for rows.Next() {
+		var w Wakeup
+		if err := rows.Scan(&w.ID, &w.AgentID, &w.At, &w.Note, &w.Kind); err != nil {
 			return nil, err
 		}
 		out = append(out, w)

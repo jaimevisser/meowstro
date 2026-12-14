@@ -95,7 +95,9 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 
 | Tool | Purpose |
 |---|---|
-| `schedule_wakeup(in_secs\|at, note)` | poke me later without sleeping (e.g. re-check CI). Cancelable with `cancel_wakeup(id)` |
+| `schedule_wakeup(in_secs\|at, note, on_start?)` | poke me later without sleeping (e.g. re-check CI). Cancelable with `cancel_wakeup(id)` |
+| `schedule_wakeup(note, on_start: true)` | a standing boop: you are poked with the note ("Node started: <note>") about 5 s after every node start, until `cancel_wakeup(id)`. `in_secs` is ignored; an identical note returns the existing boop. A one-off wake-up that came due while the node was down fires after the next start |
+| `list_wakeups()` | my pending wake-ups: `[{id, kind: once\|on_start, at, note}]` (`at` is 0 for on_start), to find and cancel standing boops |
 
 ## Orchestration (P)
 
