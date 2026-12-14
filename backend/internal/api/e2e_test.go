@@ -1629,9 +1629,8 @@ func TestLoopGuard(t *testing.T) {
 		!strings.Contains(string(loops[0].Options), "Keep paused") || !strings.Contains(loops[0].Body, "hop") {
 		t.Fatalf("loop hairball: %+v", loops)
 	}
-	if !strings.Contains(c.transcript(c.pv.ID), "look stuck in a loop") {
-		t.Fatal("supervisor not poked")
-	}
+	// the pause is recorded before the supervisor's poke is delivered, so wait for it
+	eventually(t, "supervisor poked", func() bool { return strings.Contains(c.transcript(c.pv.ID), "look stuck in a loop") })
 
 	// further sends are refused, and no second Hairball appears
 	c.must("POST", "/agents/"+cy.ID+"/messages", map[string]string{"text": `tool send_message {"to":"Dot","text":"again"}`}, nil)
@@ -2381,4 +2380,106 @@ func TestStartBoop(t *testing.T) {
 	ws, _ := e.m.DB.ListWakeups(ctx, pv.ID)
 	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool cancel_wakeup {"id":"` + ws[0].ID + `"}`}, nil)
 	eventually(t, "cancelled", func() bool { return e.m.FireStartWakeups() == 0 })
+}
+
+func TestMergeApprovalReleasesMerge(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Boss", "project_ids": []string{proj.ID}, "account_id": acc.ID,
+		"task": `tool spawn_agent {"project":"p1","task":"say hi","name":"Kid","enabled_toys":[]}`}, &pv)
+	var kid store.Agent
+	eventually(t, "kid spawned", func() bool {
+		var kids []store.Agent
+		e.must("GET", "/agents?project_id="+proj.ID, nil, &kids)
+		for _, k := range kids {
+			if k.Name == "Kid" {
+				kid = k
+			}
+		}
+		return kid.ID != ""
+	})
+	eventually(t, "kid worktree", func() bool { // the list view has no worktree path; the worktree appears while the kitten spawns
+		e.must("GET", "/agents/"+kid.ID, nil, &kid)
+		return kid.WorktreePath != ""
+	})
+	eventually(t, "kid idle", func() bool { return e.status(kid.ID) == "idle" && e.status(pv.ID) == "idle" })
+	merge := func() {
+		e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool merge_agent_work {"agent":"Kid"}`}, nil)
+	}
+	openMerges := func() []store.FeedItem {
+		var all, out []store.FeedItem
+		e.must("GET", "/feed?state=open", nil, &all)
+		for _, f := range all {
+			if f.Kind == "diff" && strings.Contains(string(f.DiffRef), `"action":"merge"`) {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	mainHas := func(file string) bool {
+		p, err := e.m.DB.GetProject(context.Background(), proj.ID)
+		if err != nil || len(p.Replicas) == 0 || p.Replicas[0].RepoPath == "" {
+			t.Fatalf("project repo path: %+v %v", p.Replicas, err)
+		}
+		out, err := exec.Command("git", "-C", p.Replicas[0].RepoPath, "show", "main:"+file).CombinedOutput()
+		return err == nil && len(out) > 0
+	}
+
+	// 1. no can_merge: a hairball for the kitten, recording who asked; a repeated call returns the same one
+	os.WriteFile(filepath.Join(kid.WorktreePath, "one.txt"), []byte("1\n"), 0o644)
+	merge()
+	eventually(t, "merge request", func() bool { return len(openMerges()) == 1 })
+	first := openMerges()[0]
+	if !strings.Contains(string(first.DiffRef), pv.ID) {
+		t.Fatalf("requester not recorded: %s", first.DiffRef)
+	}
+	eventually(t, "boss idle", func() bool { return e.status(pv.ID) == "idle" })
+	merge()
+	eventually(t, "second call answered", func() bool { return strings.Count(e.transcript(pv.ID), first.ID) >= 2 })
+	if got := openMerges(); len(got) != 1 || got[0].ID != first.ID {
+		t.Fatalf("duplicate call must return the same feed item: %+v", got)
+	}
+	if mainHas("one.txt") {
+		t.Fatal("merged before approval")
+	}
+
+	// 2. Request changes: nothing merged, the Purrvisor is told
+	e.must("POST", "/feed/"+first.ID+"/answer", map[string]string{"answer": "Request changes"}, nil)
+	eventually(t, "boss told", func() bool { return strings.Contains(e.transcript(pv.ID), "The work was NOT merged") })
+	if mainHas("one.txt") {
+		t.Fatal("merged although changes were requested")
+	}
+	if strings.Contains(e.transcript(kid.ID), "User answered") {
+		t.Fatal("the kitten must not be poked for a Purrvisor's merge request")
+	}
+
+	// 3. Approve: the merge happens and the Purrvisor gets the result
+	eventually(t, "boss idle again", func() bool { return e.status(pv.ID) == "idle" })
+	merge()
+	eventually(t, "new merge request", func() bool { return len(openMerges()) == 1 })
+	second := openMerges()[0]
+	if second.ID == first.ID {
+		t.Fatal("an answered request must not be reused")
+	}
+	e.must("POST", "/feed/"+second.ID+"/answer", map[string]string{"answer": "Approve"}, nil)
+	eventually(t, "boss told of the merge", func() bool {
+		return strings.Contains(e.transcript(pv.ID), "User approved; merged Kid's work into main")
+	})
+	if !mainHas("one.txt") {
+		t.Fatal("approved work was not merged into main")
+	}
+
+	// 4. approving a request whose work is already merged reports nothing to merge
+	os.WriteFile(filepath.Join(kid.WorktreePath, "two.txt"), []byte("2\n"), 0o644)
+	eventually(t, "boss idle 3", func() bool { return e.status(pv.ID) == "idle" })
+	merge()
+	eventually(t, "third request", func() bool { return len(openMerges()) == 1 })
+	third := openMerges()[0]
+	e.must("POST", "/agents/"+kid.ID+"/merge", nil, nil) // merged by hand meanwhile
+	e.must("POST", "/feed/"+third.ID+"/answer", map[string]string{"answer": "Approve"}, nil)
+	eventually(t, "nothing to merge told", func() bool { return strings.Contains(e.transcript(pv.ID), "nothing to merge") })
 }
