@@ -28,6 +28,19 @@ In Settings > Accounts > Add account the user picks **Local model** (provider `o
 3. **Not installed yet.** Picking a model that is not installed shows "Download (about 2.5 GB)". The user confirming that click is the consent (still no automatic pulls anywhere else). `POST /local-model/pull {model}` starts it (202, one pull at a time), progress arrives as WS `local_model.pull` `{model, state: "pulling|done|error", completed, total, error?}`; when done the UI adds the account as in step 2. Cancel: `DELETE /local-model/pull`. The pull runs through the same service (starts `ollama serve` with the fixed env, lease held during the pull) and uses Ollama's `POST /api/pull` stream.
 4. After adding, the account row shows the state chip (stopped/ready), Start/Stop, and a Remove.
 
+## Benchmark (2026-12-14): is a 4B local model worth it for chores?
+10 real chores from our own agent transcripts, `qwen3:4b-instruct` (Q4, 4096 context, fixed env block) against Haiku, both with one-shot prompts. Speed was a wash (local 0.5-3.8 s warm, Haiku 1.6-3.1 s). Quality, judged by the lead:
+
+| Chore | Local result |
+|---|---|
+| Titles (3, max 6 words) | usable (2 good, 1 generic) |
+| One-sentence summaries (3) | weak: vague, lost specifics, one invented claim ("full test coverage"), one typo |
+| JSON extraction (2) | 1 right, 1 wrong value (reported branch `main` instead of the feature branch) |
+| Classify 5 messages | 3 of 5 agree with Haiku (the other 2 are ambiguous report/note) |
+| Commit message from a diff | acceptable subject, misleading bullets (mixed up test fixture names with features) |
+
+Conclusion: usable only for low-stakes chores (titles, rough tags). Not reliable for extraction or summaries that someone will act on. A Haiku call costs very little, so the credit saving is small compared with the quality loss. **Decision: keep the local model as an opt-in account and the `local_llm` tool as is; do not build node-side chores on it.** If we want cheap background chores (auto titles, summaries for search), route them to Haiku instead. Revisit with a bigger model if the machine allows it (the 4 GB cap is what limits us).
+
 ## Verification (the user's machine: M3 Pro, 18 GB)
 - After a `local_llm` call: `ollama ps` shows qwen3:4b-instruct, 100% GPU, at most about 3 GB.
 - After the idle timeout the `ollama` process is gone (`pgrep ollama` empty) and memory is released.
