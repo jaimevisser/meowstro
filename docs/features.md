@@ -75,6 +75,13 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] Phase 2: `send_message`, `find_cats`, relations in `whoami`, reach rules, loop guard that raises a Hairball
 - [ ] Phase 3: answer from the Messages tab, search, `flag` messages
 
+### Images in chat (user → cat)
+- [ ] `POST /agents/{id}/messages` accepts `attachments: [attachment_id]` next to `text` (upload first with `POST /attachments`); the transcript row gets `image` content blocks
+- [ ] The provider adapter passes the images to the model (Claude: image content blocks); adapters without image input say so instead of dropping them silently
+- [ ] Composer: paste an image from the clipboard, drag and drop, and an attach button; thumbnails with a remove button above the input, kept in the per-cat draft
+- [ ] Chat shows the user's images in their bubble (click to enlarge); size and type limits with a clear error
+- [ ] Later: paste into the Hairball reply field, images in cat-to-cat messages
+
 ### Sandbox
 - [~] Docker capability probe (`none` / `host` / `isolated`) (M3)
 - [ ] Per-agent isolated docker daemon (rootless / sysbox / DinD) (later)
