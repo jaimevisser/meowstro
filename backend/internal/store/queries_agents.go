@@ -275,9 +275,46 @@ func (db *DB) ListMessages(ctx context.Context, agentID string, afterSeq, limit 
 	if limit <= 0 {
 		limit = 1000
 	}
+	return db.queryMessages(ctx, agentID, `m.seq>? ORDER BY m.seq LIMIT ?`, afterSeq, limit)
+}
+
+// MessagePage is a window of the transcript: with a limit and no after, the newest limit messages (or the limit
+// before beforeSeq); with after and a limit, the next limit messages. Oldest first. hasMoreBefore says whether
+// older messages exist than the first one returned.
+func (db *DB) MessagePage(ctx context.Context, agentID string, after *int, beforeSeq *int, limit int) (ms []Message, hasMoreBefore bool, err error) {
+	where, args := `1=1`, []any{}
+	if after != nil {
+		where += ` AND m.seq>?`
+		args = append(args, *after)
+	}
+	if beforeSeq != nil {
+		where += ` AND m.seq<?`
+		args = append(args, *beforeSeq)
+	}
+	newest := limit > 0 && (after == nil || beforeSeq != nil)
+	switch {
+	case limit <= 0:
+		ms, err = db.queryMessages(ctx, agentID, where+` ORDER BY m.seq`, args...)
+	case newest:
+		ms, err = db.queryMessages(ctx, agentID, where+` ORDER BY m.seq DESC LIMIT ?`, append(args, limit)...)
+		for i, j := 0, len(ms)-1; i < j; i, j = i+1, j-1 {
+			ms[i], ms[j] = ms[j], ms[i]
+		}
+	default:
+		ms, err = db.queryMessages(ctx, agentID, where+` ORDER BY m.seq LIMIT ?`, append(args, limit)...)
+	}
+	if err != nil || len(ms) == 0 {
+		return ms, false, err
+	}
+	var n int
+	err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT 1 FROM message m JOIN session s ON s.id=m.session_id WHERE s.agent_id=? AND m.seq<? LIMIT 1)`, agentID, ms[0].Seq).Scan(&n)
+	return ms, n > 0, err
+}
+
+func (db *DB) queryMessages(ctx context.Context, agentID, tail string, args ...any) ([]Message, error) {
 	rows, err := db.QueryContext(ctx, `SELECT m.id,m.session_id,s.agent_id,m.seq,m.role,m.content,m.created_at,
 		COALESCE(f.id,''),COALESCE(f.name,''),COALESCE(f.avatar_seed,''),COALESCE(f.kind,'')
-		FROM message m JOIN session s ON s.id=m.session_id LEFT JOIN agent f ON f.id=m.from_agent_id WHERE s.agent_id=? AND m.seq>? ORDER BY m.seq LIMIT ?`, agentID, afterSeq, limit)
+		FROM message m JOIN session s ON s.id=m.session_id LEFT JOIN agent f ON f.id=m.from_agent_id WHERE s.agent_id=? AND `+tail, append([]any{agentID}, args...)...)
 	if err != nil {
 		return nil, err
 	}
