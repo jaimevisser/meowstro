@@ -42,10 +42,13 @@ class ApiClient {
     );
   }
 
-  Future<dynamic> _req(String method, String path, {Object? body, Map<String, dynamic>? query, String? contentType}) async {
+  Future<dynamic> _req(String method, String path, {Object? body, Map<String, dynamic>? query, String? contentType}) async =>
+      (await _send(method, path, body: body, query: query, contentType: contentType)).data;
+
+  /// Like [_req] but returns the whole response (for headers).
+  Future<Response<dynamic>> _send(String method, String path, {Object? body, Map<String, dynamic>? query, String? contentType}) async {
     try {
-      final r = await _dio.request<dynamic>(path, data: body, queryParameters: query, options: Options(method: method, contentType: contentType));
-      return r.data;
+      return await _dio.request<dynamic>(path, data: body, queryParameters: query, options: Options(method: method, contentType: contentType));
     } on DioException catch (e) {
       final d = e.response?.data;
       if (d is Map && d['error'] is Map) {
@@ -149,6 +152,12 @@ class ApiClient {
   Future<void> deleteAgent(String id) => _req('DELETE', '/agents/$id');
   Future<List<Message>> messages(String id, {int afterSeq = 0}) async =>
       _l(await _req('GET', '/agents/$id/messages', query: {'after_seq': afterSeq}), Message.fromJson);
+  /// A page of the transcript, `limit` 1..500. Without [beforeSeq] it is the newest [limit] messages, oldest first;
+  /// [beforeSeq] pages back to the messages just before that seq.
+  Future<MessagePage> messagePage(String id, {required int limit, int? beforeSeq}) async {
+    final r = await _send('GET', '/agents/$id/messages', query: {'limit': limit, 'before_seq': ?beforeSeq});
+    return MessagePage(_l(r.data, Message.fromJson), hasMoreBefore: r.headers.value('x-has-more-before') == 'true');
+  }
   /// Cat-to-cat messages to and from [id], newest first; [before] is the id of the oldest one already loaded.
   Future<CatMessagePage> catMessages(String id, {String with_ = '', String kind = '', String before = '', int limit = 50}) async {
     final r = _m(await _req('GET', '/agents/$id/cat-messages', query: {if (with_.isNotEmpty) 'with': with_, if (kind.isNotEmpty) 'kind': kind, if (before.isNotEmpty) 'before': before, 'limit': limit}));
