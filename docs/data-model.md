@@ -18,6 +18,8 @@ node ─┬─< project_replica >─ project ─┬─< canvas_item >─< canvas
       │                               ├─< agent_project >─ agent (purrvisor: many projects)
       └─< agent >── provider_account  └─< worktree >── agent
 agent ─< session ─< message ;  agent ─< feed_item ─< feed_attachment >─ attachment
+
+`session.recap_pending` (migration 0007): set on the session an account switch (`PATCH /agents/{id} {account_id}`) starts; the first turn of that session gets a recap of the earlier sessions' text messages prepended to the prompt (not stored), and the flag is cleared once the provider reports its session.
 agent ─< cat_message >─ agent   (cat-to-cat messages: from_agent_id, to_agent_id; message.from_agent_id attributes a transcript row to the sending cat)
 worktree.base_ref is the spawn-time commit; it is only the fallback base. "Changes to review" are diffed from the merge-base with the project's default branch (see api.md `GET /agents/{id}/changes`), computed on the fly.
 provider_account.settings (JSON): provider specific, e.g. the local model account {model, idle_stop_secs}. The local model server's pid file (`<data>/local-model.pid`) is a file, not DB state: it only lets a restarted node kill a server it left behind.

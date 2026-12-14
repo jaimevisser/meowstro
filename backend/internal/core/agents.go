@@ -583,6 +583,9 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 		m.SystemNote(bg, a, "This agent's provider cannot take images; they were not sent.")
 		images = nil
 	}
+	if sess.RecapPending { // the first turn after an account switch: the new provider session has no memory
+		prompt = m.recap(bg, a.ID, sess.ID) + prompt
+	}
 	ea := m.withDefaults(bg, a, acc.Provider) // explicit settings win over provider defaults
 	spec := provider.Spec{Command: resolveCommand(acc.Command), Cwd: m.agentCwd(a), Env: env, Prompt: prompt, Images: images, ProviderSessionID: sess.ProviderSessionID,
 		SystemPrompt: m.ComposeContext(bg, a), MCPURL: m.mcpURL(agentID), PermissionMode: m.permissionMode(bg, a), Model: effectiveModel(ea)}
@@ -607,6 +610,10 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 			if ev.SessionID != "" && ev.SessionID != sess.ProviderSessionID {
 				sess.ProviderSessionID = ev.SessionID
 				m.DB.SetProviderSession(bg, sess.ID, ev.SessionID)
+			}
+			if sess.RecapPending && ev.SessionID != "" { // the provider has the recap now
+				sess.RecapPending = false
+				m.DB.ClearRecap(bg, sess.ID)
 			}
 		case provider.EvText:
 			m.addMessage(bg, a, "assistant", []map[string]any{{"type": "text", "text": ev.Text}})

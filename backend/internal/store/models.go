@@ -133,6 +133,7 @@ type Session struct {
 	AgentID           string
 	ProviderSessionID string
 	StartedAt         int64
+	RecapPending      bool // started by an account switch: the first turn gets a recap of the earlier transcript
 }
 
 type Message struct {

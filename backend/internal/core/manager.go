@@ -88,6 +88,9 @@ type Manager struct {
 // ErrBadRequest marks user errors (HTTP 400).
 var ErrBadRequest = errors.New("bad request")
 
+// ErrConflict: the request clashes with the current state (HTTP 409).
+var ErrConflict = errors.New("conflict")
+
 // ErrForbidden: the caller is authenticated but not allowed to do this.
 var ErrForbidden = errors.New("forbidden")
 

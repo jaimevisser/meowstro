@@ -73,6 +73,8 @@ func writeErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		status, code = http.StatusNotFound, "not_found"
+	case errors.Is(err, core.ErrConflict):
+		status, code = http.StatusConflict, "conflict"
 	case errors.Is(err, localmodel.ErrPullBusy):
 		status, code = http.StatusConflict, "conflict"
 	case errors.Is(err, localmodel.ErrNoPull):
@@ -84,7 +86,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, core.ErrForbidden):
 		status, code = http.StatusForbidden, "forbidden"
 	}
-	msg := strings.TrimPrefix(err.Error(), core.ErrBadRequest.Error()+": ")
+	msg := strings.TrimPrefix(strings.TrimPrefix(err.Error(), core.ErrBadRequest.Error()+": "), core.ErrConflict.Error()+": ")
 	if status == http.StatusInternalServerError {
 		slog.Error("api error", "err", err)
 	}
