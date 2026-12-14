@@ -235,6 +235,7 @@ class SettingsTabNotifier extends Notifier<int> {
 }
 
 final settingsTabProvider = NotifierProvider<SettingsTabNotifier, int>(SettingsTabNotifier.new);
+const accountsTab = 0;
 const catTreesTab = 2;
 
 // ---- search ------------------------------------------------------------
