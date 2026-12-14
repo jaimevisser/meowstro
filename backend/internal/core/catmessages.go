@@ -67,7 +67,10 @@ func (m *Manager) SendCatMessage(ctx context.Context, s CatSpec) (store.CatMessa
 			deliver = "Message from " + s.From.Name + ": " + s.Text
 		}
 	}
-	rec := store.CatMessage{From: store.CatRef{ID: s.From.ID}, To: store.CatRef{ID: to.ID}, Kind: s.Kind, Text: s.Text, ReplyTo: s.ReplyTo}
+	// the recipient sees the id, so it can reply_to it; the stored text stays clean
+	id := store.NewID()
+	deliver += "\n\n[message id: " + id + "]"
+	rec := store.CatMessage{ID: id, From: store.CatRef{ID: s.From.ID}, To: store.CatRef{ID: to.ID}, Kind: s.Kind, Text: s.Text, ReplyTo: s.ReplyTo}
 	if !s.RecordOnly {
 		role := "system"
 		if asUser {

@@ -19,7 +19,7 @@ New table `cat_message` (new numbered migration): `id` (ULID), `from_agent_id`, 
 `kind`: `prompt` (task or instruction, including the spawn task), `answer`, `question` (`ask_user` to a Purrvisor), `report` (`report_done`), `review` (`request_review`), `note` (FYI between peers, phase 2), `flag` (non-blocking "blocked / mis-scoped / brief looks wrong", phase 3).
 
 ### Attribution in the transcript
-`message` gets a nullable `from_agent_id` (new migration). The transcript API adds an optional `from: {id, name, avatar_seed, kind}` to a Message, resolved at read time (also for ended/archived cats). Rows without it render as today. The delivered text keeps the form the model needs ("Message from X: …" / the notification text), but the UI uses `from` to render the sender.
+`message` gets a nullable `from_agent_id` (new migration). The transcript API adds an optional `from: {id, name, avatar_seed, kind}` to a Message, resolved at read time (also for ended/archived cats). Rows without it render as today. The delivered text keeps the form the model needs ("Message from X: …" / the notification text), but the UI uses `from` to render the sender. Every delivered cat message ends with a line `[message id: <cat_message id>]` so the recipient can use it as `reply_to`; the stored `cat_message.text` stays without it.
 
 ### API (additive)
 ```

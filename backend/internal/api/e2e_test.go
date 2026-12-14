@@ -1470,7 +1470,8 @@ func TestDirectMessaging(t *testing.T) {
 	c.must("GET", "/agents/"+bob.ID+"/messages", nil, &msgs)
 	attributed := false
 	for _, x := range msgs {
-		if x.From != nil && x.From.ID == ann.ID && strings.Contains(string(x.Content), "Message from Ann: hello peer") {
+		if x.From != nil && x.From.ID == ann.ID && strings.Contains(string(x.Content), "Message from Ann: hello peer") &&
+			strings.Contains(string(x.Content), "[message id: "+m.ID+"]") {
 			attributed = true
 		}
 	}

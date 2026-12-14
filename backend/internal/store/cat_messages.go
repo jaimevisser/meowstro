@@ -49,7 +49,10 @@ func (db *DB) AddCatMessage(ctx context.Context, m CatMessage) (CatMessage, erro
 
 // AddCatMessageCC is AddCatMessage plus supervisor copies for the given agent ids.
 func (db *DB) AddCatMessageCC(ctx context.Context, m CatMessage, cc []string) (CatMessage, error) {
-	m.ID, m.CreatedAt = NewID(), Now()
+	if m.ID == "" {
+		m.ID = NewID()
+	}
+	m.CreatedAt = Now()
 	_, err := db.ExecContext(ctx, `INSERT INTO cat_message(id,from_agent_id,to_agent_id,kind,text,reply_to,chat_message_id,created_at) VALUES(?,?,?,?,?,?,?,?)`,
 		m.ID, m.From.ID, m.To.ID, m.Kind, m.Text, nullStr(m.ReplyTo), nullStr(m.ChatMessageID), m.CreatedAt)
 	if err != nil {
