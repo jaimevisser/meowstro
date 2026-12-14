@@ -258,7 +258,7 @@ function boopsPageHTML(){
   return `<div class="tabs"><span class="title">Boops</span><span class="actions"><button class="primary" data-bedit="new">＋ New boop</button></span></div><div class="chat">${boopFormHTML()}${S.boops.map(c).join('')||'<div class="empty">No boops yet.</div>'}</div>`}
 function feedPageHTML(isPurrs){
   const card=f=>`<div class="fcard">${cat(f.from,26)}<div style="flex:1"><div><b>${f.title}</b> <span class="sub">${(purrvisors.concat(agents).find(a=>a.id===f.from)||{}).name||''}${f.when?' · '+f.when:''}</span></div>${f.body?`<div style="margin-top:6px">${f.body}</div>`:''}${f.opts?`<div class="askbar">${f.opts.map((o,i)=>`<button class="${i?'':'primary'}">${o}</button>`).join('')}${f.diff?'<button>View diff</button>':''}<button>Dismiss</button></div>`:''}${f.reply?`<div class="askbar"><input placeholder="Type an answer…" style="flex:1"><button class="primary">Send</button><button>Dismiss</button></div>`:''}</div>${f.unread?'<span class="status working"></span>':''}</div>`;
-  return `<div class="tabs"><span class="title">${isPurrs?'Purrs':'Hairballs'}</span>${isPurrs?'<span class="actions"><button>Mark all read</button></span>':''}</div><div class="chat">${(isPurrs?purrs:feed).map(card).join('')}</div>`}
+  return `<div class="tabs"><span class="title">${isPurrs?'Purrs':'Hairballs'}</span>${isPurrs?'<span class="actions"><button data-markall>Mark all read</button></span>':''}</div><div class="chat">${(isPurrs?purrs:feed).map(card).join('')}</div>`}
 
 function chatHTML(o){
   const isPv=o.id.startsWith('pv-');
@@ -480,7 +480,12 @@ function newAgentHTML(){
 function specialHTML(){const s=S.sel;
   if(s==='settings')return settingsHTML();
   if(s==='hairballs')return feedPageHTML(false);
-  if(s==='purrs')return feedPageHTML(true);
+  if(s==='purrs'){
+    // the prototype has no visibility tracking: the Purrs view counts as seen after 1.5 s on screen
+    clearTimeout(S.seenT);
+    S.seenT=setTimeout(()=>{if(S.sel!=='purrs')return;purrs.forEach(x=>x.unread=false);renderAll()},1500);
+    return feedPageHTML(true);
+  }
   if(s==='boops')return boopsPageHTML();
   if(s.startsWith('files:'))return filesHTML(s.slice(6));if(s.startsWith('git:'))return gitHTML(s.slice(4));
   if(s.startsWith('set:')){const id=s.slice(4);return id.startsWith('p-')?projectSettingsHTML(id):purrvisorSettingsHTML(id)}
@@ -503,6 +508,7 @@ function renderAll(){
   const sp=specialHTML();$('center').innerHTML=sp?sp:!o?`<div class="empty"><div style="font-size:42px">🐈</div>Select a project, Purrvisor or agent</div>`:S.sel.startsWith('p-')?canvasHTML(o):chatHTML(o);
   document.querySelectorAll('#center [data-ctab]').forEach(e=>e.onclick=()=>{S.ctab[S.sel]=e.dataset.ctab;renderAll()});
   document.querySelectorAll('#center [data-open]').forEach(e=>e.onclick=()=>select(e.dataset.open));
+  const ma=document.querySelector('#center [data-markall]');if(ma)ma.onclick=()=>{purrs.forEach(x=>x.unread=false);renderAll()};
   const r=$('right');r.classList.toggle('hidden',S.right!=='diff');r.innerHTML=S.right==='diff'?diffHTML():'';
   const rr=$('reroll');if(rr)rr.onclick=()=>{S.seed=(S.seed||1)+1;renderAll()};
   wireComposer();

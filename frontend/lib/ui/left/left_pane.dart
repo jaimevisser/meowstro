@@ -37,7 +37,8 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
     final agents = ref.watch(agentsProvider).value ?? const <Agent>[];
     final feed = ref.watch(feedProvider).value ?? const <FeedItem>[];
     final activeBoops = (ref.watch(boopsProvider).value ?? const <Boop>[]).where((b) => b.enabled).length;
-    final unreadPurrs = (ref.watch(purrsProvider).value ?? const <FeedItem>[]).where((f) => f.state == 'open').length;
+    final readLocally = ref.watch(purrsReadLocallyProvider);
+    final unreadPurrs = (ref.watch(purrsProvider).value ?? const <FeedItem>[]).where((f) => f.state == 'open' && !readLocally.contains(f.id)).length;
     final pmap = {for (final p in projects) p.id: p};
     final purrs = agents.where((a) => a.isPurrvisor).toList();
     // kittens grouped under the cat that spawned them (siblings adjacent), those without a parent last

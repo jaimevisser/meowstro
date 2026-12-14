@@ -13,6 +13,8 @@ final feedProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvid
 final boopsProvider = FutureProvider<List<Boop>>((ref) => ref.watch(apiProvider).boops());
 final toysProvider = FutureProvider<ToyCatalog>((ref) => ref.watch(apiProvider).toys());
 final purrsProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).purrs());
+/// Purr ids the app has marked read this session, ahead of the server's answer (optimistic unread badge).
+final purrsReadLocallyProvider = NotifierProvider<_IdSetNotifier, Set<String>>(_IdSetNotifier.new);
 final usageProvider = FutureProvider<List<Usage>>((ref) => ref.watch(apiProvider).usage());
 final providerInfosProvider = FutureProvider<List<ProviderInfo>>((ref) => ref.watch(apiProvider).providers());
 /// This node's pairing key info `{enabled, key}`.
@@ -291,6 +293,13 @@ const catTreesTab = 2;
 // ---- search ------------------------------------------------------------
 
 final searchQueryProvider = NotifierProvider<_StringNotifier, String>(_StringNotifier.new);
+
+class _IdSetNotifier extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => {};
+  void add(Iterable<String> ids) => state = {...state, ...ids};
+  void remove(Iterable<String> ids) => state = state.difference(ids.toSet());
+}
 
 class _StringNotifier extends Notifier<String> {
   @override
