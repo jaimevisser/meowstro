@@ -17,7 +17,7 @@ Account  {id, provider, protocol: "claude-headless|acp|fake", label, command, cr
           nodes: [{node_id, node_name, status: "ready|logged_out|error"}]}
 Project  {id, name, upstream_kind: "none|github", upstream_url, default_branch, context, settings: {}, agent_count,
           replicas: [{node_id, node_name, synced_at}]}
-Agent    {id, name, kind: "agent|purrvisor", avatar_seed, project_id, project_ids: [], parent_id, node_id, node_name,
+Agent    {id, name, kind: "agent|purrvisor", avatar_seed, project_id, project_ids: [], parent_id, parent_name ("" if none; resolves archived/ended parents), node_id, node_name,
           account_id, account_label, status: "idle|working|waiting|done|failed", status_text, branch, worktree_path,
           context, settings: {}, changes: {files, added, removed}, tasks_running, created_at}
 Message  {id, session_id, agent_id, seq, role: "user|assistant|tool_call|tool_result|system",

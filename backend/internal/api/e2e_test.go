@@ -432,6 +432,18 @@ func TestEscalationPurrsAndShellMirror(t *testing.T) {
 	eventually(t, "kid spawned", func() bool { e.must("GET", "/agents?kind=agent", nil, &kids); return len(kids) == 1 })
 	kid := kids[0]
 
+	// parent_name: the kitten carries its Purrvisor's name (get + list), a parentless agent has "", and it survives archiving the parent
+	var kidGot store.Agent
+	e.must("GET", "/agents/"+kid.ID, nil, &kidGot)
+	if kidGot.ParentID != pv.ID || kidGot.ParentName != "Whiskers" || kid.ParentName != "Whiskers" {
+		t.Fatalf("parent_name: get %q list %q", kidGot.ParentName, kid.ParentName)
+	}
+	var pvGot store.Agent
+	e.must("GET", "/agents/"+pv.ID, nil, &pvGot)
+	if pvGot.ParentName != "" {
+		t.Fatalf("parentless agent has parent_name %q", pvGot.ParentName)
+	}
+
 	// a kitten's question goes to its Purrvisor, not the user
 	eventually(t, "kid idle", func() bool { var a store.Agent; e.must("GET", "/agents/"+kid.ID, nil, &a); return a.Status == "idle" })
 	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool ask_user {"question":"tabs or spaces?"}`}, nil)
@@ -466,6 +478,13 @@ func TestEscalationPurrsAndShellMirror(t *testing.T) {
 		if p.Body == "" {
 			t.Fatalf("purr with empty body: %+v", p)
 		}
+	}
+
+	// archive the Purrvisor: the kitten still resolves its parent's name
+	e.must("DELETE", "/agents/"+pv.ID, nil, nil)
+	e.must("GET", "/agents/"+kid.ID, nil, &kidGot)
+	if kidGot.ParentName != "Whiskers" {
+		t.Fatalf("parent_name after archiving parent: %q", kidGot.ParentName)
 	}
 }
 

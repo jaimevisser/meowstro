@@ -97,6 +97,7 @@ type Agent struct {
 	ProjectID    string          `json:"project_id"`
 	ProjectIDs   []string        `json:"project_ids"`
 	ParentID     string          `json:"parent_id"`
+	ParentName   string          `json:"parent_name"`
 	NodeID       string          `json:"node_id"`
 	NodeName     string          `json:"node_name"`
 	AccountID    string          `json:"account_id"`

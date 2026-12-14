@@ -10,7 +10,7 @@ import (
 
 // ---------- agents ----------
 
-const agentSelect = `SELECT a.id,a.name,a.kind,a.avatar_seed,COALESCE(a.project_id,''),COALESCE(a.parent_id,''),a.node_id,n.name,a.account_id,pa.label,
+const agentSelect = `SELECT a.id,a.name,a.kind,a.avatar_seed,COALESCE(a.project_id,''),COALESCE(a.parent_id,''),COALESCE((SELECT p.name FROM agent p WHERE p.id=a.parent_id),''),a.node_id,n.name,a.account_id,pa.label,
 	a.status,a.status_text,COALESCE(w.branch,''),COALESCE(w.path,''),COALESCE(a.context,''),a.settings,a.epoch,a.created_at,COALESCE(a.ended_at,0),
 	(SELECT COUNT(*) FROM task t WHERE t.agent_id=a.id AND t.state='running')
 	FROM agent a JOIN node n ON n.id=a.node_id JOIN provider_account pa ON pa.id=a.account_id
@@ -19,7 +19,7 @@ const agentSelect = `SELECT a.id,a.name,a.kind,a.avatar_seed,COALESCE(a.project_
 func scanAgent(r interface{ Scan(...any) error }) (Agent, error) {
 	var a Agent
 	var set string
-	err := r.Scan(&a.ID, &a.Name, &a.Kind, &a.AvatarSeed, &a.ProjectID, &a.ParentID, &a.NodeID, &a.NodeName, &a.AccountID, &a.AccountLabel,
+	err := r.Scan(&a.ID, &a.Name, &a.Kind, &a.AvatarSeed, &a.ProjectID, &a.ParentID, &a.ParentName, &a.NodeID, &a.NodeName, &a.AccountID, &a.AccountLabel,
 		&a.Status, &a.StatusText, &a.Branch, &a.WorktreePath, &a.Context, &set, &a.Epoch, &a.CreatedAt, &a.EndedAt, &a.TasksRunning)
 	a.Settings = json.RawMessage(set)
 	a.ProjectIDs = []string{}
