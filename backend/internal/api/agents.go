@@ -186,10 +186,11 @@ func (s *Server) agentRoutes(p string) {
 		return writeJSON(w, map[string]bool{"committed": ok})
 	})
 	s.handle("POST "+p+"/agents/{id}/merge", func(w http.ResponseWriter, r *http.Request) error {
-		if err := s.M.MergeAgent(r.Context(), r.PathValue("id")); err != nil {
+		merged, err := s.M.MergeAgent(r.Context(), r.PathValue("id"))
+		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]bool{"merged": true})
+		return writeJSON(w, map[string]bool{"merged": merged, "nothing_to_merge": !merged})
 	})
 	s.handle("POST "+p+"/agents/{id}/pr", func(w http.ResponseWriter, r *http.Request) error {
 		var in struct{ Title, Body string }

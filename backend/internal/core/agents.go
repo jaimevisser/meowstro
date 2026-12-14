@@ -594,7 +594,7 @@ func (m *Manager) agentChanges(ctx context.Context, a store.Agent) store.Changes
 	}
 	var out store.Changes
 	if wt, err := m.DB.AgentWorktree(ctx, a.ID); err == nil {
-		if files, err := gitx.Changes(ctx, wt.Path, wt.BaseRef); err == nil {
+		if files, err := gitx.EffectiveChanges(ctx, wt.Path, m.reviewTip(ctx, wt), wt.BaseRef); err == nil {
 			out.Files = len(files)
 			for _, f := range files {
 				out.Added += f.Added
@@ -618,12 +618,39 @@ func (m *Manager) worktreeOf(ctx context.Context, agentID string) (store.Worktre
 	return wt, err
 }
 
+// reviewTip is the ref work is reviewed and merged against: the project's default branch in this node's replica.
+// "" when it cannot be determined (the spawn-time base is used then).
+func (m *Manager) reviewTip(ctx context.Context, wt store.Worktree) string {
+	proj, err := m.DB.GetProject(ctx, wt.ProjectID)
+	if err != nil {
+		return ""
+	}
+	if proj.DefaultBranch != "" {
+		return proj.DefaultBranch
+	}
+	for _, r := range proj.Replicas {
+		if r.NodeID == m.NodeID && r.RepoPath != "" {
+			return gitx.DefaultBranch(ctx, r.RepoPath)
+		}
+	}
+	return ""
+}
+
+// ReviewBranch is the name of the branch an agent's work is reviewed and merged against ("" when unknown).
+func (m *Manager) ReviewBranch(ctx context.Context, agentID string) string {
+	wt, err := m.worktreeOf(ctx, agentID)
+	if err != nil {
+		return ""
+	}
+	return m.reviewTip(ctx, wt)
+}
+
 func (m *Manager) AgentChanges(ctx context.Context, agentID string) ([]gitx.File, error) {
 	wt, err := m.worktreeOf(ctx, agentID)
 	if err != nil {
 		return nil, err
 	}
-	files, err := gitx.Changes(ctx, wt.Path, wt.BaseRef)
+	files, err := gitx.EffectiveChanges(ctx, wt.Path, m.reviewTip(ctx, wt), wt.BaseRef)
 	if files == nil {
 		files = []gitx.File{}
 	}
@@ -635,7 +662,7 @@ func (m *Manager) AgentDiff(ctx context.Context, agentID, path string) (string, 
 	if err != nil {
 		return "", err
 	}
-	return gitx.Diff(ctx, wt.Path, wt.BaseRef, path)
+	return gitx.EffectiveDiff(ctx, wt.Path, m.reviewTip(ctx, wt), wt.BaseRef, path)
 }
 
 func (m *Manager) CommitAgent(ctx context.Context, agentID, msg string) (bool, error) {
@@ -655,22 +682,26 @@ func (m *Manager) CommitAgent(ctx context.Context, agentID, msg string) (bool, e
 	return ok, err
 }
 
-// MergeAgent commits pending changes and merges the agent's branch into the project's default branch.
-func (m *Manager) MergeAgent(ctx context.Context, agentID string) error {
+// MergeAgent commits pending changes and merges the agent's branch into the project's default branch. It reports
+// false (and does nothing more) when there is nothing left to merge: everything is already in the default branch.
+func (m *Manager) MergeAgent(ctx context.Context, agentID string) (bool, error) {
 	a, err := m.DB.GetAgent(ctx, agentID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	wt, err := m.worktreeOf(ctx, agentID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if _, err := m.CommitAgent(ctx, agentID, "Changes by "+a.Name); err != nil {
-		return err
+		return false, err
+	}
+	if files, err := m.AgentChanges(ctx, agentID); err == nil && len(files) == 0 {
+		return false, nil
 	}
 	proj, err := m.DB.GetProject(ctx, a.ProjectID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	repo := ""
 	for _, r := range proj.Replicas {
@@ -679,11 +710,14 @@ func (m *Manager) MergeAgent(ctx context.Context, agentID string) error {
 		}
 	}
 	if err := gitx.Merge(ctx, repo, proj.DefaultBranch, wt.Branch); err != nil {
-		return err
+		return false, err
 	}
+	m.mu.Lock()
+	delete(m.changes, agentID)
+	m.mu.Unlock()
 	m.SystemNote(ctx, a, fmt.Sprintf("Merged %s into %s.", wt.Branch, proj.DefaultBranch))
 	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"merged": true})
-	return nil
+	return true, nil
 }
 
 // resolveCommand maps a bare CLI name to its absolute path (apps launched from Finder have a minimal PATH).

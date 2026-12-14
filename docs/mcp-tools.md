@@ -73,7 +73,7 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 | Tool | Purpose |
 |---|---|
 | `checkpoint(message?)` | WIP commit + push to the mesh checkpoint ref so work survives node loss ([sync.md](sync.md#agent-ownership-leases-and-failover)) |
-| `get_diff(base?, paths?)` | unified diff / changed-file summary of the worktree vs base (also for another agent's worktree if Purrvisor) |
+| `get_diff(base?, paths?)` | unified diff / changed-file summary of the worktree vs base (also for another agent's worktree if Purrvisor). The diff and file list cover only what is not yet in the default branch (merge-base based, same as `Agent.changes`); when everything is merged, `files` is empty |
 | `sync_upstream()` | fetch from the upstream or a mesh peer and report divergence |
 | `push_branch(remote?)` | push the agent's branch via the node's upstream driver |
 | `open_pr(title, body, base?, draft?)` | open a PR through the upstream driver (`gh` for GitHub); returns URL. Policy may require user approval first |
@@ -110,7 +110,7 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 | `message_agent(agent, text, kind?, reply_to?)` | send a message into a child's session (queued if mid-turn). Stored as a cat message from you (`kind`: `prompt` default \| `answer` \| `note`; `reply_to`: a cat message id); the child's chat shows you as the sender. The `spawn_agent` task is a `prompt` from you the same way |
 | `read_agent_transcript(agent_id, since?, tail?)` | read a child's chat |
 | `stop_agent(agent_id, reason?)` | cancel a child |
-| `merge_agent_work(agent_id, strategy?)` | merge or open a PR for a child's branch (policy: may require user approval) |
+| `merge_agent_work(agent_id, strategy?)` | merge or open a PR for a child's branch (policy: may require user approval). When nothing is left to merge it returns `nothing_to_merge` and does nothing; `report_done`/`request_review` notifications to a Purrvisor say "nothing unmerged (all merged to <branch>)" in that case |
 | `add_project(upstream\|node_project)` | import a project (always raises a feed approval first) |
 
 ## Delivery notes

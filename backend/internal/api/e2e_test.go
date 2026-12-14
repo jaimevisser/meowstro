@@ -198,6 +198,29 @@ func TestAgentTaskFeedFlow(t *testing.T) {
 	if !strings.Contains(d.Unified, "+there") {
 		t.Fatalf("diff %q", d.Unified)
 	}
+	var mr struct {
+		Merged         bool
+		NothingToMerge bool `json:"nothing_to_merge"`
+	}
+	e.must("POST", "/agents/"+ag.ID+"/merge", nil, &mr)
+	if !mr.Merged || mr.NothingToMerge {
+		t.Fatalf("merge: %+v", mr)
+	}
+	// merged work is no longer "changes to review"; merging again is a harmless no-op
+	e.must("GET", "/agents/"+ag.ID+"/changes", nil, &ch)
+	if len(ch.Files) != 0 {
+		t.Fatalf("changes after merge: %+v", ch)
+	}
+	e.must("POST", "/agents/"+ag.ID+"/merge", nil, &mr)
+	if mr.Merged || !mr.NothingToMerge {
+		t.Fatalf("second merge: %+v", mr)
+	}
+	// new work after the merge is the only thing counted
+	os.WriteFile(filepath.Join(ag.WorktreePath, "later.txt"), []byte("x\n"), 0o644)
+	e.must("GET", "/agents/"+ag.ID+"/changes", nil, &ch)
+	if len(ch.Files) != 1 || ch.Files[0].Path != "later.txt" {
+		t.Fatalf("changes after new work: %+v", ch)
+	}
 	e.must("POST", "/agents/"+ag.ID+"/merge", nil, nil)
 
 	// slash commands

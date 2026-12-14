@@ -136,18 +136,25 @@ func allTools() []Tool {
 			c.Bind(&a)
 			if sup, ok := supervisor(ctx, c); ok {
 				ch := c.M.AgentViewFresh(ctx, c.Agent).Changes
-				text := fmt.Sprintf("%s (agent id %s) asks for a review of its changes (%s). Look at them with get_diff; forward to the user only what needs the user (post_purr / ask_user / request_review).", c.Agent.Name, c.Agent.ID, changeSummary(ch))
+				summary := changeSummary(ch)
+				if ch.Files == 0 {
+					summary = nothingUnmergedText(ctx, c, c.Agent)
+				}
+				text := fmt.Sprintf("%s (agent id %s) asks for a review of its changes (%s). Look at them with get_diff; forward to the user only what needs the user (post_purr / ask_user / request_review).", c.Agent.Name, c.Agent.ID, summary)
 				if a.Message != "" {
 					text += "\n\n" + a.Message
 				}
 				record := a.Message
 				if record == "" {
-					record = "Please review my changes (" + changeSummary(ch) + ")."
+					record = "Please review my changes (" + summary + ")."
 				}
 				if _, err := c.M.SendCatMessage(ctx, core.CatSpec{From: c.Agent, To: sup, Kind: "review", Text: record, Deliver: text}); err != nil {
 					return nil, err
 				}
 				return map[string]string{"note": "Review request sent to your Purrvisor " + sup.Name + "."}, nil
+			}
+			if files, err := c.M.AgentChanges(ctx, c.Agent.ID); err == nil && len(files) == 0 {
+				return nothingUnmerged(ctx, c, c.Agent), nil
 			}
 			f, err := c.M.RequestReview(ctx, c.Agent.ID, a.Message)
 			if err != nil {
@@ -511,6 +518,9 @@ func allTools() []Tool {
 			if err != nil {
 				return nil, err
 			}
+			if files, err := c.M.AgentChanges(ctx, t.ID); err == nil && len(files) == 0 {
+				return nothingUnmerged(ctx, c, t), nil
+			}
 			var ps struct {
 				CanMerge bool `json:"can_merge"`
 			}
@@ -522,7 +532,11 @@ func allTools() []Tool {
 				}
 				return map[string]string{"status": "needs_user_approval", "feed_id": f.ID}, nil
 			}
-			return "merged", c.M.MergeAgent(ctx, t.ID)
+			merged, err := c.M.MergeAgent(ctx, t.ID)
+			if err == nil && !merged {
+				return nothingUnmerged(ctx, c, t), nil
+			}
+			return "merged", err
 		}},
 		{Name: "add_project", PurrvisorOnly: true, Description: "Propose adding a project (always asks the user first).", Schema: `{"type":"object","properties":{"name":{"type":"string"},"upstream_url":{"type":"string"}},"required":["upstream_url"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
@@ -670,7 +684,7 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 		if changes.Files > 0 {
 			text += fmt.Sprintf(" (changes: %s, branch %s, review with get_diff)", changeSummary(changes), view.Branch)
 		} else {
-			text += " (no file changes)"
+			text += " (" + nothingUnmergedText(ctx, c, c.Agent) + ", no need to review)"
 		}
 		summary := strings.TrimSpace(a.Summary)
 		if summary == "" {
@@ -930,4 +944,16 @@ func supervisor(ctx context.Context, c *Call) (store.Agent, bool) {
 
 func changeSummary(ch store.Changes) string {
 	return fmt.Sprintf("%d files +%d -%d", ch.Files, ch.Added, ch.Removed)
+}
+
+func nothingUnmergedText(ctx context.Context, c *Call, a store.Agent) string {
+	b := c.M.ReviewBranch(ctx, a.ID)
+	if b == "" {
+		return "nothing unmerged"
+	}
+	return "nothing unmerged (all merged to " + b + ")"
+}
+
+func nothingUnmerged(ctx context.Context, c *Call, a store.Agent) map[string]string {
+	return map[string]string{"status": "nothing_to_merge", "note": a.Name + ": " + nothingUnmergedText(ctx, c, a)}
 }

@@ -52,3 +52,94 @@ func TestWorktreeLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEffectiveChanges(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	repo := filepath.Join(dir, "r.git")
+	if err := InitBare(ctx, repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	write := func(wt, name, content string) { os.WriteFile(filepath.Join(wt, name), []byte(content), 0o644) }
+	files := func(wt, base string) []string {
+		fs, err := EffectiveChanges(ctx, wt, "main", base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, f := range fs {
+			out = append(out, f.Path)
+		}
+		return out
+	}
+	want := func(got []string, w ...string) {
+		t.Helper()
+		if strings.Join(got, ",") != strings.Join(w, ",") {
+			t.Fatalf("got %v, want %v", got, w)
+		}
+	}
+	wt := filepath.Join(dir, "wt")
+	base, _ := AddWorktree(ctx, repo, wt, "agent/x", "main")
+	write(wt, "a.txt", "one\n")
+	want(files(wt, base), "a.txt") // uncommitted
+	Commit(ctx, wt, "add a")
+	want(files(wt, base), "a.txt") // committed, not merged
+
+	// merged into main: nothing left, and main moving on does not show up as the kitten's change
+	if err := Merge(ctx, repo, "main", "agent/x"); err != nil {
+		t.Fatal(err)
+	}
+	want(files(wt, base))
+	if d, _ := EffectiveDiff(ctx, wt, "main", base, ""); d != "" {
+		t.Fatalf("diff after merge: %q", d)
+	}
+	// a new commit after the merge: only that file; an uncommitted file too
+	write(wt, "b.txt", "two\n")
+	Commit(ctx, wt, "add b")
+	want(files(wt, base), "b.txt")
+	write(wt, "c.txt", "three\nthree\n")
+	want(files(wt, base), "b.txt", "c.txt")
+	d, _ := EffectiveDiff(ctx, wt, "main", base, "")
+	if !strings.Contains(d, "+two") || !strings.Contains(d, "+three") || strings.Contains(d, "+one") {
+		t.Fatalf("diff %q", d)
+	}
+	if d, _ := EffectiveDiff(ctx, wt, "main", base, "c.txt"); strings.Contains(d, "+two") || !strings.Contains(d, "+three") {
+		t.Fatalf("single path diff %q", d)
+	}
+
+	// squash merge: the branch's commits are not ancestors of main, but the content is identical
+	wt2 := filepath.Join(dir, "wt2")
+	base2, _ := AddWorktree(ctx, repo, wt2, "agent/y", "main")
+	write(wt2, "y.txt", "y\n")
+	Commit(ctx, wt2, "add y")
+	want2 := func(w ...string) {
+		t.Helper()
+		fs, _ := EffectiveChanges(ctx, wt2, "main", base2)
+		var got []string
+		for _, f := range fs {
+			got = append(got, f.Path)
+		}
+		want(got, w...)
+	}
+	want2("y.txt")
+	sq := filepath.Join(dir, "sq")
+	if _, err := Run(ctx, repo, "worktree", "add", sq, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(ctx, sq, "merge", "--squash", "agent/y"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(ctx, sq, "commit", "-m", "squash y"); err != nil {
+		t.Fatal(err)
+	}
+	RemoveWorktree(ctx, repo, sq)
+	want2() // content is on main now
+	write(wt2, "z.txt", "z\n")
+	want2("z.txt")
+
+	// unresolvable tip: falls back to the spawn-time base
+	fs, _ := EffectiveChanges(ctx, wt2, "nope", base2)
+	if len(fs) != 2 {
+		t.Fatalf("fallback: %+v", fs)
+	}
+}

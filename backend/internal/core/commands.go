@@ -108,7 +108,11 @@ func init() {
 			return "Pull request: " + url, "", err
 		}},
 		{"merge", "", "Merge the branch into the default branch", "agent", "node", func(m *Manager, ctx context.Context, a store.Agent, _ string) (string, string, error) {
-			return "Merged.", "", m.MergeAgent(ctx, a.ID)
+			merged, err := m.MergeAgent(ctx, a.ID)
+			if err == nil && !merged {
+				return "Nothing to merge (all merged already).", "", nil
+			}
+			return "Merged.", "", err
 		}},
 		{"sync", "", "Fetch upstream", "agent", "node", func(m *Manager, ctx context.Context, a store.Agent, _ string) (string, string, error) {
 			return "Synced.", "", m.SyncProject(ctx, a.ProjectID)
@@ -530,5 +534,5 @@ func (m *Manager) RequestReview(ctx context.Context, agentID, msg string) (store
 	}
 	files, _ := m.AgentChanges(ctx, agentID)
 	return m.PostFeed(ctx, FeedSpec{AgentID: agentID, Kind: "diff", Title: fmt.Sprintf("%s: %d file(s) changed — review", a.Name, len(files)), Body: msg,
-		Options: []string{"Approve", "Request changes"}, DiffRef: map[string]any{"agent_id": agentID, "base": wt.BaseRef}})
+		Options: []string{"Approve", "Request changes"}, DiffRef: map[string]any{"agent_id": agentID, "base": m.reviewTip(ctx, wt)}})
 }
