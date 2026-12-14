@@ -2097,7 +2097,11 @@ func TestSwitchAccount(t *testing.T) {
 	e := newEnv(t)
 	mkAcc := func(provider, label string) store.Account {
 		var a store.Account
-		e.must("POST", "/accounts", map[string]any{"provider": provider, "label": label}, &a)
+		body := map[string]any{"provider": provider, "label": label}
+		if provider == "claude" {
+			body["token"] = "x" // a token makes the account ready without a login
+		}
+		e.must("POST", "/accounts", body, &a)
 		return a
 	}
 	accA, accB := mkAcc("fake", "Acc A"), mkAcc("fake", "Acc B")
@@ -2130,6 +2134,11 @@ func TestSwitchAccount(t *testing.T) {
 	orphan, _ := e.m.DB.CreateAccount(context.Background(), store.Account{Provider: "fake", Protocol: "fake", Label: "Elsewhere"})
 	if code := e.do("PATCH", "/agents/"+cat.ID, map[string]any{"account_id": orphan.ID}, &eb); code != 400 || !strings.Contains(eb.Error.Message, "account not available on this node") {
 		t.Fatalf("account not on this node: %d %+v", code, eb)
+	}
+	var loggedOut store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "claude", "label": "Claude not logged in"}, &loggedOut)
+	if code := e.do("PATCH", "/agents/"+cat.ID, map[string]any{"account_id": loggedOut.ID}, &eb); code != 400 || !strings.Contains(eb.Error.Message, `account "Claude not logged in" is not ready on this node`) {
+		t.Fatalf("account not ready: %d %+v", code, eb)
 	}
 	local := mkLocalAccount(t, e)
 	if code := e.do("PATCH", "/agents/"+cat.ID, map[string]any{"account_id": local.ID}, &eb); code != 400 || !strings.Contains(eb.Error.Message, "not an agent harness") {
