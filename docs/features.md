@@ -70,6 +70,11 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] Spawn limits (depth, children, budget) (M4)
 - [~] Feed messages with images / rendered app screenshots (M4)
 
+### Messaging between cats (see [messaging.md](messaging.md))
+- [ ] Phase 1: `cat_message` records and `from` attribution for the Purrvisor ↔ kitten traffic, `GET /agents/{id}/cat-messages` + `cat_message.created` event
+- [ ] Phase 2: `send_message`, `find_cats`, relations in `whoami`, reach rules, loop guard that raises a Hairball
+- [ ] Phase 3: answer from the Messages tab, search, `flag` messages
+
 ### Sandbox
 - [~] Docker capability probe (`none` / `host` / `isolated`) (M3)
 - [ ] Per-agent isolated docker daemon (rootless / sysbox / DinD) (later)
@@ -108,6 +113,8 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [~] Account management and login terminal (M2)
 - [ ] Android layout (single pane + bottom nav) (later)
 - [ ] Windows / Linux / iOS / web (later)
+
+- [ ] Messaging UI phase 1: Chat / Messages tabs on every cat screen, sender avatar and name above cat-to-cat prompts in Chat (see [messaging.md](messaging.md))
 
 ## Ideas / backlog
 
