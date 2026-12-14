@@ -70,6 +70,17 @@ class ApiClient {
   Future<Json> pairing() async => _m(await _req('GET', '/pairing'));
   Future<Json> rotatePairing() async => _m(await _req('POST', '/pairing/rotate'));
   Future<List<Account>> accounts() async => _l(await _req('GET', '/accounts'), Account.fromJson);
+  /// Creates a provider account without a login (the local model). Returns the account.
+  Future<Account> createAccount({required String provider, required String protocol, Json settings = const {}}) async =>
+      Account.fromJson(_m(await _req('POST', '/accounts', body: {'provider': provider, 'protocol': protocol, 'settings': settings})));
+
+  Future<LocalSetup> localModelSetup() async => LocalSetup.fromJson(_m(await _req('GET', '/local-model/setup')));
+  Future<LocalModelStatus> localModel() async => LocalModelStatus.fromJson(_m(await _req('GET', '/local-model')));
+  Future<void> localModelStart() => _req('POST', '/local-model/start');
+  Future<void> localModelStop() => _req('POST', '/local-model/stop');
+  /// Starts a download (202); progress comes as WS `local_model.pull`.
+  Future<void> localModelPull(String model) => _req('POST', '/local-model/pull', body: {'model': model});
+  Future<void> localModelPullCancel() => _req('DELETE', '/local-model/pull');
   Future<void> patchAccount(String id, Json body) => _req('PATCH', '/accounts/$id', body: body);
   Future<void> deleteAccount(String id) => _req('DELETE', '/accounts/$id');
   Future<List<ProviderInfo>> providers() async => _l(await _req('GET', '/providers'), ProviderInfo.fromJson);

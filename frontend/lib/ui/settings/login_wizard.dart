@@ -14,6 +14,7 @@ import '../../state/login_wizard.dart';
 import '../../state/providers.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
+import 'local_model.dart';
 
 final providersCatalogProvider = FutureProvider.autoDispose<List<ProviderInfo>>((ref) => ref.watch(apiProvider).providers());
 
@@ -35,6 +36,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
   String? startError;
 
   Login? login;
+  bool _local = false; // the 'Local model (Ollama)' option was chosen: no login, see LocalModelPanel
   Timer? _poll;
   StreamSubscription<ApiEvent>? _sub;
   final _opened = <String>{};
@@ -144,6 +146,13 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
   Widget build(BuildContext context) {
     final l = login;
     final v = l == null ? null : wizardView(l);
+    if (_local && !_relogin) {
+      return AlertDialog(
+        title: const Text('Add local model'),
+        content: SizedBox(width: 460, child: SingleChildScrollView(child: LocalModelPanel(onDone: () => Navigator.pop(context)))),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+      );
+    }
     final title = _relogin ? 'Log in${widget.accountLabel != null ? ' · ${widget.accountLabel}' : ''}' : 'Add account';
     final starting = _relogin && l == null && startError == null;
     return AlertDialog(
@@ -201,6 +210,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Choose a provider', style: TextStyle(color: C.dim, fontSize: 12)),
           const SizedBox(height: 8),
+          _localCard(),
           for (final p in list) _providerCard(p),
           if (all.any((p) => p.dev))
             Row(children: [
@@ -216,6 +226,16 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
       },
     );
   }
+
+  Widget _localCard() => Card(
+        child: ListTile(
+          key: const ValueKey('local-model-option'),
+          onTap: () => setState(() => _local = true),
+          leading: const Icon(Icons.memory, color: C.dim),
+          title: const Text('Local model (Ollama)'),
+          subtitle: const Text('Free, runs on this computer. No login.'),
+        ),
+      );
 
   Widget _providerCard(ProviderInfo p) {
     final selected = provider?.id == p.id;

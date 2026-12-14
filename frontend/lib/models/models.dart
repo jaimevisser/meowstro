@@ -296,6 +296,66 @@ class Message {
       );
 }
 
+/// The local model (Ollama) as the setup endpoint describes it (docs/local-models.md, "Adding it").
+class LocalSetup {
+  final bool found;
+  final String path, installHint, state;
+  final List<LocalInstalled> models;
+  final List<LocalSuggestion> suggested;
+  const LocalSetup({this.found = false, this.path = '', this.installHint = 'brew install ollama', this.state = 'stopped', this.models = const [], this.suggested = const []});
+  factory LocalSetup.fromJson(Json j) {
+    final b = _map(j['binary']);
+    return LocalSetup(
+      found: b['found'] == true,
+      path: _s(b['path']),
+      installHint: _s(b['install_hint'], 'brew install ollama'),
+      state: _s(j['state'], 'stopped'),
+      models: _list(j['models'], LocalInstalled.fromJson),
+      suggested: _list(j['suggested'], LocalSuggestion.fromJson),
+    );
+  }
+}
+
+class LocalInstalled {
+  final String name;
+  final int sizeBytes;
+  final bool installed;
+  const LocalInstalled({required this.name, this.sizeBytes = 0, this.installed = true});
+  factory LocalInstalled.fromJson(Json j) => LocalInstalled(name: _s(j['name']), sizeBytes: _i(j['size_bytes']), installed: j['installed'] != false);
+}
+
+class LocalSuggestion {
+  final String name, note;
+  final double sizeGb;
+  final bool installed;
+  const LocalSuggestion({required this.name, this.sizeGb = 0, this.note = '', this.installed = false});
+  factory LocalSuggestion.fromJson(Json j) => LocalSuggestion(name: _s(j['name']), sizeGb: _d(j['size_gb']), note: _s(j['note']), installed: j['installed'] == true);
+}
+
+/// `GET /local-model`: state of the server for the account that holds it (accountId null: no local-llm account).
+class LocalModelStatus {
+  final String accountId, state, model, error;
+  final bool startedByUs;
+  final int idleStopInSecs;
+  const LocalModelStatus({this.accountId = '', this.state = 'stopped', this.model = '', this.error = '', this.startedByUs = false, this.idleStopInSecs = 0});
+  factory LocalModelStatus.fromJson(Json j) => LocalModelStatus(
+        accountId: _s(j['account_id']),
+        state: _s(j['state'], 'stopped'),
+        model: _s(j['model']),
+        error: _s(j['error']),
+        startedByUs: j['started_by_us'] == true,
+        idleStopInSecs: _i(j['idle_stop_in_secs']),
+      );
+}
+
+/// WS `local_model.pull` payload.
+class LocalPullEvent {
+  final String model, state, error;
+  final int completed, total;
+  const LocalPullEvent({required this.model, required this.state, this.completed = 0, this.total = 0, this.error = ''});
+  factory LocalPullEvent.fromJson(Json j) => LocalPullEvent(model: _s(j['model']), state: _s(j['state']), completed: _i(j['completed']), total: _i(j['total']), error: _s(j['error']));
+}
+
 class MergeResult {
   final bool merged, nothingToMerge;
   const MergeResult({this.merged = true, this.nothingToMerge = false});

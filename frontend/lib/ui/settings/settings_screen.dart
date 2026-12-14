@@ -9,6 +9,7 @@ import '../../models/models.dart';
 import '../../state/providers.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
+import 'local_model.dart';
 import 'login_wizard.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -310,6 +311,7 @@ class _AccountCardState extends ConsumerState<_AccountCard> {
             Icon(open ? Icons.expand_less : Icons.expand_more, size: 20, color: C.dim),
           ]),
         ),
+        if (a.provider == 'ollama') LocalModelStateRow(a),
         if (open) _ProviderDefaults(a.provider),
       ]),
     );
