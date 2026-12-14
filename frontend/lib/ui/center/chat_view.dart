@@ -311,6 +311,9 @@ class AttachmentImage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (id.isEmpty) return const SizedBox.shrink();
     final r = ref.watch(attachmentProvider(id));
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    final cw = width == null ? null : (width! * dpr).round();
+    final ch = height == null ? null : (height! * dpr).round();
     return r.when(
       loading: () => SizedBox(width: width ?? 120, height: height ?? 80, child: const Center(child: CircularProgressIndicator(strokeWidth: 2))),
       error: (e, _) => Container(width: width ?? 120, height: 60, alignment: Alignment.center, color: C.code, child: Text('image unavailable', style: const TextStyle(color: C.dim, fontSize: 11))),
@@ -318,7 +321,16 @@ class AttachmentImage extends ConsumerWidget {
         borderRadius: BorderRadius.circular(8),
         child: GestureDetector(
           onTap: () => showDialog<void>(context: context, builder: (_) => Dialog(child: InteractiveViewer(child: Image.memory(bytes)))),
-          child: Image.memory(bytes, width: width, height: height, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Text('bad image')),
+          // decode at display size, not the full screenshot: a 2000 px image shown at 200 px stays small in memory
+          child: Image.memory(
+            bytes,
+            width: width,
+            height: height,
+            fit: BoxFit.cover,
+            cacheWidth: cw,
+            cacheHeight: ch,
+            errorBuilder: (_, _, _) => const Text('bad image'),
+          ),
         ),
       ),
     );

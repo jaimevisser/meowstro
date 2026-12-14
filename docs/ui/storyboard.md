@@ -88,6 +88,8 @@ Detailed prototype: [prototype/canvas.html](prototype/canvas.html) — draggable
 ### 5. Chat with an agent
 Header: cat, name, account and node chips, then for a kitten its **project** and **↳ parent** (click to open the parent cat) and the branch (hover: worktree path). Transcript with tool calls collapsed to one-liners; permission requests render inline with Allow/Deny and also appear in the feed. Composer at the bottom. Right pane: changed files + unified diff + **Approve & commit / Comment / Discard**.
 
+**Memory (what is kept in the app).** A cat's transcript is held only while its screen is open, and for 60 s after it closes (so switching back is instant); then it is released and fetched again on the next open. Only the newest 200 messages are kept in memory (older ones are not shown until the backend offers paging, `before_seq`). Tool results are shown in full when expanded. Image thumbnails are decoded at display size; the enlarge dialog decodes the full image and frees it on close; attachment bytes are released when no image shows them. The decoded-image cache is capped at 32 MB and 100 entries.
+
 ### 5b. Background tasks
 When an agent starts a long command (`task_start`) a task chip appears in its chat header (● running → ✓/✗ exited) and a terminal card on the project canvas. The agent keeps working or ends its turn; when the task exits (or matches a trigger) the chat shows a "Task `tests` exited 1 · 4m12s" system line and the agent resumes on its own. The user can click the chip to attach, type input, or kill.
 

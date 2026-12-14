@@ -19,10 +19,10 @@ final providerInfosProvider = FutureProvider<List<ProviderInfo>>((ref) => ref.wa
 final pairingProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) => ref.watch(apiProvider).pairing());
 final nodesProvider = FutureProvider<List<MNode>>((ref) => ref.watch(apiProvider).nodes());
 final accountsProvider = FutureProvider<List<Account>>((ref) => ref.watch(apiProvider).accounts());
-final commandsProvider = FutureProvider.family<List<Command>, String>((ref, agentId) => ref.watch(apiProvider).commands(agent: agentId));
-final changesProvider = FutureProvider.family<List<FileChange>, String>((ref, id) => ref.watch(apiProvider).changes(id));
-final tasksProvider = FutureProvider.family<List<TaskInfo>, String>((ref, id) => ref.watch(apiProvider).tasks(id));
-final attachmentProvider = FutureProvider.family<Uint8List, String>((ref, id) => ref.watch(apiProvider).attachment(id));
+final commandsProvider = FutureProvider.autoDispose.family<List<Command>, String>((ref, agentId) => ref.watch(apiProvider).commands(agent: agentId));
+final changesProvider = FutureProvider.autoDispose.family<List<FileChange>, String>((ref, id) => ref.watch(apiProvider).changes(id));
+final tasksProvider = FutureProvider.autoDispose.family<List<TaskInfo>, String>((ref, id) => ref.watch(apiProvider).tasks(id));
+final attachmentProvider = FutureProvider.autoDispose.family<Uint8List, String>((ref, id) => ref.watch(apiProvider).attachment(id));
 
 class DiffQuery {
   final String agentId, path;
@@ -33,7 +33,7 @@ class DiffQuery {
   int get hashCode => Object.hash(agentId, path);
 }
 
-final diffProvider = FutureProvider.family<String, DiffQuery>((ref, q) => ref.watch(apiProvider).diff(q.agentId, path: q.path));
+final diffProvider = FutureProvider.autoDispose.family<String, DiffQuery>((ref, q) => ref.watch(apiProvider).diff(q.agentId, path: q.path));
 
 // ---- selection ---------------------------------------------------------
 
@@ -131,6 +131,15 @@ class MessagesState {
   const MessagesState(this.messages, [this.streaming = '']);
 }
 
+/// Transcript kept in memory per cat: only the newest [keepLatest] messages (the endpoint has no
+/// `before_seq`, so older ones are not kept; see docs/ui/storyboard.md).
+const keepLatest = 200;
+
+/// How long an unwatched transcript stays in memory, so switching between cats stays instant.
+const messagesGrace = Duration(seconds: 60);
+
+List<Message> _latest(List<Message> all) => all.length <= keepLatest ? all : all.sublist(all.length - keepLatest);
+
 class MessagesNotifier extends AsyncNotifier<MessagesState> {
   MessagesNotifier(this.agentId);
   final String agentId;
@@ -139,10 +148,17 @@ class MessagesNotifier extends AsyncNotifier<MessagesState> {
   @override
   Future<MessagesState> build() async {
     final api = ref.watch(apiProvider);
-    final bus = ref.watch(eventBusProvider);
-    _sub = bus.stream.listen(_onEvent);
-    ref.onDispose(() => _sub?.cancel());
-    return MessagesState(await api.messages(agentId));
+    _sub = ref.watch(eventStreamProvider).listen(_onEvent);
+    Timer? grace;
+    final link = ref.keepAlive();
+    // keep the transcript for a while after the last listener goes; a new listener cancels the timer
+    ref.onCancel(() => grace = Timer(messagesGrace, link.close));
+    ref.onResume(() => grace?.cancel());
+    ref.onDispose(() {
+      grace?.cancel();
+      _sub?.cancel();
+    });
+    return MessagesState(_latest(await api.messages(agentId)));
   }
 
   Future<void> _onEvent(ApiEvent e) async {
@@ -155,7 +171,7 @@ class MessagesNotifier extends AsyncNotifier<MessagesState> {
       try {
         final fresh = await ref.read(apiProvider).messages(agentId, afterSeq: after);
         final ids = cur.messages.map((m) => m.id).toSet();
-        final merged = [...cur.messages, ...fresh.where((m) => !ids.contains(m.id))];
+        final merged = _latest([...cur.messages, ...fresh.where((m) => !ids.contains(m.id))]);
         final hasAssistant = fresh.any((m) => m.role == 'assistant');
         state = AsyncData(MessagesState(merged, hasAssistant ? '' : cur.streaming));
       } catch (_) {}
@@ -168,7 +184,7 @@ class MessagesNotifier extends AsyncNotifier<MessagesState> {
   }
 }
 
-final messagesProvider = AsyncNotifierProvider.family<MessagesNotifier, MessagesState, String>(MessagesNotifier.new);
+final messagesProvider = AsyncNotifierProvider.autoDispose.family<MessagesNotifier, MessagesState, String>(MessagesNotifier.new);
 
 // ---- canvas ------------------------------------------------------------
 
