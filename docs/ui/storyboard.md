@@ -72,7 +72,7 @@ Tabs with icons above every project; the cog on a project row opens the Settings
 - Errors (no replica on this node, missing ref) show in place with Retry.
 
 #### Canvas
-Infinite dotted canvas: notes, Mermaid diagrams, file views, live agent terminals, edges. Pan by drag, zoom with ⌘+scroll, "Fit" button. The toolbar is icon-only (Add note/diagram/file/terminal/image, Link, Delete, with tooltips). Dragging an agent from the left list onto the canvas places its terminal card. **Cards edit in place**: click a card's title or a note's text to edit it directly (Enter saves a title, click away saves a note, Esc cancels); terminal cards are live shells — click to focus and type, with full interactive programs. The mouse wheel over a terminal scrolls its scrollback (5000 lines) instead of panning the canvas; commands a cat types via `terminal_send` appear in the same shell as if typed.
+Infinite dotted canvas: notes, Mermaid diagrams, file views, live agent terminals, edges. Pan by drag, zoom with ⌘+scroll, "Fit" button. The toolbar is icon-only (Add note/diagram/file/terminal/image, Link, Delete, with tooltips). Dragging an agent from the left list onto the canvas places its terminal card. **Notes are created at once** (title "New note", no dialog, selected, with the title in edit mode and selected so typing replaces it) and have no pencil button; the other card types still ask for their fields in a dialog first. **Cards edit in place**: click a card's title or a note's text to edit it directly (Enter saves a title, click away saves a note, Esc cancels); terminal cards are live shells — click to focus and type, with full interactive programs. The mouse wheel over a terminal scrolls its scrollback (5000 lines) instead of panning the canvas; commands a cat types via `terminal_send` appear in the same shell as if typed.
 
 Detailed prototype: [prototype/canvas.html](prototype/canvas.html) — draggable/resizable cards (note, diagram, file, agent terminal, image), connecting edges (select a card, shift-click another), snap-to-grid, minimap, fit, pan/zoom, add/delete.
 
@@ -87,6 +87,8 @@ Same chat, but `spawn_agent` calls render as orange cards that link to the spawn
 
 ### 7. Hairball flow
 A kitten is unsure → asks its Purrvisor → the Purrvisor is unsure too → a Hairball appears (badge on the Hairballs entry) → open Hairballs → answer or press Approve → the card disappears and the Purrvisor resumes and relays the answer. Agents never ask permission to run commands. Meanwhile progress shows up under Purrs.
+
+**Project access is editable.** The cat settings (Purrvisors and kittens) list every project as a chip; the selection replaces the cat's access (`PATCH /agents/{id}` `project_ids`) and applies from the cat's next turn. Purrvisors may have any set, including none; a kitten's own project (its worktree) stays checked and disabled, because changing it means a new kitten. API errors show and change nothing. The sidebar follows the `agent.updated` event.
 
 **Cat settings and retiring.** Every cat has a ⚙ (sidebar row on hover/selected, and the chat header). Purrvisors open the full form; kittens open a smaller one (name, re-roll cat, context, toys; model/effort/context size stay in the chat header). The bottom of both has a bordered "Retire" box with a red **Retire <name>** button: after a confirmation (which says how many kittens a Purrvisor's retirement leaves running) the cat stops, its tasks are killed, and it leaves the lists; its worktree and history stay on disk. A chat always opens scrolled to the newest message.
 

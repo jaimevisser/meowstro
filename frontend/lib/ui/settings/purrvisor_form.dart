@@ -68,6 +68,9 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
     notify = (s['notifications'] ?? 'normal').toString();
   }
 
+  /// The project a kitten works in (its worktree); null for Purrvisors and for kittens started without one.
+  String? get _lockedProject => !isPv && _agent != null && _agent!.projectId.isNotEmpty ? _agent!.projectId : null;
+
   Json get _settings => {
         'max_children': int.tryParse(maxChildren.text) ?? 5,
         'max_depth': int.tryParse(maxDepth.text) ?? 2,
@@ -111,20 +114,30 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
               const SizedBox(height: 6),
               TextField(controller: role, minLines: 6, maxLines: 16, style: mono, decoration: InputDecoration(hintText: isPv ? 'Works like an AGENTS.md for this Purrvisor (markdown)' : 'Extra instructions for this kitten (markdown)')),
               const SizedBox(height: 16),
-              if (isPv) Labeled(
-                  'Project access',
-                  Wrap(spacing: 6, runSpacing: 4, children: [
-                    for (final p in allProjects)
-                      FilterChip(
-                          label: Text(p.name),
-                          selected: projects.contains(p.id),
-                          onSelected: isNew ? (v) => setState(() => v ? projects.add(p.id) : projects.remove(p.id)) : null),
-                  ])),
+              if (isPv || !isNew)
+                Labeled(
+                    'Project access',
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Wrap(spacing: 6, runSpacing: 4, children: [
+                        for (final p in allProjects)
+                          FilterChip(
+                              label: Text(p.name),
+                              selected: projects.contains(p.id) || _lockedProject == p.id,
+                              // a kitten works in its project's worktree, so that one cannot be taken away here
+                              onSelected: _lockedProject == p.id ? null : (v) => setState(() => v ? projects.add(p.id) : projects.remove(p.id))),
+                      ]),
+                      if (allProjects.isEmpty) const Text('No projects yet.', style: TextStyle(color: C.dim, fontSize: 11.5)),
+                      if (!isNew)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(isPv ? 'Applies from the next turn.' : 'Applies from the next turn. The project this kitten works in stays on; to change it, retire the kitten and spawn a new one.', style: const TextStyle(color: C.dim, fontSize: 11.5)),
+                        ),
+                    ])),
               Labeled('Account', accountDropdown(accts, acct, isNew ? (v) => setState(() { account = v; model = effort = ctx = null; }) : (_) {})),
               if (isNew) modelFields(info, 'purrvisor', model: model, effort: effort, ctx: ctx, onModel: (v) => setState(() => model = v), onEffort: (v) => setState(() => effort = v), onCtx: (v) => setState(() => ctx = v)),
               if (isNew) toysSection(ref, 'purrvisor', toyOverride, (v) => setState(() => toyOverride = v)),
               Labeled('Host node', dropdownField<String>(nodeId, [for (final n in nodes) (n.id, '${n.name}${n.online ? '' : ' (offline)'} · docker: ${n.caps.dockerMode}')], isNew ? (v) => setState(() => node = v) : (_) {}, none: 'Default (always-on node)')),
-              if (!isNew) const Text('Projects, account and node can only be chosen at creation (PATCH /agents/{id} does not accept them).', style: TextStyle(color: C.dim, fontSize: 11.5)),
+              if (!isNew) const Text('Account and node can only be chosen at creation (PATCH /agents/{id} does not accept them).', style: TextStyle(color: C.dim, fontSize: 11.5)),
               if (!isNew && _agent != null) ...[
                 const SizedBox(height: 10),
                 Row(children: [const Text('Toys', style: TextStyle(fontWeight: FontWeight.w600)), const SizedBox(width: 10), ToysChip(_agent!)]),
@@ -169,7 +182,7 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
                       newId = a.id;
                       await api.patchAgent(a.id, {'avatar_seed': seed});
                     } else {
-                      await api.patchAgent(widget.agentId!, {'name': name.text.trim(), 'context': role.text, if (isPv) 'settings': _settings, 'avatar_seed': seed});
+                      await api.patchAgent(widget.agentId!, {'name': name.text.trim(), 'context': role.text, if (isPv) 'settings': _settings, 'avatar_seed': seed, 'project_ids': {...projects, ?_lockedProject}.toList()});
                     }
                   }, ok: 'Saved');
                   ref.invalidate(agentsProvider);

@@ -428,7 +428,7 @@ function purrvisorSettingsHTML(id){
     <label>Start from template</label><select><option>Blank</option><option>Project lead</option><option>Reviewer</option><option>Release manager</option><option>Research assistant</option></select>
     <label>Context</label><textarea style="min-height:220px">${isNew?'':ROLE}</textarea></div>
   <div class="sh">Access</div><div class="scard form">
-    <label>Projects</label>${projects.map((p,i)=>`<div class="opt"><input type="checkbox" ${i<2?'checked':''}> ${p.name}</div>`).join('')}
+    <label>Projects</label>${projects.map((p,i)=>`<div class="opt"><input type="checkbox" ${i<2?'checked':''}> ${p.name}</div>`).join('')}<div class="meta">${isNew?'':'Editable any time; applies from the next turn. A kitten\'s own project stays checked and disabled.'}</div>
     <div class="two"><div><label>Account</label><select>${accOpts()}</select></div><div><label>Hosted on</label><select>${nodeOpts()}</select></div></div>
     <div class="meta">Purrvisors are hosted on your always-on node so they keep working when the Mac sleeps.</div></div>
   <div class="sh">Limits &amp; permissions</div><div class="scard form"><div class="two"><div><label>Max child agents</label><input type="text" value="4"></div><div><label>Max spawn depth</label><input type="text" value="1"></div></div>

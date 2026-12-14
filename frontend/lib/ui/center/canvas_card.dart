@@ -24,7 +24,9 @@ class CanvasCard extends StatelessWidget {
   final VoidCallback onTap, onEdit, onDragEnd;
   final void Function(double, double) onMove, onResize;
   final void Function(Json) onData;
-  const CanvasCard({super.key, required this.item, required this.selected, required this.scale, required this.onTap, required this.onEdit, required this.onData, required this.onMove, required this.onResize, required this.onDragEnd});
+  /// A note that was just created opens with its title in edit mode and selected, so typing replaces "New note".
+  final bool autoEditTitle;
+  const CanvasCard({super.key, this.autoEditTitle = false, required this.item, required this.selected, required this.scale, required this.onTap, required this.onEdit, required this.onData, required this.onMove, required this.onResize, required this.onDragEnd});
 
   @override
   Widget build(BuildContext context) {
@@ -103,9 +105,11 @@ class CanvasCard extends StatelessWidget {
                               style: const TextStyle(fontSize: 11, color: C.dim),
                               onActivate: onTap,
                               onSave: (v) => onData({'title': v}),
+                              autoStart: autoEditTitle,
                             ),
                     ),
-                    InkWell(onTap: onEdit, child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.edit_outlined, size: 13, color: C.dim))),
+                    // notes edit in place, so they have no pencil
+                    if (item.type != 'note') InkWell(onTap: onEdit, child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.edit_outlined, size: 13, color: C.dim))),
                   ]),
                 ),
               ),
@@ -132,12 +136,12 @@ class CanvasCard extends StatelessWidget {
 /// Enter saves single-line text, Escape cancels.
 class _InlineText extends StatefulWidget {
   final String value, hint;
-  final bool multiline;
+  final bool multiline, autoStart; // autoStart: open in edit mode with the text selected
   final TextStyle style;
   final EdgeInsets padding;
   final VoidCallback onActivate;
   final void Function(String) onSave;
-  const _InlineText({super.key, required this.value, required this.hint, required this.style, required this.onActivate, required this.onSave, this.multiline = false, this.padding = EdgeInsets.zero});
+  const _InlineText({super.key, required this.value, required this.hint, required this.style, required this.onActivate, required this.onSave, this.multiline = false, this.padding = EdgeInsets.zero, this.autoStart = false});
   @override
   State<_InlineText> createState() => _InlineTextState();
 }
@@ -153,6 +157,13 @@ class _InlineTextState extends State<_InlineText> {
     _focus.addListener(() {
       if (!_focus.hasFocus && _editing) _finish();
     });
+    if (widget.autoStart) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _start();
+        _ctl.selection = TextSelection(baseOffset: 0, extentOffset: _ctl.text.length);
+      });
+    }
   }
 
   @override

@@ -203,9 +203,10 @@ class CanvasNotifier extends AsyncNotifier<CanvasData> {
     } catch (_) {}
   }
 
-  Future<void> add(String type, double x, double y, Json data, {double w = 260, double h = 170}) async {
+  Future<CanvasItem> add(String type, double x, double y, Json data, {double w = 260, double h = 170}) async {
     final it = await ref.read(apiProvider).addCanvasItem(projectId, {'type': type, 'x': x, 'y': y, 'w': w, 'h': h, 'data': data});
     state = AsyncData(CanvasData([..._cur.items, it], _cur.edges));
+    return it;
   }
 
   Future<void> remove(String id) async {

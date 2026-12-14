@@ -35,6 +35,7 @@ class _CanvasViewState extends ConsumerState<CanvasView> {
   Offset pan = const Offset(60, 60);
   double scale = 1;
   String? selected;
+  String? _newNote; // just created: its title opens in edit mode
   bool linking = false;
   Size viewport = const Size(800, 600);
   double _startScale = 1;
@@ -108,11 +109,15 @@ class _CanvasViewState extends ConsumerState<CanvasView> {
   }
 
   Future<void> _add(String type) async {
-    final data = type == 'terminal' ? <String, String>{} : await _editDialog(type, const {});
+    // Notes are created straight away and edited in place; the other types still ask for their fields first.
+    final data = type == 'terminal' ? <String, String>{} : type == 'note' ? {'title': 'New note', 'text': ''} : await _editDialog(type, const {});
     if (data == null || !mounted) return;
     final c = (Offset(viewport.width / 2, viewport.height / 2) - pan) / scale;
     final (w, h) = switch (type) { 'terminal' => (420.0, 240.0), 'image' => (280.0, 200.0), 'diagram' => (320.0, 220.0), _ => (260.0, 170.0) };
-    await guarded(context, () => ctl.add(type, c.dx - w / 2, c.dy - h / 2, data, w: w, h: h));
+    await guarded(context, () async {
+      final it = await ctl.add(type, c.dx - w / 2, c.dy - h / 2, data, w: w, h: h);
+      if (type == 'note' && mounted) setState(() => selected = _newNote = it.id);
+    });
   }
 
   void _tapCard(CanvasItem it) {
@@ -227,6 +232,7 @@ class _CanvasViewState extends ConsumerState<CanvasView> {
                             child: CanvasCard(
                               item: it,
                               selected: it.id == selected,
+                              autoEditTitle: it.id == _newNote,
                               scale: scale,
                               onTap: () => _tapCard(it),
                               onData: (patch) async {
