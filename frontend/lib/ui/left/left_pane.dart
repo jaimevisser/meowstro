@@ -45,7 +45,8 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
       ..sort((a, b) {
         final pa = parentLabel(a, agents), pb = parentLabel(b, agents);
         if (pa.isEmpty != pb.isEmpty) return pa.isEmpty ? 1 : -1;
-        return pa.toLowerCase().compareTo(pb.toLowerCase());
+        final c = pa.toLowerCase().compareTo(pb.toLowerCase());
+        return c != 0 ? c : a.name.toLowerCase().compareTo(b.name.toLowerCase()); // sort() isn't stable: keep siblings in a fixed order
       });
     final q = ref.watch(searchQueryProvider);
     final searchFocus = ref.watch(searchFocusProvider);
