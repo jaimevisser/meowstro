@@ -112,6 +112,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - Cat adoption screen: re-roll an avatar, keep favourites
 - Import/export a project (DB + repo bundle)
 - [x] Configurable storage location (`GET/POST /storage`, Settings → Storage): move DB, repos, worktrees and scratch dirs to e.g. `~/meowstro`; worktrees, stored paths and Claude session folders are repaired (tested with real git; Claude session-folder rename unverified)
+- [x] Repair after a manual move (copy, rsync, Docker volume remount, backup restore): `serve` re-points stored repo/worktree paths at the current data dir and runs `git worktree repair` at every start; `meowstro repair` does the same on demand (tested with real git)
 - [x] Toybox: per-kind default toys (MCP tools) in settings, per-cat override on the new-cat screen
 - [x] Interactive xterm canvas terminals (real shell over `/ws/pty`)
 - [x] Copilot model list (via ACP) and reasoning effort

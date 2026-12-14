@@ -24,6 +24,8 @@ agent.parent_id → agent (Purrvisor spawn tree)
 
 ## Not in SQLite
 
+Worktrees and repos are stored as absolute paths in the DB and git links them to each other by absolute path too. They are expected at `<data>/repos/<project>.git` and `<data>/work/<project>/<agent>`; `storage.Repair` (run at every `serve` start, or `meowstro repair`) re-points any stored path that differs when the expected location exists, then runs `git worktree repair`. Account homes live in the state dir and are not repaired.
+
 Git object stores (`repos/*.git`, worktrees), account home directories (provider credentials), and the node's own TLS/identity key. Config that must exist before the DB opens (data dir, listen address) lives in a small TOML/flag set.
 
 ## Migrations

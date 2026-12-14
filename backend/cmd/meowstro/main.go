@@ -147,8 +147,20 @@ func main() {
 		}
 		fmt.Println(k)
 		fmt.Fprintf(os.Stderr, "Pairing key for this node. On the other node: Settings -> Cat trees -> Add, with this node's URL (listening on %s) and this key.\n", o.listen)
+	case "repair":
+		// For a data dir that was moved or restored by hand: re-point repos and worktrees and relink git. Stop the node first.
+		rep, err := storage.Repair(o.data)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Printf("data dir %s: %d repo path(s) and %d worktree path(s) updated", o.data, rep.Repos, rep.Worktrees)
+		if len(rep.OldRoots) > 0 {
+			fmt.Printf(" (were under %s)", strings.Join(rep.OldRoots, ", "))
+		}
+		fmt.Println("; git worktree links relinked")
 	default:
-		fmt.Fprintf(os.Stderr, "usage: meowstro [serve|token|pair] [flags]\n")
+		fmt.Fprintf(os.Stderr, "usage: meowstro [serve|token|pair|repair] [flags]\n")
 		os.Exit(2)
 	}
 }
@@ -157,6 +169,12 @@ func main() {
 func serve(o options, started func(addr string)) error {
 	if err := os.MkdirAll(o.data, 0o755); err != nil {
 		return err
+	}
+	// A data dir moved or restored by hand keeps stale absolute paths (repos, worktrees); fix them before anything uses them.
+	if rep, err := storage.Repair(o.data); err != nil {
+		slog.Warn("path repair failed (run `meowstro repair` for details)", "err", err)
+	} else if rep.Repos+rep.Worktrees > 0 {
+		slog.Info("data dir moved: repaired stored paths", "repos", rep.Repos, "worktrees", rep.Worktrees, "from", rep.OldRoots)
 	}
 	db, err := store.Open(filepath.Join(o.data, "meowstro.db"))
 	if err != nil {

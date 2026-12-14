@@ -246,10 +246,16 @@ func fixPaths(from, to string) error {
 			return err
 		}
 	}
+	repairGit(db)
+	return renameClaudeSessions(db, from, to)
+}
+
+// repairGit relinks every active worktree with its bare repo (git worktree repair fixes both directions).
+func repairGit(db *sql.DB) {
 	// git worktrees: the bare repos moved, so link both directions again
 	rows, err := db.Query(`SELECT r.repo_path, w.path FROM worktree w JOIN project_replica r ON r.project_id=w.project_id WHERE w.state='active'`)
 	if err != nil {
-		return err
+		return
 	}
 	byRepo := map[string][]string{}
 	for rows.Next() {
@@ -265,7 +271,10 @@ func fixPaths(from, to string) error {
 			slog.Warn("git worktree repair failed", "repo", repo, "err", err, "out", strings.TrimSpace(string(out)))
 		}
 	}
-	// Claude keeps sessions under <config>/projects/<encoded cwd>; rename those that pointed into the old location.
+}
+
+// renameClaudeSessions renames Claude's per-directory session folders that pointed into the old location.
+func renameClaudeSessions(db *sql.DB, from, to string) error {
 	homes, err := db.Query(`SELECT home_path FROM account_node`)
 	if err != nil {
 		return err

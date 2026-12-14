@@ -97,3 +97,73 @@ func TestValidate(t *testing.T) {
 		t.Fatal("non-empty accepted")
 	}
 }
+
+// A data dir copied or remounted by hand (no Move) must come back working through Repair.
+func TestRepairAfterManualMove(t *testing.T) {
+	root := t.TempDir()
+	old := filepath.Join(root, "old")
+	os.MkdirAll(filepath.Join(old, "repos"), 0o755)
+	os.MkdirAll(filepath.Join(old, "work", "p1"), 0o755)
+	db, err := store.Open(filepath.Join(old, "meowstro.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(old, "repos", "p1.git")
+	wt := filepath.Join(old, "work", "p1", "a1")
+	git(t, root, "init", "--bare", "-b", "main", repo)
+	seed := filepath.Join(root, "seed")
+	git(t, root, "init", "-b", "main", seed)
+	os.WriteFile(filepath.Join(seed, "f.txt"), []byte("x"), 0o644)
+	git(t, seed, "add", ".")
+	git(t, seed, "commit", "-m", "init")
+	git(t, seed, "push", repo, "main")
+	git(t, repo, "worktree", "add", "-b", "agent/x", wt, "main")
+	db.Exec(`PRAGMA foreign_keys=OFF`)
+	for _, q := range []string{
+		`INSERT INTO setting(key,value) VALUES('node_id','n1')`,
+		`INSERT INTO project_replica(project_id,node_id,repo_path,is_origin) VALUES('p1','n1','` + repo + `',1)`,
+		`INSERT INTO worktree(id,project_id,agent_id,node_id,path,branch,base_ref,state,created_at) VALUES('w1','p1','a1','n1','` + wt + `','agent/x','b','active',1)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("fixture: %v", err)
+		}
+	}
+	db.Close()
+
+	moved := filepath.Join(root, "elsewhere", "meowstro")
+	os.MkdirAll(filepath.Dir(moved), 0o755)
+	if err := os.Rename(old, moved); err != nil {
+		t.Fatal(err)
+	}
+	newWT := filepath.Join(moved, "work", "p1", "a1")
+	if _, err := gitStatus(newWT); err == nil {
+		t.Fatal("worktree should be broken before repair")
+	}
+	rep, err := Repair(moved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Repos != 1 || rep.Worktrees != 1 || len(rep.OldRoots) != 1 || rep.OldRoots[0] != old {
+		t.Fatalf("report %+v", rep)
+	}
+	git(t, newWT, "status", "--short")
+	git(t, newWT, "log", "-1")
+	db2, _ := store.Open(filepath.Join(moved, "meowstro.db"))
+	defer db2.Close()
+	var p string
+	db2.QueryRow(`SELECT path FROM worktree WHERE id='w1'`).Scan(&p)
+	if p != newWT {
+		t.Fatalf("worktree path %q", p)
+	}
+	// second run is a no-op
+	if rep, _ := Repair(moved); rep.Repos+rep.Worktrees != 0 {
+		t.Fatalf("not idempotent: %+v", rep)
+	}
+}
+
+func gitStatus(dir string) (string, error) {
+	c := exec.Command("git", "status")
+	c.Dir = dir
+	out, err := c.CombinedOutput()
+	return string(out), err
+}
