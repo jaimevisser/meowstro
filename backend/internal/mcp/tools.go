@@ -48,7 +48,7 @@ func allTools() []Tool {
 			c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, map[string]any{"status_text": a.Text})
 			return "ok", nil
 		}},
-		{Name: "report_done", Description: "Declare your work finished. Posts a summary to the feed (and a review item if there are changes) and notifies your Purrvisor.", Schema: `{"type":"object","properties":{"summary":{"type":"string"},"needs_review":{"type":"boolean"}},"required":["summary"]}`, Run: toolReportDone},
+		{Name: "report_done", Description: "Declare your work finished. If a Purrvisor supervises you it is notified with your summary and a changes summary, and it reviews and reports to the user; otherwise the summary is posted to the user's feed (with a review item if there are changes).", Schema: `{"type":"object","properties":{"summary":{"type":"string"},"needs_review":{"type":"boolean"}},"required":["summary"]}`, Run: toolReportDone},
 		{Name: "list_agents", Description: "Agents working on your project(s) (to avoid collisions).", Schema: `{"type":"object","properties":{"project":{"type":"string"}}}`, Run: toolListAgents},
 
 		// ---- talking to the user ----
@@ -60,7 +60,7 @@ func allTools() []Tool {
 			if err := c.Bind(&a); err != nil {
 				return nil, err
 			}
-			if sup, err := c.M.DB.GetAgent(ctx, c.Agent.ParentID); c.Agent.ParentID != "" && err == nil && sup.Kind == "purrvisor" && sup.EndedAt == 0 {
+			if sup, ok := supervisor(ctx, c); ok {
 				text := fmt.Sprintf("%s (agent id %s) asks you: %s", c.Agent.Name, c.Agent.ID, a.Question)
 				if a.Body != "" {
 					text += "\n\n" + a.Body
@@ -128,9 +128,18 @@ func allTools() []Tool {
 			}
 			return map[string]string{"feed_id": f.ID}, nil
 		}},
-		{Name: "request_review", Description: "Send your current worktree changes to the feed as a diff for the user to review.", Schema: `{"type":"object","properties":{"message":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "request_review", Description: "Ask for your current worktree changes to be reviewed. If a Purrvisor supervises you it gets the message and the changed-file summary (it reviews with get_diff and forwards to the user only what needs them); otherwise a diff item is posted to the user's feed to approve, comment on or discard.", Schema: `{"type":"object","properties":{"message":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Message string }
 			c.Bind(&a)
+			if sup, ok := supervisor(ctx, c); ok {
+				ch := c.M.AgentView(ctx, c.Agent).Changes
+				text := fmt.Sprintf("%s (agent id %s) asks for a review of its changes (%s). Look at them with get_diff; forward to the user only what needs the user (post_purr / ask_user / request_review).", c.Agent.Name, c.Agent.ID, changeSummary(ch))
+				if a.Message != "" {
+					text += "\n\n" + a.Message
+				}
+				c.M.Poke(sup.ID, text)
+				return map[string]string{"note": "Review request sent to your Purrvisor " + sup.Name + "."}, nil
+			}
 			f, err := c.M.RequestReview(ctx, c.Agent.ID, a.Message)
 			if err != nil {
 				return nil, err
@@ -629,7 +638,20 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 	if err := c.Bind(&a); err != nil {
 		return nil, err
 	}
-	changes := c.M.AgentView(ctx, c.Agent).Changes
+	view := c.M.AgentView(ctx, c.Agent)
+	changes := view.Changes
+	if sup, ok := supervisor(ctx, c); ok {
+		c.M.DB.SetAgentStatus(ctx, c.Agent.ID, "done", firstLine(a.Summary))
+		c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, map[string]any{"status": "done"})
+		text := fmt.Sprintf("%s finished: %s", c.Agent.Name, a.Summary)
+		if changes.Files > 0 {
+			text += fmt.Sprintf(" (changes: %s, branch %s, review with get_diff)", changeSummary(changes), view.Branch)
+		} else {
+			text += " (no file changes)"
+		}
+		c.M.NotifyParent(ctx, c.Agent, "done", text)
+		return map[string]string{"note": "Reported to your Purrvisor " + sup.Name + "."}, nil
+	}
 	f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "purr", Title: c.Agent.Name + " finished", Body: a.Summary})
 	if err != nil {
 		return nil, err
@@ -862,4 +884,21 @@ func toolGetDiff(ctx context.Context, c *Call) (any, error) {
 		d = d[:60000] + "\n…(truncated)"
 	}
 	return map[string]any{"files": files, "diff": d}, err
+}
+
+// supervisor returns the live Purrvisor that spawned the calling agent, if any. A supervised kitten reports,
+// asks and requests reviews through it instead of posting to the user's feed.
+func supervisor(ctx context.Context, c *Call) (store.Agent, bool) {
+	if c.Agent.ParentID == "" {
+		return store.Agent{}, false
+	}
+	sup, err := c.M.DB.GetAgent(ctx, c.Agent.ParentID)
+	if err != nil || sup.Kind != "purrvisor" || sup.EndedAt != 0 {
+		return store.Agent{}, false
+	}
+	return sup, true
+}
+
+func changeSummary(ch store.Changes) string {
+	return fmt.Sprintf("%d files +%d -%d", ch.Files, ch.Added, ch.Removed)
 }

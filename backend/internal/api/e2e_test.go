@@ -1118,3 +1118,69 @@ func TestEditAgentProjects(t *testing.T) {
 		t.Fatalf("unknown agent: %d", code)
 	}
 }
+
+// A supervised kitten reports and asks for reviews through its Purrvisor, not the user's feed; an unsupervised one
+// still posts the purr and the diff Hairball.
+func TestSupervisedReportsGoToPurrvisor(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID,
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"say working\",\"name\":\"Kid\",\"enabled_toys\":[\"request_review\"]}"}, &pv)
+	var kids []store.Agent
+	eventually(t, "kid spawned", func() bool { e.must("GET", "/agents?kind=agent", nil, &kids); return len(kids) == 1 })
+	kid := kids[0]
+	eventually(t, "kid idle", func() bool {
+		var a store.Agent
+		e.must("GET", "/agents/"+kid.ID, nil, &a)
+		return a.Status == "idle" && a.WorktreePath != ""
+	})
+	var kidNow store.Agent
+	e.must("GET", "/agents/"+kid.ID, nil, &kidNow)
+	os.WriteFile(filepath.Join(kidNow.WorktreePath, "a.txt"), []byte("hi\n"), 0o644)
+	eventually(t, "kid changes seen", func() bool { e.must("GET", "/agents/"+kid.ID, nil, &kidNow); return kidNow.Changes.Files > 0 })
+
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool request_review {"message":"please look"}`}, nil)
+	eventually(t, "purrvisor poked for review", func() bool { return strings.Contains(e.transcript(pv.ID), "asks for a review") })
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"all done"}`}, nil)
+	eventually(t, "purrvisor told", func() bool {
+		tr := e.transcript(pv.ID)
+		return strings.Contains(tr, "Kid finished: all done") && strings.Contains(tr, "changes: 1 files")
+	})
+	eventually(t, "kid done", func() bool { var a store.Agent; e.must("GET", "/agents/"+kid.ID, nil, &a); return a.Status == "done" })
+	var items, purrItems []store.FeedItem
+	e.must("GET", "/feed?state=open", nil, &items)
+	e.must("GET", "/feed?kind=purr", nil, &purrItems)
+	for _, it := range append(items, purrItems...) {
+		if it.AgentID == kid.ID {
+			t.Fatalf("supervised kitten posted to the feed: %+v", it)
+		}
+	}
+
+	// unsupervised: purr + diff Hairball as before
+	var solo store.Agent
+	e.must("POST", "/agents", map[string]any{"name": "Solo", "project_id": proj.ID, "account_id": acc.ID, "task": "say hi"}, &solo)
+	eventually(t, "solo idle", func() bool {
+		e.must("GET", "/agents/"+solo.ID, nil, &solo)
+		return solo.Status == "idle" && solo.WorktreePath != ""
+	})
+	os.WriteFile(filepath.Join(solo.WorktreePath, "b.txt"), []byte("hi\n"), 0o644)
+	eventually(t, "solo changes seen", func() bool { e.must("GET", "/agents/"+solo.ID, nil, &solo); return solo.Changes.Files > 0 })
+	e.must("POST", "/agents/"+solo.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"solo done"}`}, nil)
+	eventually(t, "solo purr and diff", func() bool {
+		var purrs, open []store.FeedItem
+		e.must("GET", "/feed?kind=purr", nil, &purrs)
+		e.must("GET", "/feed?state=open", nil, &open)
+		purr, diff := false, false
+		for _, it := range append(purrs, open...) {
+			if it.AgentID == solo.ID {
+				purr = purr || it.Kind == "purr"
+				diff = diff || it.Kind == "diff"
+			}
+		}
+		return purr && diff
+	})
+}
