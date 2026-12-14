@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
@@ -35,6 +37,8 @@ class _ComposerState extends ConsumerState<Composer> {
   final _focus = FocusNode();
   int _idx = 0;
   bool _sending = false;
+  bool _stopping = false; // a stop was sent; the button waits for the status to change
+  Timer? _stopTimer;
 
   @override
   void initState() {
@@ -47,6 +51,29 @@ class _ComposerState extends ConsumerState<Composer> {
   void didUpdateWidget(Composer old) {
     super.didUpdateWidget(old);
     if (old.agent.id != widget.agent.id) _loadDraft(); // the same field now belongs to another cat
+    if (old.agent.status == 'working' && widget.agent.status != 'working') {
+      _stopping = false; // it stopped: the button is free again
+      _stopTimer?.cancel();
+    }
+  }
+
+  bool get _working => widget.agent.status == 'working';
+
+  /// Stops the cat's current turn (the same as the header's Interrupt). The status follows from the backend's event, which can take a moment.
+  Future<void> _stop() async {
+    if (_stopping || !_working) return;
+    setState(() => _stopping = true);
+    final ok = await guarded(context, () => ref.read(apiProvider).cancel(widget.agent.id), ok: 'Stopped');
+    if (!mounted) return;
+    if (!ok) {
+      setState(() => _stopping = false);
+      return;
+    }
+    // no status change in a while (event lost, or the turn had already ended): allow another try
+    _stopTimer?.cancel();
+    _stopTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted) setState(() => _stopping = false);
+    });
   }
 
   /// Puts the cat's unsent text back, cursor at the end. Does not request focus.
@@ -96,6 +123,7 @@ class _ComposerState extends ConsumerState<Composer> {
 
   @override
   void dispose() {
+    _stopTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _ctl.dispose();
     _focus.dispose();
@@ -194,6 +222,11 @@ class _ComposerState extends ConsumerState<Composer> {
         _setText('${_ctl.text} ');
         return KeyEventResult.handled;
       }
+    }
+    // Esc stops a working cat (with a slash/mention menu open, Esc only closes it, as above)
+    if (k == LogicalKeyboardKey.escape && _working) {
+      _stop();
+      return KeyEventResult.handled;
     }
     if (k == LogicalKeyboardKey.enter && !HardwareKeyboard.instance.isShiftPressed) {
       _send();
@@ -313,6 +346,14 @@ class _ComposerState extends ConsumerState<Composer> {
                 ),
               ),
             ),
+            if (_working)
+              IconButton.filled(
+                key: const ValueKey('stop-cat'),
+                tooltip: 'Stop (Esc)',
+                icon: const Icon(Icons.stop, size: 18),
+                style: IconButton.styleFrom(backgroundColor: C.bad, foregroundColor: Colors.black, disabledBackgroundColor: C.panel2, disabledForegroundColor: C.dim),
+                onPressed: _stopping ? null : _stop,
+              ),
             IconButton(
               icon: _sending ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.arrow_upward, size: 18),
               color: C.accent,
