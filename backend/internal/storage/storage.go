@@ -4,9 +4,10 @@
 // could store the setting lives inside the data directory itself. A move is requested through the pointer file
 // and executed at the next start, before anything is opened, so no file is in use while it moves.
 //
-// Stays in the state directory: the pointer file, the local API token (the app looks for it there) and the
-// provider account homes (their login credentials live in the OS keychain keyed by that path, so moving them
-// would log the accounts out).
+// Stays in the state directory: the pointer file and the local API token (the app looks for it there).
+// The provider account homes live in <data>/accounts; a node that still has them in <state>/accounts copies them
+// over once at start (see MigrateAccounts). Note: Claude Code on macOS keys its keychain credential on the config
+// dir path, so a browser-login Claude account may ask to log in again after the move.
 package storage
 
 import (
@@ -40,13 +41,14 @@ const pointerFile = "storage.json"
 type Layout struct {
 	Data         string // SQLite, repos, work, scratch, node.key
 	State        string // pointer, local token
-	Accounts     string // provider account homes
+	Accounts     string // provider account homes (<data>/accounts)
+	OldAccounts  string // where they lived before (<state>/accounts); homes recorded there are re-pointed
 	Configurable bool   // false when the data dir is forced by --data / MEOWSTRO_DATA
 	LastError    string
 }
 
 // moved lists the entries of the data dir that travel with it.
-var moved = []string{"meowstro.db", "meowstro.db-wal", "meowstro.db-shm", "node.key", "repos", "work", "scratch"}
+var moved = []string{"meowstro.db", "meowstro.db-wal", "meowstro.db-shm", "node.key", "repos", "work", "scratch", "accounts"}
 
 func readPointer(state string) Pointer {
 	var p Pointer
@@ -90,6 +92,16 @@ func Resolve(defaultDir, explicitData string) Layout {
 		l.Data = p.DataDir
 	}
 	l.LastError = p.LastError
+	// account homes (credentials, CLI memory) live with the data; a node that kept them in the state dir copies them over once
+	l.Accounts = filepath.Join(l.Data, "accounts")
+	l.OldAccounts = filepath.Join(defaultDir, "accounts")
+	if _, err := MigrateAccounts(l.OldAccounts, l.Accounts); err != nil {
+		slog.Error("account homes could not be moved to the data folder; staying on the old location", "from", l.OldAccounts, "to", l.Accounts, "err", err)
+		l.Accounts = l.OldAccounts
+		if l.LastError == "" {
+			l.LastError = "account homes were not moved: " + err.Error()
+		}
+	}
 	return l
 }
 
@@ -241,6 +253,7 @@ func fixPaths(from, to string) error {
 	for _, q := range []string{
 		`UPDATE worktree SET path=? || substr(path, ?) WHERE substr(path,1,?)=?`,
 		`UPDATE project_replica SET repo_path=? || substr(repo_path, ?) WHERE substr(repo_path,1,?)=?`,
+		`UPDATE account_node SET home_path=? || substr(home_path, ?) WHERE substr(home_path,1,?)=?`,
 	} {
 		if _, err := db.Exec(q, to, len(from)+1, len(from), from); err != nil {
 			return err
