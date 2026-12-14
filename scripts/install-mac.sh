@@ -47,7 +47,9 @@ echo "==> Embedding node and signing (ad-hoc)"
 echo "==> Installing to $DEST"
 osascript -e 'tell application "Meowstro" to quit' >/dev/null 2>&1 || true
 pkill -f '/Meowstro.app/Contents/Library/LoginItems/MeowstroNode.app' 2>/dev/null || true
-sleep 1
+# Any other running copy (an old build from another checkout) would be reactivated by `open` instead of the new app.
+pkill -x Meowstro 2>/dev/null || true
+sleep 2
 rm -rf "$DEST"
 ditto "$APP" "$DEST"
 # Ad-hoc signed and not notarized: clear the quarantine flag so Gatekeeper doesn't complain.
