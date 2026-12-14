@@ -220,7 +220,7 @@ function usageHTML(){
 const S={sel:null,right:null,view:'chat',ctab:{}};
 const $=id=>document.getElementById(id);
 
-function rowCat(o,extra='',cog=false){return `<div class="row ${S.sel===o.id?'sel':''}" data-id="${o.id}" ${o.parent?'style="padding-left:22px"':''} ${o.wt?`title="branch ${o.branch}&#10;worktree ${o.wt}"`:''} ${extra}>${cat(o.id,30)}<div class="t"><div>${o.name}</div><div class="sub">${o.sub}</div></div>${cog?`<button class="cog" data-go="set:${o.id}" title="Purrvisor settings">⚙</button>`:''}<span class="status ${o.st||''}"></span></div>`}
+function rowCat(o,extra='',cog=false){return `<div class="row ${S.sel===o.id?'sel':''}" data-id="${o.id}" ${o.parent?'style="border-left-color:var(--line)"':''} ${o.wt?`title="branch ${o.branch}&#10;worktree ${o.wt}"`:''} ${extra}>${cat(o.id,30)}<div class="t"><div>${o.name}</div><div class="sub">${o.sub}</div></div>${cog?`<button class="cog" data-go="set:${o.id}" title="Purrvisor settings">⚙</button>`:''}<span class="status ${o.st||''}"></span></div>`}
 function renderLeft(){
   $('left').innerHTML=`<div class="lefttop"><button class="gear ${S.sel==='settings'?'on':''}" id="gear" title="Settings">⚙</button><b>Meowstro</b></div><div class="scroll">
   <div class="search"><span>🔍 Search projects, agents, chats…</span><span>⌘K</span></div>

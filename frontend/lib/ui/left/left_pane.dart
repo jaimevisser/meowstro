@@ -177,7 +177,7 @@ class _Row extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback? onCog;
   final Widget? trailing;
-  final bool indent; // a kitten nested under its parent
+  final bool indent; // a kitten grouped under its parent
   final String tooltip;
   const _Row({required this.leading, required this.title, required this.sub, this.status, required this.selected, required this.onTap, this.onCog, this.trailing, this.indent = false, this.tooltip = ''});
   @override
@@ -198,10 +198,11 @@ class _RowState extends State<_Row> {
         child: InkWell(
           onTap: widget.onTap,
           child: Container(
-            padding: EdgeInsets.fromLTRB(widget.indent ? 21 : 9, 6, 8, 6),
+            padding: const EdgeInsets.fromLTRB(9, 6, 8, 6),
             decoration: BoxDecoration(
               color: widget.selected || hover ? C.panel2 : null,
-              border: Border(left: BorderSide(color: widget.selected ? C.accent : Colors.transparent, width: 3)),
+              // a kitten under its parent keeps the avatar edge of the other rows; a faint guide in the border slot marks the group
+              border: Border(left: BorderSide(color: widget.selected ? C.accent : (widget.indent ? C.line : Colors.transparent), width: 3)),
             ),
             child: Row(children: [
               SizedBox(width: 28, child: Center(child: widget.leading)),
