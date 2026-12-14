@@ -30,10 +30,15 @@ func (m *Manager) PostFeed(ctx context.Context, s FeedSpec) (store.FeedItem, err
 	if strings.TrimSpace(s.Title) == "" {
 		return store.FeedItem{}, badf("title/question is required")
 	}
+	orig := strings.TrimSpace(s.Title)
 	if clean := CleanTitle(s.Title); clean != "" {
 		s.Title = clean
 	} else {
-		s.Title = truncate(strings.TrimSpace(s.Title), titleMax)
+		s.Title = truncate(orig, titleMax)
+	}
+	// a question is its own title: when the title was cut, keep the full text in the body
+	if s.Kind == "question" && strings.HasSuffix(s.Title, "…") {
+		s.Body = strings.TrimSpace(orig + "\n\n" + s.Body)
 	}
 	opts, _ := json.Marshal(s.Options)
 	if s.Options == nil {
