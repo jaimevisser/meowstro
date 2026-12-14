@@ -2,10 +2,12 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/localmodel"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -63,6 +65,32 @@ func (s *Server) accountRoutes(p string) {
 	// the on-demand local model (Ollama): status and manual start/stop
 	s.handle("GET "+p+"/local-model", func(w http.ResponseWriter, r *http.Request) error {
 		return writeJSON(w, s.M.Local.Status(r.Context()))
+	})
+	s.handle("GET "+p+"/local-model/setup", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, s.M.Local.Setup(r.Context()))
+	})
+	s.handle("POST "+p+"/local-model/pull", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct{ Model string }
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		st, err := s.M.Local.StartPull(r.Context(), in.Model)
+		if err != nil {
+			if errors.Is(err, localmodel.ErrPullBusy) {
+				return err
+			}
+			return localModelErr(err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		return json.NewEncoder(w).Encode(st)
+	})
+	s.handle("DELETE "+p+"/local-model/pull", func(w http.ResponseWriter, r *http.Request) error {
+		st, err := s.M.Local.CancelPull()
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, st)
 	})
 	s.handle("POST "+p+"/local-model/start", func(w http.ResponseWriter, r *http.Request) error {
 		if err := s.M.Local.Start(r.Context()); err != nil {

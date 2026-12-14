@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
+	"time"
 )
 
 // EnvVar makes a test binary act as the fake server (see Main).
@@ -15,6 +17,63 @@ const EnvVar = "GO_WANT_FAKE_OLLAMA"
 // Main serves until killed; call it from TestMain when EnvVar is set. It listens on OLLAMA_HOST.
 func Main() {
 	mux := http.NewServeMux()
+	var mu sync.Mutex
+	installed := []string{"qwen3:4b"}
+	if v, ok := os.LookupEnv("FAKE_OLLAMA_MODELS"); ok {
+		installed = nil
+		for _, m := range strings.Split(v, ",") {
+			if m != "" {
+				installed = append(installed, m)
+			}
+		}
+	}
+	mux.HandleFunc("/api/tags", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		var ms []map[string]any
+		for _, m := range installed {
+			ms = append(ms, map[string]any{"name": m, "size": 2500000000})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"models": ms})
+	})
+	// /api/pull streams NDJSON progress. "slow:model" never finishes (until the client goes away), "fail:model" errors.
+	mux.HandleFunc("/api/pull", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Model  string
+			Stream *bool
+		}
+		json.NewDecoder(r.Body).Decode(&req)
+		fl, _ := w.(http.Flusher)
+		line := func(v any) {
+			json.NewEncoder(w).Encode(v)
+			if fl != nil {
+				fl.Flush()
+			}
+		}
+		line(map[string]any{"status": "pulling manifest"})
+		switch req.Model {
+		case "fail:model":
+			line(map[string]any{"error": "pull model manifest: file does not exist"})
+			return
+		case "slow:model":
+			for i := 1; ; i++ {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(60 * time.Millisecond):
+				}
+				line(map[string]any{"status": "pulling abc", "digest": "sha256:abc", "total": 1000, "completed": i})
+			}
+		}
+		for _, c := range []int{250, 500, 1000} {
+			time.Sleep(300 * time.Millisecond)
+			line(map[string]any{"status": "pulling abc", "digest": "sha256:abc", "total": 1000, "completed": c})
+		}
+		mu.Lock()
+		installed = append(installed, req.Model)
+		mu.Unlock()
+		line(map[string]any{"status": "success"})
+	})
 	mux.HandleFunc("/api/version", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"version":"0.0.0-fake"}`)) })
 	mux.HandleFunc("/_env", func(w http.ResponseWriter, r *http.Request) {
 		env := map[string]string{}

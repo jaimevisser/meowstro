@@ -301,6 +301,9 @@ func (m *Manager) NewAccount(ctx context.Context, a store.Account, token string)
 	if a.Provider == "" || a.Label == "" {
 		return a, badf("provider and label are required")
 	}
+	if err := checkLocalAccount(a); err != nil {
+		return a, err
+	}
 	if a.Protocol == "" {
 		a.Protocol = map[string]string{"fake": "fake", "claude": "claude-headless", "copilot": "copilot-cli", "ollama": provider.LocalLLMProtocol}[a.Provider]
 		if a.Protocol == "" {

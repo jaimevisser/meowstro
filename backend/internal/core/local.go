@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel"
@@ -35,6 +36,7 @@ func (m *Manager) initLocalModel() {
 		Host:    m.Cfg.LocalModelHost,
 		PidFile: filepath.Join(m.Cfg.DataDir, "local-model.pid"),
 		OnState: func(st localmodel.Status) { m.Bus.Publish("local_model.state", "", "", st) },
+		OnPull:  func(st localmodel.PullStatus) { m.Bus.Publish("local_model.pull", "", "", st) },
 		Account: func(ctx context.Context) (localmodel.Config, bool) {
 			a, ok := m.localAccount(ctx)
 			if !ok {
@@ -77,6 +79,28 @@ func (m *Manager) DeleteAccount(ctx context.Context, id string) error {
 func notAHarness(acc store.Account) error {
 	if acc.Protocol == provider.LocalLLMProtocol {
 		return badf("account %q is a local model, not an agent harness: cats cannot run on it", acc.Label)
+	}
+	return nil
+}
+
+// checkLocalAccount validates a new local model account: the protocol and a chosen model.
+func checkLocalAccount(a store.Account) error {
+	if a.Provider != "ollama" && a.Protocol != provider.LocalLLMProtocol {
+		return nil
+	}
+	if a.Provider != "ollama" || (a.Protocol != "" && a.Protocol != provider.LocalLLMProtocol) {
+		return badf("a local model account is provider \"ollama\" with protocol %q", provider.LocalLLMProtocol)
+	}
+	var s struct {
+		Model string `json:"model"`
+	}
+	if len(a.Settings) > 0 {
+		if err := json.Unmarshal(a.Settings, &s); err != nil {
+			return badf("settings must be a JSON object")
+		}
+	}
+	if strings.TrimSpace(s.Model) == "" {
+		return badf("settings.model is required for a local model account (e.g. \"qwen3:4b\")")
 	}
 	return nil
 }

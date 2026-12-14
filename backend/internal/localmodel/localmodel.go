@@ -32,7 +32,6 @@ const (
 	defaultBusyWait   = 60 * time.Second
 	defaultChatWait   = 5 * time.Minute
 	stopGrace         = 5 * time.Second
-	fallbackBinary    = "/opt/homebrew/opt/ollama/bin/ollama"
 	charsPerTokenSafe = 3 // conservative chars-per-token estimate for the prompt length check
 )
 
@@ -44,6 +43,9 @@ var fixedEnv = []string{
 	"OLLAMA_KEEP_ALIVE=2m",
 	"OLLAMA_MAX_LOADED_MODELS=1",
 }
+
+// fallbackBinary is where Homebrew puts ollama (a variable so tests can point it elsewhere).
+var fallbackBinary = "/opt/homebrew/opt/ollama/bin/ollama"
 
 // Config is the local-model account's settings, read on every use so edits apply without a restart.
 type Config struct {
@@ -68,9 +70,10 @@ type Options struct {
 	Account   func(ctx context.Context) (Config, bool) // the local-llm account served by this node
 	PidFile   string
 	OnState   func(Status)
-	Host      string        // default DefaultHost (tests use another port)
-	StartWait time.Duration // default 20 s
-	BusyWait  time.Duration // default 60 s
+	Host      string           // default DefaultHost (tests use another port)
+	StartWait time.Duration    // default 20 s
+	BusyWait  time.Duration    // default 60 s
+	OnPull    func(PullStatus) // progress of a model download
 }
 
 // Service is the node's local model server.
@@ -91,7 +94,10 @@ type Service struct {
 	closed   bool
 
 	busy chan struct{} // size-1 semaphore: one request at a time
-	http *http.Client
+
+	pullMu sync.Mutex
+	pull   *pullRun // the running or last model download
+	http   *http.Client
 }
 
 // New creates the service. It does nothing until a lease is acquired.
@@ -162,6 +168,10 @@ func (s *Service) Acquire(ctx context.Context) (func(), error) {
 	if !ok {
 		return nil, errors.New("local model not available: no local model account on this node (add a provider \"ollama\" account in Settings)")
 	}
+	return s.acquireWith(ctx, cfg)
+}
+
+func (s *Service) acquireWith(ctx context.Context, cfg Config) (func(), error) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()

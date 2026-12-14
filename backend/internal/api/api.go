@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/jaimevisser/meowstro/backend/internal/localmodel"
 	"io"
 	"log/slog"
 	"net/http"
@@ -71,6 +72,10 @@ func writeErr(w http.ResponseWriter, err error) {
 	status, code := http.StatusInternalServerError, "internal"
 	switch {
 	case errors.Is(err, store.ErrNotFound):
+		status, code = http.StatusNotFound, "not_found"
+	case errors.Is(err, localmodel.ErrPullBusy):
+		status, code = http.StatusConflict, "conflict"
+	case errors.Is(err, localmodel.ErrNoPull):
 		status, code = http.StatusNotFound, "not_found"
 	case errors.Is(err, core.ErrImagesUnsupported):
 		status, code = http.StatusBadRequest, "images_unsupported"

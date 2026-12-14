@@ -1962,3 +1962,126 @@ func TestLocalModel(t *testing.T) {
 		t.Fatalf("after removing the account: %+v", s)
 	}
 }
+
+func TestLocalModelSetupAndPull(t *testing.T) {
+	// ollama is on PATH (the fake) in this test only
+	bin := fakeOllamaBinary(t)
+	t.Setenv("PATH", filepath.Dir(bin)+":"+os.Getenv("PATH"))
+	e := newEnv(t)
+	var eb struct {
+		Error struct{ Code, Message string }
+	}
+	type pull struct {
+		Model, State, Error string
+		Completed, Total    int64
+	}
+	var setup struct {
+		Binary struct {
+			Found       bool
+			Path        string
+			InstallHint string `json:"install_hint"`
+		}
+		Models []struct {
+			Name      string
+			SizeBytes int64 `json:"size_bytes"`
+			Installed bool
+		}
+		Suggested []struct {
+			Name      string
+			SizeGB    float64 `json:"size_gb"`
+			Installed bool
+		}
+		State string
+		Pull  *pull
+	}
+	// no account yet: setup still works and lists the installed models
+	e.must("GET", "/local-model/setup", nil, &setup)
+	if !setup.Binary.Found || setup.Binary.Path != bin || setup.Binary.InstallHint != "brew install ollama" ||
+		len(setup.Models) != 1 || setup.Models[0].Name != "qwen3:4b" || !setup.Models[0].Installed ||
+		setup.Suggested[0].Name != "qwen3:4b" || !setup.Suggested[0].Installed || setup.Pull != nil {
+		t.Fatalf("setup: %+v", setup)
+	}
+	var st struct {
+		AccountID *string `json:"account_id"`
+	}
+	e.must("GET", "/local-model", nil, &st)
+	if st.AccountID != nil {
+		t.Fatal("setup must not create an account")
+	}
+
+	// pull: 202, progress events, done
+	var p pull
+	if code := e.do("POST", "/local-model/pull", map[string]string{"model": "tiny:model"}, &p); code != 202 || p.State != "pulling" || p.Model != "tiny:model" {
+		t.Fatalf("pull: %d %+v", code, p)
+	}
+	if code := e.do("POST", "/local-model/pull", map[string]string{"model": "other:model"}, &eb); code != 409 {
+		t.Fatalf("second pull: %d %+v", code, eb)
+	}
+	eventually(t, "pull done", func() bool {
+		e.must("GET", "/local-model/setup", nil, &setup)
+		return setup.Pull != nil && setup.Pull.State == "done"
+	})
+	has := false
+	for _, m := range setup.Models {
+		has = has || m.Name == "tiny:model"
+	}
+	if !has {
+		t.Fatalf("pulled model not installed: %+v", setup.Models)
+	}
+	evs, _ := e.m.DB.ListEvents(context.Background(), 0, 2000)
+	var progress, done int
+	for _, ev := range evs {
+		if ev.Type != "local_model.pull" {
+			continue
+		}
+		var pl pull
+		json.Unmarshal(ev.Payload, &pl)
+		if pl.State == "pulling" {
+			progress++
+		}
+		if pl.State == "done" && pl.Model == "tiny:model" {
+			done++
+		}
+	}
+	if progress < 1 || done != 1 {
+		t.Fatalf("local_model.pull events: %d pulling, %d done", progress, done)
+	}
+
+	// cancel, and nothing to cancel
+	if code := e.do("DELETE", "/local-model/pull", nil, &eb); code != 409 && code != 404 {
+		t.Fatalf("cancel with a finished pull: %d", code)
+	}
+	e.must("POST", "/local-model/pull", map[string]string{"model": "slow:model"}, nil)
+	var cp pull
+	e.must("DELETE", "/local-model/pull", nil, &cp)
+	if cp.State != "error" || cp.Error != "cancelled" {
+		t.Fatalf("cancel: %+v", cp)
+	}
+	if code := e.do("POST", "/local-model/pull", map[string]string{"model": ""}, &eb); code != 400 {
+		t.Fatalf("empty model: %d", code)
+	}
+
+	// the account path: validated, then created without a login
+	if code := e.do("POST", "/accounts", map[string]any{"provider": "ollama", "label": "L"}, &eb); code != 400 || !strings.Contains(eb.Error.Message, "settings.model") {
+		t.Fatalf("no model: %d %+v", code, eb)
+	}
+	if code := e.do("POST", "/accounts", map[string]any{"provider": "ollama", "protocol": "claude-headless", "label": "L", "settings": map[string]any{"model": "qwen3:4b"}}, &eb); code != 400 || !strings.Contains(eb.Error.Message, "local-llm") {
+		t.Fatalf("wrong protocol: %d %+v", code, eb)
+	}
+	if code := e.do("POST", "/accounts", map[string]any{"provider": "claude", "protocol": "local-llm", "label": "L", "settings": map[string]any{"model": "x"}}, &eb); code != 400 {
+		t.Fatalf("local-llm on another provider: %d", code)
+	}
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "ollama", "protocol": "local-llm", "label": "Local", "settings": map[string]any{"model": "tiny:model"}}, &acc)
+	if acc.Protocol != "local-llm" || len(acc.Nodes) != 1 || acc.Nodes[0].Status != "ready" || !strings.Contains(string(acc.Settings), "tiny:model") {
+		t.Fatalf("account: %+v", acc)
+	}
+	var s2 struct {
+		AccountID *string `json:"account_id"`
+		Model     string
+	}
+	e.must("GET", "/local-model", nil, &s2)
+	if s2.AccountID == nil || s2.Model != "tiny:model" {
+		t.Fatalf("status: %+v", s2)
+	}
+}

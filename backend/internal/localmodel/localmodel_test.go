@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -283,4 +284,114 @@ func TestShutdownAndStalePid(t *testing.T) {
 		t.Fatalf("killed an unrelated process: %v", err)
 	}
 	_ = fmt.Sprint
+}
+
+func newSetupSvc(t *testing.T, cfg *Config, pulls *[]PullStatus, mu *sync.Mutex) (*Service, string) {
+	host := freeHost(t)
+	s := New(Options{Host: host, PidFile: filepath.Join(t.TempDir(), "local-model.pid"), StartWait: 10 * time.Second,
+		Account: func(context.Context) (Config, bool) {
+			if cfg == nil {
+				return Config{}, false
+			}
+			return *cfg, true
+		},
+		OnPull: func(p PullStatus) { mu.Lock(); *pulls = append(*pulls, p); mu.Unlock() }})
+	t.Cleanup(s.Shutdown)
+	return s, host
+}
+
+func TestSetupDetectsBinary(t *testing.T) {
+	var mu sync.Mutex
+	var pulls []PullStatus
+	// nothing on PATH and no Homebrew install: not found, with the hint, and nothing is started
+	empty := t.TempDir()
+	t.Setenv("PATH", empty)
+	old := fallbackBinary
+	fallbackBinary = filepath.Join(empty, "nope")
+	defer func() { fallbackBinary = old }()
+	s, host := newSetupSvc(t, nil, &pulls, &mu)
+	info := s.Setup(context.Background())
+	if info.Binary.Found || info.Binary.InstallHint != "brew install ollama" || info.Binary.Path != "" || len(info.Models) != 0 || info.State != "stopped" || up(host) {
+		t.Fatalf("missing binary: %+v", info)
+	}
+	if len(info.Suggested) == 0 || info.Suggested[0].Name != "qwen3:4b" || info.Suggested[0].Installed {
+		t.Fatalf("suggested: %+v", info.Suggested)
+	}
+	if _, err := s.StartPull(context.Background(), "qwen3:4b"); err == nil || !strings.Contains(err.Error(), "binary was not found") {
+		t.Fatalf("pull without binary: %v", err)
+	}
+	// the Homebrew location is found when PATH has nothing
+	fallbackBinary = fakeBinary(t)
+	info = s.Setup(context.Background())
+	if !info.Binary.Found || info.Binary.Path != fallbackBinary {
+		t.Fatalf("homebrew fallback: %+v", info.Binary)
+	}
+	// found: installed models are read through a lease and the idle timer stops the server again
+	if len(info.Models) != 1 || info.Models[0].Name != "qwen3:4b" || !info.Models[0].Installed || info.Models[0].SizeBytes == 0 {
+		t.Fatalf("models: %+v", info.Models)
+	}
+	if !info.Suggested[0].Installed {
+		t.Fatalf("suggested should show qwen3:4b installed: %+v", info.Suggested)
+	}
+	if !up(host) {
+		t.Fatal("the lease should have started the server")
+	}
+}
+
+func TestPullProgressCancelAndErrors(t *testing.T) {
+	var mu sync.Mutex
+	var pulls []PullStatus
+	cfg := &Config{AccountID: "a", Command: fakeBinary(t), Model: "qwen3:4b", IdleStop: 300 * time.Millisecond}
+	s, host := newSetupSvc(t, cfg, &pulls, &mu)
+	ctx := context.Background()
+	st, err := s.StartPull(ctx, "tiny:model")
+	if err != nil || st.State != "pulling" {
+		t.Fatalf("start pull: %+v %v", st, err)
+	}
+	if _, err := s.StartPull(ctx, "other:model"); err != ErrPullBusy {
+		t.Fatalf("second pull: %v", err)
+	}
+	waitFor(t, "pull done", func() bool { p := s.PullStatus(); return p != nil && p.State == "done" })
+	mu.Lock()
+	first, last := pulls[0], pulls[len(pulls)-1]
+	mu.Unlock()
+	if first.State != "pulling" || last.State != "done" || last.Model != "tiny:model" || last.Total != 1000 || last.Completed != 1000 {
+		t.Fatalf("progress events: first %+v last %+v", first, last)
+	}
+	info := s.Setup(ctx)
+	found := false
+	for _, m := range info.Models {
+		found = found || m.Name == "tiny:model"
+	}
+	if !found || info.Pull == nil || info.Pull.State != "done" {
+		t.Fatalf("pulled model not listed: %+v", info)
+	}
+	waitFor(t, "idle stop after pull", func() bool { return !up(host) })
+
+	// cancel
+	if _, err := s.CancelPull(); err != ErrNoPull {
+		t.Fatalf("cancel with nothing running: %v", err)
+	}
+	if _, err := s.StartPull(ctx, "slow:model"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "progress", func() bool { p := s.PullStatus(); return p.Completed > 0 })
+	cs, err := s.CancelPull()
+	if err != nil || cs.State != "error" || cs.Error != "cancelled" {
+		t.Fatalf("cancel: %+v %v", cs, err)
+	}
+	// the lease is released with the pull, so the server idles out
+	waitFor(t, "idle stop after cancel", func() bool { return !up(host) })
+
+	// an error from the server ends the pull with its message
+	if _, err := s.StartPull(ctx, "fail:model"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "pull error", func() bool { return s.PullStatus().State == "error" })
+	if p := s.PullStatus(); !strings.Contains(p.Error, "file does not exist") {
+		t.Fatalf("error pull: %+v", p)
+	}
+	if _, err := s.StartPull(ctx, " "); err == nil {
+		t.Fatal("empty model must be refused")
+	}
 }
