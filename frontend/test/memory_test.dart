@@ -205,7 +205,7 @@ void main() {
       final provider = img.image;
       expect(provider, isA<ResizeImage>());
       expect((provider as ResizeImage).width, 400);
-      expect(provider.height, 300);
+      expect(provider.height, isNull); // one dimension only, so the aspect ratio is kept
     });
   });
 }

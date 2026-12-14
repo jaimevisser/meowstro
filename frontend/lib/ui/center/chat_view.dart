@@ -352,8 +352,9 @@ class AttachmentImage extends ConsumerWidget {
     if (id.isEmpty) return const SizedBox.shrink();
     final r = ref.watch(attachmentProvider(id));
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    // one dimension only: giving both would stretch the decoded image before BoxFit.cover crops it
     final cw = width == null ? null : (width! * dpr).round();
-    final ch = height == null ? null : (height! * dpr).round();
+    final ch = width == null && height != null ? (height! * dpr).round() : null;
     return r.when(
       loading: () => SizedBox(width: width ?? 120, height: height ?? 80, child: const Center(child: CircularProgressIndicator(strokeWidth: 2))),
       error: (e, _) => Container(width: width ?? 120, height: 60, alignment: Alignment.center, color: C.code, child: Text('image unavailable', style: const TextStyle(color: C.dim, fontSize: 11))),
