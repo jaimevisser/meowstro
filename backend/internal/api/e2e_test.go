@@ -1803,3 +1803,48 @@ func TestImagesInChat(t *testing.T) {
 		t.Fatalf("unsupported: %d %+v", code, eb)
 	}
 }
+
+func TestCancelAlwaysLeavesWorking(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"name": "Stuck", "account_id": acc.ID}, &ag)
+	status := func() store.Agent { var a store.Agent; e.must("GET", "/agents/"+ag.ID, nil, &a); return a }
+
+	// "working" with no turn behind it (what a restart or a lost process leaves): cancel resets it, and is idempotent
+	e.m.DB.SetAgentStatus(context.Background(), ag.ID, "working", "")
+	e.must("POST", "/agents/"+ag.ID+"/cancel", nil, nil)
+	if a := status(); a.Status != "idle" || a.StatusText != "cancelled" {
+		t.Fatalf("after cancel: %+v", a)
+	}
+	e.must("POST", "/agents/"+ag.ID+"/cancel", nil, nil)
+	if status().Status != "idle" {
+		t.Fatal("second cancel changed the status")
+	}
+	var msgs []store.Message
+	e.must("GET", "/agents/"+ag.ID+"/messages", nil, &msgs)
+	n := 0
+	for _, m := range msgs {
+		if strings.Contains(string(m.Content), "Turn cancelled.") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("want one cancel note, got %d", n)
+	}
+
+	// a real running turn is interrupted and its queue dropped
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "sleep 20000"}, nil)
+	eventually(t, "working", func() bool { return status().Status == "working" })
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say queued"}, nil)
+	start := time.Now()
+	e.must("POST", "/agents/"+ag.ID+"/cancel", nil, nil)
+	if a := status(); a.Status != "idle" || time.Since(start) > 3*time.Second {
+		t.Fatalf("after cancelling a turn: %+v (%v)", a, time.Since(start))
+	}
+	time.Sleep(300 * time.Millisecond)
+	if strings.Contains(e.transcript(ag.ID), "assistant: [{\"text\":\"queued\"") || status().Status != "idle" {
+		t.Fatal("queued prompt ran after cancel")
+	}
+}

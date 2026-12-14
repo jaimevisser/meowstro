@@ -132,6 +132,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 			db.FinishTask(ctx, t.ID, "failed", &code)
 		}
 	}
+	m.reconcileInterrupted(ctx)
 	go m.scheduler()
 	m.loadCopilotModels()
 	go m.usagePoller()

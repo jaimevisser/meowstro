@@ -10,7 +10,11 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 )
+
+// claudeExitGrace is how long a CLI that printed its result may take to exit before it is killed.
+var claudeExitGrace = 5 * time.Second
 
 // Claude runs `claude -p` with stream-json output, one process per turn (sessions resume via --resume).
 type Claude struct{}
@@ -82,6 +86,8 @@ func (c Claude) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	if len(spec.Images) > 0 {
 		cmd.Stdin = bytes.NewReader(c.StdinMessage(spec))
 	}
+	configureProcess(cmd)
+	cmd.WaitDelay = 2 * time.Second // a stray child holding stderr/stdout must not block Wait after the CLI exited
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -94,15 +100,40 @@ func (c Claude) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
 	doneSent := false
-	for sc.Scan() {
-		for _, ev := range ParseClaudeLine(sc.Bytes()) {
-			if ev.Kind == EvDone {
-				doneSent = true
+	scanDone := make(chan struct{})
+	resultSeen := make(chan struct{})
+	go func() {
+		defer close(scanDone)
+		for sc.Scan() {
+			for _, ev := range ParseClaudeLine(sc.Bytes()) {
+				emit(ev)
+				if ev.Kind == EvDone && !doneSent {
+					doneSent = true
+					close(resultSeen)
+				}
 			}
-			emit(ev)
+		}
+	}()
+	// The turn is over when the CLI printed its result. A CLI that then does not exit (a tool it started keeps
+	// it or its stdout open) must not leave the agent "working" forever: after a grace period it is killed.
+	waitExit := func() {
+		select {
+		case <-scanDone:
+		case <-time.After(claudeExitGrace):
+			cmd.Process.Kill()
+		case <-ctx.Done():
+			cmd.Process.Kill()
 		}
 	}
-	werr := cmd.Wait()
+	select {
+	case <-scanDone:
+	case <-resultSeen:
+		waitExit()
+	case <-ctx.Done():
+		cmd.Process.Kill()
+	}
+	werr := cmd.Wait() // also closes the pipe, which ends the scanner if a stray child still holds it
+	<-scanDone
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

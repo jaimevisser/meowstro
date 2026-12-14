@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseClaudeLines(t *testing.T) {
@@ -161,5 +162,54 @@ func TestCopilotImages(t *testing.T) {
 	cleanup()
 	if _, err := os.Stat(paths[0]); !os.IsNotExist(err) {
 		t.Fatal("temp images not deleted")
+	}
+}
+
+// A CLI that printed its result but does not exit (a child keeps it alive) must not hang the turn.
+func TestClaudeRunKillsLingeringProcess(t *testing.T) {
+	old := claudeExitGrace
+	claudeExitGrace = 300 * time.Millisecond
+	defer func() { claudeExitGrace = old }()
+	dir := t.TempDir()
+	script := filepath.Join(dir, "claude")
+	os.WriteFile(script, []byte("#!/bin/sh\necho '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"ok\",\"session_id\":\"s1\"}'\nexec sleep 30\n"), 0o755)
+	var got []Event
+	start := time.Now()
+	err := Claude{}.Run(context.Background(), Spec{Command: script, Cwd: dir, Env: os.Environ(), Prompt: "hi"}, func(ev Event) { got = append(got, ev) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatalf("turn took %v", time.Since(start))
+	}
+	if len(got) == 0 || got[len(got)-1].Kind != EvDone || got[len(got)-1].Text != "ok" {
+		t.Fatalf("events %+v", got)
+	}
+}
+
+// A stray child that holds the CLI's stdout open after the CLI exited must not hang the turn either, and a
+// cancelled turn returns promptly.
+func TestClaudeRunStrayChildAndCancel(t *testing.T) {
+	old := claudeExitGrace
+	claudeExitGrace = 300 * time.Millisecond
+	defer func() { claudeExitGrace = old }()
+	dir := t.TempDir()
+	script := filepath.Join(dir, "claude")
+	os.WriteFile(script, []byte("#!/bin/sh\nsleep 30 &\necho '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"ok\"}'\n"), 0o755)
+	start := time.Now()
+	if err := (Claude{}).Run(context.Background(), Spec{Command: script, Cwd: dir, Env: os.Environ(), Prompt: "hi"}, func(Event) {}); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatalf("stray child hung the turn: %v", time.Since(start))
+	}
+	// cancel: a CLI that never prints anything
+	os.WriteFile(script, []byte("#!/bin/sh\nsleep 30 &\nsleep 30\n"), 0o755)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start = time.Now()
+	err := Claude{}.Run(ctx, Spec{Command: script, Cwd: dir, Env: os.Environ(), Prompt: "hi"}, func(Event) {})
+	if err == nil || time.Since(start) > 5*time.Second {
+		t.Fatalf("cancel: err=%v after %v", err, time.Since(start))
 	}
 }

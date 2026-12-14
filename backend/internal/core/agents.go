@@ -491,15 +491,52 @@ func (m *Manager) loop(agentID string, r *runner) {
 	}
 }
 
-// Cancel interrupts the agent's current turn and drops queued prompts.
+// Cancel interrupts the agent's current turn and drops queued prompts. It is idempotent and always leaves a
+// "working" agent idle: with no turn running (nothing to report the cancel) the status is reset here, and a turn
+// that does not end within a few seconds of being cancelled is abandoned.
 func (m *Manager) Cancel(agentID string) {
 	r := m.runnerFor(agentID)
 	r.mu.Lock()
+	wasRunning := r.running
 	r.queue = nil
 	if r.cancel != nil {
 		r.cancel()
 	}
 	r.mu.Unlock()
+	if wasRunning {
+		for i := 0; i < cancelWaitSteps; i++ {
+			r.mu.Lock()
+			running := r.running
+			r.mu.Unlock()
+			if !running {
+				return // the turn ended and set the status itself
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		r.mu.Lock()
+		r.running, r.cancel = false, nil // abandon the stuck turn
+		r.mu.Unlock()
+	}
+	if a, err := m.DB.GetAgent(m.ctx, agentID); err == nil && a.EndedAt == 0 && a.Status == "working" {
+		m.SystemNote(m.ctx, a, "Turn cancelled.")
+		m.setStatus(a, "idle", "cancelled")
+	}
+}
+
+const cancelWaitSteps = 60 // x 50 ms
+
+// reconcileInterrupted resets agents left "working" by a node restart: their turn died with the old process.
+func (m *Manager) reconcileInterrupted(ctx context.Context) {
+	as, err := m.DB.ListAgents(ctx, "", "", false)
+	if err != nil {
+		return
+	}
+	for _, a := range as {
+		if a.Status == "working" {
+			m.SystemNote(ctx, a, "Interrupted by a restart.")
+			m.setStatus(a, "idle", "interrupted")
+		}
+	}
 }
 
 func (m *Manager) setStatus(a store.Agent, status, text string) {

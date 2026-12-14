@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Copilot runs the GitHub Copilot CLI in programmatic mode (`copilot -p`), one process per turn.
@@ -98,6 +99,8 @@ func (c Copilot) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	cmd := exec.CommandContext(ctx, name, c.Args(spec)...)
 	cmd.Dir = spec.Cwd
 	cmd.Env = spec.Env
+	configureProcess(cmd)
+	cmd.WaitDelay = 5 * time.Second // a stray child holding stdout must not block the turn after the CLI exited
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
