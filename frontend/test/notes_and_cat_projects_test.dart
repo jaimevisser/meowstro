@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,6 +7,7 @@ import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/center/canvas_card.dart';
 import 'package:meowstro/ui/center/canvas_view.dart';
 import 'package:meowstro/ui/settings/purrvisor_form.dart';
 
@@ -12,6 +15,13 @@ class _Cv extends CanvasNotifier {
   _Cv(super.id);
   @override
   Future<CanvasData> build() async => const CanvasData([], []);
+}
+
+class _CvWithNote extends CanvasNotifier {
+  _CvWithNote(super.id, this.text);
+  final String text;
+  @override
+  Future<CanvasData> build() async => CanvasData([CanvasItem(id: 'n1', projectId: 'p1', type: 'note', x: 40, y: 40, w: 260, h: 170, data: {'title': 'Long', 'text': text})], const []);
 }
 
 class _Api extends ApiClient {
@@ -62,6 +72,39 @@ void main() {
     await t.tap(find.byTooltip('Add diagram'));
     await t.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
+  });
+
+  testWidgets('wheel over a long note scrolls the note; ctrl/cmd + wheel over it zooms the canvas', (t) async {
+    t.view.physicalSize = const Size(1300, 800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final long = List.generate(60, (i) => 'line $i of a long note').join('\n');
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        apiProvider.overrideWithValue(_Api()),
+        canvasProvider('p1').overrideWith(() => _CvWithNote('p1', long)),
+        agentsProvider.overrideWith((_) => const <Agent>[]),
+        projectsProvider.overrideWith((_) => const <Project>[]),
+      ],
+      child: const MaterialApp(home: Scaffold(body: CanvasView('p1'))),
+    ));
+    await t.pumpAndSettle();
+    final noteScroll = find.descendant(of: find.byType(CanvasCard), matching: find.byType(Scrollable)).first;
+    final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    await t.sendEventToBinding(mouse.hover(t.getCenter(find.byType(CanvasCard))));
+
+    await t.sendEventToBinding(mouse.scroll(const Offset(0, 60)));
+    await t.pumpAndSettle();
+    expect(t.state<ScrollableState>(noteScroll).position.pixels, greaterThan(0));
+    expect(find.text('100%'), findsOneWidget);
+
+    final before = t.state<ScrollableState>(noteScroll).position.pixels;
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendEventToBinding(mouse.scroll(const Offset(0, -120)));
+    await t.pumpAndSettle();
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(t.state<ScrollableState>(noteScroll).position.pixels, before);
+    expect(find.text('100%'), findsNothing);
   });
 
   Future<_Api> openForm(WidgetTester t, Agent a, {Object? error}) async {
