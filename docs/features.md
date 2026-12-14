@@ -82,6 +82,11 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] Chat shows the user's images in their bubble (click to enlarge); size and type limits with a clear error
 - [ ] Later: paste into the Hairball reply field, images in cat-to-cat messages
 
+### Local models (see [local-models.md](local-models.md))
+- [ ] Phase 1: on-demand `ollama serve` with fixed memory settings (lease counting, idle stop, stop on quit), `GET/POST /local-model`, MCP tool `local_llm`
+- [ ] Settings screen for the local model (enable, start/stop, state)
+- [ ] Later: provider/protocol for cats that run on the local model; credit-saving routing
+
 ### Sandbox
 - [~] Docker capability probe (`none` / `host` / `isolated`) (M3)
 - [ ] Per-agent isolated docker daemon (rootless / sysbox / DinD) (later)
