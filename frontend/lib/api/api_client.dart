@@ -71,8 +71,8 @@ class ApiClient {
   Future<Json> rotatePairing() async => _m(await _req('POST', '/pairing/rotate'));
   Future<List<Account>> accounts() async => _l(await _req('GET', '/accounts'), Account.fromJson);
   /// Creates a provider account without a login (the local model). Returns the account.
-  Future<Account> createAccount({required String provider, required String protocol, Json settings = const {}}) async =>
-      Account.fromJson(_m(await _req('POST', '/accounts', body: {'provider': provider, 'protocol': protocol, 'settings': settings})));
+  Future<Account> createAccount({required String provider, required String protocol, required String label, Json settings = const {}}) async =>
+      Account.fromJson(_m(await _req('POST', '/accounts', body: {'provider': provider, 'protocol': protocol, 'label': label, 'settings': settings})));
 
   Future<LocalSetup> localModelSetup() async => LocalSetup.fromJson(_m(await _req('GET', '/local-model/setup')));
   Future<LocalModelStatus> localModel() async => LocalModelStatus.fromJson(_m(await _req('GET', '/local-model')));

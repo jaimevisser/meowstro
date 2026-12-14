@@ -163,7 +163,7 @@ class _LocalModelPanelState extends ConsumerState<LocalModelPanel> {
       error = null;
     });
     try {
-      await ref.read(apiProvider).createAccount(provider: 'ollama', protocol: 'local-llm', settings: {'model': name});
+      await ref.read(apiProvider).createAccount(provider: 'ollama', protocol: 'local-llm', label: 'Local: $name', settings: {'model': name});
     } catch (e) {
       if (mounted) {
         setState(() {

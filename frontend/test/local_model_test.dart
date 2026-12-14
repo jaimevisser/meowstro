@@ -56,8 +56,8 @@ class FakeLocalApi extends ApiClient {
   Future<void> localModelStop() async => stops++;
 
   @override
-  Future<Account> createAccount({required String provider, required String protocol, Json settings = const {}}) async {
-    creates.add({'provider': provider, 'protocol': protocol, 'settings': settings});
+  Future<Account> createAccount({required String provider, required String protocol, required String label, Json settings = const {}}) async {
+    creates.add({'provider': provider, 'protocol': protocol, 'label': label, 'settings': settings});
     return Account(id: 'a1', provider: provider, protocol: protocol, label: 'Ollama');
   }
 }
@@ -125,7 +125,7 @@ void main() {
     await t.tap(find.byKey(const ValueKey('local-action')));
     await t.pumpAndSettle();
     expect(h.api.pulls, isEmpty);
-    expect(h.api.creates.single, {'provider': 'ollama', 'protocol': 'local-llm', 'settings': {'model': installedModel}});
+    expect(h.api.creates.single, {'provider': 'ollama', 'protocol': 'local-llm', 'label': 'Local: $installedModel', 'settings': {'model': installedModel}});
     expect(h.done, isTrue);
   });
 

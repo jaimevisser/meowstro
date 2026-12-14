@@ -2072,6 +2072,13 @@ func TestLocalModelSetupAndPull(t *testing.T) {
 		t.Fatalf("local-llm on another provider: %d", code)
 	}
 	var acc store.Account
+	// the add flow sends no label: the backend names the account itself
+	var unnamed store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "ollama", "protocol": "local-llm", "settings": map[string]any{"model": "tiny:model"}}, &unnamed)
+	if unnamed.Label != "Local model" {
+		t.Fatalf("default label: %q", unnamed.Label)
+	}
+	e.must("DELETE", "/accounts/"+unnamed.ID, nil, nil)
 	e.must("POST", "/accounts", map[string]any{"provider": "ollama", "protocol": "local-llm", "label": "Local", "settings": map[string]any{"model": "tiny:model"}}, &acc)
 	if acc.Protocol != "local-llm" || len(acc.Nodes) != 1 || acc.Nodes[0].Status != "ready" || !strings.Contains(string(acc.Settings), "tiny:model") {
 		t.Fatalf("account: %+v", acc)

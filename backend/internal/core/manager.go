@@ -298,6 +298,9 @@ func secretEnv(provider string) string {
 
 // NewAccount creates a provider account, its home directory on this node and (optionally) a portable token.
 func (m *Manager) NewAccount(ctx context.Context, a store.Account, token string) (store.Account, error) {
+	if a.Label == "" && a.Provider == "ollama" {
+		a.Label = "Local model" // there is no login to name it after: the add flow need not ask
+	}
 	if a.Provider == "" || a.Label == "" {
 		return a, badf("provider and label are required")
 	}
