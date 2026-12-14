@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,10 @@ type Claude struct{}
 // Args builds the CLI arguments for a turn (exported for tests).
 func (Claude) Args(spec Spec) []string {
 	args := []string{"-p", spec.Prompt, "--output-format", "stream-json", "--verbose"}
+	if len(spec.Images) > 0 {
+		// a turn with images sends the user message (text + image blocks) as stream-json on stdin instead of the -p text
+		args = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"}
+	}
 	if spec.ProviderSessionID != "" {
 		args = append(args, "--resume", spec.ProviderSessionID)
 	}
@@ -50,6 +55,22 @@ func (Claude) Args(spec Spec) []string {
 	return args
 }
 
+// SupportsImages: Claude takes image content blocks.
+func (Claude) SupportsImages() bool { return true }
+
+// StdinMessage is the stream-json user message for a turn with images: the prompt text and one base64 image block per image.
+func (Claude) StdinMessage(spec Spec) []byte {
+	var content []map[string]any
+	if strings.TrimSpace(spec.Prompt) != "" {
+		content = append(content, map[string]any{"type": "text", "text": spec.Prompt})
+	}
+	for _, im := range spec.Images {
+		content = append(content, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": im.Mime, "data": base64.StdEncoding.EncodeToString(im.Data)}})
+	}
+	b, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}})
+	return append(b, '\n')
+}
+
 func (c Claude) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	cmdName := spec.Command
 	if cmdName == "" {
@@ -58,6 +79,9 @@ func (c Claude) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	cmd := exec.CommandContext(ctx, cmdName, c.Args(spec)...)
 	cmd.Dir = spec.Cwd
 	cmd.Env = spec.Env
+	if len(spec.Images) > 0 {
+		cmd.Stdin = bytes.NewReader(c.StdinMessage(spec))
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err

@@ -2,6 +2,8 @@ package provider
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,5 +95,71 @@ func TestCopilotSessions(t *testing.T) {
 	second, id2 := run(id)
 	if id2 != "" || strings.Contains(second, "SYSTEM") || !strings.Contains(second, "--session-id\n"+id) {
 		t.Fatalf("later turns must resume without the system context: id2=%q\n%s", id2, second)
+	}
+}
+
+func TestClaudeImages(t *testing.T) {
+	spec := Spec{Prompt: "what is this?", Images: []Image{{ID: "a", Mime: "image/png", Data: []byte("PNG")}}}
+	args := Claude{}.Args(spec)
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "--input-format stream-json") || strings.Contains(joined, "what is this?") || args[0] != "-p" || args[1] != "--input-format" {
+		t.Fatalf("args %v", args)
+	}
+	var msg struct {
+		Type    string
+		Message struct {
+			Role    string
+			Content []struct {
+				Type, Text string
+				Source     struct{ Type, Media_type, Data string }
+			}
+		}
+	}
+	line := Claude{}.StdinMessage(spec)
+	if line[len(line)-1] != '\n' {
+		t.Fatal("stdin message must end with a newline")
+	}
+	if err := json.Unmarshal(line, &msg); err != nil {
+		t.Fatal(err)
+	}
+	c := msg.Message.Content
+	if msg.Type != "user" || msg.Message.Role != "user" || len(c) != 2 || c[0].Type != "text" || c[0].Text != "what is this?" ||
+		c[1].Type != "image" || c[1].Source.Type != "base64" || c[1].Source.Media_type != "image/png" || c[1].Source.Data != base64.StdEncoding.EncodeToString([]byte("PNG")) {
+		t.Fatalf("stdin message %s", line)
+	}
+	// without images the prompt stays a plain -p argument
+	plain := Claude{}.Args(Spec{Prompt: "hi"})
+	if plain[1] != "hi" || strings.Contains(strings.Join(plain, " "), "--input-format") {
+		t.Fatalf("plain args %v", plain)
+	}
+	if !SupportsImages("claude-headless") || !SupportsImages("copilot-cli") || !SupportsImages("fake") || SupportsImages("acp-none") {
+		t.Fatal("SupportsImages")
+	}
+}
+
+func TestCopilotImages(t *testing.T) {
+	paths, cleanup, err := writeImages([]Image{{Mime: "image/png", Data: []byte("a")}, {Mime: "image/jpeg", Data: []byte("b")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != 2 || !strings.HasSuffix(paths[0], ".png") || !strings.HasSuffix(paths[1], ".jpg") {
+		t.Fatalf("paths %v", paths)
+	}
+	if b, err := os.ReadFile(paths[1]); err != nil || string(b) != "b" {
+		t.Fatalf("file content %q %v", b, err)
+	}
+	args := Copilot{}.Args(Spec{Prompt: "hi", imageFiles: paths})
+	n := 0
+	for i, a := range args {
+		if a == "--attachment" && args[i+1] == paths[n] {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("args %v", args)
+	}
+	cleanup()
+	if _, err := os.Stat(paths[0]); !os.IsNotExist(err) {
+		t.Fatal("temp images not deleted")
 	}
 }

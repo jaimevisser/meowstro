@@ -72,6 +72,8 @@ func writeErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		status, code = http.StatusNotFound, "not_found"
+	case errors.Is(err, core.ErrImagesUnsupported):
+		status, code = http.StatusBadRequest, "images_unsupported"
 	case errors.Is(err, core.ErrBadRequest):
 		status, code = http.StatusBadRequest, "bad_request"
 	case errors.Is(err, core.ErrForbidden):

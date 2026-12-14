@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -42,7 +44,33 @@ func (Copilot) Args(spec Spec) []string {
 	if spec.Effort != "" {
 		args = append(args, "--reasoning-effort", spec.Effort)
 	}
+	for _, f := range spec.imageFiles {
+		args = append(args, "--attachment", f)
+	}
 	return args
+}
+
+// SupportsImages: the CLI takes image files with --attachment.
+func (Copilot) SupportsImages() bool { return true }
+
+var imageExt = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
+
+// writeImages stores the turn's images as temp files for --attachment; the returned func deletes them.
+func writeImages(images []Image) (paths []string, cleanup func(), err error) {
+	dir, err := os.MkdirTemp("", "meowstro-img-")
+	if err != nil {
+		return nil, func() {}, err
+	}
+	cleanup = func() { os.RemoveAll(dir) }
+	for i, im := range images {
+		p := filepath.Join(dir, fmt.Sprintf("image-%d%s", i+1, imageExt[im.Mime]))
+		if err := os.WriteFile(p, im.Data, 0o600); err != nil {
+			cleanup()
+			return nil, func() {}, err
+		}
+		paths = append(paths, p)
+	}
+	return paths, cleanup, nil
 }
 
 func (c Copilot) Run(ctx context.Context, spec Spec, emit func(Event)) error {
@@ -58,6 +86,14 @@ func (c Copilot) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 		if spec.SystemPrompt != "" {
 			spec.Prompt = spec.SystemPrompt + "\n\n---\n\n" + spec.Prompt
 		}
+	}
+	if len(spec.Images) > 0 {
+		paths, cleanup, err := writeImages(spec.Images)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		spec.imageFiles = paths
 	}
 	cmd := exec.CommandContext(ctx, name, c.Args(spec)...)
 	cmd.Dir = spec.Cwd

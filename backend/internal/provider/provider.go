@@ -44,6 +44,29 @@ type Spec struct {
 	ExcludeTools      []string // provider built-in tools to switch off (provider-specific names)
 	Effort            string   // reasoning effort (providers that take it as a flag)
 	AddDirs           []string // extra directories the agent may access (e.g. an attached project worktree)
+	Images            []Image  // images sent with this turn's prompt (only for adapters with SupportsImages)
+
+	imageFiles []string // Copilot: temp files holding Images, passed as --attachment
+}
+
+// Image is an image attached to a user message.
+type Image struct {
+	ID   string // attachment id
+	Mime string
+	Data []byte
+}
+
+// ImageCapable is implemented by adapters whose provider can take images in a prompt.
+type ImageCapable interface{ SupportsImages() bool }
+
+// SupportsImages reports whether the provider protocol can take images in chat (false for unknown protocols).
+func SupportsImages(protocol string) bool {
+	ad, err := ForProtocol(protocol)
+	if err != nil {
+		return false
+	}
+	c, ok := ad.(ImageCapable)
+	return ok && c.SupportsImages()
 }
 
 // Adapter runs one turn, blocking until it finishes or ctx is cancelled.

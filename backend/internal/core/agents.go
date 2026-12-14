@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	mrand "math/rand/v2"
+	"mime"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +40,7 @@ type SpawnSpec struct {
 
 type runner struct {
 	mu      sync.Mutex
-	queue   []string
+	queue   []queuedPrompt
 	running bool
 	cancel  context.CancelFunc
 }
@@ -324,8 +325,52 @@ func (m *Manager) runnerFor(id string) *runner {
 
 // Send records a user message and queues it for the agent (slash commands and !shell are handled first).
 func (m *Manager) Send(ctx context.Context, agentID, text, source string) error {
+	return m.send(ctx, agentID, text, nil, source)
+}
+
+// Image limits for chat messages.
+const (
+	MaxChatImages     = 5
+	MaxChatImageBytes = 5 << 20
+)
+
+var chatImageTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
+
+// SendWithAttachments is the user's message to an agent with optional images (attachment ids from POST /attachments).
+func (m *Manager) SendWithAttachments(ctx context.Context, agentID, text string, attachments []string) error {
+	return m.send(ctx, agentID, text, attachments, "user")
+}
+
+// validateImages checks the attachments of a chat message against the limits and the agent's provider.
+func (m *Manager) validateImages(ctx context.Context, a store.Agent, ids []string) error {
+	if len(ids) > MaxChatImages {
+		return badf("at most %d images per message", MaxChatImages)
+	}
+	if !a.SupportsImages {
+		return imagesUnsupportedError{"this agent's provider cannot take images"}
+	}
+	for _, id := range ids {
+		att, err := m.DB.GetAttachment(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			return badf("unknown attachment %q", id)
+		}
+		if err != nil {
+			return err
+		}
+		mt, _, perr := mime.ParseMediaType(att.Mime)
+		if perr != nil || !chatImageTypes[mt] {
+			return badf("attachment %q is %q: only png, jpeg, gif and webp images are accepted", id, att.Mime)
+		}
+		if len(att.Data) > MaxChatImageBytes {
+			return badf("attachment %q is larger than %d MB", id, MaxChatImageBytes>>20)
+		}
+	}
+	return nil
+}
+
+func (m *Manager) send(ctx context.Context, agentID, text string, attachments []string, source string) error {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if text == "" && len(attachments) == 0 {
 		return badf("empty message")
 	}
 	a, err := m.DB.GetAgent(ctx, agentID)
@@ -336,16 +381,29 @@ func (m *Manager) Send(ctx context.Context, agentID, text, source string) error 
 		return badf("agent has ended")
 	}
 	if source == "user" && (strings.HasPrefix(text, "/") || strings.HasPrefix(text, "!")) {
-		handled, err := m.HandleCommand(ctx, a, text)
+		handled, err := m.HandleCommand(ctx, a, text) // slash commands ignore attachments
 		if handled || err != nil {
 			return err
 		}
 	}
-	m.addMessage(ctx, a, "user", []map[string]any{{"type": "text", "text": text}})
+	if err := m.validateImages(ctx, a, attachments); err != nil {
+		return err
+	}
+	blocks := []map[string]any{}
+	if text != "" {
+		blocks = append(blocks, map[string]any{"type": "text", "text": text})
+	}
+	for _, id := range attachments {
+		blocks = append(blocks, map[string]any{"type": "image", "attachment_id": id})
+	}
+	m.addMessage(ctx, a, "user", blocks)
+	if text == "" {
+		text = "See the attached image(s)."
+	}
 	if source == "user" {
 		m.DB.ResetCatPairs(ctx, agentID, "") // the user wrote to this cat: outside input for its loop counters
 	}
-	m.enqueue(agentID, text)
+	m.enqueueWith(agentID, text, attachments)
 	return nil
 }
 
@@ -390,10 +448,18 @@ func (m *Manager) addMessageFrom(ctx context.Context, a store.Agent, role string
 	return msg, true
 }
 
-func (m *Manager) enqueue(agentID, prompt string) {
+type queuedPrompt struct {
+	text   string
+	images []string // attachment ids
+}
+
+func (m *Manager) enqueue(agentID, prompt string) { m.enqueueWith(agentID, prompt, nil) }
+
+// enqueueWith queues a prompt with images; queued prompts keep their images when they are merged into one turn.
+func (m *Manager) enqueueWith(agentID, prompt string, images []string) {
 	r := m.runnerFor(agentID)
 	r.mu.Lock()
-	r.queue = append(r.queue, prompt)
+	r.queue = append(r.queue, queuedPrompt{prompt, images})
 	start := !r.running
 	r.running = true
 	r.mu.Unlock()
@@ -410,12 +476,17 @@ func (m *Manager) loop(agentID string, r *runner) {
 			r.mu.Unlock()
 			return
 		}
-		prompt := strings.Join(r.queue, "\n\n")
+		var texts, images []string
+		for _, q := range r.queue {
+			texts = append(texts, q.text)
+			images = append(images, q.images...)
+		}
+		prompt := strings.Join(texts, "\n\n")
 		r.queue = nil
 		ctx, cancel := context.WithCancel(m.ctx)
 		r.cancel = cancel
 		r.mu.Unlock()
-		m.runTurn(ctx, agentID, prompt)
+		m.runTurn(ctx, agentID, prompt, images)
 		cancel()
 	}
 }
@@ -436,7 +507,7 @@ func (m *Manager) setStatus(a store.Agent, status, text string) {
 	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"status": status, "status_text": text})
 }
 
-func (m *Manager) runTurn(ctx context.Context, agentID, prompt string) {
+func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs []string) {
 	bg := context.Background()
 	a, err := m.DB.GetAgent(bg, agentID)
 	if err != nil || a.EndedAt != 0 {
@@ -462,8 +533,18 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string) {
 		m.fail(a, err.Error())
 		return
 	}
+	var images []provider.Image
+	for _, id := range imageIDs {
+		if att, err := m.DB.GetAttachment(bg, id); err == nil {
+			images = append(images, provider.Image{ID: id, Mime: att.Mime, Data: att.Data})
+		}
+	}
+	if len(images) > 0 && !provider.SupportsImages(acc.Protocol) {
+		m.SystemNote(bg, a, "This agent's provider cannot take images; they were not sent.")
+		images = nil
+	}
 	ea := m.withDefaults(bg, a, acc.Provider) // explicit settings win over provider defaults
-	spec := provider.Spec{Command: resolveCommand(acc.Command), Cwd: m.agentCwd(a), Env: env, Prompt: prompt, ProviderSessionID: sess.ProviderSessionID,
+	spec := provider.Spec{Command: resolveCommand(acc.Command), Cwd: m.agentCwd(a), Env: env, Prompt: prompt, Images: images, ProviderSessionID: sess.ProviderSessionID,
 		SystemPrompt: m.ComposeContext(bg, a), MCPURL: m.mcpURL(agentID), PermissionMode: m.permissionMode(bg, a), Model: effectiveModel(ea)}
 	spec.ExcludeTools = ExcludedNativeTools(m.DisabledToys(bg, a, NativeToyIDs()), acc.Provider)
 	if lvl := agentSetting(ea, "effort"); lvl != "" {

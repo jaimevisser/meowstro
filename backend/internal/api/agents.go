@@ -145,11 +145,14 @@ func (s *Server) agentRoutes(p string) {
 		return writeJSON(w, map[string]any{"items": items, "has_more": more})
 	})
 	s.handle("POST "+p+"/agents/{id}/messages", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct{ Text string }
+		var in struct {
+			Text        string
+			Attachments []string
+		}
 		if err := bind(r, &in); err != nil {
 			return err
 		}
-		if err := s.M.Send(r.Context(), r.PathValue("id"), in.Text, "user"); err != nil {
+		if err := s.M.SendWithAttachments(r.Context(), r.PathValue("id"), in.Text, in.Attachments); err != nil {
 			return err
 		}
 		return writeJSON(w, map[string]bool{"ok": true})

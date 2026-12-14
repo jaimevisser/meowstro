@@ -1690,3 +1690,104 @@ func TestHierarchyNeverPaused(t *testing.T) {
 		t.Fatalf("hairballs: %+v", open)
 	}
 }
+
+func (e *env) upload(mime string, data []byte) string {
+	e.t.Helper()
+	req, _ := http.NewRequest("POST", e.url+"/api/v1/attachments", bytes.NewReader(data))
+	req.Header.Set("Authorization", "Bearer "+e.tok)
+	req.Header.Set("Content-Type", mime)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out struct{ ID string }
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || out.ID == "" {
+		e.t.Fatalf("upload: %v %d", err, resp.StatusCode)
+	}
+	return out.ID
+}
+
+func TestImagesInChat(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"name": "Pic", "account_id": acc.ID}, &ag)
+	if !ag.SupportsImages {
+		t.Fatalf("fake provider should support images: %+v", ag)
+	}
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 64)...)
+	img1, img2 := e.upload("image/png", png), e.upload("image/jpeg", []byte("\xff\xd8\xff\xe0jpegdata"))
+
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]any{"text": "what is this?", "attachments": []string{img1, img2}}, nil)
+	var msgs []store.Message
+	eventually(t, "image delivered to the provider", func() bool {
+		return strings.Contains(e.transcript(ag.ID), "images received: "+img1+"(image/png,72B) "+img2+"(image/jpeg,")
+	})
+	e.must("GET", "/agents/"+ag.ID+"/messages", nil, &msgs)
+	var row store.Message
+	for _, m := range msgs {
+		if m.Role == "user" && strings.Contains(string(m.Content), img1) {
+			row = m
+		}
+	}
+	var blocks []map[string]any
+	json.Unmarshal(row.Content, &blocks)
+	if len(blocks) != 3 || blocks[0]["type"] != "text" || blocks[0]["text"] != "what is this?" ||
+		blocks[1]["type"] != "image" || blocks[1]["attachment_id"] != img1 || blocks[2]["attachment_id"] != img2 {
+		t.Fatalf("transcript row: %s", row.Content)
+	}
+
+	// an image alone is fine: no text block, a prompt for the model anyway
+	eventually(t, "idle", func() bool { e.must("GET", "/agents/"+ag.ID, nil, &ag); return ag.Status == "idle" })
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]any{"attachments": []string{img1}}, nil)
+	eventually(t, "image-only turn", func() bool { return strings.Contains(e.transcript(ag.ID), "See the attached image(s).") })
+
+	// a message sent mid-turn is queued and keeps its images
+	eventually(t, "idle again", func() bool { e.must("GET", "/agents/"+ag.ID, nil, &ag); return ag.Status == "idle" })
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]any{"text": "sleep 600"}, nil)
+	eventually(t, "working", func() bool { e.must("GET", "/agents/"+ag.ID, nil, &ag); return ag.Status == "working" })
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]any{"text": "queued with image", "attachments": []string{img2}}, nil)
+	eventually(t, "queued image delivered", func() bool {
+		return strings.Contains(e.transcript(ag.ID), "images received: "+img2+"(image/jpeg") && strings.Contains(e.transcript(ag.ID), "You said: queued with image")
+	})
+
+	// limits and errors
+	type errBody struct {
+		Error struct{ Code, Message string }
+	}
+	check := func(name string, body map[string]any, wantCode, wantMsg string) {
+		t.Helper()
+		var eb errBody
+		if code := e.do("POST", "/agents/"+ag.ID+"/messages", body, &eb); code != 400 || eb.Error.Code != wantCode || !strings.Contains(eb.Error.Message, wantMsg) {
+			t.Fatalf("%s: %d %+v", name, code, eb)
+		}
+	}
+	six := []string{img1, img1, img1, img1, img1, img1}
+	check("too many", map[string]any{"text": "x", "attachments": six}, "bad_request", "at most 5")
+	check("unknown id", map[string]any{"text": "x", "attachments": []string{"nope"}}, "bad_request", "unknown attachment")
+	check("not an image", map[string]any{"text": "x", "attachments": []string{e.upload("text/plain", []byte("hello"))}}, "bad_request", "only png, jpeg, gif and webp")
+	check("too big", map[string]any{"text": "x", "attachments": []string{e.upload("image/png", make([]byte, core.MaxChatImageBytes+1))}}, "bad_request", "larger than 5 MB")
+	check("empty", map[string]any{"text": " "}, "bad_request", "empty message")
+
+	// slash commands ignore attachments
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]any{"text": "/status", "attachments": []string{img1}}, nil)
+
+	// a provider that cannot take images is refused, not silently dropped
+	var acc2 store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "noimg"}, &acc2)
+	var ag2 store.Agent
+	e.must("POST", "/agents", map[string]any{"name": "NoPic", "account_id": acc2.ID}, &ag2)
+	if _, err := e.m.DB.ExecContext(context.Background(), `UPDATE provider_account SET protocol='acp-none' WHERE id=?`, acc2.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.must("GET", "/agents/"+ag2.ID, nil, &ag2)
+	if ag2.SupportsImages {
+		t.Fatal("supports_images should be false")
+	}
+	var eb errBody
+	if code := e.do("POST", "/agents/"+ag2.ID+"/messages", map[string]any{"text": "x", "attachments": []string{img1}}, &eb); code != 400 || eb.Error.Code != "images_unsupported" {
+		t.Fatalf("unsupported: %d %+v", code, eb)
+	}
+}

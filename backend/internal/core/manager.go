@@ -84,6 +84,16 @@ var ErrBadRequest = errors.New("bad request")
 // ErrForbidden: the caller is authenticated but not allowed to do this.
 var ErrForbidden = errors.New("forbidden")
 
+// ErrImagesUnsupported: the agent's provider cannot take images (HTTP 400, code images_unsupported).
+var ErrImagesUnsupported = errors.New("images unsupported")
+
+type imagesUnsupportedError struct{ msg string }
+
+func (e imagesUnsupportedError) Error() string { return ErrBadRequest.Error() + ": " + e.msg }
+func (e imagesUnsupportedError) Is(target error) bool {
+	return target == ErrImagesUnsupported || target == ErrBadRequest
+}
+
 func badf(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrBadRequest, fmt.Sprintf(format, a...))
 }

@@ -90,29 +90,30 @@ type Changes struct {
 }
 
 type Agent struct {
-	ID           string          `json:"id"`
-	Name         string          `json:"name"`
-	Kind         string          `json:"kind"`
-	AvatarSeed   string          `json:"avatar_seed"`
-	ProjectID    string          `json:"project_id"`
-	ProjectIDs   []string        `json:"project_ids"`
-	ParentID     string          `json:"parent_id"`
-	ParentName   string          `json:"parent_name"`
-	NodeID       string          `json:"node_id"`
-	NodeName     string          `json:"node_name"`
-	AccountID    string          `json:"account_id"`
-	AccountLabel string          `json:"account_label"`
-	Status       string          `json:"status"`
-	StatusText   string          `json:"status_text"`
-	Branch       string          `json:"branch"`
-	WorktreePath string          `json:"worktree_path"`
-	Context      string          `json:"context"`
-	Settings     json.RawMessage `json:"settings"`
-	Changes      Changes         `json:"changes"`
-	TasksRunning int             `json:"tasks_running"`
-	Epoch        int             `json:"epoch"`
-	CreatedAt    int64           `json:"created_at"`
-	EndedAt      int64           `json:"ended_at,omitempty"`
+	ID             string          `json:"id"`
+	Name           string          `json:"name"`
+	Kind           string          `json:"kind"`
+	AvatarSeed     string          `json:"avatar_seed"`
+	ProjectID      string          `json:"project_id"`
+	ProjectIDs     []string        `json:"project_ids"`
+	ParentID       string          `json:"parent_id"`
+	ParentName     string          `json:"parent_name"`
+	NodeID         string          `json:"node_id"`
+	NodeName       string          `json:"node_name"`
+	AccountID      string          `json:"account_id"`
+	AccountLabel   string          `json:"account_label"`
+	SupportsImages bool            `json:"supports_images"` // the account's provider can take images in chat
+	Status         string          `json:"status"`
+	StatusText     string          `json:"status_text"`
+	Branch         string          `json:"branch"`
+	WorktreePath   string          `json:"worktree_path"`
+	Context        string          `json:"context"`
+	Settings       json.RawMessage `json:"settings"`
+	Changes        Changes         `json:"changes"`
+	TasksRunning   int             `json:"tasks_running"`
+	Epoch          int             `json:"epoch"`
+	CreatedAt      int64           `json:"created_at"`
+	EndedAt        int64           `json:"ended_at,omitempty"`
 }
 
 type Worktree struct {

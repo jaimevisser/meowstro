@@ -22,6 +22,9 @@ import (
 // Any other prompt is echoed ("You said: ...").
 type Fake struct{}
 
+// SupportsImages: the fake records attachments so tests can assert delivery.
+func (Fake) SupportsImages() bool { return true }
+
 func (Fake) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	sid := spec.ProviderSessionID
 	if sid == "" {
@@ -29,6 +32,13 @@ func (Fake) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	}
 	emit(Event{Kind: EvSession, SessionID: sid})
 	handled := false
+	if len(spec.Images) > 0 {
+		var ids []string
+		for _, im := range spec.Images {
+			ids = append(ids, fmt.Sprintf("%s(%s,%dB)", im.ID, im.Mime, len(im.Data)))
+		}
+		emit(Event{Kind: EvText, Text: fmt.Sprintf("images received: %s", strings.Join(ids, " "))})
+	}
 	for _, line := range strings.Split(spec.Prompt, "\n") {
 		line = strings.TrimSpace(line)
 		switch {
