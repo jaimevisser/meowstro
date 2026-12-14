@@ -1184,3 +1184,36 @@ func TestSupervisedReportsGoToPurrvisor(t *testing.T) {
 		return purr && diff
 	})
 }
+
+// A kitten that reports done right after its last edit must be reported with its real change count, not the
+// 3 s cached one (the Purrvisor decides on "no file changes" whether a review is due).
+func TestSupervisedReportUsesFreshChanges(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID,
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"say working\",\"name\":\"Kid\",\"enabled_toys\":[]}"}, &pv)
+	var kids []store.Agent
+	eventually(t, "kid spawned", func() bool { e.must("GET", "/agents?kind=agent", nil, &kids); return len(kids) == 1 })
+	kid := kids[0]
+	var now store.Agent
+	eventually(t, "kid idle", func() bool {
+		e.must("GET", "/agents/"+kid.ID, nil, &now)
+		return now.Status == "idle" && now.WorktreePath != ""
+	})
+	e.must("GET", "/agents/"+kid.ID, nil, &now) // caches "0 files"
+	if now.Changes.Files != 0 {
+		t.Fatalf("expected a clean worktree: %+v", now.Changes)
+	}
+	if err := os.WriteFile(filepath.Join(now.WorktreePath, "late.txt"), []byte("hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"edited just now"}`}, nil)
+	eventually(t, "purrvisor told the real count", func() bool {
+		tr := e.transcript(pv.ID)
+		return strings.Contains(tr, "Kid finished: edited just now") && strings.Contains(tr, "changes: 1 files")
+	})
+}

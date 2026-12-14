@@ -132,7 +132,7 @@ func allTools() []Tool {
 			var a struct{ Message string }
 			c.Bind(&a)
 			if sup, ok := supervisor(ctx, c); ok {
-				ch := c.M.AgentView(ctx, c.Agent).Changes
+				ch := c.M.AgentViewFresh(ctx, c.Agent).Changes
 				text := fmt.Sprintf("%s (agent id %s) asks for a review of its changes (%s). Look at them with get_diff; forward to the user only what needs the user (post_purr / ask_user / request_review).", c.Agent.Name, c.Agent.ID, changeSummary(ch))
 				if a.Message != "" {
 					text += "\n\n" + a.Message
@@ -638,7 +638,7 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 	if err := c.Bind(&a); err != nil {
 		return nil, err
 	}
-	view := c.M.AgentView(ctx, c.Agent)
+	view := c.M.AgentViewFresh(ctx, c.Agent)
 	changes := view.Changes
 	if sup, ok := supervisor(ctx, c); ok {
 		c.M.DB.SetAgentStatus(ctx, c.Agent.ID, "done", firstLine(a.Summary))

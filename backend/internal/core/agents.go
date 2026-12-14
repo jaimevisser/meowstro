@@ -557,6 +557,15 @@ func (m *Manager) AgentView(ctx context.Context, a store.Agent) store.Agent {
 	return a
 }
 
+// AgentViewFresh is AgentView without the 3 s changes cache, for decisions that must not act on stale counts
+// (a kitten reporting done right after its last edit).
+func (m *Manager) AgentViewFresh(ctx context.Context, a store.Agent) store.Agent {
+	m.mu.Lock()
+	delete(m.changes, a.ID)
+	m.mu.Unlock()
+	return m.AgentView(ctx, a)
+}
+
 func (m *Manager) agentChanges(ctx context.Context, a store.Agent) store.Changes {
 	if a.WorktreePath == "" {
 		return store.Changes{}
