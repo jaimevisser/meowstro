@@ -45,7 +45,7 @@ Avatars are deterministic from `avatar_seed`: fur colour, marking (patch, stripe
 ## Storyboard
 
 ### Project settings
-Cog on a project row (or the canvas header): general (name, default branch), upstream and per-node replica sync state, **project context** (instructions for every agent on the project), agent defaults (account, node, branch prefix, auto-checkpoint, approval before PR/push, docker allowed), worktree setup and test commands, archive/remove.
+Cog on a project row (opens the project's Settings tab): general (name, default branch), upstream and per-node replica sync state, **project context** (instructions for every agent on the project), agent defaults (account, node, branch prefix, auto-checkpoint, approval before PR/push, docker allowed), worktree setup and test commands, archive/remove.
 
 ### Purrvisor settings / new Purrvisor
 Identity (name, re-roll cat), **role & context** markdown that works like an AGENTS.md giving the Purrvisor its purpose (with templates: project lead, reviewer, release manager…), project access, account, host node (defaults to the always-on node), limits (max children, depth), permissions (spawn, message, merge/PR without asking, add projects) and notification level. Reachable from the ⚙ on its row or the chat header.
@@ -65,8 +65,14 @@ Wizard: pick a provider, label ("personal"), then the browser opens (or a device
 ### 3. Add project
 Sheet with tabs: **GitHub** (searchable repo list via `gh`), **From node** (list projects on a peer), **Empty**. Choosing creates the replica and an empty canvas.
 
-### 4. Project canvas (center pane)
-Infinite dotted canvas: notes, Mermaid diagrams, file views, live agent terminals, edges. Pan by drag, zoom with ⌘+scroll, "Fit" button. Toolbar adds items. Dragging an agent from the left list onto the canvas places its terminal card. **Cards edit in place**: click a card's title or a note's text to edit it directly (Enter saves a title, click away saves a note, Esc cancels); terminal cards are live shells — click to focus and type, with full interactive programs. The mouse wheel over a terminal scrolls its scrollback (5000 lines) instead of panning the canvas; commands a cat types via `terminal_send` appear in the same shell as if typed.
+### 4. Project view (center pane): Canvas · Files · Git · Settings
+Tabs with icons above every project; the cog on a project row opens the Settings tab. The tab is remembered with the last view.
+- **Files**: tree on the left (folders load when expanded), the selected file on the right (monospace and selectable, `.md` rendered as markdown, "Binary file, N bytes" for binaries, a notice when a file is cut at 512 KiB). Read-only, from the replica on the node that serves the app.
+- **Git**: commit tree in metro-line style, newest at the top with the lines going up; branches and tags as labels (default branch emphasised, tags squared), author, date and short id per row, "Load more" raises the limit.
+- Errors (no replica on this node, missing ref) show in place with Retry.
+
+#### Canvas
+Infinite dotted canvas: notes, Mermaid diagrams, file views, live agent terminals, edges. Pan by drag, zoom with ⌘+scroll, "Fit" button. The toolbar is icon-only (Add note/diagram/file/terminal/image, Link, Delete, with tooltips). Dragging an agent from the left list onto the canvas places its terminal card. **Cards edit in place**: click a card's title or a note's text to edit it directly (Enter saves a title, click away saves a note, Esc cancels); terminal cards are live shells — click to focus and type, with full interactive programs. The mouse wheel over a terminal scrolls its scrollback (5000 lines) instead of panning the canvas; commands a cat types via `terminal_send` appear in the same shell as if typed.
 
 Detailed prototype: [prototype/canvas.html](prototype/canvas.html) — draggable/resizable cards (note, diagram, file, agent terminal, image), connecting edges (select a card, shift-click another), snap-to-grid, minimap, fit, pan/zoom, add/delete.
 

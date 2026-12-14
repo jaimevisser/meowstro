@@ -133,6 +133,7 @@ class _ComposerState extends ConsumerState<Composer> {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         if (slash.isNotEmpty || ments.isNotEmpty)
           Container(
+            key: const ValueKey('composer-popup'),
             constraints: const BoxConstraints(maxHeight: 220),
             margin: const EdgeInsets.only(bottom: 6),
             decoration: BoxDecoration(color: C.panel2, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(10)),
@@ -163,6 +164,7 @@ class _ComposerState extends ConsumerState<Composer> {
             ]),
           ),
         Container(
+          key: const ValueKey('composer-input'), // keyed so the popup appearing above never rebuilds (and unfocuses) the field
           decoration: BoxDecoration(color: C.panel2, border: Border.all(color: shell ? C.ok : C.line), borderRadius: BorderRadius.circular(12)),
           padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
           child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -209,6 +211,7 @@ class _MenuRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => InkWell(
         onTap: onTap,
+        canRequestFocus: false, // clicking a suggestion must not pull focus from the text field
         child: Container(
           color: selected ? C.panel : null,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

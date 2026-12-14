@@ -57,6 +57,8 @@
   .folder { font-size: 15px; width: 26px; text-align: center; }
   .tabs { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
   .tabs .title { font-weight: 600; font-size: 14px; }
+  .ptab { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--dim); padding: 6px 10px; cursor: pointer; }
+  .ptab.on { border-bottom-color: var(--accent); color: var(--text); }
   .tabs .actions { margin-left: auto; display: flex; gap: 6px; }
   button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; cursor: pointer; font: inherit; }
   button:hover { border-color: var(--accent); }
@@ -271,10 +273,25 @@ function chatHTML(o){
 }
 
 /* ---------- canvas (center pane; full prototype lives in canvas.html) ---------- */
+function projectTabs(p,tab){
+  const t=(k,go,ic,l)=>`<button class="ptab ${tab===k?'on':''}" data-go="${go}">${ic} ${l}</button>`;
+  return `<div class="tabs"><span class="title">${p.name}</span><span class="pill">${p.sub}</span>${t('canvas',p.id,'▦','Canvas')}${t('files','files:'+p.id,'🗂','Files')}${t('git','git:'+p.id,'⑂','Git')}${t('set','set:'+p.id,'⚙','Settings')}</div>`;
+}
 function canvasHTML(p){
-  return `<div class="tabs"><span class="folder">📁</span><span class="title">${p.name} · canvas</span><span class="pill">${p.sub}</span>
-    <span class="actions"><button>Sessions</button><button>Files</button><button data-go="set:${p.id}">⚙ Settings</button></span></div>
+  return projectTabs(p,'canvas')+`
   <iframe src="canvas.html?embed=1&project=${p.id}" style="flex:1;border:0;width:100%"></iframe>`;
+}
+function filesHTML(id){
+  const p=projects.find(x=>x.id===id)||projects[0];
+  const tree=[['▾ 📁 backend',0],['▾ 📁 internal',1],['📄 store.go',2],['📄 api.go',2],['▸ 📁 cmd',1],['▸ 📁 docs',0],['📄 README.md',0],['📄 logo.png',0]];
+  return projectTabs(p,'files')+`<div style="display:flex;flex:1;min-height:0"><div style="width:240px;border-right:1px solid var(--line);padding:6px 0;overflow:auto">${tree.map(([t,d])=>`<div style="padding:3px 10px 3px ${10+d*14}px;font-size:13px">${t}</div>`).join('')}</div>
+  <div style="flex:1;overflow:auto"><div style="padding:8px 12px;border-bottom:1px solid var(--line);color:var(--dim);font:12px monospace">backend/internal/store.go</div><pre style="margin:0;padding:12px;font-size:12.5px">package store\n\n// DB wraps SQLite.\ntype DB struct{ *sql.DB }</pre>
+  <div class="sub" style="padding:8px 12px">.md files render as markdown · binary: "binary file, N bytes" · cut at 512 KiB: notice</div></div></div>`;
+}
+function gitHTML(id){
+  const p=projects.find(x=>x.id===id)||projects[0];
+  const rows=[['●','',' ','feat: pair nodes with a key',['main','v0.3']],['●','│',' ','fix(ui): pairing card states',[]],['├●','',' ','feat(ui): chats open at newest',['agent/biscuit-x1']],['●','│',' ','docs: handoff folder',[]],['●','',' ','init',[]]];
+  return projectTabs(p,'git')+`<div style="flex:1;overflow:auto;padding:6px 12px;font-size:13px">${rows.map(r=>`<div style="display:flex;gap:10px;height:30px;align-items:center"><span style="width:32px;color:var(--accent);font-family:monospace">${r[0]}</span>${r[4].map(n=>`<span class="pill">${n}</span>`).join('')}<span>${r[3]}</span></div>`).join('')}<div class="sub">Newest at the top, lines going up; branches and tags as labels (default branch emphasised); "Load more" raises the limit.</div></div>`;
 }
 
 /* ---------- settings (mirrors the Flutter app: Accounts · Toybox · Cat Trees · Storage · Connection) ---------- */
@@ -368,7 +385,7 @@ function accOpts(){return '<option>personal (Claude)</option><option>work (Claud
 function nodeOpts(){return '<option>lab-box (always on · docker isolated)</option><option>macbook (docker none)</option>'}
 function projectSettingsHTML(id){
   const p=projects.find(x=>x.id===id)||projects[0];
-  return `<div class="tabs"><span class="folder">📁</span><span class="title">${p.name} · settings</span><span class="actions"><button data-go="${p.id}">← Canvas</button></span></div>
+  return projectTabs(p,'set')+`
   <div class="settings">
   <div class="sh">General</div><div class="scard form"><div class="two"><div><label>Name</label><input type="text" value="${p.name}"></div><div><label>Default branch</label><input type="text" value="main"></div></div></div>
   <div class="sh">Upstream &amp; replicas</div><div class="scard form">
@@ -446,6 +463,7 @@ function specialHTML(){const s=S.sel;
   if(s==='hairballs')return feedPageHTML(false);
   if(s==='purrs')return feedPageHTML(true);
   if(s==='boops')return boopsPageHTML();
+  if(s.startsWith('files:'))return filesHTML(s.slice(6));if(s.startsWith('git:'))return gitHTML(s.slice(4));
   if(s.startsWith('set:')){const id=s.slice(4);return id.startsWith('p-')?projectSettingsHTML(id):purrvisorSettingsHTML(id)}
   if(s==='new:project')return newProjectHTML();if(s==='new:purrvisor')return purrvisorSettingsHTML(null);if(s==='new:agent')return newAgentHTML();
   return null}

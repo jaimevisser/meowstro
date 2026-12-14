@@ -48,7 +48,6 @@ class _ProjectSettingsState extends ConsumerState<ProjectSettingsScreen> {
     final nodes = ref.watch(nodesProvider).value ?? const <MNode>[];
     return PageFrame(
       title: 'Project settings · ${p.name}',
-      actions: [TextButton(onPressed: () => ref.read(selectionProvider.notifier).go(AppView.project, id: p.id), child: const Text('Open canvas'))],
       child: ListView(padding: const EdgeInsets.all(20), children: [
         Center(
           child: ConstrainedBox(

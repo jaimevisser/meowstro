@@ -459,3 +459,54 @@ class ApiEvent {
         payload: _map(j['payload']),
       );
 }
+
+
+/// One entry of `GET /projects/{id}/tree`.
+class TreeEntry {
+  final String name, path, type; // type: dir | file | symlink | submodule
+  final int size;
+  const TreeEntry(this.name, this.path, this.type, this.size);
+  bool get isDir => type == 'dir';
+  factory TreeEntry.fromJson(Json j) => TreeEntry('${j['name'] ?? ''}', '${j['path'] ?? ''}', '${j['type'] ?? 'file'}', (j['size'] as num?)?.toInt() ?? 0);
+}
+
+/// `GET /projects/{id}/file`.
+class ProjectFile {
+  final String path, content;
+  final int size;
+  final bool binary, truncated;
+  const ProjectFile(this.path, this.content, this.size, this.binary, this.truncated);
+  factory ProjectFile.fromJson(Json j) =>
+      ProjectFile('${j['path'] ?? ''}', '${j['content'] ?? ''}', (j['size'] as num?)?.toInt() ?? 0, j['binary'] == true, j['truncated'] == true);
+}
+
+class GitRef {
+  final String name, type; // type: branch | tag
+  const GitRef(this.name, this.type);
+}
+
+class GitCommit {
+  final String id, short, author, subject;
+  final List<String> parents;
+  final int time; // unix ms
+  final List<GitRef> refs;
+  const GitCommit(this.id, this.short, this.parents, this.author, this.time, this.subject, this.refs);
+  factory GitCommit.fromJson(Json j) => GitCommit(
+        '${j['id'] ?? ''}',
+        '${j['short'] ?? ''}',
+        [for (final p in (j['parents'] as List? ?? const [])) '$p'],
+        '${j['author'] ?? ''}',
+        (j['time'] as num?)?.toInt() ?? 0,
+        '${j['subject'] ?? ''}',
+        [for (final r in (j['refs'] as List? ?? const [])) if (r is Map) GitRef('${r['name'] ?? ''}', '${r['type'] ?? 'branch'}')],
+      );
+}
+
+/// `GET /projects/{id}/git/graph`: commits newest first, parents always after their children.
+class GitGraph {
+  final String defaultBranch, head;
+  final List<GitCommit> commits;
+  const GitGraph(this.defaultBranch, this.head, this.commits);
+  factory GitGraph.fromJson(Json j) => GitGraph('${j['default_branch'] ?? ''}', '${j['head'] ?? ''}',
+      [for (final c in (j['commits'] as List? ?? const [])) if (c is Map) GitCommit.fromJson(Map<String, dynamic>.from(c))]);
+}

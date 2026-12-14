@@ -12,6 +12,9 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// Message to show for a failed call.
+String apiErrorText(Object e) => e is ApiException ? e.message : '$e';
+
 /// Typed client for docs/api.md. All UI talks to the backend through this.
 class ApiClient {
   final String baseUrl;
@@ -91,6 +94,15 @@ class ApiClient {
   // --- projects
   Future<List<Project>> projects() async => _l(await _req('GET', '/projects'), Project.fromJson);
   Future<Project> createProject(Json body) async => Project.fromJson(_m(await _req('POST', '/projects', body: body)));
+  /// One folder level of the project's replica on this node (lazy; ask again per folder).
+  Future<List<TreeEntry>> projectTree(String id, {String path = '', String ref = ''}) async =>
+      _l(_m(await _req('GET', '/projects/$id/tree', query: {if (path.isNotEmpty) 'path': path, if (ref.isNotEmpty) 'ref': ref}))['entries'], TreeEntry.fromJson);
+
+  Future<ProjectFile> projectFile(String id, String path, {String ref = ''}) async =>
+      ProjectFile.fromJson(_m(await _req('GET', '/projects/$id/file', query: {'path': path, if (ref.isNotEmpty) 'ref': ref})));
+
+  Future<GitGraph> gitGraph(String id, {int limit = 200}) async => GitGraph.fromJson(_m(await _req('GET', '/projects/$id/git/graph', query: {'limit': limit})));
+
   Future<Project> project(String id) async => Project.fromJson(_m(await _req('GET', '/projects/$id')));
   Future<void> patchProject(String id, Json body) => _req('PATCH', '/projects/$id', body: body);
   Future<List<GithubRepo>> githubRepos(String q) async => _l(await _req('GET', '/github/repos', query: {'q': q}), GithubRepo.fromJson);

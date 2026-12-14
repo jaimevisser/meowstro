@@ -131,7 +131,6 @@ class _CanvasViewState extends ConsumerState<CanvasView> {
 
   @override
   Widget build(BuildContext context) {
-    final proj = ref.watch(projectsProvider).value?.where((p) => p.id == widget.projectId).firstOrNull;
     final cv = ref.watch(canvasProvider(widget.projectId));
     final data = cv.value ?? const CanvasData([], []);
     final sel = data.items.where((i) => i.id == selected).firstOrNull;
@@ -142,31 +141,17 @@ class _CanvasViewState extends ConsumerState<CanvasView> {
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: const BoxDecoration(color: C.panel, border: Border(bottom: BorderSide(color: C.line))),
         child: Row(children: [
-          const Icon(Icons.folder_outlined, size: 18, color: C.dim),
-          const SizedBox(width: 6),
-          Text(proj?.name ?? 'Project', style: const TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(width: 6),
-          TinyIcon(Icons.settings, 'Project settings', () => ref.read(selectionProvider.notifier).go(AppView.projectSettings, id: widget.projectId)),
-          const SizedBox(width: 12),
           Expanded(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(children: [
-                for (final e in canvasTypeMeta.entries)
-                  Padding(padding: const EdgeInsets.only(right: 6), child: OutlinedButton.icon(onPressed: () => _add(e.key), icon: Icon(e.value.$1, size: 15), label: Text('+ ${e.value.$2}', style: const TextStyle(fontSize: 12)))),
+                for (final e in canvasTypeMeta.entries) TinyIcon(e.value.$1, 'Add ${e.value.$2.toLowerCase()}', () => _add(e.key), size: 18),
                 const SizedBox(width: 8),
-                OutlinedButton.icon(
-                    onPressed: sel == null ? null : () => setState(() => linking = !linking),
-                    icon: Icon(Icons.link, size: 15, color: linking ? C.accent : null),
-                    label: Text(linking ? 'Pick target…' : 'Link', style: const TextStyle(fontSize: 12))),
-                const SizedBox(width: 6),
-                OutlinedButton.icon(
-                    onPressed: sel == null ? null : () => guarded(context, () async {
-                          await ctl.remove(sel.id);
-                          setState(() => selected = null);
-                        }),
-                    icon: const Icon(Icons.delete_outline, size: 15),
-                    label: const Text('Delete', style: TextStyle(fontSize: 12))),
+                TinyIcon(Icons.link, linking ? 'Pick the target card…' : 'Link selected card', sel == null ? null : () => setState(() => linking = !linking), size: 18, color: linking ? C.accent : null),
+                TinyIcon(Icons.delete_outline, 'Delete selected card', sel == null ? null : () => guarded(context, () async {
+                      await ctl.remove(sel.id);
+                      setState(() => selected = null);
+                    }), size: 18),
               ]),
             ),
           ),

@@ -54,5 +54,6 @@ ditto "$APP" "$DEST"
 xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
 
 echo "installed $DEST ($VERSION)"
-[ "$OPEN" = 1 ] && open "$DEST"
+# -g: open in the background so a reinstall never pulls you to the app (or to its Space)
+[ "$OPEN" = 1 ] && open -g "$DEST"
 exit 0

@@ -118,12 +118,13 @@ class SectionHeader extends StatelessWidget {
 class TinyIcon extends StatelessWidget {
   final IconData icon;
   final String tooltip;
-  final VoidCallback onTap;
+  final VoidCallback? onTap; // null = disabled
   final double size;
-  const TinyIcon(this.icon, this.tooltip, this.onTap, {super.key, this.size = 16});
+  final Color? color;
+  const TinyIcon(this.icon, this.tooltip, this.onTap, {super.key, this.size = 16, this.color});
   @override
   Widget build(BuildContext context) => IconButton(
-        icon: Icon(icon, size: size, color: C.dim),
+        icon: Icon(icon, size: size, color: onTap == null ? C.line : (color ?? C.dim)),
         tooltip: tooltip,
         onPressed: onTap,
         visualDensity: VisualDensity.compact,

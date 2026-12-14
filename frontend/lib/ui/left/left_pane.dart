@@ -6,6 +6,7 @@ import '../../state/connection.dart';
 import '../../state/providers.dart';
 import '../common/cat_painter.dart';
 import '../common/widgets.dart';
+import '../center/project_shell.dart';
 import '../theme.dart';
 
 final searchFocusProvider = Provider<FocusNode>((ref) {
@@ -110,7 +111,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       leading: const Icon(Icons.folder_outlined, size: 20, color: C.dim),
                       title: p.name,
                       sub: '${p.upstreamKind == 'github' ? 'github' : p.upstreamKind == 'none' ? 'mesh (no upstream)' : p.upstreamKind} · ${p.agentCount} agent${p.agentCount == 1 ? '' : 's'}',
-                      selected: sel.view == AppView.project && sel.id == p.id,
+                      selected: isProjectView(sel.view) && sel.id == p.id,
                       onTap: () => nav.go(AppView.project, id: p.id),
                       onCog: () => nav.go(AppView.projectSettings, id: p.id),
                     ),

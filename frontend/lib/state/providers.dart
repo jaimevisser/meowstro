@@ -37,7 +37,7 @@ final diffProvider = FutureProvider.family<String, DiffQuery>((ref, q) => ref.wa
 
 // ---- selection ---------------------------------------------------------
 
-enum AppView { empty, hairballs, purrs, boops, project, agent, settings, projectSettings, purrvisorSettings, newPurrvisor, addProject, spawn }
+enum AppView { empty, hairballs, purrs, boops, project, projectFiles, projectGit, agent, settings, projectSettings, purrvisorSettings, newPurrvisor, addProject, spawn }
 
 class Selection {
   final AppView view;
@@ -49,7 +49,7 @@ class Selection {
 }
 
 /// Views that are remembered across restarts; forms and one-off screens (new Purrvisor, add project, spawn) are not.
-const _restorable = {AppView.hairballs, AppView.purrs, AppView.boops, AppView.project, AppView.agent, AppView.settings, AppView.projectSettings, AppView.purrvisorSettings};
+const _restorable = {AppView.hairballs, AppView.purrs, AppView.boops, AppView.project, AppView.projectFiles, AppView.projectGit, AppView.agent, AppView.settings, AppView.projectSettings, AppView.purrvisorSettings};
 const _lastViewKey = 'last_view', _lastIdKey = 'last_id';
 
 class SelectionNotifier extends Notifier<Selection> {
@@ -83,7 +83,7 @@ class SelectionNotifier extends Notifier<Selection> {
       final agents = await ref.read(agentsProvider.future);
       if (accounts.isEmpty || projects.isEmpty || !agents.any((a) => a.isPurrvisor)) return;
       final exists = switch (view) {
-        AppView.project || AppView.projectSettings => projects.any((p) => p.id == id),
+        AppView.project || AppView.projectFiles || AppView.projectGit || AppView.projectSettings => projects.any((p) => p.id == id),
         AppView.agent || AppView.purrvisorSettings => agents.any((a) => a.id == id),
         _ => true,
       };

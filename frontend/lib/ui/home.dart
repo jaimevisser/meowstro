@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/models.dart';
 import '../state/connection.dart';
 import '../state/providers.dart';
-import 'center/canvas_view.dart';
+import 'center/project_shell.dart';
 import 'center/chat_view.dart';
 import 'center/boops_page.dart';
 import 'center/feed_page.dart';
@@ -14,7 +14,6 @@ import 'common/split_pane.dart';
 import 'left/left_pane.dart';
 import 'right/diff_pane.dart';
 import 'settings/add_project.dart';
-import 'settings/project_settings.dart';
 import 'settings/purrvisor_form.dart';
 import 'settings/spawn_screen.dart';
 import 'settings/settings_screen.dart';
@@ -138,13 +137,12 @@ class CenterPane extends ConsumerWidget {
     return Container(
       color: C.bg,
       child: switch (sel.view) {
-        AppView.project => CanvasView(sel.id, key: ValueKey('canvas-${sel.id}')),
+        AppView.project || AppView.projectFiles || AppView.projectGit || AppView.projectSettings => ProjectShell(sel.id, sel.view, key: ValueKey('project-${sel.id}')),
         AppView.agent => ChatView(sel.id, key: ValueKey('chat-${sel.id}')),
         AppView.hairballs => const FeedPage(purrs: false),
         AppView.purrs => const FeedPage(purrs: true),
         AppView.boops => const BoopsPage(),
         AppView.settings => const SettingsScreen(),
-        AppView.projectSettings => ProjectSettingsScreen(sel.id, key: ValueKey('ps-${sel.id}')),
         AppView.purrvisorSettings => PurrvisorFormScreen(agentId: sel.id, key: ValueKey('pv-${sel.id}')),
         AppView.newPurrvisor => const PurrvisorFormScreen(key: ValueKey('pv-new')),
         AppView.addProject => const AddProjectScreen(),
