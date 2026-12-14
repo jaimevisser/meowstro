@@ -28,6 +28,7 @@ type SpawnSpec struct {
 	AccountID  string          `json:"account_id"`
 	NodeID     string          `json:"node_id"`
 	Task       string          `json:"task"`
+	TaskFrom   string          `json:"-"` // agent id the task comes from (a spawning Purrvisor); empty: the user
 	Context    string          `json:"context"`
 	Settings   json.RawMessage `json:"settings"`
 	ParentID   string          `json:"parent_id"`
@@ -122,7 +123,13 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 	m.DB.Index(ctx, "agent", a.ID, a.Name, a.Kind+" "+s.Task+" "+s.Context)
 	m.Bus.Publish("agent.created", a.ID, a.ProjectID, a)
 	if strings.TrimSpace(s.Task) != "" {
-		if err := m.Send(ctx, a.ID, s.Task, "user"); err != nil {
+		if from, err := m.DB.GetAgent(ctx, s.TaskFrom); s.TaskFrom != "" && err == nil {
+			// the spawning Purrvisor's task is a cat message: the kitten's first chat message shows who sent it
+			text := strings.TrimSpace(s.Task)
+			if _, err := m.SendCatMessage(ctx, CatSpec{From: from, To: a, Kind: "prompt", Text: text, Deliver: text}); err != nil {
+				return a, err
+			}
+		} else if err := m.Send(ctx, a.ID, s.Task, "user"); err != nil {
 			return a, err
 		}
 	}
@@ -363,15 +370,21 @@ func (m *Manager) session(ctx context.Context, agentID string) (store.Session, e
 }
 
 func (m *Manager) addMessage(ctx context.Context, a store.Agent, role string, content any) {
+	m.addMessageFrom(ctx, a, role, content, "")
+}
+
+// addMessageFrom stores a transcript message, attributed to another cat when fromAgentID is set.
+func (m *Manager) addMessageFrom(ctx context.Context, a store.Agent, role string, content any, fromAgentID string) (store.Message, bool) {
 	s, err := m.session(ctx, a.ID)
 	if err != nil {
-		return
+		return store.Message{}, false
 	}
-	msg, err := m.DB.AddMessage(ctx, s.ID, role, content)
+	msg, err := m.DB.AddMessageFrom(ctx, s.ID, role, content, fromAgentID)
 	if err != nil {
-		return
+		return store.Message{}, false
 	}
 	m.Bus.Publish("message.created", a.ID, a.ProjectID, msg)
+	return msg, true
 }
 
 func (m *Manager) enqueue(agentID, prompt string) {

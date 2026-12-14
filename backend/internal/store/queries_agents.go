@@ -244,15 +244,26 @@ func (db *DB) SetProviderSession(ctx context.Context, sessionID, providerID stri
 }
 
 func (db *DB) AddMessage(ctx context.Context, sessionID, role string, content any) (Message, error) {
+	return db.AddMessageFrom(ctx, sessionID, role, content, "")
+}
+
+// AddMessageFrom is AddMessage for a message that came from another cat (fromAgentID, "" for none).
+func (db *DB) AddMessageFrom(ctx context.Context, sessionID, role string, content any, fromAgentID string) (Message, error) {
 	b, err := json.Marshal(content)
 	if err != nil {
 		return Message{}, err
 	}
 	m := Message{ID: NewID(), SessionID: sessionID, Role: role, Content: b, CreatedAt: Now()}
-	err = db.QueryRowContext(ctx, `INSERT INTO message(id,session_id,seq,role,content,created_at)
+	err = db.QueryRowContext(ctx, `INSERT INTO message(id,session_id,seq,role,content,created_at,from_agent_id)
 		VALUES(?,?,COALESCE((SELECT MAX(m2.seq) FROM message m2 JOIN session s2 ON s2.id=m2.session_id
-		WHERE s2.agent_id=(SELECT agent_id FROM session WHERE id=?)),0)+1,?,?,?) RETURNING seq, (SELECT agent_id FROM session WHERE id=?)`,
-		m.ID, sessionID, sessionID, role, string(b), m.CreatedAt, sessionID).Scan(&m.Seq, &m.AgentID)
+		WHERE s2.agent_id=(SELECT agent_id FROM session WHERE id=?)),0)+1,?,?,?,?) RETURNING seq, (SELECT agent_id FROM session WHERE id=?)`,
+		m.ID, sessionID, sessionID, role, string(b), m.CreatedAt, nullStr(fromAgentID), sessionID).Scan(&m.Seq, &m.AgentID)
+	if err == nil && fromAgentID != "" {
+		var r CatRef
+		if db.QueryRowContext(ctx, `SELECT id,name,avatar_seed,kind FROM agent WHERE id=?`, fromAgentID).Scan(&r.ID, &r.Name, &r.AvatarSeed, &r.Kind) == nil {
+			m.From = &r
+		}
+	}
 	return m, err
 }
 
@@ -261,8 +272,9 @@ func (db *DB) ListMessages(ctx context.Context, agentID string, afterSeq, limit 
 	if limit <= 0 {
 		limit = 1000
 	}
-	rows, err := db.QueryContext(ctx, `SELECT m.id,m.session_id,s.agent_id,m.seq,m.role,m.content,m.created_at
-		FROM message m JOIN session s ON s.id=m.session_id WHERE s.agent_id=? AND m.seq>? ORDER BY m.seq LIMIT ?`, agentID, afterSeq, limit)
+	rows, err := db.QueryContext(ctx, `SELECT m.id,m.session_id,s.agent_id,m.seq,m.role,m.content,m.created_at,
+		COALESCE(f.id,''),COALESCE(f.name,''),COALESCE(f.avatar_seed,''),COALESCE(f.kind,'')
+		FROM message m JOIN session s ON s.id=m.session_id LEFT JOIN agent f ON f.id=m.from_agent_id WHERE s.agent_id=? AND m.seq>? ORDER BY m.seq LIMIT ?`, agentID, afterSeq, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -271,8 +283,12 @@ func (db *DB) ListMessages(ctx context.Context, agentID string, afterSeq, limit 
 	for rows.Next() {
 		var m Message
 		var c string
-		if err := rows.Scan(&m.ID, &m.SessionID, &m.AgentID, &m.Seq, &m.Role, &c, &m.CreatedAt); err != nil {
+		var r CatRef
+		if err := rows.Scan(&m.ID, &m.SessionID, &m.AgentID, &m.Seq, &m.Role, &c, &m.CreatedAt, &r.ID, &r.Name, &r.AvatarSeed, &r.Kind); err != nil {
 			return nil, err
+		}
+		if r.ID != "" {
+			m.From = &r
 		}
 		m.Content = json.RawMessage(c)
 		out = append(out, m)

@@ -141,6 +141,7 @@ type Message struct {
 	Role      string          `json:"role"`
 	Content   json.RawMessage `json:"content"`
 	CreatedAt int64           `json:"created_at"`
+	From      *CatRef         `json:"from,omitempty"` // the cat that sent it, if it came from another cat
 }
 
 type FeedItem struct {

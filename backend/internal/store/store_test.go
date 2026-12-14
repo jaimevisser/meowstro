@@ -121,3 +121,48 @@ func TestCanvasTasksSearchUsage(t *testing.T) {
 		t.Fatal("events")
 	}
 }
+
+func TestCatMessages(t *testing.T) {
+	db, n, acc, p := setup(t)
+	ctx := context.Background()
+	mk := func(name, kind string) Agent {
+		a, err := db.CreateAgent(ctx, Agent{Name: name, Kind: kind, ProjectID: p.ID, NodeID: n.ID, AccountID: acc.ID, Status: "idle"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	pv, kid, other := mk("Boss", "purrvisor"), mk("Kid", "agent"), mk("Other", "agent")
+	var ids []string
+	for _, c := range []struct {
+		from, to Agent
+		kind     string
+	}{{pv, kid, "prompt"}, {kid, pv, "question"}, {pv, other, "prompt"}} {
+		m, err := db.AddCatMessage(ctx, CatMessage{From: CatRef{ID: c.from.ID}, To: CatRef{ID: c.to.ID}, Kind: c.kind, Text: "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.From.Name != c.from.Name || m.To.Kind != c.to.Kind {
+			t.Fatalf("refs not resolved: %+v", m)
+		}
+		ids = append(ids, m.ID)
+	}
+	got, _ := db.ListCatMessages(ctx, pv.ID, "", "", "", 10)
+	if len(got) != 3 || got[0].ID != ids[2] {
+		t.Fatalf("newest first, both directions: %+v", got)
+	}
+	got, _ = db.ListCatMessages(ctx, pv.ID, kid.ID, "", "", 10)
+	if len(got) != 2 {
+		t.Fatalf("with: %+v", got)
+	}
+	got, _ = db.ListCatMessages(ctx, pv.ID, "", "prompt", ids[2], 10)
+	if len(got) != 1 || got[0].ID != ids[0] {
+		t.Fatalf("kind+before: %+v", got)
+	}
+	// archived cats still resolve
+	db.EndAgent(ctx, pv.ID)
+	got, _ = db.ListCatMessages(ctx, kid.ID, "", "", "", 10)
+	if len(got) != 2 || got[0].From.Name != "Boss" && got[1].From.Name != "Boss" {
+		t.Fatalf("ended cat: %+v", got)
+	}
+}

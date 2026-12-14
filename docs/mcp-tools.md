@@ -32,16 +32,16 @@ Pokes are truncated; the agent pulls details with the read tools below.
 |---|---|
 | `whoami()` | own id/name/kind, the model it runs on (`model`: provider, model incl. 1M variant, effort, context size, `model_source`: `setting` \| `node default` \| `provider default`), project(s), worktree path + branch, node, account, node capabilities (docker mode, browser available), limits, pending tasks |
 | `set_status(text, state?)` | short status line shown under the agent in the left pane (`working`/`waiting`/`blocked`) |
-| `report_done(summary, branch?, needs_review?)` | declare the work finished and mark the agent `done`. With a live Purrvisor parent nothing is posted to the user's feed: the Purrvisor is poked (per `notify_on`) with the summary and a changes summary (files/added/removed, branch) and reviews it itself. Without one: a feed `purr` (and a diff item if there are changes) |
+| `report_done(summary, branch?, needs_review?)` | declare the work finished and mark the agent `done`. With a live Purrvisor parent nothing is posted to the user's feed: the Purrvisor gets a `report` cat message (poked per `notify_on`) with the summary and a changes summary (files/added/removed, branch) and reviews it itself. Without one: a feed `purr` (and a diff item if there are changes) |
 | `list_agents(project?)` | other agents on the same project (name, branch, status, files touched) to avoid collisions |
 
 ## Talking to the user (A)
 
 | Tool | Purpose |
 |---|---|
-| `ask_user(question, options?, attachments?, blocking?)` | a kitten with a live Purrvisor parent sends the question to that Purrvisor (poke; it answers with `message_agent` or escalates); otherwise creates a Hairball `question` feed item; returns immediately — the answer arrives as a poke (`blocking: true` only for short waits) |
+| `ask_user(question, options?, attachments?, blocking?)` | a kitten with a live Purrvisor parent sends the question to that Purrvisor (poke; it answers with `message_agent` or escalates); the question is recorded as a `question` cat message; otherwise creates a Hairball `question` feed item; returns immediately — the answer arrives as a poke (`blocking: true` only for short waits) |
 | `post_purr(markdown, title?, attachments?)` (alias `post_to_feed`) | progress update with optional images, shown in the user's Purrs feed (never blocks, no notification). `markdown` is required (the schema says so and forbids other properties); `text`, `body` or `message` are accepted as aliases (logged), and no usable body is rejected with an error and logged (a purr used to be stored with an empty body titled "Message") |
-| `request_review(message?)` | review of the current worktree changes. With a live Purrvisor parent the Purrvisor is poked with the message and changes summary (no feed item); otherwise a feed `diff` item; user can approve, comment, discard (comments are poked back) |
+| `request_review(message?)` | review of the current worktree changes. With a live Purrvisor parent the Purrvisor gets a `review` cat message with the message and changes summary (no feed item); otherwise a feed `diff` item; user can approve, comment, discard (comments are poked back) |
 | `attach_file(path, mime?)` | store an image/file from the worktree as an `attachment`, returns `attachment_id` for use in the tools above |
 | `screenshot(target, wait?)` | capture a rendered page/app: `target` is a URL, a task port (`task:<id>:3000`) or a window; returns an `attachment_id`. Needs a headless browser; capability-gated |
 | `preview_url(task_id, port)` | proxy a port of a background task through the node and return a URL the user can open (works across nodes) |
@@ -103,7 +103,7 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 | `list_toys()` | the toys a kitten may be given through `enabled_toys` (name, group, description, providers) and the always-on essentials |
 | `list_models(account?)` | models, effort levels and context sizes available on an account (default: the Purrvisor's own), plus the node's kitten defaults |
 | `list_agents(filter?)` | all agents it spawned (or any in its projects) |
-| `message_agent(agent_id, text)` | send a message into a child's session (queued if mid-turn) |
+| `message_agent(agent, text, kind?, reply_to?)` | send a message into a child's session (queued if mid-turn). Stored as a cat message from you (`kind`: `prompt` default \| `answer` \| `note`; `reply_to`: a cat message id); the child's chat shows you as the sender. The `spawn_agent` task is a `prompt` from you the same way |
 | `read_agent_transcript(agent_id, since?, tail?)` | read a child's chat |
 | `stop_agent(agent_id, reason?)` | cancel a child |
 | `merge_agent_work(agent_id, strategy?)` | merge or open a PR for a child's branch (policy: may require user approval) |

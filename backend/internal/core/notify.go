@@ -10,9 +10,13 @@ import (
 // NotifyParent pokes the Purrvisor that spawned an agent, according to the agent's notify_on setting
 // (done | question | all | none; default done).
 func (m *Manager) NotifyParent(ctx context.Context, a store.Agent, kind, text string) {
-	if a.ParentID == "" {
+	if a.ParentID == "" || !notifyAllows(a, kind) {
 		return
 	}
+	m.Poke(a.ParentID, text)
+}
+
+func notifyAllows(a store.Agent, kind string) bool {
 	var s struct {
 		NotifyOn string `json:"notify_on"`
 	}
@@ -20,8 +24,5 @@ func (m *Manager) NotifyParent(ctx context.Context, a store.Agent, kind, text st
 	if s.NotifyOn == "" {
 		s.NotifyOn = "done"
 	}
-	if s.NotifyOn == "none" || (s.NotifyOn != "all" && s.NotifyOn != kind) {
-		return
-	}
-	m.Poke(a.ParentID, text)
+	return s.NotifyOn != "none" && (s.NotifyOn == "all" || s.NotifyOn == kind)
 }
