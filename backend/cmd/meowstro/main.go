@@ -203,7 +203,7 @@ func serve(o options, started func(addr string)) error {
 		mcpBase = "http://127.0.0.1:" + port
 	}
 	m, err := core.New(core.Config{DataDir: o.data, NodeName: o.name, MCPBase: mcpBase, DockerMode: o.docker, Version: version,
-		StateDir: o.stateDir, AccountsDir: o.accountsDir, DefaultDir: o.defaultDir, Configurable: o.configurable, StorageError: o.storageErr, Restart: restartSelf}, db, bus)
+		StateDir: o.stateDir, AccountsDir: o.accountsDir, DefaultDir: o.defaultDir, Configurable: o.configurable, StorageError: o.storageErr, Restart: restartSelf, StartBoops: true}, db, bus)
 	if err != nil {
 		return err
 	}

@@ -2334,3 +2334,51 @@ func TestTranscriptPaging(t *testing.T) {
 		}
 	}
 }
+
+func TestStartBoop(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Boss", "account_id": acc.ID}, &pv)
+	ctx := context.Background()
+
+	// the tool: standing boop, duplicate returns the same id, listed, validation
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool schedule_wakeup {"on_start":true,"note":"check the cats"}`}, nil)
+	eventually(t, "boop scheduled", func() bool {
+		ws, _ := e.m.DB.ListWakeups(ctx, pv.ID)
+		return len(ws) == 1 && ws[0].Kind == "on_start"
+	})
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool schedule_wakeup {"on_start":true,"note":"check the cats","in_secs":99}`}, nil)
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool schedule_wakeup {"note":"no time given"}`}, nil)
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool list_wakeups {}`}, nil)
+	eventually(t, "list_wakeups output", func() bool {
+		tr := e.transcript(pv.ID)
+		return strings.Contains(tr, "in_secs is required") && strings.Contains(tr, "on_start")
+	})
+	if ws, _ := e.m.DB.ListWakeups(ctx, pv.ID); len(ws) != 1 {
+		t.Fatalf("duplicate or invalid schedule created rows: %+v", ws)
+	}
+
+	// nothing fires by itself in tests; a node start delivers the note, and the boop stays for the next start
+	if strings.Contains(e.transcript(pv.ID), "Node started: check the cats") {
+		t.Fatal("on_start boops must not fire without a start")
+	}
+	for i := 1; i <= 2; i++ {
+		if n := e.m.FireStartWakeups(); n != 1 {
+			t.Fatalf("start %d delivered %d", i, n)
+		}
+		eventually(t, "boop delivered", func() bool {
+			return strings.Count(e.transcript(pv.ID), "You said: [meowstro notification] Node started: check the cats") == i
+		})
+	}
+
+	// a one-off that came due while the node was down still fires once the scheduler runs
+	e.m.DB.AddWakeup(ctx, pv.ID, store.Now()-5000, "late one")
+	eventually(t, "overdue one-off", func() bool { return strings.Contains(e.transcript(pv.ID), "Scheduled wake-up: late one") })
+
+	// cancel stops it
+	ws, _ := e.m.DB.ListWakeups(ctx, pv.ID)
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool cancel_wakeup {"id":"` + ws[0].ID + `"}`}, nil)
+	eventually(t, "cancelled", func() bool { return e.m.FireStartWakeups() == 0 })
+}

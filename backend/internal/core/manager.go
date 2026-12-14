@@ -42,6 +42,7 @@ type Config struct {
 	Configurable bool   // the data dir can be changed from the UI
 	StorageError string // last failed move
 	Restart      func() // re-executes the node (set by main)
+	StartBoops   bool   // deliver the standing on_start wake-ups shortly after start (main sets it; tests trigger FireStartWakeups themselves)
 }
 
 // AccountsRoot is where provider account homes live.
