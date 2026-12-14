@@ -67,6 +67,7 @@ type Manager struct {
 	runners  map[string]*runner
 	tokens   map[string]string // mcp token -> agent id
 	agentTok map[string]string // agent id -> mcp token
+	catMu    sync.Mutex        // serialises the rate/loop checks and counters of cat messages
 	waiters  map[string]chan string
 	ptys     map[string]*PTY
 	logins   map[string]*Login

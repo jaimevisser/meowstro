@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/jaimevisser/meowstro/backend/internal/store"
@@ -47,6 +48,17 @@ func (m *Manager) SendCatMessage(ctx context.Context, s CatSpec) (store.CatMessa
 			return store.CatMessage{}, badf("unknown reply_to %q", s.ReplyTo)
 		}
 	}
+	m.catMu.Lock()
+	defer m.catMu.Unlock()
+	if n, _ := m.DB.CountCatMessagesFrom(ctx, s.From.ID, store.Now()-CatRateWindow); n >= CatRateLimit {
+		return store.CatMessage{}, badf("slow down: at most %d cat messages per minute", CatRateLimit)
+	}
+	peers := !IsHierarchy(s.From, to)
+	if peers {
+		if pair, _ := m.DB.GetCatPair(ctx, s.From.ID, to.ID); pair.Paused {
+			return store.CatMessage{}, badf("paused: %s and %s look stuck in a loop; the user has been asked whether they may continue", s.From.Name, to.Name)
+		}
+	}
 	asUser := s.Kind == "prompt" || s.Kind == "answer" || s.Kind == "note"
 	deliver := s.Deliver
 	if deliver == "" {
@@ -65,7 +77,11 @@ func (m *Manager) SendCatMessage(ctx context.Context, s CatSpec) (store.CatMessa
 			rec.ChatMessageID = msg.ID
 		}
 	}
-	cm, err := m.DB.AddCatMessage(ctx, rec)
+	var cc []string
+	for _, sup := range m.supervisorCopies(ctx, s.From, to) {
+		cc = append(cc, sup.ID)
+	}
+	cm, err := m.DB.AddCatMessageCC(ctx, rec, cc)
 	if err != nil {
 		return store.CatMessage{}, err
 	}
@@ -76,8 +92,79 @@ func (m *Manager) SendCatMessage(ctx context.Context, s CatSpec) (store.CatMessa
 		} else {
 			m.enqueue(to.ID, "[meowstro notification] "+deliver)
 		}
+		// anything addressed to a cat that is not from its peer is outside input for its loop counters
+		m.DB.ResetCatPairs(ctx, to.ID, s.From.ID)
+	}
+	if peers {
+		if n, err := m.DB.BumpCatPair(ctx, s.From.ID, to.ID); err == nil && n >= CatLoopLimit {
+			m.pauseLoop(ctx, s.From, to)
+		}
 	}
 	return cm, nil
+}
+
+// liveSupervisor returns the live Purrvisor that supervises a kitten.
+func (m *Manager) liveSupervisor(ctx context.Context, a store.Agent) (store.Agent, bool) {
+	if a.Kind != "agent" || a.ParentID == "" {
+		return store.Agent{}, false
+	}
+	sup, err := m.DB.GetAgent(ctx, a.ParentID)
+	if err != nil || sup.Kind != "purrvisor" || sup.EndedAt != 0 {
+		return store.Agent{}, false
+	}
+	return sup, true
+}
+
+// supervisorCopies are the Purrvisors that get a copy (cc) of a message: the live supervisor of either kitten,
+// unless it is itself an end of the message. Copies are only visible through the API, never delivered.
+func (m *Manager) supervisorCopies(ctx context.Context, from, to store.Agent) []store.Agent {
+	var out []store.Agent
+	seen := map[string]bool{from.ID: true, to.ID: true}
+	for _, x := range []store.Agent{from, to} {
+		if sup, ok := m.liveSupervisor(ctx, x); ok && !seen[sup.ID] {
+			seen[sup.ID] = true
+			out = append(out, sup)
+		}
+	}
+	return out
+}
+
+// pauseLoop pauses two peers that look stuck in a loop: pokes their supervisors and asks the user with one Hairball.
+func (m *Manager) pauseLoop(ctx context.Context, a, b store.Agent) {
+	last, _ := m.DB.ListCatMessages(ctx, a.ID, b.ID, "", "", 6)
+	var body strings.Builder
+	body.WriteString(fmt.Sprintf("%s and %s exchanged %d messages without any outside input, so their conversation is paused. Last messages:\n", a.Name, b.Name, CatLoopLimit))
+	for i := len(last) - 1; i >= 0; i-- {
+		if last[i].From.ID == a.ID || last[i].From.ID == b.ID {
+			body.WriteString(fmt.Sprintf("\n**%s → %s** (%s): %s\n", last[i].From.Name, last[i].To.Name, last[i].Kind, truncate(last[i].Text, 400)))
+		}
+	}
+	f, err := m.PostFeed(ctx, FeedSpec{AgentID: a.ID, Kind: "question", Title: a.Name + " and " + b.Name + " look stuck in a loop", Body: body.String(),
+		Options: []string{CatLoopAnswer, CatLoopKeep}})
+	feedID := ""
+	if err == nil {
+		feedID = f.ID
+	}
+	m.DB.PauseCatPair(ctx, a.ID, b.ID, feedID)
+	for _, sup := range m.supervisorCopies(ctx, a, b) {
+		m.Poke(sup.ID, fmt.Sprintf("%s and %s look stuck in a loop (%d messages without outside input). Their conversation is paused and the user has been asked.", a.Name, b.Name, CatLoopLimit))
+	}
+}
+
+// loopAnswered handles the user's answer to a loop Hairball. It reports whether the feed item was one.
+func (m *Manager) loopAnswered(ctx context.Context, feedID, answer string) bool {
+	pair, ok := m.DB.CatPairByFeed(ctx, feedID)
+	if !ok {
+		return false
+	}
+	if answer != CatLoopAnswer {
+		return true // Keep paused: the item is resolved, the pause stays
+	}
+	m.DB.ResumeCatPair(ctx, pair.A, pair.B)
+	for _, id := range []string{pair.A, pair.B} {
+		m.Poke(id, "The user let your conversation with the other cat continue.")
+	}
+	return true
 }
 
 // WouldNotifyParent reports whether NotifyParent would poke the parent for an event of this kind (agent's notify_on).

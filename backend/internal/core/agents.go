@@ -342,6 +342,9 @@ func (m *Manager) Send(ctx context.Context, agentID, text, source string) error 
 		}
 	}
 	m.addMessage(ctx, a, "user", []map[string]any{{"type": "text", "text": text}})
+	if source == "user" {
+		m.DB.ResetCatPairs(ctx, agentID, "") // the user wrote to this cat: outside input for its loop counters
+	}
 	m.enqueue(agentID, text)
 	return nil
 }

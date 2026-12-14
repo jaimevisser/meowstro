@@ -44,7 +44,7 @@ Message (transcript) gets optional  from: CatRef
 - **Messages**: all cat messages to and from that cat. Purrvisor: incoming kitten questions/reports/reviews, outgoing prompts/answers. Kitten: incoming prompts/answers from its Purrvisor, outgoing questions/reports/reviews. Chronological, grouped by day; row = counterpart avatar and name, direction (in/out), kind chip, time, markdown text, "open in chat"; filters by counterpart and kind; live via `cat_message.created`. Read-only (the user answers in Chat); user messages are not shown.
 - **Chat**: a message with `from` shows the sender's avatar and name above the bubble, styled differently from the user's messages, so it is clear it is not from the user.
 
-## Phase 2: direct messaging (in progress)
+## Phase 2: direct messaging (shipped)
 
 ### Tools (kittens and Purrvisors)
 - **`send_message(to, text, kind?, reply_to?)`**: `to` is a cat's name or id. `kind` is `note` (default, FYI/question between peers) or `answer` (with `reply_to`); `prompt` is only accepted when `to` is one of the caller's own children (that is what `message_agent` already does, which stays). The recipient sees "Message from X: …" attributed to the sender, like phase 1. Refused with a clear error when the recipient has ended, is the caller, or is out of reach.

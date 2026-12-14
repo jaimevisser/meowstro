@@ -74,6 +74,12 @@ func (m *Manager) AnswerFeed(ctx context.Context, id, answer string) error {
 	f, _ = m.DB.GetFeedItem(ctx, id)
 	a, _ := m.DB.GetAgent(ctx, f.AgentID)
 	m.Bus.Publish("feed.updated", f.AgentID, a.ProjectID, f)
+	if m.loopAnswered(ctx, id, answer) {
+		if a.Status == "waiting" && !m.hasOpenQuestion(ctx, a.ID) {
+			m.setStatus(a, "idle", "")
+		}
+		return nil
+	}
 	m.mu.Lock()
 	w := m.waiters[id]
 	delete(m.waiters, id)

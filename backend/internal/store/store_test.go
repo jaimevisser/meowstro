@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 )
 
@@ -164,5 +165,87 @@ func TestCatMessages(t *testing.T) {
 	got, _ = db.ListCatMessages(ctx, kid.ID, "", "", "", 10)
 	if len(got) != 2 || got[0].From.Name != "Boss" && got[1].From.Name != "Boss" {
 		t.Fatalf("ended cat: %+v", got)
+	}
+}
+
+func TestCatPairsAndCC(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	n := Node{ID: NewID(), Name: "test", IsSelf: true, LastSeenAt: Now()}
+	db.UpsertNode(ctx, n)
+	acc, _ := db.CreateAccount(ctx, Account{Provider: "fake", Protocol: "fake", Label: "fake", Command: "true"})
+	mk := func(name string) Agent {
+		a, err := db.CreateAgent(ctx, Agent{Name: name, Kind: "agent", NodeID: n.ID, AccountID: acc.ID, Status: "idle"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	x, y, z := mk("X"), mk("Y"), mk("Z")
+
+	// counts per pair, symmetric; an outside input to x resets its pairs except the one with the sender
+	for i := 0; i < 3; i++ {
+		db.BumpCatPair(ctx, x.ID, y.ID)
+		db.BumpCatPair(ctx, y.ID, x.ID)
+	}
+	db.BumpCatPair(ctx, x.ID, z.ID)
+	if p, _ := db.GetCatPair(ctx, y.ID, x.ID); p.Count != 6 {
+		t.Fatalf("pair count %d", p.Count)
+	}
+	db.ResetCatPairs(ctx, x.ID, y.ID) // x got a message from y: only the pair with z resets
+	if p, _ := db.GetCatPair(ctx, x.ID, y.ID); p.Count != 6 {
+		t.Fatalf("pair with the sender must not reset: %d", p.Count)
+	}
+	if p, _ := db.GetCatPair(ctx, x.ID, z.ID); p.Count != 0 {
+		t.Fatalf("other pair must reset: %d", p.Count)
+	}
+	db.ResetCatPairs(ctx, x.ID, "")
+	if p, _ := db.GetCatPair(ctx, x.ID, y.ID); p.Count != 0 {
+		t.Fatalf("user input must reset: %d", p.Count)
+	}
+
+	// a pause survives a restart, is found by its Hairball, and is not reset by outside input
+	feed, _ := db.CreateFeedItem(ctx, FeedItem{AgentID: x.ID, Kind: "question", Title: "loop", Options: []byte("[]")})
+	db.BumpCatPair(ctx, x.ID, y.ID)
+	db.PauseCatPair(ctx, x.ID, y.ID, feed.ID)
+	db.ResetCatPairs(ctx, x.ID, "")
+	db.Close()
+	db, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, _ := db.GetCatPair(ctx, y.ID, x.ID)
+	if !p.Paused || p.FeedID != feed.ID || p.Count != 1 {
+		t.Fatalf("pause not persisted: %+v", p)
+	}
+	if bp, ok := db.CatPairByFeed(ctx, feed.ID); !ok || bp.A != p.A {
+		t.Fatalf("pair by feed: %+v %v", bp, ok)
+	}
+	db.ResumeCatPair(ctx, x.ID, y.ID)
+	if p, _ := db.GetCatPair(ctx, x.ID, y.ID); p.Paused || p.Count != 0 {
+		t.Fatalf("resume: %+v", p)
+	}
+
+	// supervisor copies: listed for the cc agent, with cc refs
+	cm, err := db.AddCatMessageCC(ctx, CatMessage{From: CatRef{ID: x.ID}, To: CatRef{ID: y.ID}, Kind: "note", Text: "hi"}, []string{z.ID})
+	if err != nil || len(cm.CC) != 1 || cm.CC[0].ID != z.ID {
+		t.Fatalf("cc: %+v %v", cm, err)
+	}
+	got, _ := db.ListCatMessages(ctx, z.ID, "", "", "", 10)
+	if len(got) != 1 || got[0].ID != cm.ID || len(got[0].CC) != 1 {
+		t.Fatalf("cc agent list: %+v", got)
+	}
+	got, _ = db.ListCatMessages(ctx, z.ID, x.ID, "", "", 10)
+	if len(got) != 1 {
+		t.Fatalf("with filter matches either end: %+v", got)
+	}
+	got, _ = db.ListCatMessages(ctx, x.ID, "", "", "", 10)
+	if len(got) != 1 || got[0].CC == nil {
+		t.Fatalf("cc must be an array: %+v", got)
 	}
 }

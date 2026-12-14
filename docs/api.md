@@ -25,7 +25,7 @@ Message  {id, session_id, agent_id, seq, role: "user|assistant|tool_call|tool_re
           from?: CatRef   // only when another cat sent it (not the user); resolved at read time, also for ended cats}
 CatRef   {id, name, avatar_seed, kind: "agent|purrvisor"}
 CatMessage {id, from: CatRef, to: CatRef, kind: "prompt|answer|question|report|review|note|flag", text (markdown), reply_to ("" if none),
-          chat_message_id ("" if none; the transcript message that delivered it), created_at}   // see messaging.md
+          chat_message_id ("" if none; the transcript message that delivered it), created_at, cc: [CatRef]}   // cc: supervising Purrvisors that see a copy (always an array); see messaging.md
 FeedItem {id, agent_id, agent_name, avatar_seed, kind: "question|message|approval|diff", title, body, options: [], diff_ref,
           attachments: [attachment_id], state: "open|answered|dismissed", answer, created_at}
 CanvasItem {id, project_id, type: "note|diagram|file|terminal|image", x, y, w, h, z, data: {}}    // data: note {title,text}; diagram {title,mermaid}; file {title,path,ref}; terminal {agent_id|task_id}; image {title,attachment_id}
@@ -77,7 +77,7 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 | `GET /agents?kind=&project_id=`, `POST /agents` | list / spawn `{name? (default: funny cat name), kind, project_id? (optional for agents), project_ids?, account_id, model?, node_id?, task?, context?, settings?, parent_id?, branch?}` |
 | `GET /agents/{id}`, `PATCH /agents/{id}` (settings are merged, `null` deletes a key; `model`, `effort`, `context_size` apply from the next turn) `{name?, context?, settings?, avatar_seed?, project_ids?}` (`project_ids` replaces the set of projects the cat may access: every id must exist (400), duplicates are ignored, `[]` is allowed; the project a kitten works in (`project_id`, its worktree) cannot be removed here (400, use `POST /agents/{id}/project`). Tools see the change at once, the project context from the next turn; `agent.updated` is published), `DELETE /agents/{id}` | read/edit/archive |
 | `GET /agents/{id}/messages?after_seq=` | transcript |
-| `GET /agents/{id}/cat-messages?with=&kind=&before=&limit=` | cat-to-cat messages to and from the agent (both directions), newest first: `{items: [CatMessage], has_more}`. `with`: counterpart agent id; `kind`: one kind; `before`: a cat_message id, returns older items; `limit` default 50, max 200. 404 unknown agent, 400 bad kind/limit |
+| `GET /agents/{id}/cat-messages?with=&kind=&before=&limit=` | cat-to-cat messages to and from the agent (both directions, plus copies where the agent is in `cc`), newest first: `{items: [CatMessage], has_more}`. `with`: counterpart agent id (matches either end); `kind`: one kind; `before`: a cat_message id, returns older items; `limit` default 50, max 200. 404 unknown agent, 400 bad kind/limit |
 | `POST /agents/{id}/messages` `{text}` | send a message (slash commands are handled here) |
 | `POST /agents/{id}/cancel` | interrupt the current turn |
 | `GET /agents/{id}/changes` | `{files: [{path, status, added, removed}]}` |

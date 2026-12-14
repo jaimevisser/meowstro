@@ -19,6 +19,8 @@ node ─┬─< project_replica >─ project ─┬─< canvas_item >─< canvas
       └─< agent >── provider_account  └─< worktree >── agent
 agent ─< session ─< message ;  agent ─< feed_item ─< feed_attachment >─ attachment
 agent ─< cat_message >─ agent   (cat-to-cat messages: from_agent_id, to_agent_id; message.from_agent_id attributes a transcript row to the sending cat)
+agent ─< cat_message_cc   (supervisor copies: message_id, agent_id; API-only, never delivered)
+cat_pair(a_id < b_id, count, paused, feed_id)   (loop guard per pair of peer cats; feed_id = the open "stuck in a loop" Hairball)
 agent ─< task ─< task_output   (background terminal tasks)
 agent.parent_id → agent (Purrvisor spawn tree)
 ```
