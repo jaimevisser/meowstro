@@ -54,12 +54,12 @@ func defaultDataDir() string {
 }
 
 type options struct {
-	stateDir, accountsDir, defaultDir, storageErr string
-	configurable                                  bool
-	dataSet                                       bool
-	data, listen, name, docker, publicURL         string
-	oidcIssuer, oidcClient, oidcGroup             string
-	noLocalToken, noPairingKey, showVersion       bool
+	stateDir, accountsDir, oldAccountsDir, defaultDir, storageErr string
+	configurable                                                  bool
+	dataSet                                                       bool
+	data, listen, name, docker, publicURL                         string
+	oidcIssuer, oidcClient, oidcGroup                             string
+	noLocalToken, noPairingKey, showVersion                       bool
 }
 
 func parseFlags(args []string) options {
@@ -95,7 +95,7 @@ func resolveStorage(o *options) {
 		explicit = o.data
 	}
 	l := storage.Resolve(o.defaultDir, explicit)
-	o.data, o.stateDir, o.accountsDir, o.configurable, o.storageErr = l.Data, l.State, l.Accounts, l.Configurable, l.LastError
+	o.data, o.stateDir, o.accountsDir, o.oldAccountsDir, o.configurable, o.storageErr = l.Data, l.State, l.Accounts, l.OldAccounts, l.Configurable, l.LastError
 }
 
 func main() {
@@ -181,6 +181,12 @@ func serve(o options, started func(addr string)) error {
 		return err
 	}
 	defer db.Close()
+	// account homes copied to <data>/accounts: re-point the paths recorded for the old location
+	if n, err := storage.FixAccountHomes(db.DB, o.oldAccountsDir, o.accountsDir); err != nil {
+		slog.Warn("could not update account home paths", "err", err)
+	} else if n > 0 {
+		slog.Info("account home paths updated", "accounts", n, "to", o.accountsDir)
+	}
 	bus := events.New(db)
 
 	_, port, err := net.SplitHostPort(o.listen)
