@@ -286,4 +286,21 @@ void main() {
       expect(const CatMsgQuery('pv', counterpart: 'q').matches(c), isFalse);
     });
   });
+
+  test('stripMessageId removes only a trailing id line', () {
+    expect(stripMessageId('Hello **there**\n\n[message id: 01M9T30X7TKAVNEBYE71NM5H4C]'), 'Hello **there**');
+    expect(stripMessageId('Hello\n\n[message id: 01ABC]\n'), 'Hello');
+    expect(stripMessageId('see [message id: 01ABC] in the middle'), 'see [message id: 01ABC] in the middle');
+    expect(stripMessageId('plain'), 'plain');
+  });
+
+  testWidgets('cat bubble hides the id line, user text keeps it', (t) async {
+    await open(t, const [], chat: [
+      const Message(id: 'm1', role: 'user', from: boss, content: [ContentPart(type: 'text', text: 'task from boss\n\n[message id: 01ABC]')]),
+      const Message(id: 'm2', role: 'user', content: [ContentPart(type: 'text', text: 'mine\n\n[message id: 01XYZ]')]),
+    ]);
+    expect(find.textContaining('01ABC', findRichText: true), findsNothing);
+    expect(find.textContaining('task from boss', findRichText: true), findsOneWidget);
+    expect(find.textContaining('01XYZ', findRichText: true), findsOneWidget);
+  });
 }

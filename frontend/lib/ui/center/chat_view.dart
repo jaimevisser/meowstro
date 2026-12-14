@@ -218,7 +218,7 @@ class MessageBubble extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final from = m.from;
     if (from != null) {
-      final text = m.content.where((c) => c.type == 'text').map((c) => c.text).join('\n');
+      final text = stripMessageId(m.content.where((c) => c.type == 'text').map((c) => c.text).join('\n'));
       if (text.isEmpty) return const SizedBox.shrink();
       return CatBubble(from, text);
     }
@@ -458,6 +458,11 @@ class _SettingChips extends ConsumerWidget {
     ]);
   }
 }
+
+final _trailingMessageId = RegExp(r'\n*\[message id: [A-Z0-9]+\]\s*$');
+
+/// Delivered cat messages end with "[message id: <id>]" for the model; the bubble does not show it. Only used for cat-attributed text.
+String stripMessageId(String text) => text.replaceFirst(_trailingMessageId, '');
 
 /// A message written by another cat (not the user): sender avatar and name above an accent-bordered bubble.
 class CatBubble extends StatelessWidget {
