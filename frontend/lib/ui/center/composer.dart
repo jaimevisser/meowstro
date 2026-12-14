@@ -23,6 +23,27 @@ class _ComposerState extends ConsumerState<Composer> {
   bool _sending = false;
 
   @override
+  void initState() {
+    super.initState();
+    _loadDraft();
+  }
+
+  @override
+  void didUpdateWidget(Composer old) {
+    super.didUpdateWidget(old);
+    if (old.agent.id != widget.agent.id) _loadDraft(); // the same field now belongs to another cat
+  }
+
+  /// Puts the cat's unsent text back, cursor at the end. Does not request focus.
+  void _loadDraft() {
+    final t = ref.read(draftsProvider)[widget.agent.id] ?? '';
+    _ctl.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
+    _idx = 0;
+  }
+
+  void _saveDraft() => ref.read(draftsProvider.notifier).set(widget.agent.id, _ctl.text);
+
+  @override
   void dispose() {
     _ctl.dispose();
     _focus.dispose();
@@ -40,6 +61,7 @@ class _ComposerState extends ConsumerState<Composer> {
 
   void _setText(String t) {
     _ctl.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
+    _saveDraft();
     setState(() => _idx = 0);
   }
 
@@ -79,9 +101,11 @@ class _ComposerState extends ConsumerState<Composer> {
     final ok = await guarded(context, () => ref.read(messagesProvider(a.id).notifier).send(text));
     if (mounted) {
       setState(() => _sending = false);
-      if (ok) _setText('');
-      _focus.requestFocus();
+      if (ok && widget.agent.id == a.id) _setText('');
+      if (widget.agent.id == a.id) _focus.requestFocus();
     }
+    // sent after switching to another chat (or leaving): the draft of the cat it went to is gone too
+    if (ok && (!mounted || widget.agent.id != a.id)) ref.read(draftsProvider.notifier).set(a.id, '');
   }
 
   KeyEventResult _onKey(FocusNode n, KeyEvent e) {
@@ -176,7 +200,10 @@ class _ComposerState extends ConsumerState<Composer> {
                   focusNode: _focus,
                   minLines: 1,
                   maxLines: 8,
-                  onChanged: (_) => setState(() => _idx = 0),
+                  onChanged: (_) {
+                    _saveDraft();
+                    setState(() => _idx = 0);
+                  },
                   style: shell ? mono.copyWith(fontSize: 13) : null,
                   decoration: InputDecoration(
                     border: InputBorder.none,
