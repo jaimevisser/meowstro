@@ -17,6 +17,19 @@ const canvasTypeMeta = {
 };
 
 
+/// A scrollable note declines wheel offsets while ctrl/cmd is held, so the wheel bubbles up to the canvas and zooms.
+/// Plain wheel still scrolls the note.
+class NoteWheelPhysics extends ScrollPhysics {
+  const NoteWheelPhysics({super.parent = const ClampingScrollPhysics()});
+  @override
+  NoteWheelPhysics applyTo(ScrollPhysics? ancestor) => NoteWheelPhysics(parent: buildParent(ancestor));
+  @override
+  bool shouldAcceptUserOffset(ScrollMetrics position) {
+    final zoomKey = HardwareKeyboard.instance.isMetaPressed || HardwareKeyboard.instance.isControlPressed;
+    return !zoomKey && super.shouldAcceptUserOffset(position);
+  }
+}
+
 class CanvasCard extends StatelessWidget {
   final CanvasItem item;
   final bool selected;
@@ -200,6 +213,7 @@ class _InlineTextState extends State<_InlineText> {
           behavior: HitTestBehavior.opaque,
           onTap: _start,
           child: SingleChildScrollView(
+            physics: const NoteWheelPhysics(),
             padding: widget.padding,
             child: ConstrainedBox(constraints: BoxConstraints(minHeight: math.max(0, c.maxHeight - widget.padding.vertical), minWidth: double.infinity), child: Align(alignment: Alignment.topLeft, child: text)),
           ),
@@ -223,6 +237,7 @@ class _InlineTextState extends State<_InlineText> {
         cursorColor: C.accent,
         maxLines: widget.multiline ? null : 1,
         expands: widget.multiline,
+        scrollPhysics: const NoteWheelPhysics(),
         textAlignVertical: widget.multiline ? TextAlignVertical.top : TextAlignVertical.center,
         decoration: const InputDecoration(isCollapsed: true, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false, contentPadding: EdgeInsets.zero),
         onSubmitted: widget.multiline ? null : (_) => _focus.unfocus(),
