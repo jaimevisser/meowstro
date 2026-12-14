@@ -138,7 +138,7 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
               if (isNew) modelFields(info, 'purrvisor', model: model, effort: effort, ctx: ctx, onModel: (v) => setState(() => model = v), onEffort: (v) => setState(() => effort = v), onCtx: (v) => setState(() => ctx = v)),
               if (isNew) toysSection(ref, 'purrvisor', toyOverride, (v) => setState(() => toyOverride = v)),
               Labeled('Host node', dropdownField<String>(nodeId, [for (final n in nodes) (n.id, '${n.name}${n.online ? '' : ' (offline)'} · docker: ${n.caps.dockerMode}')], isNew ? (v) => setState(() => node = v) : (_) {}, none: 'Default (always-on node)')),
-              if (!isNew) const Text('Account and node can only be chosen at creation (PATCH /agents/{id} does not accept them).', style: TextStyle(color: C.dim, fontSize: 11.5)),
+              if (!isNew) const Text('The account is switched from the chat header (its Account chip). The node can only be chosen at creation.', style: TextStyle(color: C.dim, fontSize: 11.5)),
               if (!isNew && _agent != null) ...[
                 const SizedBox(height: 10),
                 Row(children: [const Text('Toys', style: TextStyle(fontWeight: FontWeight.w600)), const SizedBox(width: 10), ToysChip(_agent!)]),

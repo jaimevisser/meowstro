@@ -11,6 +11,7 @@ import '../../state/providers.dart';
 import '../common/cat_painter.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
+import 'account_switch.dart';
 import 'agent_toys.dart';
 import 'composer.dart';
 import 'task_view.dart';
@@ -111,7 +112,7 @@ class AgentHeader extends ConsumerWidget {
         const SizedBox(width: 12),
         Expanded(
           child: Wrap(spacing: 6, runSpacing: 4, alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: [
-            if (a.accountLabel.isNotEmpty) AccountPill(a.accountId, fallback: a.accountLabel),
+            if (a.accountLabel.isNotEmpty || a.accountId.isNotEmpty) AccountSwitcher(a),
             if (a.nodeName.isNotEmpty) Pill(a.nodeName, icon: Icons.dns_outlined),
             _SettingChips(a),
             ToysChip(a),
