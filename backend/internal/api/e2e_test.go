@@ -1629,9 +1629,8 @@ func TestLoopGuard(t *testing.T) {
 		!strings.Contains(string(loops[0].Options), "Keep paused") || !strings.Contains(loops[0].Body, "hop") {
 		t.Fatalf("loop hairball: %+v", loops)
 	}
-	if !strings.Contains(c.transcript(c.pv.ID), "look stuck in a loop") {
-		t.Fatal("supervisor not poked")
-	}
+	// the pause is recorded before the supervisor's poke is delivered, so wait for it
+	eventually(t, "supervisor poked", func() bool { return strings.Contains(c.transcript(c.pv.ID), "look stuck in a loop") })
 
 	// further sends are refused, and no second Hairball appears
 	c.must("POST", "/agents/"+cy.ID+"/messages", map[string]string{"text": `tool send_message {"to":"Dot","text":"again"}`}, nil)
@@ -2403,10 +2402,10 @@ func TestMergeApprovalReleasesMerge(t *testing.T) {
 		}
 		return kid.ID != ""
 	})
-	e.must("GET", "/agents/"+kid.ID, nil, &kid) // the list view has no worktree path
-	if kid.WorktreePath == "" {
-		t.Fatal("kitten has no worktree")
-	}
+	eventually(t, "kid worktree", func() bool { // the list view has no worktree path; the worktree appears while the kitten spawns
+		e.must("GET", "/agents/"+kid.ID, nil, &kid)
+		return kid.WorktreePath != ""
+	})
 	eventually(t, "kid idle", func() bool { return e.status(kid.ID) == "idle" && e.status(pv.ID) == "idle" })
 	merge := func() {
 		e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool merge_agent_work {"agent":"Kid"}`}, nil)
