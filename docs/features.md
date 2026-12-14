@@ -83,8 +83,8 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [ ] Later: paste into the Hairball reply field, images in cat-to-cat messages
 
 ### Local models (see [local-models.md](local-models.md))
-- [ ] Phase 1: `ollama` provider account (protocol `local-llm`, added by the user, not a default); on-demand `ollama serve` with fixed memory settings (lease counting, idle stop, stop on quit), `GET/POST /local-model`, MCP tool `local_llm` that never falls back to a cloud model
-- [ ] Add flow: pick "Local model" and a model; detects the binary (copyable `brew install ollama` hint + Check again), lists installed models, offers a confirmed download with progress, then adds the account; state chip, start/stop
+- [~] Phase 1: `ollama` provider account (protocol `local-llm`, added by the user, not a default); on-demand `ollama serve` with fixed memory settings (lease counting, idle stop, stop on quit), `GET/POST /local-model`, MCP tool `local_llm` that never falls back to a cloud model
+- [~] Add flow: pick "Local model" and a model; detects the binary (copyable `brew install ollama` hint + Check again), lists installed models, offers a confirmed download with progress, then adds the account; state chip, start/stop
 - [ ] Later: provider/protocol for cats that run on the local model; credit-saving routing
 
 ### Sandbox
