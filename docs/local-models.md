@@ -18,6 +18,16 @@ Goal: cats can use a small local model (summarize, tag, extract, draft) without 
 
 **UI (small).** The account appears in Settings > Accounts with the normal add flow (provider "Ollama (local)": command and model fields, no login wizard) plus a state chip (stopped/ready) and Start/Stop buttons with the memory note ("capped at about 4 GB"). Phase 1 can ship API-only: create the account through `POST /accounts`.
 
+## Adding it: as easy as possible
+In Settings > Accounts > Add account the user picks **Local model** (provider `ollama`) and a model. Nothing else to configure.
+
+1. **Detect.** `GET /local-model/setup` -> `{binary: {found, path, install_hint}, models: [{name, size_bytes, installed}], suggested: [{name, size_gb, note}], state}`.
+   - `binary.found` is false: the UI shows "Ollama is not installed. Install it with:" and a copyable `brew install ollama` (`install_hint`), plus a **Check again** button (re-calls setup). Meowstro does not run brew itself.
+   - `binary.found` is true: the UI shows the model picker right away. `models` are the installed models (read with a short-lived lease: start the server, `GET /api/tags`, release; the idle timer stops it again), `suggested` is a small built-in list (first entry `qwen3:4b`, about 2.5 GB, "fits in 4 GB") merged in with `installed: false` when not present. A free-text model name is allowed too.
+2. **Add.** An installed model: the UI calls `POST /accounts` straight away (`provider: "ollama"`, `protocol: "local-llm"`, `settings.model`) and the account exists; no login wizard, no tokens. 
+3. **Not installed yet.** Picking a model that is not installed shows "Download (about 2.5 GB)". The user confirming that click is the consent (still no automatic pulls anywhere else). `POST /local-model/pull {model}` starts it (202, one pull at a time), progress arrives as WS `local_model.pull` `{model, state: "pulling|done|error", completed, total, error?}`; when done the UI adds the account as in step 2. Cancel: `DELETE /local-model/pull`. The pull runs through the same service (starts `ollama serve` with the fixed env, lease held during the pull) and uses Ollama's `POST /api/pull` stream.
+4. After adding, the account row shows the state chip (stopped/ready), Start/Stop, and a Remove.
+
 ## Verification (the user's machine: M3 Pro, 18 GB)
 - After a `local_llm` call: `ollama ps` shows qwen3:4b, 100% GPU, at most about 3 GB.
 - After the idle timeout the `ollama` process is gone (`pgrep ollama` empty) and memory is released.
