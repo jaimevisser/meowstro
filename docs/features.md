@@ -88,8 +88,8 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [ ] Later: provider/protocol for cats that run on the local model; credit-saving routing
 
 ### Switch a cat's account
-- [ ] `PATCH /agents/{id} {account_id}` switches the provider account (idle cats only, new provider session, system note, recap of the recent conversation in the first turn, model reset if invalid for the new provider)
-- [ ] Account chip next to the model chip on every cat, with a confirm dialog and a Stop-and-switch path
+- [~] `PATCH /agents/{id} {account_id}` switches the provider account (idle cats only, new provider session, system note, recap of the recent conversation in the first turn, model reset if invalid for the new provider)
+- [~] Account chip next to the model chip on every cat, with a confirm dialog and a Stop-and-switch path
 - [ ] Later: keep the exact history when switching between two accounts of the same provider (copy the session file); a Purrvisor tool to move its kittens; suggest or switch automatically when an account's usage runs out
 
 ### Sandbox
