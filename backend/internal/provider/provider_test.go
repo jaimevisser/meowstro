@@ -61,6 +61,15 @@ func TestExcludedBuiltinTools(t *testing.T) {
 	}
 }
 
+func TestCopilotHeadlessAllowsToolsAndPaths(t *testing.T) {
+	for _, mode := range []string{"", "bypass", "ask", "accept_edits"} {
+		cp := strings.Join(Copilot{}.Args(Spec{Prompt: "x", PermissionMode: mode}), " ")
+		if !strings.Contains(cp, "--allow-all-tools") || !strings.Contains(cp, "--allow-all-paths") {
+			t.Fatalf("mode %q: headless copilot must pre-allow tools and paths: %s", mode, cp)
+		}
+	}
+}
+
 func TestCopilotGetsMeowstroToys(t *testing.T) {
 	args := Copilot{}.Args(Spec{Prompt: "x", MCPURL: "http://127.0.0.1:1/mcp/tok"})
 	j := strings.Join(args, " ")

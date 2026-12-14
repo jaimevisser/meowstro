@@ -27,8 +27,11 @@ func (Copilot) Args(spec Spec) []string {
 		args = append(args, "--session-id", spec.ProviderSessionID)
 	}
 	if spec.PermissionMode == "bypass" || spec.PermissionMode == "accept_edits" || spec.PermissionMode == "" || spec.PermissionMode == "ask" {
-		// Non-interactive runs deny anything needing approval, so tools must be pre-allowed.
-		args = append(args, "--allow-all-tools")
+		// Non-interactive runs deny anything needing approval, so tools must be pre-allowed. Paths too: without
+		// --allow-all-paths a command that touches files outside the worktree (python reading its stdlib or a
+		// venv, test runners, compilers) is refused with "no interactive user response was available".
+		// Agents still run inside their own worktree and account home (see AGENTS.md isolation rules).
+		args = append(args, "--allow-all-tools", "--allow-all-paths")
 	}
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
