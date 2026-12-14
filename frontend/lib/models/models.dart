@@ -510,3 +510,77 @@ class GitGraph {
   factory GitGraph.fromJson(Json j) => GitGraph('${j['default_branch'] ?? ''}', '${j['head'] ?? ''}',
       [for (final c in (j['commits'] as List? ?? const [])) if (c is Map) GitCommit.fromJson(Map<String, dynamic>.from(c))]);
 }
+
+
+class BranchInfo {
+  final String name, sha;
+  final int time;
+  final bool isDefault;
+  const BranchInfo(this.name, this.sha, this.time, this.isDefault);
+}
+
+/// `GET /projects/{id}/git/refs`: every branch (default first) and tag.
+class GitRefs {
+  final String defaultBranch, head;
+  final List<BranchInfo> branches, tags;
+  const GitRefs(this.defaultBranch, this.head, this.branches, this.tags);
+  factory GitRefs.fromJson(Json j) {
+    List<BranchInfo> l(dynamic d) => [
+          for (final e in (d as List? ?? const []))
+            if (e is Map) BranchInfo('${e['name'] ?? ''}', '${e['sha'] ?? ''}', (e['time'] as num?)?.toInt() ?? 0, e['default'] == true)
+        ];
+    return GitRefs('${j['default_branch'] ?? ''}', '${j['head'] ?? ''}', l(j['branches']), l(j['tags']));
+  }
+}
+
+class CommitFile {
+  final String path, status; // A | M | D | T
+  final int added, removed;
+  final bool binary;
+  const CommitFile(this.path, this.status, this.added, this.removed, this.binary);
+}
+
+/// `GET /projects/{id}/git/commits/{sha}`.
+class CommitDetail {
+  final String id, short, author, subject, body;
+  final List<String> parents;
+  final int time;
+  final List<CommitFile> files;
+  const CommitDetail(this.id, this.short, this.parents, this.author, this.time, this.subject, this.body, this.files);
+  factory CommitDetail.fromJson(Json j) => CommitDetail(
+        '${j['id'] ?? ''}',
+        '${j['short'] ?? ''}',
+        [for (final p in (j['parents'] as List? ?? const [])) '$p'],
+        '${j['author'] ?? ''}',
+        (j['time'] as num?)?.toInt() ?? 0,
+        '${j['subject'] ?? ''}',
+        '${j['body'] ?? ''}',
+        [
+          for (final f in (j['files'] as List? ?? const []))
+            if (f is Map) CommitFile('${f['path'] ?? ''}', '${f['status'] ?? 'M'}', (f['added'] as num?)?.toInt() ?? 0, (f['removed'] as num?)?.toInt() ?? 0, f['binary'] == true)
+        ],
+      );
+}
+
+class CommitDiff {
+  final String path, unified;
+  final bool truncated;
+  const CommitDiff(this.path, this.unified, this.truncated);
+  factory CommitDiff.fromJson(Json j) => CommitDiff('${j['path'] ?? ''}', '${j['unified'] ?? ''}', j['truncated'] == true);
+}
+
+class ProjectHit {
+  final String path, text;
+  final int line; // 0 for a file-name hit
+  const ProjectHit(this.path, {this.line = 0, this.text = ''});
+}
+
+class ProjectSearchResult {
+  final List<ProjectHit> results;
+  final bool truncated;
+  const ProjectSearchResult(this.results, this.truncated);
+  factory ProjectSearchResult.fromJson(Json j) => ProjectSearchResult([
+        for (final e in (j['results'] as List? ?? const []))
+          if (e is Map) ProjectHit('${e['path'] ?? ''}', line: (e['line'] as num?)?.toInt() ?? 0, text: '${e['text'] ?? ''}')
+      ], j['truncated'] == true);
+}

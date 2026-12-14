@@ -103,6 +103,17 @@ class ApiClient {
 
   Future<GitGraph> gitGraph(String id, {int limit = 200}) async => GitGraph.fromJson(_m(await _req('GET', '/projects/$id/git/graph', query: {'limit': limit})));
 
+  Future<GitRefs> gitRefs(String id) async => GitRefs.fromJson(_m(await _req('GET', '/projects/$id/git/refs')));
+
+  Future<CommitDetail> commitDetail(String id, String sha) async => CommitDetail.fromJson(_m(await _req('GET', '/projects/$id/git/commits/$sha')));
+
+  Future<CommitDiff> commitDiff(String id, String sha, {String path = ''}) async =>
+      CommitDiff.fromJson(_m(await _req('GET', '/projects/$id/git/commits/$sha/diff', query: {if (path.isNotEmpty) 'path': path})));
+
+  /// mode: `files` (names) or `content`. Throws ApiException on 400/404.
+  Future<ProjectSearchResult> projectSearch(String id, String q, {String mode = 'files', String ref = '', int limit = 100}) async =>
+      ProjectSearchResult.fromJson(_m(await _req('GET', '/projects/$id/search', query: {'q': q, 'mode': mode, if (ref.isNotEmpty) 'ref': ref, 'limit': limit})));
+
   Future<Project> project(String id) async => Project.fromJson(_m(await _req('GET', '/projects/$id')));
   Future<void> patchProject(String id, Json body) => _req('PATCH', '/projects/$id', body: body);
   Future<List<GithubRepo>> githubRepos(String q) async => _l(await _req('GET', '/github/repos', query: {'q': q}), GithubRepo.fromJson);

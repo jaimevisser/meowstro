@@ -253,3 +253,17 @@ final searchResultsProvider = FutureProvider<List<SearchHit>>((ref) async {
   if (ref.read(searchQueryProvider).trim() != q) return const [];
   return ref.read(apiProvider).search(q);
 });
+
+
+/// The ref (branch, tag or commit id) the Files tab of a project shows; '' = the default branch. Lives in a provider so it
+/// survives switching tabs and lets the Git tab open the files at a commit.
+class FilesRefNotifier extends Notifier<String> {
+  FilesRefNotifier(this.projectId);
+  final String projectId;
+  @override
+  String build() => '';
+  void set(String ref) => state = ref;
+}
+
+final filesRefProvider = NotifierProvider.family<FilesRefNotifier, String, String>(FilesRefNotifier.new);
+final gitRefsProvider = FutureProvider.autoDispose.family<GitRefs, String>((ref, id) => ref.watch(apiProvider).gitRefs(id));

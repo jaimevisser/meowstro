@@ -1,9 +1,12 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/api_client.dart';
 import '../../models/models.dart';
 import '../../state/connection.dart';
+import '../../state/providers.dart';
+import '../common/widgets.dart';
 import '../theme.dart';
 
 const _laneW = 14.0, _rowH = 30.0;
@@ -116,6 +119,7 @@ class GitTab extends ConsumerStatefulWidget {
 
 class _GitTabState extends ConsumerState<GitTab> {
   int _limit = 200;
+  String? _sel; // commit shown in the details panel
 
   @override
   Widget build(BuildContext context) {
@@ -135,7 +139,7 @@ class _GitTabState extends ConsumerState<GitTab> {
         if (graph.commits.isEmpty) return const Center(child: Text('No commits yet.', style: TextStyle(color: C.dim)));
         final rows = layoutGraph(graph.commits);
         final w = graphWidth(rows) * _laneW + 12;
-        return ListView.builder(
+        final list = ListView.builder(
           itemCount: rows.length + (graph.commits.length >= _limit && _limit < 1000 ? 1 : 0),
           itemBuilder: (context, i) {
             if (i == rows.length) {
@@ -143,8 +147,12 @@ class _GitTabState extends ConsumerState<GitTab> {
             }
             final r = rows[i];
             final c = r.commit;
-            return SizedBox(
+            return InkWell(
+              canRequestFocus: false,
+              onTap: () => setState(() => _sel = c.id),
+              child: Container(
               height: _rowH,
+              color: _sel == c.id ? C.panel2 : null,
               child: Row(children: [
                 SizedBox(width: w + 8, height: _rowH, child: CustomPaint(painter: _GraphPainter(r, c.refs.any((x) => x.name == graph.head)))),
                 for (final ref in c.refs) _RefChip(ref, emphasised: ref.name == graph.defaultBranch),
@@ -156,9 +164,17 @@ class _GitTabState extends ConsumerState<GitTab> {
                 Text(c.short, style: mono.copyWith(fontSize: 11, color: C.dim)),
                 const SizedBox(width: 12),
               ]),
-            );
+            ));
           },
         );
+        return Row(children: [
+          Expanded(child: list),
+          if (_sel != null)
+            SizedBox(
+              width: 460,
+              child: _CommitPanel(widget.projectId, _sel!, key: ValueKey('commit-$_sel'), onClose: () => setState(() => _sel = null)),
+            ),
+        ]);
       },
     );
   }
@@ -195,4 +211,175 @@ class _RefChip extends StatelessWidget {
       ]),
     );
   }
+}
+
+
+/// Details of one commit: message, author, parents, files, and the diff of the clicked file.
+class _CommitPanel extends ConsumerStatefulWidget {
+  final String projectId, sha;
+  final VoidCallback onClose;
+  const _CommitPanel(this.projectId, this.sha, {super.key, required this.onClose});
+  @override
+  ConsumerState<_CommitPanel> createState() => _CommitPanelState();
+}
+
+class _CommitPanelState extends ConsumerState<_CommitPanel> {
+  late final Future<CommitDetail> _detail = ref.read(apiProvider).commitDetail(widget.projectId, widget.sha);
+  Future<CommitDiff>? _diff;
+  String? _diffPath;
+
+  void _showDiff(String path) => setState(() {
+        _diffPath = path;
+        _diff = ref.read(apiProvider).commitDiff(widget.projectId, widget.sha, path: path)..ignore();
+      });
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: const BoxDecoration(border: Border(left: BorderSide(color: C.line))),
+        child: FutureBuilder<CommitDetail>(
+          future: _detail,
+          builder: (context, snap) {
+            final err = snap.error;
+            final d = snap.data;
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                height: 34,
+                padding: const EdgeInsets.only(left: 12),
+                decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.line))),
+                child: Row(children: [
+                  Expanded(child: Text(d == null ? 'Commit' : 'Commit ${d.short}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
+                  TinyIcon(Icons.close, 'Close', widget.onClose),
+                ]),
+              ),
+              if (err != null)
+                Padding(padding: const EdgeInsets.all(16), child: Text(apiErrorText(err), style: const TextStyle(color: C.dim)))
+              else if (d == null)
+                const Expanded(child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
+              else
+                Expanded(child: _body(d)),
+            ]);
+          },
+        ),
+      );
+
+  Widget _body(CommitDetail d) => ListView(padding: const EdgeInsets.all(12), children: [
+        SelectableText(d.subject, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+        if (d.body.trim().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: SelectableText(d.body.trim(), style: const TextStyle(fontSize: 12.5, color: C.dim))),
+        const SizedBox(height: 8),
+        Text('${d.author} · ${_date(d.time)}', style: const TextStyle(color: C.dim, fontSize: 12)),
+        const SizedBox(height: 4),
+        Wrap(spacing: 8, children: [
+          const Text('Parents:', style: TextStyle(color: C.dim, fontSize: 12)),
+          if (d.parents.isEmpty) const Text('none (root commit)', style: TextStyle(color: C.dim, fontSize: 12)),
+          for (final p in d.parents) Text(p.length > 7 ? p.substring(0, 7) : p, style: mono.copyWith(fontSize: 12, color: C.dim)),
+        ]),
+        if (d.parents.length > 1)
+          const Padding(padding: EdgeInsets.only(top: 4), child: Text('Merge commit: changes are shown against the first parent.', style: TextStyle(color: C.warn, fontSize: 12))),
+        const SizedBox(height: 8),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          OutlinedButton.icon(
+            icon: const Icon(Icons.folder_open_outlined, size: 15),
+            label: const Text('Browse files at this commit', style: TextStyle(fontSize: 12)),
+            onPressed: () {
+              ref.read(filesRefProvider(widget.projectId).notifier).set(d.id);
+              ref.read(selectionProvider.notifier).go(AppView.projectFiles, id: widget.projectId);
+            },
+          ),
+          OutlinedButton(onPressed: () => _showDiff(''), child: const Text('Whole diff', style: TextStyle(fontSize: 12))),
+        ]),
+        const Divider(height: 24),
+        Text('${d.files.length} file${d.files.length == 1 ? '' : 's'} changed', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+        const SizedBox(height: 4),
+        for (final f in d.files)
+          InkWell(
+            canRequestFocus: false,
+            onTap: () => _showDiff(f.path),
+            child: Container(
+              color: _diffPath == f.path ? C.panel2 : null,
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              child: Row(children: [
+                _StatusIcon(f.status),
+                const SizedBox(width: 6),
+                Expanded(child: Text(f.path, style: mono.copyWith(fontSize: 12), overflow: TextOverflow.ellipsis)),
+                if (f.binary)
+                  const Text('binary', style: TextStyle(color: C.dim, fontSize: 11))
+                else ...[
+                  Text('+${f.added}', style: const TextStyle(color: C.ok, fontSize: 11)),
+                  const SizedBox(width: 6),
+                  Text('−${f.removed}', style: const TextStyle(color: C.bad, fontSize: 11)),
+                ],
+              ]),
+            ),
+          ),
+        if (_diff != null) ...[const Divider(height: 24), _DiffView(_diff!, _diffPath ?? '')],
+      ]);
+}
+
+class _StatusIcon extends StatelessWidget {
+  final String status;
+  const _StatusIcon(this.status);
+  @override
+  Widget build(BuildContext context) {
+    final (icon, color) = switch (status) {
+      'A' => (Icons.add_box_outlined, C.ok),
+      'D' => (Icons.indeterminate_check_box_outlined, C.bad),
+      'T' => (Icons.change_circle_outlined, C.warn),
+      _ => (Icons.edit_note, C.accent),
+    };
+    return Tooltip(message: switch (status) { 'A' => 'Added', 'D' => 'Deleted', 'T' => 'Type changed', _ => 'Modified' }, child: Icon(icon, size: 15, color: color));
+  }
+}
+
+class _DiffView extends StatelessWidget {
+  final Future<CommitDiff> diff;
+  final String path;
+  const _DiffView(this.diff, this.path);
+  @override
+  Widget build(BuildContext context) => FutureBuilder<CommitDiff>(
+        future: diff,
+        builder: (context, snap) {
+          if (snap.hasError) return Text(apiErrorText(snap.error!), style: const TextStyle(color: C.dim));
+          final d = snap.data;
+          if (d == null) return const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(strokeWidth: 2)));
+          final lines = d.unified.split('\n');
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text(path.isEmpty ? 'Whole commit' : path, style: mono.copyWith(fontSize: 11.5, color: C.dim), overflow: TextOverflow.ellipsis)),
+              TinyIcon(Icons.copy, 'Copy diff', () => Clipboard.setData(ClipboardData(text: d.unified))),
+            ]),
+            if (d.truncated) const Text('The diff is cut at 1 MiB.', style: TextStyle(color: C.warn, fontSize: 12)),
+            if (d.unified.trim().isEmpty) const Text('No textual changes.', style: TextStyle(color: C.dim, fontSize: 12)),
+            Container(
+              decoration: BoxDecoration(color: C.code, borderRadius: BorderRadius.circular(6)),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  for (final l in lines)
+                    Container(
+                      color: diffLineBg(l),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Text(l.isEmpty ? ' ' : l, softWrap: false, style: mono.copyWith(fontSize: 12, color: diffLineColor(l))),
+                    ),
+                ]),
+              ),
+            ),
+          ]);
+        },
+      );
+}
+
+/// Colours for a unified-diff line: added green, removed red, hunk headers accent, file headers dim.
+Color diffLineColor(String l) {
+  if (l.startsWith('+++') || l.startsWith('---') || l.startsWith('diff ') || l.startsWith('index ')) return C.dim;
+  if (l.startsWith('@@')) return C.accent;
+  if (l.startsWith('+')) return C.ok;
+  if (l.startsWith('-')) return C.bad;
+  return C.text;
+}
+
+Color? diffLineBg(String l) {
+  if (l.startsWith('+++') || l.startsWith('---')) return null;
+  if (l.startsWith('+')) return C.ok.withValues(alpha: 0.08);
+  if (l.startsWith('-')) return C.bad.withValues(alpha: 0.08);
+  return null;
 }
