@@ -235,8 +235,8 @@ func (db *DB) CreateSession(ctx context.Context, agentID string) (Session, error
 func (db *DB) LatestSession(ctx context.Context, agentID string) (Session, error) {
 	var s Session
 	var ps sql.NullString
-	err := db.QueryRowContext(ctx, `SELECT id,agent_id,provider_session_id,started_at FROM session WHERE agent_id=? ORDER BY started_at DESC, id DESC LIMIT 1`, agentID).
-		Scan(&s.ID, &s.AgentID, &ps, &s.StartedAt)
+	err := db.QueryRowContext(ctx, `SELECT id,agent_id,provider_session_id,started_at,recap_pending FROM session WHERE agent_id=? ORDER BY started_at DESC, id DESC LIMIT 1`, agentID).
+		Scan(&s.ID, &s.AgentID, &ps, &s.StartedAt, &s.RecapPending)
 	s.ProviderSessionID = ps.String
 	return s, notFound(err)
 }
@@ -318,4 +318,54 @@ func (db *DB) GetAttachment(ctx context.Context, id string) (Attachment, error) 
 	a := Attachment{ID: id}
 	err := db.QueryRowContext(ctx, `SELECT mime,data FROM attachment WHERE id=?`, id).Scan(&a.Mime, &a.Data)
 	return a, notFound(err)
+}
+
+// SwitchAgentAccount moves an agent to another account in one transaction: it sets the account (and the settings,
+// when non-nil) and starts a new session flagged for a recap (provider sessions belong to the old account's home).
+func (db *DB) SwitchAgentAccount(ctx context.Context, id, accountID string, settings json.RawMessage) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE agent SET account_id=? WHERE id=?`, accountID, id); err != nil {
+		return err
+	}
+	if settings != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE agent SET settings=? WHERE id=?`, string(settings), id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO session(id,agent_id,started_at,recap_pending) VALUES(?,?,?,1)`, NewID(), id, Now()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ClearRecap marks a session's recap as delivered.
+func (db *DB) ClearRecap(ctx context.Context, sessionID string) error {
+	_, err := db.ExecContext(ctx, `UPDATE session SET recap_pending=0 WHERE id=?`, sessionID)
+	return err
+}
+
+// RecentTextMessages returns the newest user/assistant messages of an agent outside one session, newest first.
+func (db *DB) RecentTextMessages(ctx context.Context, agentID, exceptSession string, limit int) ([]Message, error) {
+	rows, err := db.QueryContext(ctx, `SELECT m.id,m.session_id,m.seq,m.role,m.content,m.created_at FROM message m
+		JOIN session s ON s.id=m.session_id WHERE s.agent_id=? AND s.id<>? AND m.role IN ('user','assistant')
+		ORDER BY m.seq DESC LIMIT ?`, agentID, exceptSession, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Message
+	for rows.Next() {
+		var m Message
+		var c string
+		if err := rows.Scan(&m.ID, &m.SessionID, &m.Seq, &m.Role, &c, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		m.AgentID, m.Content = agentID, json.RawMessage(c)
+		out = append(out, m)
+	}
+	return out, rows.Err()
 }

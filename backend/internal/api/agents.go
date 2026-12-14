@@ -62,6 +62,7 @@ func (s *Server) agentRoutes(p string) {
 			AvatarSeed *string         `json:"avatar_seed"`
 			Settings   json.RawMessage `json:"settings"`
 			ProjectIDs *[]string       `json:"project_ids"`
+			AccountID  *string         `json:"account_id"`
 		}
 		if err := bind(r, &in); err != nil {
 			return err
@@ -69,6 +70,11 @@ func (s *Server) agentRoutes(p string) {
 		id := r.PathValue("id")
 		if in.ProjectIDs != nil { // validated first, so a bad list changes nothing
 			if err := s.M.SetAgentProjects(r.Context(), id, *in.ProjectIDs); err != nil {
+				return err
+			}
+		}
+		if in.AccountID != nil {
+			if err := s.M.SwitchAccount(r.Context(), id, *in.AccountID); err != nil {
 				return err
 			}
 		}

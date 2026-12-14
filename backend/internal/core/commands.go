@@ -254,9 +254,12 @@ func cmdAccount(m *Manager, ctx context.Context, a store.Agent, args string) (st
 			}
 			for _, n := range ac.Nodes {
 				if n.NodeID == m.NodeID && n.Status == "ready" {
-					m.DB.SetAgentAccount(ctx, a.ID, ac.ID)
-					m.DB.CreateSession(ctx, a.ID) // provider sessions are per account
-					m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"account_id": ac.ID})
+					if ac.ID == a.AccountID {
+						return "Already on " + ac.Label + ".", "", nil
+					}
+					if err := m.SwitchAccount(ctx, a.ID, ac.ID); err != nil { // the same checks, recap and model reset as the API
+						return "", "", err
+					}
 					return "Switched to " + ac.Label + " (new session).", "", nil
 				}
 			}
