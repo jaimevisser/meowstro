@@ -113,7 +113,7 @@ class _MessagesTabState extends ConsumerState<MessagesTab> {
       if (a == null || (b != null && b.isNotEmpty && (a.isEmpty || a.first.id != b.first.id))) _toBottom();
     });
     // counterparts that appear in this cat's traffic
-    final cats = <String, CatRef>{for (final m in all) m.counterpart(id).id: m.counterpart(id)};
+    final cats = <String, CatRef>{for (final m in all) for (final c in m.others(id)) c.id: c};
     if (_with.isNotEmpty && !cats.containsKey(_with)) cats[_with] = CatRef(id: _with, name: 'this cat');
     return Column(children: [
       Container(
@@ -216,6 +216,7 @@ class _Row extends ConsumerWidget {
   const _Row(this.m, this.agentId);
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (m.isCopyFor(agentId)) return _CopyRow(m);
     final other = m.counterpart(agentId), out = m.outgoing(agentId);
     return Container(
       key: ValueKey('cat-msg-${m.id}'),
@@ -261,6 +262,54 @@ class _Row extends ConsumerWidget {
               ),
           ]),
         ),
+      ]),
+    );
+  }
+}
+
+/// A supervisor's copy of a message between two other cats: "A → B (copy)", quieter than a direct row, nothing to open in chat.
+class _CopyRow extends ConsumerWidget {
+  final CatMessage m;
+  const _CopyRow(this.m);
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    Widget cat(String key, CatRef c) => InkWell(
+          key: ValueKey('$key-${m.id}'),
+          onTap: c.id.isEmpty ? null : () => ref.read(selectionProvider.notifier).go(AppView.agent, id: c.id),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            CatAvatar(c.avatarSeed, size: 20, bowtie: c.isPurrvisor),
+            const SizedBox(width: 5),
+            Text(c.name.isEmpty ? 'a cat' : c.name, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: C.dim)),
+          ]),
+        );
+    return Container(
+      key: ValueKey('cat-msg-${m.id}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      decoration: BoxDecoration(border: Border.all(color: C.line), borderRadius: BorderRadius.circular(10)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          cat('copy-from', m.from),
+          const Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: Icon(Icons.arrow_forward, size: 13, color: C.dim)),
+          cat('copy-to', m.to),
+          const SizedBox(width: 8),
+          Container(
+            key: ValueKey('copy-chip-${m.id}'),
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+            decoration: BoxDecoration(border: Border.all(color: C.line), borderRadius: BorderRadius.circular(8)),
+            child: const Text('copy', style: TextStyle(color: C.dim, fontSize: 11, fontStyle: FontStyle.italic)),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+            decoration: BoxDecoration(color: C.bg, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(8)),
+            child: Text(m.kind, style: const TextStyle(color: C.dim, fontSize: 11)),
+          ),
+          const Spacer(),
+          Text(_hm(m.createdAt), style: const TextStyle(color: C.dim, fontSize: 11)),
+        ]),
+        const SizedBox(height: 4),
+        Opacity(opacity: .75, child: MarkdownText(m.text, fontSize: 13)),
       ]),
     );
   }

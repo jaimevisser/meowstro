@@ -243,15 +243,22 @@ class CatRef {
 class CatMessage {
   final String id, kind, text, replyTo, chatMessageId;
   final CatRef from, to;
+  /// Cats that see a copy (their supervising Purrvisor), not the recipient.
+  final List<CatRef> cc;
   final int createdAt;
-  const CatMessage({required this.id, required this.from, required this.to, this.kind = 'prompt', this.text = '', this.replyTo = '', this.chatMessageId = '', this.createdAt = 0});
+  const CatMessage({required this.id, required this.from, required this.to, this.cc = const [], this.kind = 'prompt', this.text = '', this.replyTo = '', this.chatMessageId = '', this.createdAt = 0});
   /// The other end, seen from [agentId].
   CatRef counterpart(String agentId) => from.id == agentId ? to : from;
   bool outgoing(String agentId) => from.id == agentId;
+  /// [agentId] only sees this as a supervisor's copy: it is in cc and neither sender nor recipient.
+  bool isCopyFor(String agentId) => from.id != agentId && to.id != agentId && cc.any((c) => c.id == agentId);
+  /// Every cat on this message except [agentId] (both ends of a copy, the counterpart of a direct message).
+  List<CatRef> others(String agentId) => isCopyFor(agentId) ? [from, to] : [counterpart(agentId)];
   factory CatMessage.fromJson(Json j) => CatMessage(
         id: _s(j['id']),
         from: CatRef.maybe(j['from']) ?? const CatRef(id: ''),
         to: CatRef.maybe(j['to']) ?? const CatRef(id: ''),
+        cc: j['cc'] is List ? (j['cc'] as List).map(CatRef.maybe).whereType<CatRef>().toList() : const [],
         kind: _s(j['kind'], 'prompt'),
         text: _s(j['text']),
         replyTo: _s(j['reply_to']),

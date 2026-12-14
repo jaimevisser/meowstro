@@ -311,7 +311,9 @@ class CatMsgQuery {
   @override
   int get hashCode => Object.hash(agentId, counterpart, kind);
   bool matches(CatMessage m) =>
-      (m.from.id == agentId || m.to.id == agentId) && (counterpart.isEmpty || m.counterpart(agentId).id == counterpart) && (kind.isEmpty || m.kind == kind);
+      (m.from.id == agentId || m.to.id == agentId || m.cc.any((c) => c.id == agentId)) &&
+      (counterpart.isEmpty || m.from.id == counterpart || m.to.id == counterpart) &&
+      (kind.isEmpty || m.kind == kind);
 }
 
 class CatMessagesState {

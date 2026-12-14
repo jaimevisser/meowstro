@@ -23,13 +23,13 @@ class _Api extends ApiClient {
   @override
   Future<CatMessagePage> catMessages(String id, {String with_ = '', String kind = '', String before = '', int limit = 50}) async {
     calls.add('with=$with_ kind=$kind before=$before');
-    var l = data.where((m) => (m.from.id == id || m.to.id == id) && (with_.isEmpty || m.counterpart(id).id == with_) && (kind.isEmpty || m.kind == kind)).toList();
+    var l = data.where((m) => (m.from.id == id || m.to.id == id || m.cc.any((c) => c.id == id)) && (with_.isEmpty || m.from.id == with_ || m.to.id == with_) && (kind.isEmpty || m.kind == kind)).toList();
     if (before.isNotEmpty) l = l.skipWhile((m) => m.id != before).skip(1).toList();
     return CatMessagePage(l.take(limit).toList(), l.length > limit);
   }
 }
 
-CatMessage msg(String id, CatRef from, CatRef to, String kind, String text, int at, {String chat = ''}) => CatMessage(id: id, from: from, to: to, kind: kind, text: text, createdAt: at, chatMessageId: chat);
+CatMessage msg(String id, CatRef from, CatRef to, String kind, String text, int at, {String chat = '', List<CatRef> cc = const []}) => CatMessage(id: id, from: from, to: to, kind: kind, text: text, createdAt: at, chatMessageId: chat, cc: cc);
 
 class _Msgs extends MessagesNotifier {
   _Msgs(super.agentId, this.list);
@@ -204,5 +204,86 @@ void main() {
     final c = CatMessage.fromJson({'id': 'c', 'from': {'id': 'a'}, 'to': {'id': 'b'}});
     expect((c.kind, c.text, c.replyTo, c.chatMessageId, c.from.avatarSeed), ('prompt', '', '', '', 'a'));
     expect(CatMessage.fromJson({}).from.id, '');
+  });
+
+  group('supervisor copies', () {
+    const pip = CatRef(id: 'k2', name: 'Pip');
+    const zed = CatRef(id: 'k3', name: 'Zed');
+    final copies = [
+      msg('c9', pip, zed, 'note', 'sibling **chatter**', _t(0, 13), chat: 'm5', cc: const [boss]),
+      msg('c8', boss, kit, 'prompt', 'direct to me', _t(0, 10)),
+    ];
+
+    testWidgets('copy rows: A -> B (copy), both clickable, no direction, no open-in-chat', (t) async {
+      t.view.physicalSize = const Size(1400, 1000);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final api = _Api(copies);
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          apiProvider.overrideWithValue(api),
+          eventStreamProvider.overrideWithValue(const Stream<ApiEvent>.empty()),
+          agentsProvider.overrideWith((_) => [const Agent(id: 'pv', name: 'Boss', kind: 'purrvisor')]),
+          feedProvider.overrideWith((_) => const <FeedItem>[]),
+          tasksProvider.overrideWith((ref, id) => const <TaskInfo>[]),
+          commandsProvider.overrideWith((ref, id) => const <Command>[]),
+          toysProvider.overrideWith((_) => const ToyCatalog([], {})),
+          accountsProvider.overrideWith((_) => const <Account>[]),
+          projectsProvider.overrideWith((_) => const <Project>[]),
+          nodesProvider.overrideWith((_) => const <MNode>[]),
+          messagesProvider('pv').overrideWith(() => _Msgs('pv', const [])),
+        ],
+        child: const MaterialApp(home: Scaffold(body: AgentShell('pv'))),
+      ));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Messages'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('copy-chip-c9')), findsOneWidget);
+      expect(find.byKey(const ValueKey('copy-chip-c8')), findsNothing); // direct rows are not copies
+      expect(find.byKey(const ValueKey('dir-c9')), findsNothing);
+      expect(find.byKey(const ValueKey('open-chat-c9')), findsNothing); // even with a chat_message_id
+      final row = find.byKey(const ValueKey('cat-msg-c9'));
+      expect(find.descendant(of: row, matching: find.text('Pip')), findsOneWidget);
+      expect(find.descendant(of: row, matching: find.text('Zed')), findsOneWidget);
+      expect(find.descendant(of: row, matching: find.text('note')), findsOneWidget);
+      expect(find.textContaining('sibling', findRichText: true), findsOneWidget);
+      expect(t.widget<Text>(find.byKey(const ValueKey('dir-c8'))).data, 'to');
+      await t.tap(find.byKey(const ValueKey('copy-to-c9')));
+      await t.pump();
+      final sel = ProviderScope.containerOf(t.element(find.byType(AgentShell))).read(selectionProvider);
+      expect((sel.view, sel.id), (AppView.agent, 'k3'));
+      // the cat filter offers both ends of copies, not the cat itself
+      await t.tap(find.byKey(const ValueKey('filter-cat')));
+      await t.pumpAndSettle();
+      expect(find.text('Pip'), findsWidgets);
+      expect(find.text('Zed'), findsWidgets);
+      await t.tap(find.text('Zed').last);
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('cat-msg-c9')), findsOneWidget);
+      expect(find.byKey(const ValueKey('cat-msg-c8')), findsNothing);
+      expect(api.calls.last, 'with=k3 kind= before=');
+    });
+
+    testWidgets('a live cc-only message appears', (t) async {
+      final (_, ev) = await open(t, const []);
+      await t.tap(find.text('Messages'));
+      await t.pumpAndSettle();
+      ev.add(const ApiEvent(id: 'e1', type: 'cat_message.created', payload: {'id': 'c7', 'from': {'id': 'a', 'name': 'Ann'}, 'to': {'id': 'b', 'name': 'Bo'}, 'cc': [{'id': 'k', 'name': 'Kit'}], 'kind': 'note', 'text': 'overheard', 'created_at': 1}));
+      await t.pumpAndSettle();
+      expect(find.textContaining('overheard', findRichText: true), findsOneWidget);
+      expect(find.byKey(const ValueKey('copy-chip-c7')), findsOneWidget);
+    });
+
+    test('model: cc tolerates absence; isCopyFor', () {
+      expect(CatMessage.fromJson({'id': 'x', 'from': {'id': 'a'}, 'to': {'id': 'b'}}).cc, isEmpty);
+      final c = CatMessage.fromJson({'id': 'x', 'from': {'id': 'a'}, 'to': {'id': 'b'}, 'cc': [{'id': 'pv', 'name': 'Boss'}]});
+      expect(c.isCopyFor('pv'), isTrue);
+      expect(c.isCopyFor('a'), isFalse);
+      expect(c.isCopyFor('zz'), isFalse);
+      expect(c.others('pv').map((r) => r.id), ['a', 'b']);
+      expect(const CatMsgQuery('pv').matches(c), isTrue);
+      expect(const CatMsgQuery('pv', counterpart: 'b').matches(c), isTrue);
+      expect(const CatMsgQuery('pv', counterpart: 'q').matches(c), isFalse);
+    });
   });
 }
