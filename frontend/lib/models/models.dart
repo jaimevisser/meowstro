@@ -293,6 +293,17 @@ class Message {
       );
 }
 
+class MergeResult {
+  final bool merged, nothingToMerge;
+  const MergeResult({this.merged = true, this.nothingToMerge = false});
+  /// Tolerates older backends: `{merged: true}`, an empty body, or `{merged:false, nothing_to_merge:true}`.
+  factory MergeResult.fromBody(dynamic r) {
+    final m = r is Map ? r : const {};
+    final nothing = m['nothing_to_merge'] == true;
+    return MergeResult(merged: !nothing && m['merged'] != false, nothingToMerge: nothing);
+  }
+}
+
 class FeedItem {
   final String id, agentId, agentName, avatarSeed, kind, title, body, diffRef, state, answer;
   final List<String> options, attachments;

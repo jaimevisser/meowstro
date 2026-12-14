@@ -14,6 +14,7 @@ import '../theme.dart';
 import 'agent_toys.dart';
 import 'composer.dart';
 import 'task_view.dart';
+import '../right/diff_pane.dart' show nothingToReview, nothingToReviewText;
 
 class ChatView extends ConsumerStatefulWidget {
   final String agentId;
@@ -330,7 +331,10 @@ class FeedCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final api = ref.read(apiProvider);
-    final opts = f.options.isNotEmpty ? f.options : (f.kind == 'approval' ? ['Approve', 'Deny'] : <String>[]);
+    // a review whose work is all merged has nothing to approve or look at
+    final agent = ref.watch(agentsProvider).value?.where((a) => a.id == f.agentId).firstOrNull;
+    final emptyReview = f.diffRef.isNotEmpty && nothingToReview(agent);
+    final opts = emptyReview ? <String>[] : (f.options.isNotEmpty ? f.options : (f.kind == 'approval' ? ['Approve', 'Deny'] : <String>[]));
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.all(12),
@@ -347,13 +351,14 @@ class FeedCard extends ConsumerWidget {
         if (f.body.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: MarkdownText(f.body, fontSize: 13.5)),
         for (final a in f.attachments) Padding(padding: const EdgeInsets.only(top: 8), child: AttachmentImage(a, width: 360)),
         const SizedBox(height: 10),
-        if (f.kind == 'question' && opts.isEmpty) _ReplyField(f),
+        if (emptyReview) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text(nothingToReviewText, key: ValueKey('nothing-to-review'), style: TextStyle(color: C.dim, fontSize: 12.5))),
+        if (f.kind == 'question' && opts.isEmpty && !emptyReview) _ReplyField(f),
         Wrap(spacing: 8, runSpacing: 6, children: [
           for (var i = 0; i < opts.length; i++)
             i == 0
                 ? FilledButton(onPressed: () => guarded(context, () => api.answerFeed(f.id, opts[i])), child: Text(opts[i]))
                 : OutlinedButton(onPressed: () => guarded(context, () => api.answerFeed(f.id, opts[i])), child: Text(opts[i])),
-          if (f.diffRef.isNotEmpty) OutlinedButton(onPressed: () => ref.read(selectionProvider.notifier).go(AppView.agent, id: f.agentId, feedId: f.id), child: const Text('View diff')),
+          if (f.diffRef.isNotEmpty && !emptyReview) OutlinedButton(onPressed: () => ref.read(selectionProvider.notifier).go(AppView.agent, id: f.agentId, feedId: f.id), child: const Text('View diff')),
           TextButton(onPressed: () => guarded(context, () => api.dismissFeed(f.id)), child: const Text('Dismiss')),
         ]),
       ]),

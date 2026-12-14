@@ -194,7 +194,7 @@ const purrvisors=[{id:'pv-whiskers',name:'Whiskers',sub:'meowstro, lab-site · w
 const agents=[
  {id:'ag-biscuit',name:'Biscuit',sub:'meowstro · ↳ Whiskers',project:'meowstro',parent:'pv-whiskers',branch:'feat/sqlite-store',wt:'~/meowstro/worktrees/meowstro/biscuit',st:'working',node:'macbook',diff:true},
  {id:'ag-pixel',name:'Pixel',sub:'meowstro · ↳ Whiskers',project:'meowstro',parent:'pv-whiskers',branch:'feat/flutter-shell',wt:'~/meowstro/worktrees/meowstro/pixel',st:'working',node:'lab-box',diff:true},
- {id:'ag-tofu',name:'Tofu',sub:'lab-site · ↳ Mochi',project:'lab-site',parent:'pv-mochi',branch:'fix/nav-bug',wt:'~/meowstro/worktrees/lab-site/tofu',st:'waiting',node:'lab-box',diff:true},
+ {id:'ag-tofu',merged:true,name:'Tofu',sub:'lab-site · ↳ Mochi',project:'lab-site',parent:'pv-mochi',branch:'fix/nav-bug',wt:'~/meowstro/worktrees/lab-site/tofu',st:'waiting',node:'lab-box',diff:true},
 ];
 const feed=[
  {id:'f1',from:'pv-whiskers',title:'Approve schema migration?',sub:'Whiskers · asks a question',diff:true,opts:['Approve','Request changes']},
@@ -489,6 +489,8 @@ function specialHTML(){const s=S.sel;
 
 /* ---------- diff ---------- */
 function diffHTML(){
+  const a=agents.find(x=>x.id===S.sel);
+  if(a&&a.merged)return `<div class="tabs"><span class="title">Changes · ${a.name}</span><span class="actions"><button id="closeR">✕</button></span></div><div class="empty" style="flex:1">Nothing to review, all merged</div>`;
   return `<div class="tabs"><span class="title">Changes</span><span class="pill">feat/sqlite-store · 3 files · +58 −9</span><span class="actions"><button id="closeR">✕</button></span></div>
   <div class="files"><div class="sel">M backend/internal/store/store.go</div><div>M backend/internal/store/migrations/0001_init.sql</div><div>A backend/internal/store/store_test.go</div></div>
   <div class="diff">${DIFF.map(([k,t])=>`<div class="${k==='hunk'?'hunk':'ln '+k}">${t.replace(/</g,'&lt;')}</div>`).join('')}</div>

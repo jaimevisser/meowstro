@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/models.dart';
 import '../../state/connection.dart';
 import '../../state/providers.dart';
 import '../common/widgets.dart';
@@ -17,6 +18,12 @@ DiffKind classifyDiffLine(String l) {
   return DiffKind.context;
 }
 
+const nothingToReviewText = 'Nothing to review, all merged';
+
+/// Changes are what is left to merge into the default branch: none means nothing to review or merge.
+/// Unknown agent (not loaded yet) counts as "something", so no buttons flicker away.
+bool nothingToReview(Agent? a) => a != null && a.changes.files == 0;
+
 class DiffPane extends ConsumerWidget {
   final String agentId;
   const DiffPane(this.agentId, {super.key});
@@ -29,6 +36,31 @@ class DiffPane extends ConsumerWidget {
     final files = ref.watch(changesProvider(agentId));
     final diff = ref.watch(diffProvider(DiffQuery(agentId, path)));
     final nav = ref.read(selectionProvider.notifier);
+    // the file list is authoritative once loaded; until then the agent's summary
+    final nothing = files.hasValue ? files.value!.isEmpty : nothingToReview(agent);
+
+    if (nothing) {
+      return Container(
+        color: C.panel,
+        child: Column(children: [
+          Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.line))),
+            child: Row(children: [
+              const Icon(Icons.difference_outlined, size: 17, color: C.dim),
+              const SizedBox(width: 6),
+              Expanded(child: Text('Changes${agent != null ? ' · ${agent.name}' : ''}', style: const TextStyle(fontWeight: FontWeight.w600))),
+              TinyIcon(Icons.refresh, 'Refresh', () {
+                ref.invalidate(changesProvider(agentId));
+                ref.invalidate(agentsProvider);
+              }),
+            ]),
+          ),
+          const Expanded(child: Center(child: Text(nothingToReviewText, key: ValueKey('nothing-to-review'), style: TextStyle(color: C.dim)))),
+        ]),
+      );
+    }
 
     return Container(
       color: C.panel,
@@ -98,8 +130,12 @@ class DiffPane extends ConsumerWidget {
                 child: const Text('Approve & commit')),
             OutlinedButton(
                 onPressed: () async {
-                  final ok = await guarded(context, () => api.merge(agentId), ok: 'Merged');
-                  if (ok) ref.invalidate(agentsProvider);
+                  MergeResult? r;
+                  final ok = await guarded(context, () async => r = await api.merge(agentId));
+                  if (!ok) return;
+                  if (context.mounted) toast(context, r?.nothingToMerge == true ? 'Nothing to merge' : 'Merged');
+                  ref.invalidate(changesProvider(agentId));
+                  ref.invalidate(agentsProvider);
                 },
                 child: const Text('Merge')),
           ]),
@@ -138,7 +174,8 @@ class UnifiedDiffView extends StatelessWidget {
           scrollDirection: Axis.horizontal,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 380),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            // IntrinsicWidth: stretching inside a horizontal scroll view would otherwise get infinite width
+            child: IntrinsicWidth(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               for (final l in lines)
                 Builder(builder: (_) {
                   final k = classifyDiffLine(l);
@@ -151,7 +188,7 @@ class UnifiedDiffView extends StatelessWidget {
                   };
                   return Container(color: bg, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1), child: Text(l.isEmpty ? ' ' : l, style: mono.copyWith(fontSize: 11.5, color: fg), softWrap: false));
                 }),
-            ]),
+            ])),
           ),
         ),
       ),

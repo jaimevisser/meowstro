@@ -149,7 +149,10 @@ class ApiClient {
   Future<List<FileChange>> changes(String id) async => _l(_m(await _req('GET', '/agents/$id/changes'))['files'], FileChange.fromJson);
   Future<String> diff(String id, {String? path}) async =>
       _m(await _req('GET', '/agents/$id/diff', query: {if (path != null && path.isNotEmpty) 'path': path}))['unified']?.toString() ?? '';
-  Future<void> merge(String id, {String? strategy}) => _req('POST', '/agents/$id/merge', body: {'strategy': ?strategy});
+  /// Older backends answer `{merged: true}` (or nothing): that counts as merged.
+  Future<MergeResult> merge(String id, {String? strategy}) async {
+    return MergeResult.fromBody(await _req('POST', '/agents/$id/merge', body: {'strategy': ?strategy}));
+  }
   Future<void> commit(String id, {String? message}) => _req('POST', '/agents/$id/commit', body: {if (message != null && message.isNotEmpty) 'message': message});
 
   // --- tasks
