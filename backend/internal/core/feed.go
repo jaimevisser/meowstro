@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/jaimevisser/meowstro/backend/internal/store"
@@ -26,8 +27,13 @@ func (m *Manager) PostFeed(ctx context.Context, s FeedSpec) (store.FeedItem, err
 	if err != nil {
 		return store.FeedItem{}, err
 	}
-	if s.Title == "" {
+	if strings.TrimSpace(s.Title) == "" {
 		return store.FeedItem{}, badf("title/question is required")
+	}
+	if clean := CleanTitle(s.Title); clean != "" {
+		s.Title = clean
+	} else {
+		s.Title = truncate(strings.TrimSpace(s.Title), titleMax)
 	}
 	opts, _ := json.Marshal(s.Options)
 	if s.Options == nil {
@@ -141,4 +147,56 @@ func (m *Manager) RequestApproval(ctx context.Context, agentID, tool string, inp
 		m.DB.ResolveFeed(context.Background(), f.ID, "dismissed", "")
 		return false, "", ctx.Err()
 	}
+}
+
+var (
+	reImage     = regexp.MustCompile(`!\[([^\]]*)\]\([^)]*\)`)
+	reLink      = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+	reCode      = regexp.MustCompile("`+([^`]*)`+")
+	reBlock     = regexp.MustCompile(`^(?:#{1,6}\s+|>+\s*|[-*+]\s+|\d+[.)]\s+)+`)
+	reStrike    = regexp.MustCompile(`~~(\S(?:.*?\S)?)~~`)
+	reBoldStar  = regexp.MustCompile(`\*\*(\S(?:.*?\S)?)\*\*`)
+	reItalStar  = regexp.MustCompile(`\*([^\s*](?:[^*]*[^\s*])?)\*`)
+	reBoldUnder = regexp.MustCompile(`(^|\W)__(\S(?:.*?\S)?)__($|\W)`)
+	reItalUnder = regexp.MustCompile(`(^|\W)_([^\s_](?:[^_]*[^\s_])?)_($|\W)`)
+	reSpaces    = regexp.MustCompile(`\s+`)
+)
+
+const titleMax = 80
+
+// CleanTitle turns a feed title into one plain line: block markers (#, >, -, 1.), links, code spans and
+// emphasis markers are stripped (underscores inside identifiers like snake_case_name stay), whitespace is collapsed
+// and the result is cut to about titleMax characters on a word boundary with an ellipsis.
+func CleanTitle(s string) string {
+	var lines []string
+	for _, l := range strings.Split(s, "\n") {
+		l = reBlock.ReplaceAllString(strings.TrimSpace(l), "")
+		if l != "" {
+			lines = append(lines, l)
+		}
+	}
+	t := strings.Join(lines, " ")
+	t = reImage.ReplaceAllString(t, "$1")
+	t = reLink.ReplaceAllString(t, "$1")
+	t = reCode.ReplaceAllString(t, "$1")
+	for i := 0; i < 3; i++ { // nested emphasis like ***x*** or **_x_**
+		before := t
+		t = reStrike.ReplaceAllString(t, "$1")
+		t = reBoldStar.ReplaceAllString(t, "$1")
+		t = reBoldUnder.ReplaceAllString(t, "$1$2$3")
+		t = reItalStar.ReplaceAllString(t, "$1")
+		t = reItalUnder.ReplaceAllString(t, "$1$2$3")
+		if t == before {
+			break
+		}
+	}
+	t = strings.TrimSpace(reSpaces.ReplaceAllString(t, " "))
+	if r := []rune(t); len(r) > titleMax {
+		cut := string(r[:titleMax])
+		if i := strings.LastIndex(cut, " "); i > titleMax/2 {
+			cut = cut[:i]
+		}
+		t = strings.TrimRight(cut, " ,;:.-") + "…"
+	}
+	return t
 }

@@ -504,6 +504,18 @@ func TestEscalationPurrsAndShellMirror(t *testing.T) {
 		}
 	}
 
+	// titles are sanitised to one plain line, whatever markdown the agent put in them
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool post_purr {"title":"**Done:** fixed ` + "`snake_case_name`" + ` in [the docs](http://x)","markdown":"body"}
+tool post_purr {"markdown":"# Heading with *emphasis*\nmore text"}`}, nil)
+	eventually(t, "clean titles", func() bool {
+		e.must("GET", "/feed?kind=purr", nil, &purrs)
+		have := map[string]bool{}
+		for _, p := range purrs {
+			have[p.Title] = true
+		}
+		return have["Done: fixed snake_case_name in the docs"] && have["Heading with emphasis"]
+	})
+
 	// archive the Purrvisor: the kitten still resolves its parent's name
 	e.must("DELETE", "/agents/"+pv.ID, nil, nil)
 	e.must("GET", "/agents/"+kid.ID, nil, &kidGot)

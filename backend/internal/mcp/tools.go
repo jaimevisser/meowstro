@@ -52,7 +52,7 @@ func allTools() []Tool {
 		{Name: "list_agents", Description: "Agents working on your project(s) (to avoid collisions).", Schema: `{"type":"object","properties":{"project":{"type":"string"}}}`, Run: toolListAgents},
 
 		// ---- talking to the user ----
-		{Name: "ask_user", Description: "Ask for a decision or information you cannot work out yourself. If a Purrvisor supervises you the question goes to it (it answers with message_agent, or escalates to the user); otherwise it becomes a Hairball in the user's Needs-you feed. Returns immediately; the answer arrives later as a notification. Don't ask for permission to run commands or edit files, just do the work.", Schema: `{"type":"object","properties":{"question":{"type":"string"},"body":{"type":"string","description":"markdown details"},"options":{"type":"array","items":{"type":"string"}},"attachments":{"type":"array","items":{"type":"string"},"description":"attachment ids"}},"required":["question"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "ask_user", Description: "Ask for a decision or information you cannot work out yourself. If a Purrvisor supervises you the question goes to it (it answers with message_agent, or escalates to the user); otherwise it becomes a Hairball in the user's Needs-you feed. Returns immediately; the answer arrives later as a notification. Don't ask for permission to run commands or edit files, just do the work.", Schema: `{"type":"object","properties":{"question":{"type":"string","description":"Plain text, no markdown."},"body":{"type":"string","description":"markdown details"},"options":{"type":"array","items":{"type":"string"}},"attachments":{"type":"array","items":{"type":"string"},"description":"attachment ids"}},"required":["question"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Question, Body       string
 				Options, Attachments []string
@@ -81,7 +81,7 @@ func allTools() []Tool {
 			}
 			return map[string]string{"feed_id": f.ID, "note": "Question posted for the user. End your turn or continue other work; the answer will arrive as a notification."}, nil
 		}},
-		{Name: "post_to_feed", Description: "Post a progress update to the user's Purrs feed. Call it as post_purr(markdown, title?); markdown is required. Purrs are informational and never block you; use ask_user when you need an answer.", Schema: `{"type":"object","properties":{"markdown":{"type":"string","description":"The update text, in markdown. Required; the argument is named markdown, not text or message."},"title":{"type":"string","description":"Optional short plain-text headline; defaults to the first line of markdown."},"attachments":{"type":"array","items":{"type":"string"},"description":"attachment_ids from attach_file or screenshot."}},"required":["markdown"],"additionalProperties":false}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "post_to_feed", Description: "Post a progress update to the user's Purrs feed: post_purr(markdown, title?). Informational, never blocks; use ask_user for answers.", Schema: `{"type":"object","properties":{"markdown":{"type":"string","description":"The update text, in markdown. Required; the argument is named markdown, not text or message."},"title":{"type":"string","description":"Plain text, no markdown."},"attachments":{"type":"array","items":{"type":"string"},"description":"attachment_ids from attach_file or screenshot."}},"required":["markdown"],"additionalProperties":false}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Markdown, Title     string
 				Text, Body, Message string // common mistakes for markdown: accepted
@@ -106,7 +106,7 @@ func allTools() []Tool {
 			}
 			return map[string]string{"feed_id": f.ID}, nil
 		}},
-		{Name: "post_purr", Description: "Post a progress update to the user's Purrs feed. Call it as post_purr(markdown, title?); markdown is required. Purrs are informational and never block you; use ask_user when you need an answer.", Schema: `{"type":"object","properties":{"markdown":{"type":"string","description":"The update text, in markdown. Required; the argument is named markdown, not text or message."},"title":{"type":"string","description":"Optional short plain-text headline; defaults to the first line of markdown."},"attachments":{"type":"array","items":{"type":"string"},"description":"attachment_ids from attach_file or screenshot."}},"required":["markdown"],"additionalProperties":false}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "post_purr", Description: "Post a progress update to the user's Purrs feed: post_purr(markdown, title?). Informational, never blocks; use ask_user for answers.", Schema: `{"type":"object","properties":{"markdown":{"type":"string","description":"The update text, in markdown. Required; the argument is named markdown, not text or message."},"title":{"type":"string","description":"Plain text, no markdown."},"attachments":{"type":"array","items":{"type":"string"},"description":"attachment_ids from attach_file or screenshot."}},"required":["markdown"],"additionalProperties":false}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Markdown, Title     string
 				Text, Body, Message string // common mistakes for markdown: accepted
