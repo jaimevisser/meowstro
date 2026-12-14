@@ -22,7 +22,7 @@ Panes are resizable. The right pane shows the diff/changed files when the select
 
 ### Litter box (usage widget) — bottom of the left pane
 
-One row per logged-in account: name, then two thin bars (short window, long window) coloured green → amber at 75% → red at 90%, with a tooltip/caption showing reset time (e.g. Claude 5h and weekly windows, Copilot premium requests per month). Click the header gear to choose which accounts show. Data comes from `account_usage` (sampled by the node that runs the account; synced to peers). A feed item is raised when an account crosses 90% or is rate-limited, offering to switch agents to another account.
+Clicking an account row (its name and bars) opens **Settings on the Accounts (providers) tab**; the row shows a pointer cursor and the tooltip "Open providers settings". The meter-unavailable reason stays on hover. One row per logged-in account: name, then two thin bars (short window, long window) coloured green → amber at 75% → red at 90%, with a tooltip/caption showing reset time (e.g. Claude 5h and weekly windows, Copilot premium requests per month). Click the header gear to choose which accounts show. Data comes from `account_usage` (sampled by the node that runs the account; synced to peers). A feed item is raised when an account crosses 90% or is rate-limited, offering to switch agents to another account.
 
 ## Left pane, top to bottom
 

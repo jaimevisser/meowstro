@@ -273,8 +273,17 @@ class UsageWidget extends ConsumerWidget {
         for (final u in usage)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              AccountTag(u.accountId, fallback: u.label, style: const TextStyle(fontSize: 11.5), iconSize: 13),
+            // the whole account block opens its provider in Settings; the meter tooltips inside keep working
+            child: Tooltip(
+              message: 'Open providers settings',
+              waitDuration: const Duration(milliseconds: 600),
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: InkWell(
+                  key: ValueKey('litter-account-${u.accountId}'),
+                  onTap: () => _openProviders(ref),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    AccountTag(u.accountId, fallback: u.label, style: const TextStyle(fontSize: 11.5), iconSize: 13),
               if (u.error.isNotEmpty && u.windows.isEmpty) Tooltip(message: u.error, child: Text('meter unavailable · hover for why', style: const TextStyle(fontSize: 9.5, color: C.warn))),
               for (final w in u.windows)
                 Tooltip(
@@ -292,11 +301,20 @@ class UsageWidget extends ConsumerWidget {
                     ]),
                   ),
                 ),
-            ]),
+                  ]),
+                ),
+              ),
+            ),
           ),
       ]),
     );
   }
+}
+
+/// Opens Settings on the providers (accounts) tab.
+void _openProviders(WidgetRef ref) {
+  ref.read(settingsTabProvider.notifier).set(accountsTab);
+  ref.read(selectionProvider.notifier).go(AppView.settings);
 }
 
 /// Fraction (0..1) of the usage period that has passed, from the window name and its reset time; null if unknown.
