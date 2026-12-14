@@ -44,11 +44,32 @@ Message (transcript) gets optional  from: CatRef
 - **Messages**: all cat messages to and from that cat. Purrvisor: incoming kitten questions/reports/reviews, outgoing prompts/answers. Kitten: incoming prompts/answers from its Purrvisor, outgoing questions/reports/reviews. Chronological, grouped by day; row = counterpart avatar and name, direction (in/out), kind chip, time, markdown text, "open in chat"; filters by counterpart and kind; live via `cat_message.created`. Read-only (the user answers in Chat); user messages are not shown.
 - **Chat**: a message with `from` shows the sender's avatar and name above the bubble, styled differently from the user's messages, so it is clear it is not from the user.
 
-## Phase 2: direct messaging (agreed rules, not started)
-- **Tools:** `send_message(to, text, kind?)` for kittens and Purrvisors; `find_cats(project?)`, a read-only directory (name, kind, status_text, parent, projects, branch, files touched; replaces the narrow `list_agents`); `whoami` gains relations (parent, children, siblings, shared projects).
-- **Reach:** parent ↔ child and siblings (same parent) always; a Purrvisor may message any Purrvisor and any kitten on a project it can access; a kitten reaches another Purrvisor's kitten through its own Purrvisor unless they share a project.
-- **Parent sees sibling messages:** a copy shows in the parent's Messages tab, not injected into its context.
-- **Delivery:** a message interrupts the recipient like today (queued when mid-turn). Loop protection: a cap on cat messages per cat per minute, and an auto-stop after M back-and-forths between the same two cats without a user or Purrvisor message in between. **When the guard trips, the exchange is paused and a Hairball is created for the user** ("X and Y look stuck in a loop"), with the recent messages attached.
+## Phase 2: direct messaging (in progress)
+
+### Tools (kittens and Purrvisors)
+- **`send_message(to, text, kind?, reply_to?)`**: `to` is a cat's name or id. `kind` is `note` (default, FYI/question between peers) or `answer` (with `reply_to`); `prompt` is only accepted when `to` is one of the caller's own children (that is what `message_agent` already does, which stays). The recipient sees "Message from X: …" attributed to the sender, like phase 1. Refused with a clear error when the recipient has ended, is the caller, or is out of reach.
+- **`find_cats(project?, name?)`**: read-only directory of live cats on the node: `id, name, kind, status, status_text, parent {id,name}, projects [names], branch, files_changed, relation, can_message`. `relation` is how the cat relates to the caller: `parent | child | sibling | same_project | other`. `can_message` applies the reach rules below, so a cat can see whom it may write to. `list_agents` stays as is (existing allow-lists name it).
+- **`whoami`** gains `relations: {parent, children: [..], siblings: [..], projects: [{id,name}]}`.
+- New toys `send_message` and `find_cats` are added to the Toybox (on by default for both kinds). Existing kittens with an explicit `enabled_toys` allow-list do not get them until their list is edited.
+
+### Reach rules (one function, e.g. `canMessage(from, to)`)
+- Self or an ended recipient: never.
+- Parent ↔ child, and siblings (same live parent): always.
+- Purrvisor → any Purrvisor: always. Purrvisor → any kitten on a project the Purrvisor can access: yes.
+- Kitten → anything else (a non-sibling kitten, another Purrvisor): only when they share a project (project_id / project set intersects); otherwise refused with "ask your Purrvisor to relay".
+
+### Supervisor copy
+A supervising Purrvisor sees a **copy** of every cat message its kitten sends or receives where the other end is not that Purrvisor itself (sibling messages, messages from other Purrvisors or kittens). The copy is only visible in the supervisor's Messages tab; it is **not** delivered to its transcript and does not interrupt it. Data: `cat_message_cc(message_id, agent_id)` (or equivalent). API: `CatMessage` gains `cc: [CatRef]` (empty when none) and `GET /agents/{id}/cat-messages` also returns messages where `{id}` is in `cc`; the `cat_message.created` event is delivered for those too. Messages between a kitten and its own Purrvisor get no copy.
+
+### Delivery and loop protection
+- Delivery interrupts the recipient like today (queued when mid-turn).
+- **Rate cap:** at most 10 cat messages per sender per rolling minute, across all recipients; over the cap the send is refused with a "slow down" error (no record).
+- **Loop guard**, for pairs where neither is the other's parent (peers; hierarchy traffic stays unrestricted): count the cat messages exchanged between the two since the last *outside input*, where outside input is anything addressed to either cat that is not from the other one: a message from the user (Chat), from their Purrvisor, from a third cat, or the user's "continue" answer below. At **12 messages** the exchange is *paused*: further sends between that pair are refused ("paused: waiting for your Purrvisor or the user"), the supervisors (if any) are poked, and a **Hairball is created for the user**: question "X and Y look stuck in a loop", body = their last messages (markdown), options `Let them continue` / `Keep paused`. Answering `Let them continue` clears the pause and resets the count; `Keep paused` leaves it. One open Hairball per pair; the pause survives restarts (persisted; new numbered migration). Thresholds are constants in one place.
+- The loop Hairball is an ordinary `question` feed item (the existing card and answer endpoint work); the backend recognises it by a stored reference, not by title.
+
+### UI (small)
+- Messages tab: rows where this cat is only in `cc` render as a copy: "A → B (copy)", visually quieter than direct rows, with the same kind chip and text. Counterpart filter works on either end.
+- The loop Hairball needs no new UI (normal question card).
 
 ## Phase 3 (later)
 User answers a cat's question from the Messages tab; search across cat messages; `flag` surfaced to the user; a global cross-project view if per-cat turns out not to be enough.
