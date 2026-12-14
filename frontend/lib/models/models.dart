@@ -230,11 +230,49 @@ class ContentPart {
       );
 }
 
+/// A cat as named in a message (resolved by the backend at read time, also for ended cats).
+class CatRef {
+  final String id, name, avatarSeed, kind;
+  const CatRef({required this.id, this.name = '', String? avatarSeed, this.kind = 'agent'}) : avatarSeed = avatarSeed ?? id;
+  bool get isPurrvisor => kind == 'purrvisor';
+  static CatRef? maybe(dynamic v) => v is Map && _s(v['id']).isNotEmpty ? CatRef.fromJson(Map<String, dynamic>.from(v)) : null;
+  factory CatRef.fromJson(Json j) => CatRef(id: _s(j['id']), name: _s(j['name']), avatarSeed: _s(j['avatar_seed']).isEmpty ? _s(j['id']) : _s(j['avatar_seed']), kind: _s(j['kind'], 'agent'));
+}
+
+/// One cat-to-cat message (docs/messaging.md).
+class CatMessage {
+  final String id, kind, text, replyTo, chatMessageId;
+  final CatRef from, to;
+  final int createdAt;
+  const CatMessage({required this.id, required this.from, required this.to, this.kind = 'prompt', this.text = '', this.replyTo = '', this.chatMessageId = '', this.createdAt = 0});
+  /// The other end, seen from [agentId].
+  CatRef counterpart(String agentId) => from.id == agentId ? to : from;
+  bool outgoing(String agentId) => from.id == agentId;
+  factory CatMessage.fromJson(Json j) => CatMessage(
+        id: _s(j['id']),
+        from: CatRef.maybe(j['from']) ?? const CatRef(id: ''),
+        to: CatRef.maybe(j['to']) ?? const CatRef(id: ''),
+        kind: _s(j['kind'], 'prompt'),
+        text: _s(j['text']),
+        replyTo: _s(j['reply_to']),
+        chatMessageId: _s(j['chat_message_id']),
+        createdAt: _i(j['created_at']),
+      );
+}
+
+class CatMessagePage {
+  final List<CatMessage> items; // newest first, as the API sends them
+  final bool hasMore;
+  const CatMessagePage(this.items, this.hasMore);
+}
+
 class Message {
   final String id, sessionId, agentId, role;
   final int seq, createdAt;
   final List<ContentPart> content;
-  const Message({required this.id, this.sessionId = '', this.agentId = '', this.seq = 0, required this.role, this.content = const [], this.createdAt = 0});
+  /// The cat that wrote this, when it was not the user or the model itself (absent on older backends).
+  final CatRef? from;
+  const Message({required this.id, this.sessionId = '', this.agentId = '', this.seq = 0, required this.role, this.content = const [], this.createdAt = 0, this.from});
   String get plainText => content.where((c) => c.type == 'text' || c.type == 'tool_result').map((c) => c.text).join('\n');
   factory Message.fromJson(Json j) => Message(
         id: _s(j['id']),
@@ -244,6 +282,7 @@ class Message {
         role: _s(j['role'], 'assistant'),
         content: _list(j['content'], ContentPart.fromJson),
         createdAt: _i(j['created_at']),
+        from: CatRef.maybe(j['from']),
       );
 }
 

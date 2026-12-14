@@ -1,0 +1,267 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../models/models.dart';
+import '../../state/providers.dart';
+import '../common/cat_painter.dart';
+import '../common/markdown_text.dart';
+import '../theme.dart';
+import 'chat_view.dart';
+
+/// A cat's screen: the header, then the tabs Chat and Messages (cat-to-cat traffic). The tab is remembered per cat while the app runs.
+class AgentShell extends ConsumerWidget {
+  final String agentId;
+  const AgentShell(this.agentId, {super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final agent = ref.watch(agentsProvider).value?.where((a) => a.id == agentId).firstOrNull;
+    final tab = ref.watch(agentTabProvider)[agentId] ?? AgentTab.chat;
+    if (agent == null) return ChatView(agentId);
+    final tabs = ref.read(agentTabProvider.notifier);
+    return Column(children: [
+      AgentHeader(agent),
+      Container(
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: const BoxDecoration(color: C.panel, border: Border(bottom: BorderSide(color: C.line))),
+        child: Row(children: [
+          _Tab(icon: Icons.chat_bubble_outline, label: 'Chat', selected: tab == AgentTab.chat, onTap: () => tabs.set(agentId, AgentTab.chat)),
+          _Tab(icon: Icons.forum_outlined, label: 'Messages', selected: tab == AgentTab.messages, onTap: () => tabs.set(agentId, AgentTab.messages)),
+        ]),
+      ),
+      Expanded(
+        child: tab == AgentTab.messages ? MessagesTab(agent, key: ValueKey('messages-$agentId')) : ChatView(agentId, showHeader: false, key: ValueKey('chat-body-$agentId')),
+      ),
+    ]);
+  }
+}
+
+class _Tab extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _Tab({required this.icon, required this.label, required this.selected, required this.onTap});
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        canRequestFocus: false,
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: selected ? C.accent : Colors.transparent, width: 2))),
+          child: Row(children: [
+            Icon(icon, size: 15, color: selected ? C.accent : C.dim),
+            const SizedBox(width: 6),
+            Text(label, style: TextStyle(fontSize: 13, color: selected ? C.text : C.dim)),
+          ]),
+        ),
+      );
+}
+
+const catMessageKinds = ['prompt', 'answer', 'question', 'report', 'review', 'note'];
+
+/// Read-only list of every cat-to-cat message to and from [agent], oldest at the top, grouped by day. The user answers in Chat.
+class MessagesTab extends ConsumerStatefulWidget {
+  final Agent agent;
+  const MessagesTab(this.agent, {super.key});
+  @override
+  ConsumerState<MessagesTab> createState() => _MessagesTabState();
+}
+
+class _MessagesTabState extends ConsumerState<MessagesTab> {
+  final _scroll = ScrollController();
+  String _with = '', _kind = '';
+  bool _loadingOlder = false;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _toBottom([int frames = 3]) => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scroll.hasClients) return;
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+        if (frames > 1) _toBottom(frames - 1);
+      });
+
+  Future<void> _older(CatMsgQuery q) async {
+    setState(() => _loadingOlder = true);
+    final pos = _scroll.hasClients ? _scroll.position : null;
+    final before = pos == null ? 0.0 : pos.maxScrollExtent - pos.pixels;
+    try {
+      await ref.read(catMessagesProvider(q).notifier).loadOlder();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _loadingOlder = false);
+    // keep what the user was looking at in place
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _scroll.jumpTo((_scroll.position.maxScrollExtent - before).clamp(0.0, _scroll.position.maxScrollExtent));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final id = widget.agent.id;
+    final q = CatMsgQuery(id, counterpart: _with, kind: _kind);
+    final all = ref.watch(catMessagesProvider(CatMsgQuery(id))).value?.items ?? const <CatMessage>[];
+    final res = ref.watch(catMessagesProvider(q));
+    ref.listen(catMessagesProvider(q), (prev, next) {
+      final a = prev?.value?.items, b = next.value?.items;
+      if (a == null || (b != null && b.isNotEmpty && (a.isEmpty || a.first.id != b.first.id))) _toBottom();
+    });
+    // counterparts that appear in this cat's traffic
+    final cats = <String, CatRef>{for (final m in all) m.counterpart(id).id: m.counterpart(id)};
+    if (_with.isNotEmpty && !cats.containsKey(_with)) cats[_with] = CatRef(id: _with, name: 'this cat');
+    return Column(children: [
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.line))),
+        child: Row(children: [
+          const Text('Cat', style: TextStyle(color: C.dim, fontSize: 12)),
+          const SizedBox(width: 6),
+          DropdownButton<String>(
+            key: const ValueKey('filter-cat'),
+            value: _with,
+            isDense: true,
+            underline: const SizedBox.shrink(),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('All cats', style: TextStyle(fontSize: 12.5))),
+              for (final c in cats.values) DropdownMenuItem(value: c.id, child: Text(c.name, style: const TextStyle(fontSize: 12.5))),
+            ],
+            onChanged: (v) => setState(() => _with = v ?? ''),
+          ),
+          const SizedBox(width: 18),
+          const Text('Kind', style: TextStyle(color: C.dim, fontSize: 12)),
+          const SizedBox(width: 6),
+          DropdownButton<String>(
+            key: const ValueKey('filter-kind'),
+            value: _kind,
+            isDense: true,
+            underline: const SizedBox.shrink(),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('All kinds', style: TextStyle(fontSize: 12.5))),
+              for (final k in catMessageKinds) DropdownMenuItem(value: k, child: Text(k, style: const TextStyle(fontSize: 12.5))),
+            ],
+            onChanged: (v) => setState(() => _kind = v ?? ''),
+          ),
+        ]),
+      ),
+      Expanded(
+        child: res.when(
+          loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          error: (e, _) => Center(child: Text('$e', style: const TextStyle(color: C.bad))),
+          data: (st) {
+            if (st.items.isEmpty) {
+              return Center(
+                  child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(_with.isNotEmpty || _kind.isNotEmpty ? 'No messages match these filters.' : 'No messages between ${widget.agent.name} and other cats yet.', textAlign: TextAlign.center, style: const TextStyle(color: C.dim)),
+              ));
+            }
+            final asc = st.items.reversed.toList();
+            final children = <Widget>[
+              if (st.hasMore)
+                Center(child: TextButton(key: const ValueKey('load-older'), onPressed: _loadingOlder ? null : () => _older(q), child: Text(_loadingOlder ? 'Loading…' : 'Load older messages'))),
+            ];
+            String? day;
+            for (final m in asc) {
+              final d = dayLabel(m.createdAt);
+              if (d != day) {
+                day = d;
+                children.add(_DayHeader(d));
+              }
+              children.add(_Row(m, id));
+            }
+            return ListView(controller: _scroll, padding: const EdgeInsets.all(16), children: children);
+          },
+        ),
+      ),
+    ]);
+  }
+}
+
+String dayLabel(int ms, [DateTime? now]) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ms), n = now ?? DateTime.now();
+  final days = DateTime(n.year, n.month, n.day).difference(DateTime(d.year, d.month, d.day)).inDays;
+  if (days == 0) return 'Today';
+  if (days == 1) return 'Yesterday';
+  return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+}
+
+String _hm(int ms) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ms);
+  return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+}
+
+class _DayHeader extends StatelessWidget {
+  final String label;
+  const _DayHeader(this.label);
+  @override
+  Widget build(BuildContext context) => Padding(
+      key: ValueKey('day-$label'),
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(children: [
+        const Expanded(child: Divider(color: C.line)),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text(label, style: const TextStyle(color: C.dim, fontSize: 11.5))),
+        const Expanded(child: Divider(color: C.line)),
+      ]));
+}
+
+class _Row extends ConsumerWidget {
+  final CatMessage m;
+  final String agentId;
+  const _Row(this.m, this.agentId);
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final other = m.counterpart(agentId), out = m.outgoing(agentId);
+    return Container(
+      key: ValueKey('cat-msg-${m.id}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      decoration: BoxDecoration(color: out ? C.panel2 : C.accent.withValues(alpha: .06), border: Border.all(color: out ? C.line : C.accent.withValues(alpha: .35)), borderRadius: BorderRadius.circular(10)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        CatAvatar(other.avatarSeed, size: 28, bowtie: other.isPurrvisor),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(out ? Icons.north_east : Icons.south_west, size: 13, color: out ? C.dim : C.accent),
+              const SizedBox(width: 4),
+              Text(out ? 'to' : 'from', key: ValueKey('dir-${m.id}'), style: const TextStyle(color: C.dim, fontSize: 12)),
+              const SizedBox(width: 4),
+              InkWell(
+                key: ValueKey('counterpart-${m.id}'),
+                onTap: other.id.isEmpty ? null : () => ref.read(selectionProvider.notifier).go(AppView.agent, id: other.id),
+                child: Text(other.name.isEmpty ? 'a cat' : other.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                decoration: BoxDecoration(color: C.bg, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(8)),
+                child: Text(m.kind, style: const TextStyle(color: C.dim, fontSize: 11)),
+              ),
+              const Spacer(),
+              Text(_hm(m.createdAt), style: const TextStyle(color: C.dim, fontSize: 11)),
+            ]),
+            const SizedBox(height: 4),
+            MarkdownText(m.text, fontSize: 13.5),
+            if (m.chatMessageId.isNotEmpty)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  key: ValueKey('open-chat-${m.id}'),
+                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)),
+                  onPressed: () => ref.read(agentTabProvider.notifier).set(agentId, AgentTab.chat),
+                  icon: const Icon(Icons.chat_bubble_outline, size: 13),
+                  label: const Text('Open in chat', style: TextStyle(fontSize: 12)),
+                ),
+              ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}

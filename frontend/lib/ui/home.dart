@@ -6,7 +6,7 @@ import '../models/models.dart';
 import '../state/connection.dart';
 import '../state/providers.dart';
 import 'center/project_shell.dart';
-import 'center/chat_view.dart';
+import 'center/agent_shell.dart';
 import 'center/boops_page.dart';
 import 'center/feed_page.dart';
 import 'common/cat_painter.dart';
@@ -138,7 +138,7 @@ class CenterPane extends ConsumerWidget {
       color: C.bg,
       child: switch (sel.view) {
         AppView.project || AppView.projectFiles || AppView.projectGit || AppView.projectSettings => ProjectShell(sel.id, sel.view, key: ValueKey('project-${sel.id}')),
-        AppView.agent => ChatView(sel.id, key: ValueKey('chat-${sel.id}')),
+        AppView.agent => AgentShell(sel.id, key: ValueKey('chat-${sel.id}')),
         AppView.hairballs => const FeedPage(purrs: false),
         AppView.purrs => const FeedPage(purrs: true),
         AppView.boops => const BoopsPage(),

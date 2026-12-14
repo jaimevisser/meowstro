@@ -138,6 +138,12 @@ class ApiClient {
   Future<void> deleteAgent(String id) => _req('DELETE', '/agents/$id');
   Future<List<Message>> messages(String id, {int afterSeq = 0}) async =>
       _l(await _req('GET', '/agents/$id/messages', query: {'after_seq': afterSeq}), Message.fromJson);
+  /// Cat-to-cat messages to and from [id], newest first; [before] is the id of the oldest one already loaded.
+  Future<CatMessagePage> catMessages(String id, {String with_ = '', String kind = '', String before = '', int limit = 50}) async {
+    final r = _m(await _req('GET', '/agents/$id/cat-messages', query: {if (with_.isNotEmpty) 'with': with_, if (kind.isNotEmpty) 'kind': kind, if (before.isNotEmpty) 'before': before, 'limit': limit}));
+    return CatMessagePage(_l(r['items'], CatMessage.fromJson), r['has_more'] == true);
+  }
+
   Future<void> sendMessage(String id, String text) => _req('POST', '/agents/$id/messages', body: {'text': text});
   Future<void> cancel(String id) => _req('POST', '/agents/$id/cancel');
   Future<List<FileChange>> changes(String id) async => _l(_m(await _req('GET', '/agents/$id/changes'))['files'], FileChange.fromJson);

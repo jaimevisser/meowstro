@@ -17,7 +17,9 @@ import 'task_view.dart';
 
 class ChatView extends ConsumerStatefulWidget {
   final String agentId;
-  const ChatView(this.agentId, {super.key});
+  /// The agent screen draws the header itself, above its tabs.
+  final bool showHeader;
+  const ChatView(this.agentId, {super.key, this.showHeader = true});
   @override
   ConsumerState<ChatView> createState() => _ChatViewState();
 }
@@ -54,11 +56,10 @@ class _ChatViewState extends ConsumerState<ChatView> {
     ref.listen(messagesProvider(id), (_, _) => _toBottom());
     final feed = (ref.watch(feedProvider).value ?? const <FeedItem>[]).where((f) => f.agentId == id).toList();
     final sel = ref.watch(selectionProvider);
-    final tasks = ref.watch(tasksProvider(id)).value ?? const <TaskInfo>[];
 
     if (agent == null) return const Center(child: Text('Agent not found', style: TextStyle(color: C.dim)));
     return Column(children: [
-      _Header(agent, tasks),
+      if (widget.showHeader) AgentHeader(agent),
       Expanded(
         child: msgs.when(
           loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
@@ -81,12 +82,12 @@ class _ChatViewState extends ConsumerState<ChatView> {
   }
 }
 
-class _Header extends ConsumerWidget {
+class AgentHeader extends ConsumerWidget {
   final Agent a;
-  final List<TaskInfo> tasks;
-  const _Header(this.a, this.tasks);
+  const AgentHeader(this.a, {super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final tasks = ref.watch(tasksProvider(a.id)).value ?? const <TaskInfo>[];
     final all = ref.watch(agentsProvider).value ?? const <Agent>[];
     final parent = parentLabel(a, all);
     final parentAgent = a.parentId.isEmpty ? null : all.where((p) => p.id == a.parentId).firstOrNull;
@@ -215,6 +216,12 @@ class MessageBubble extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final from = m.from;
+    if (from != null) {
+      final text = m.content.where((c) => c.type == 'text').map((c) => c.text).join('\n');
+      if (text.isEmpty) return const SizedBox.shrink();
+      return CatBubble(from, text);
+    }
     if (m.role == 'system') {
       return Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Center(child: Text(m.plainText, style: const TextStyle(color: C.dim, fontSize: 12))));
     }
@@ -450,4 +457,30 @@ class _SettingChips extends ConsumerWidget {
         _chip(context, ref, key: 'context_size', icon: Icons.data_array, tip: 'Context size', options: info.contexts, current: ctx, enabled: model.isNotEmpty && model != 'haiku', disabledTip: 'Pick Opus or Sonnet to change the context size'),
     ]);
   }
+}
+
+/// A message written by another cat (not the user): sender avatar and name above an accent-bordered bubble.
+class CatBubble extends StatelessWidget {
+  final CatRef from;
+  final String text;
+  const CatBubble(this.from, this.text, {super.key});
+  @override
+  Widget build(BuildContext context) => Padding(
+        key: const ValueKey('cat-bubble'),
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(padding: const EdgeInsets.only(right: 8), child: CatAvatar(from.avatarSeed, size: 28, bowtie: from.isPurrvisor)),
+          Flexible(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(padding: const EdgeInsets.only(bottom: 3, left: 2), child: Text(from.name.isEmpty ? 'a cat' : from.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: C.accent))),
+              Container(
+                constraints: const BoxConstraints(maxWidth: 680),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(color: C.accent.withValues(alpha: .08), border: Border.all(color: C.accent.withValues(alpha: .55)), borderRadius: BorderRadius.circular(12)),
+                child: MarkdownText(text),
+              ),
+            ]),
+          ),
+        ]),
+      );
 }
