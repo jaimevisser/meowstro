@@ -86,6 +86,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 
 ## Frontend (Flutter)
 
+- [x] Project browsing API: file tree, file content and commit graph (branches/tags) of the replica on this node, for the project view's Files and Git tabs (M5)
 - [~] Project settings (cog on each project row): context, upstream/replicas, agent defaults, setup/test commands (M2)
 - [~] ＋ buttons on Projects / Purrvisors / Kittens headers: add project, new Purrvisor, spawn agent (M2)
 - [~] Composer with slash-command autocomplete, `@` mentions and `!` shell; custom commands from markdown (M2)

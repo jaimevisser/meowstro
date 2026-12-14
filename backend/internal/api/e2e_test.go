@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -777,5 +778,128 @@ func TestPairingDisabled(t *testing.T) {
 	}
 	if code := e.do("POST", "/pairing/rotate", nil, nil); code != 400 {
 		t.Fatalf("rotate while disabled: want 400, got %d", code)
+	}
+}
+
+func TestProjectBrowse(t *testing.T) {
+	e := newEnv(t)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "browse"}, &proj)
+
+	// put some history into the replica through a scratch clone
+	repo := filepath.Join(e.m.Cfg.DataDir, "repos", proj.ID+".git")
+	work := filepath.Join(t.TempDir(), "w")
+	git := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=T", "-c", "user.email=t@t"}, args...)...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	git(t.TempDir(), "clone", "-q", repo, work)
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(work, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(work, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("README.md", "# hello\n")
+	write("src/main.go", "package main\n")
+	write("bin.dat", "a\x00b")
+	git(work, "add", "-A")
+	git(work, "commit", "-q", "-m", "first")
+	git(work, "tag", "v1")
+	git(work, "checkout", "-q", "-b", "feature")
+	write("src/extra.txt", "extra\n")
+	git(work, "add", "-A")
+	git(work, "commit", "-q", "-m", "second on feature")
+	git(work, "push", "-q", "origin", "--all")
+	git(work, "push", "-q", "origin", "--tags")
+
+	var tree struct {
+		Ref     string `json:"ref"`
+		Path    string `json:"path"`
+		Entries []struct {
+			Name, Path, Type string
+			Size             int64
+		} `json:"entries"`
+	}
+	e.must("GET", "/projects/"+proj.ID+"/tree", nil, &tree)
+	if len(tree.Entries) != 3 || tree.Entries[0].Name != "src" || tree.Entries[0].Type != "dir" || tree.Entries[1].Name != "README.md" || tree.Entries[1].Size != 8 {
+		t.Fatalf("root tree %+v", tree)
+	}
+	e.must("GET", "/projects/"+proj.ID+"/tree?path=src&ref=feature", nil, &tree)
+	if tree.Path != "src" || len(tree.Entries) != 2 || tree.Entries[0].Path != "src/extra.txt" {
+		t.Fatalf("src tree on feature %+v", tree)
+	}
+	e.must("GET", "/projects/"+proj.ID+"/tree?path=src", nil, &tree) // default branch has no extra.txt
+	if len(tree.Entries) != 1 || tree.Entries[0].Path != "src/main.go" {
+		t.Fatalf("src tree on default branch %+v", tree)
+	}
+
+	var file struct {
+		Path, Content     string
+		Size              int64
+		Binary, Truncated bool
+	}
+	e.must("GET", "/projects/"+proj.ID+"/file?path=README.md", nil, &file)
+	if file.Content != "# hello\n" || file.Binary || file.Size != 8 {
+		t.Fatalf("file %+v", file)
+	}
+	e.must("GET", "/projects/"+proj.ID+"/file?path=bin.dat", nil, &file)
+	if !file.Binary || file.Content != "" {
+		t.Fatalf("binary file %+v", file)
+	}
+	for path, want := range map[string]int{
+		"/file?path=nope.txt":           404,
+		"/file?path=src":                400,
+		"/file":                         400,
+		"/file?path=../etc/passwd":      400,
+		"/file?path=README.md&ref=-x":   400,
+		"/file?path=README.md&ref=nope": 404,
+		"/tree?path=../x":               400,
+		"/tree?path=nope":               404,
+	} {
+		if got := e.do("GET", "/projects/"+proj.ID+path, nil, nil); got != want {
+			t.Errorf("GET %s -> %d, want %d", path, got, want)
+		}
+	}
+
+	var graph struct {
+		DefaultBranch string `json:"default_branch"`
+		Head          string `json:"head"`
+		Commits       []struct {
+			ID, Short, Subject string
+			Parents            []string
+			Time               int64
+			Refs               []struct{ Name, Type string }
+		} `json:"commits"`
+	}
+	e.must("GET", "/projects/"+proj.ID+"/git/graph", nil, &graph)
+	if len(graph.Commits) != 3 { // initial empty commit, first, second
+		t.Fatalf("graph %+v", graph)
+	}
+	top := graph.Commits[0]
+	if top.Subject != "second on feature" || len(top.Parents) != 1 || top.Parents[0] != graph.Commits[1].ID || top.Time == 0 {
+		t.Fatalf("top commit %+v", top)
+	}
+	has := func(refs []struct{ Name, Type string }, name, typ string) bool {
+		for _, r := range refs {
+			if r.Name == name && r.Type == typ {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(top.Refs, "feature", "branch") || !has(graph.Commits[1].Refs, "v1", "tag") {
+		t.Fatalf("refs: %+v / %+v", top.Refs, graph.Commits[1].Refs)
+	}
+	e.must("GET", "/projects/"+proj.ID+"/git/graph?limit=1", nil, &graph)
+	if len(graph.Commits) != 1 {
+		t.Fatalf("limit ignored: %+v", graph)
 	}
 }

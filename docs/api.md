@@ -59,6 +59,9 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 | `GET /usage` | `[Usage]` for the usage widget |
 | `GET /projects`, `POST /projects` `{name, upstream_kind, upstream_url?}` | list/create (GitHub clones on create) |
 | `GET /projects/{id}`, `PATCH /projects/{id}` `{name?, default_branch?, context?, settings?}` | read/edit |
+| `GET /projects/{id}/tree?ref=&path=` | one directory level of the project's replica on this node (read-only, lazy: ask again per folder). `ref` = branch, tag or commit (default: the project's default branch), `path` = folder relative to the root (default: root). → `{ref, path, entries: [{name, path, type: "dir\|file\|symlink\|submodule", size}]}`, folders first, then files, each sorted by name; `size` is bytes (0 for dirs) |
+| `GET /projects/{id}/file?ref=&path=` | a file's content from the replica. → `{ref, path, size, binary, truncated, content}`. Text only: `content` is UTF-8, cut at 512 KiB (`truncated: true`); a binary file has `binary: true` and an empty `content`. 400 for a missing path or a folder, 404 for an unknown ref/path |
+| `GET /projects/{id}/git/graph?limit=` | commit history for the "metro lines" view: all branches and tags, newest first in topological order (a parent always comes after its children). `limit` default 200, max 1000. → `{default_branch, head, commits: [{id, short, parents: [id], author, time (unix ms), subject, refs: [{name, type: "branch\|tag"}]}]}`; `head` is the branch the replica's HEAD points to (may be empty). The client lays out the lanes from `parents` |
 | `GET /github/repos?q=` | repos via `gh` for the Add project sheet; each entry: `name` (`owner/name`), `url` (clone URL), `description`, `private`, `updated_at` |
 | `GET /projects/{id}/canvas` | `{items: [CanvasItem], edges: [CanvasEdge]}` |
 | `POST /projects/{id}/canvas/items`, `PATCH /canvas/items/{id}`, `DELETE /canvas/items/{id}` | canvas items |

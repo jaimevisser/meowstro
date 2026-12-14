@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 )
 
 func (s *Server) projectRoutes(p string) {
@@ -61,6 +62,30 @@ func (s *Server) projectRoutes(p string) {
 			return err
 		}
 		return writeJSON(w, map[string]bool{"ok": true})
+	})
+	s.handle("GET "+p+"/projects/{id}/tree", func(w http.ResponseWriter, r *http.Request) error {
+		q := r.URL.Query()
+		res, err := s.M.ProjectTree(r.Context(), r.PathValue("id"), q.Get("ref"), q.Get("path"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, res)
+	})
+	s.handle("GET "+p+"/projects/{id}/file", func(w http.ResponseWriter, r *http.Request) error {
+		q := r.URL.Query()
+		res, err := s.M.ProjectFile(r.Context(), r.PathValue("id"), q.Get("ref"), q.Get("path"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, res)
+	})
+	s.handle("GET "+p+"/projects/{id}/git/graph", func(w http.ResponseWriter, r *http.Request) error {
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		res, err := s.M.ProjectGraph(r.Context(), r.PathValue("id"), limit)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, res)
 	})
 	s.handle("GET "+p+"/github/repos", func(w http.ResponseWriter, r *http.Request) error {
 		rs, err := s.M.ListGitHubRepos(r.Context(), r.URL.Query().Get("q"))
