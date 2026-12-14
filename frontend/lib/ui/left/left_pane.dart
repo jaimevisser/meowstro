@@ -40,7 +40,13 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
     final unreadPurrs = (ref.watch(purrsProvider).value ?? const <FeedItem>[]).where((f) => f.state == 'open').length;
     final pmap = {for (final p in projects) p.id: p};
     final purrs = agents.where((a) => a.isPurrvisor).toList();
-    final workers = agents.where((a) => !a.isPurrvisor).toList();
+    // kittens grouped under the cat that spawned them (siblings adjacent), those without a parent last
+    final workers = agents.where((a) => !a.isPurrvisor).toList()
+      ..sort((a, b) {
+        final pa = parentLabel(a, agents), pb = parentLabel(b, agents);
+        if (pa.isEmpty != pb.isEmpty) return pa.isEmpty ? 1 : -1;
+        return pa.toLowerCase().compareTo(pb.toLowerCase());
+      });
     final q = ref.watch(searchQueryProvider);
     final searchFocus = ref.watch(searchFocusProvider);
 
@@ -134,7 +140,9 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                     _Row(
                       leading: CatAvatar(a.avatarSeed, size: 26),
                       title: a.name,
-                      sub: agentSub(a, pmap),
+                      sub: agentSub(a, pmap, agents),
+                      indent: parentLabel(a, agents).isNotEmpty,
+                      tooltip: [if (a.branch.isNotEmpty) 'branch ${a.branch}', if (a.worktreePath.isNotEmpty) 'worktree ${a.worktreePath}'].join('\n'),
                       status: a.status,
                       selected: sel.view == AppView.agent && sel.id == a.id,
                       onTap: () => nav.go(AppView.agent, id: a.id),
@@ -168,7 +176,9 @@ class _Row extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback? onCog;
   final Widget? trailing;
-  const _Row({required this.leading, required this.title, required this.sub, this.status, required this.selected, required this.onTap, this.onCog, this.trailing});
+  final bool indent; // a kitten nested under its parent
+  final String tooltip;
+  const _Row({required this.leading, required this.title, required this.sub, this.status, required this.selected, required this.onTap, this.onCog, this.trailing, this.indent = false, this.tooltip = ''});
   @override
   State<_Row> createState() => _RowState();
 }
@@ -176,13 +186,18 @@ class _Row extends StatefulWidget {
 class _RowState extends State<_Row> {
   bool hover = false;
   @override
-  Widget build(BuildContext context) => MouseRegion(
+  Widget build(BuildContext context) {
+    final row = _row();
+    return widget.tooltip.isEmpty ? row : Tooltip(message: widget.tooltip, waitDuration: const Duration(milliseconds: 600), child: row);
+  }
+
+  Widget _row() => MouseRegion(
         onEnter: (_) => setState(() => hover = true),
         onExit: (_) => setState(() => hover = false),
         child: InkWell(
           onTap: widget.onTap,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(9, 6, 8, 6),
+            padding: EdgeInsets.fromLTRB(widget.indent ? 21 : 9, 6, 8, 6),
             decoration: BoxDecoration(
               color: widget.selected || hover ? C.panel2 : null,
               border: Border(left: BorderSide(color: widget.selected ? C.accent : Colors.transparent, width: 3)),

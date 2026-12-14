@@ -108,6 +108,7 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
                 const SizedBox(width: 10),
                 OutlinedButton.icon(onPressed: () => setState(() => seed = newCatSeed()), icon: const Icon(Icons.casino_outlined, size: 16), label: const Text('Re-roll cat')),
               ]),
+              if (!isNew) _Relations(ref.watch(agentsProvider).value?.where((a) => a.id == widget.agentId).firstOrNull, allProjects, ref.watch(agentsProvider).value ?? const <Agent>[]),
               Text(isPv ? 'Role & context' : 'Context', style: const TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(height: 6),
               if (isPv) Wrap(spacing: 6, children: [for (final t in purrvisorTemplates.entries) ActionChip(label: Text(t.key, style: const TextStyle(fontSize: 11.5)), onPressed: () => setState(() => role.text = t.value))]),
@@ -253,4 +254,43 @@ Future<void> retireAgent(BuildContext context, WidgetRef ref, Agent a) async {
   final done = await guarded(context, () => api.deleteAgent(a.id), ok: '${a.name} retired');
   ref.invalidate(agentsProvider);
   if (done) nav.go(AppView.empty);
+}
+
+/// Project, parent and (for debugging) branch and worktree of a cat, read-only.
+class _Relations extends ConsumerWidget {
+  final Agent? a;
+  final List<Project> projects;
+  final List<Agent> all;
+  const _Relations(this.a, this.projects, this.all);
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final a = this.a;
+    if (a == null) return const SizedBox.shrink();
+    final project = projects.where((p) => p.id == a.projectId).firstOrNull?.name ?? '';
+    final parent = parentLabel(a, all);
+    final parentId = a.parentId;
+    Widget row(String k, Widget v) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: 80, child: Text(k, style: const TextStyle(color: C.dim, fontSize: 12))), Expanded(child: v)]));
+    const t = TextStyle(fontSize: 12.5);
+    return Container(
+      key: const ValueKey('cat-relations'),
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: C.panel2, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(8)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        row('Project', Text(project.isEmpty ? '-' : project, style: t)),
+        row(
+            'Parent',
+            parent.isEmpty
+                ? const Text('-', style: t)
+                : InkWell(
+                    key: const ValueKey('settings-parent-link'),
+                    onTap: parentId.isEmpty ? null : () => ref.read(selectionProvider.notifier).go(AppView.agent, id: parentId),
+                    child: Text(parent, style: t.copyWith(color: parentId.isEmpty ? null : C.accent)))),
+        if (a.branch.isNotEmpty) row('Branch', SelectableText(a.branch, style: mono.copyWith(fontSize: 12))),
+        if (a.worktreePath.isNotEmpty) row('Worktree', SelectableText(a.worktreePath, style: mono.copyWith(fontSize: 12))),
+      ]),
+    );
+  }
 }

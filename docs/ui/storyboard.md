@@ -38,7 +38,7 @@ One row per logged-in account: name, then two thin bars (short window, long wind
 3. **Hairballs** and **Purrs** — two entries, no list of items in the sidebar. *Hairballs* (badge = open count) opens a feed in the main pane of everything that needs the user: questions escalated by Purrvisors (kittens ask their Purrvisor first), reviews/diffs (button opens the diff in the right pane). Free-text questions get an answer box. *Purrs* (badge = unread) opens a feed of progress updates that Purrvisors post with `post_purr`; "Mark all read" clears the badge.
 3. **Projects** (header has ＋ to add a project) — folder icon, name, upstream kind (github / mesh), agent count; a ⚙ appears on hover at the right and opens **Project settings** in the centre pane.
 4. **Purrvisors** (header ＋ creates one; ⚙ on hover opens its settings) — cat icon at left, name, projects covered, status dot.
-5. **Kittens** (working agents) (header ＋ opens the spawn form) — cat icon, name, `project · branch`, status dot (pulsing green = working, orange = waiting on you, grey = idle).
+5. **Kittens** (working agents) (header ＋ opens the spawn form) — cat icon, name, `project · ↳ parent` (the cat that spawned it; nothing for a kitten without one), status dot (pulsing green = working, orange = waiting on you, grey = idle).
 
 Avatars are deterministic from `avatar_seed`: fur colour, marking (patch, stripes, mask, bicolour, tuxedo, star, none), eye colour, ear/nose tint. Same seed → same cat on every device. **Purrvisors wear a bow tie** like the logo's, in a colour derived from their seed (kittens go without); the bow has its own hash, so it never changes the cat underneath.
 
@@ -77,7 +77,7 @@ Infinite dotted canvas: notes, Mermaid diagrams, file views, live agent terminal
 Detailed prototype: [prototype/canvas.html](prototype/canvas.html) — draggable/resizable cards (note, diagram, file, agent terminal, image), connecting edges (select a card, shift-click another), snap-to-grid, minimap, fit, pan/zoom, add/delete.
 
 ### 5. Chat with an agent
-Header: cat, name, account and node chips, branch. Transcript with tool calls collapsed to one-liners; permission requests render inline with Allow/Deny and also appear in the feed. Composer at the bottom. Right pane: changed files + unified diff + **Approve & commit / Comment / Discard**.
+Header: cat, name, account and node chips, then for a kitten its **project** and **↳ parent** (click to open the parent cat) and the branch (hover: worktree path). Transcript with tool calls collapsed to one-liners; permission requests render inline with Allow/Deny and also appear in the feed. Composer at the bottom. Right pane: changed files + unified diff + **Approve & commit / Comment / Discard**.
 
 ### 5b. Background tasks
 When an agent starts a long command (`task_start`) a task chip appears in its chat header (● running → ✓/✗ exited) and a terminal card on the project canvas. The agent keeps working or ends its turn; when the task exits (or matches a trigger) the chat shows a "Task `tests` exited 1 · 4m12s" system line and the agent resumes on its own. The user can click the chip to attach, type input, or kill.
@@ -87,6 +87,10 @@ Same chat, but `spawn_agent` calls render as orange cards that link to the spawn
 
 ### 7. Hairball flow
 A kitten is unsure → asks its Purrvisor → the Purrvisor is unsure too → a Hairball appears (badge on the Hairballs entry) → open Hairballs → answer or press Approve → the card disappears and the Purrvisor resumes and relays the answer. Agents never ask permission to run commands. Meanwhile progress shows up under Purrs.
+
+**Cat relations.** A kitten is labelled with its project and its parent (the cat that spawned it, normally a Purrvisor), not with branch/workdir. The label is `parent_name` from the API when present (also for an archived parent), else the parent looked up by `parent_id` in the loaded cats, else nothing. In the sidebar the kittens are grouped under their parent (siblings adjacent, kittens without a parent last) and indented one step; hovering a row shows branch and worktree path. Kitten and Purrvisor settings start with a read-only box: Project, Parent (clickable), Branch, Worktree.
+
+**Unsent messages are kept per cat.** What you typed in a chat's composer stays when you switch to another chat or a project view and is back, cursor at the end, when you return; sending clears it. In memory only (gone on app restart).
 
 **Project access is editable.** The cat settings (Purrvisors and kittens) list every project as a chip; the selection replaces the cat's access (`PATCH /agents/{id}` `project_ids`) and applies from the cat's next turn. Purrvisors may have any set, including none; a kitten's own project (its worktree) stays checked and disabled, because changing it means a new kitten. API errors show and change nothing. The sidebar follows the `agent.updated` event.
 

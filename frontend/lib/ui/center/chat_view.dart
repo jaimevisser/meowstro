@@ -87,6 +87,10 @@ class _Header extends ConsumerWidget {
   const _Header(this.a, this.tasks);
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final all = ref.watch(agentsProvider).value ?? const <Agent>[];
+    final parent = parentLabel(a, all);
+    final parentAgent = a.parentId.isEmpty ? null : all.where((p) => p.id == a.parentId).firstOrNull;
+    final projectName = (ref.watch(projectsProvider).value ?? const <Project>[]).where((p) => p.id == a.projectId).firstOrNull?.name ?? '';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: const BoxDecoration(color: C.panel, border: Border(bottom: BorderSide(color: C.line))),
@@ -110,7 +114,19 @@ class _Header extends ConsumerWidget {
             _SettingChips(a),
             ToysChip(a),
             if (a.isScratch) _ProjectSwitcher(a),
-            if (a.branch.isNotEmpty) Pill(a.branch, icon: Icons.call_split),
+            if (!a.isScratch && !a.isPurrvisor && projectName.isNotEmpty) Pill(projectName, icon: Icons.folder_outlined),
+            if (parent.isNotEmpty)
+              Tooltip(
+                message: 'Spawned by $parent. Open it.',
+                child: InkWell(
+                  key: const ValueKey('parent-link'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: a.parentId.isEmpty && parentAgent == null ? null : () => ref.read(selectionProvider.notifier).go(AppView.agent, id: parentAgent?.id ?? a.parentId),
+                  child: Pill('↳ $parent'),
+                ),
+              ),
+            // the branch and worktree stay reachable here for debugging
+            if (a.branch.isNotEmpty) Tooltip(message: a.worktreePath.isEmpty ? a.branch : 'worktree ${a.worktreePath}', child: Pill(a.branch, icon: Icons.call_split)),
             for (final t in tasks.take(4))
               ActionChip(
                 visualDensity: VisualDensity.compact,
