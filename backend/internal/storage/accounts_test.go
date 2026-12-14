@@ -188,3 +188,52 @@ func TestResolveFallsBackWhenMigrationFails(t *testing.T) {
 		t.Fatalf("must stay on the old accounts dir and report: %+v", l)
 	}
 }
+
+func TestMarkLoginsLoggedOutOnceAfterMigration(t *testing.T) {
+	root := t.TempDir()
+	state := filepath.Join(root, "state")
+	data := filepath.Join(root, "data")
+	old := makeOldAccounts(t, root) // acc1 has a credentials file
+	os.MkdirAll(filepath.Join(old, "acc2", "home", ".claude"), 0o700)
+	os.MkdirAll(filepath.Join(old, "acc3", "home"), 0o700)
+	os.MkdirAll(data, 0o755)
+	writePointer(state, Pointer{DataDir: data})
+	db, err := store.Open(filepath.Join(data, "meowstro.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.Exec(`INSERT INTO node(id,name,url,is_self,created_at) VALUES('n1','n','',1,0)`)
+	add := func(id, kind, protocol string) {
+		db.Exec(`INSERT INTO provider_account(id,provider,protocol,label,command,credential_kind,created_at) VALUES(?,?,?,?,'c',?,0)`, id, "claude", protocol, "label-"+id, kind)
+		db.Exec(`INSERT INTO account_node(account_id,node_id,home_path,status) VALUES(?,'n1',?,'ready')`, id, filepath.Join(old, id, "home"))
+	}
+	add("acc1", "login", "claude-headless") // credential file present: confirmed
+	add("acc2", "login", "claude-headless") // keychain only: cannot be confirmed
+	add("acc3", "token", "claude-headless") // token: unaffected
+	l := Resolve(state, "")
+	if _, err := FixAccountHomes(db.DB, l.OldAccounts, l.Accounts); err != nil {
+		t.Fatal(err)
+	}
+	labels, err := MarkLoginsLoggedOut(db.DB, l.Accounts)
+	if err != nil || len(labels) != 1 || labels[0] != "label-acc2" {
+		t.Fatalf("marked: %v %v", labels, err)
+	}
+	status := func(id string) string {
+		var s string
+		db.QueryRow(`SELECT status FROM account_node WHERE account_id=?`, id).Scan(&s)
+		return s
+	}
+	if status("acc1") != "ready" || status("acc2") != "logged_out" || status("acc3") != "ready" {
+		t.Fatalf("statuses: %s %s %s", status("acc1"), status("acc2"), status("acc3"))
+	}
+	// once: after the user logs in again the next start must not mark it again
+	db.Exec(`UPDATE account_node SET status='ready' WHERE account_id='acc2'`)
+	if labels, _ := MarkLoginsLoggedOut(db.DB, l.Accounts); len(labels) != 0 || status("acc2") != "ready" {
+		t.Fatalf("second run: %v %s", labels, status("acc2"))
+	}
+	// no migration, no marking
+	if labels, _ := MarkLoginsLoggedOut(db.DB, filepath.Join(root, "never")); len(labels) != 0 {
+		t.Fatal("marked without a migration")
+	}
+}

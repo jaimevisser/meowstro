@@ -187,6 +187,11 @@ func serve(o options, started func(addr string)) error {
 	} else if n > 0 {
 		slog.Info("account home paths updated", "accounts", n, "to", o.accountsDir)
 	}
+	if labels, err := storage.MarkLoginsLoggedOut(db.DB, o.accountsDir); err != nil {
+		slog.Warn("could not check logins after the account homes moved", "err", err)
+	} else if len(labels) > 0 {
+		slog.Warn("account homes moved to the data folder: these browser-login accounts must log in again (the keychain credential is tied to the old folder path)", "accounts", labels)
+	}
 	bus := events.New(db)
 
 	_, port, err := net.SplitHostPort(o.listen)
