@@ -72,7 +72,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 
 ### Messaging between cats (see [messaging.md](messaging.md))
 - [x] Phase 1: `cat_message` records and `from` attribution for the Purrvisor ↔ kitten traffic, `GET /agents/{id}/cat-messages` + `cat_message.created` event
-- [ ] Phase 2: `send_message`, `find_cats`, relations in `whoami`, reach rules, loop guard that raises a Hairball
+- [x] Phase 2: `send_message`, `find_cats`, relations in `whoami`, reach rules, loop guard that raises a Hairball
 - [ ] Phase 3: answer from the Messages tab, search, `flag` messages
 
 ### Sandbox
