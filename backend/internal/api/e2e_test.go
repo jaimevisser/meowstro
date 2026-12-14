@@ -1025,3 +1025,77 @@ func TestProjectBrowse(t *testing.T) {
 		t.Fatalf("expected no hits %+v", sr)
 	}
 }
+
+func TestEditAgentProjects(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var a, b, c store.Project
+	e.must("POST", "/projects", map[string]any{"name": "a"}, &a)
+	e.must("POST", "/projects", map[string]any{"name": "b"}, &b)
+	e.must("POST", "/projects", map[string]any{"name": "c"}, &c)
+
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{a.ID}, "account_id": acc.ID}, &pv)
+	set := func(id string, ids []string) (int, store.Agent) {
+		var out store.Agent
+		code := e.do("PATCH", "/agents/"+id, map[string]any{"project_ids": ids}, &out)
+		return code, out
+	}
+	same := func(got []string, want ...string) bool {
+		if len(got) != len(want) {
+			return false
+		}
+		m := map[string]bool{}
+		for _, g := range got {
+			m[g] = true
+		}
+		for _, w := range want {
+			if !m[w] {
+				return false
+			}
+		}
+		return true
+	}
+
+	// a Purrvisor's access list is freely editable, including empty; duplicates collapse
+	if code, got := set(pv.ID, []string{a.ID, b.ID, c.ID, b.ID}); code != 200 || !same(got.ProjectIDs, a.ID, b.ID, c.ID) {
+		t.Fatalf("grow: %d %+v", code, got.ProjectIDs)
+	}
+	if code, got := set(pv.ID, []string{c.ID}); code != 200 || !same(got.ProjectIDs, c.ID) {
+		t.Fatalf("replace: %d %+v", code, got.ProjectIDs)
+	}
+	e.must("GET", "/agents/"+pv.ID, nil, &pv)
+	if !same(pv.ProjectIDs, c.ID) {
+		t.Fatalf("not persisted: %+v", pv.ProjectIDs)
+	}
+	// an unknown project is a 400 and changes nothing
+	if code, _ := set(pv.ID, []string{a.ID, "01NOSUCHPROJECT"}); code != 400 {
+		t.Fatalf("unknown project: %d", code)
+	}
+	e.must("GET", "/agents/"+pv.ID, nil, &pv)
+	if !same(pv.ProjectIDs, c.ID) {
+		t.Fatalf("a rejected edit changed the set: %+v", pv.ProjectIDs)
+	}
+	if code, got := set(pv.ID, []string{}); code != 200 || len(got.ProjectIDs) != 0 {
+		t.Fatalf("empty: %d %+v", code, got.ProjectIDs)
+	}
+	// omitting project_ids leaves the set alone
+	e.must("PATCH", "/agents/"+pv.ID, map[string]any{"name": "Whiskers 2"}, &pv)
+	if pv.Name != "Whiskers 2" {
+		t.Fatalf("rename %+v", pv)
+	}
+
+	// a kitten keeps the project it works in
+	var kit store.Agent
+	e.must("POST", "/agents", map[string]any{"name": "Kit", "project_id": a.ID, "account_id": acc.ID}, &kit)
+	if code, _ := set(kit.ID, []string{b.ID}); code != 400 {
+		t.Fatalf("removing the worktree project: %d", code)
+	}
+	if code, got := set(kit.ID, []string{a.ID, b.ID}); code != 200 || !same(got.ProjectIDs, a.ID, b.ID) || got.ProjectID != a.ID {
+		t.Fatalf("kitten extra project: %d %+v", code, got)
+	}
+	if code, _ := set("01NOSUCHAGENT", []string{a.ID}); code != 404 {
+		t.Fatalf("unknown agent: %d", code)
+	}
+}

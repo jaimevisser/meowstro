@@ -61,11 +61,17 @@ func (s *Server) agentRoutes(p string) {
 			Context    *string         `json:"context"`
 			AvatarSeed *string         `json:"avatar_seed"`
 			Settings   json.RawMessage `json:"settings"`
+			ProjectIDs *[]string       `json:"project_ids"`
 		}
 		if err := bind(r, &in); err != nil {
 			return err
 		}
 		id := r.PathValue("id")
+		if in.ProjectIDs != nil { // validated first, so a bad list changes nothing
+			if err := s.M.SetAgentProjects(r.Context(), id, *in.ProjectIDs); err != nil {
+				return err
+			}
+		}
 		if len(in.Settings) > 0 { // merge into existing settings; null values delete a key
 			cur, err := s.M.DB.GetAgent(r.Context(), id)
 			if err != nil {

@@ -152,6 +152,27 @@ func (db *DB) UpdateAgent(ctx context.Context, id string, name, context, seed *s
 	return nil
 }
 
+// SetAgentProjects replaces the set of projects an agent may access; keep (the agent's worktree project) is always retained.
+func (db *DB) SetAgentProjects(ctx context.Context, id string, projectIDs []string, keep string) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM agent_project WHERE agent_id=?`, id); err != nil {
+		return err
+	}
+	if keep != "" {
+		projectIDs = append(projectIDs, keep)
+	}
+	for _, pid := range projectIDs {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO agent_project(agent_id,project_id) VALUES(?,?)`, id, pid); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 func (db *DB) SetAgentAccount(ctx context.Context, id, accountID string) error {
 	_, err := db.ExecContext(ctx, `UPDATE agent SET account_id=? WHERE id=?`, accountID, id)
 	return err

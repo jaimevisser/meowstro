@@ -71,7 +71,7 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 | `POST /projects/{id}/canvas/items`, `PATCH /canvas/items/{id}`, `DELETE /canvas/items/{id}` | canvas items |
 | `POST /projects/{id}/canvas/edges`, `DELETE /canvas/edges/{id}` | canvas edges |
 | `GET /agents?kind=&project_id=`, `POST /agents` | list / spawn `{name? (default: funny cat name), kind, project_id? (optional for agents), project_ids?, account_id, model?, node_id?, task?, context?, settings?, parent_id?, branch?}` |
-| `GET /agents/{id}`, `PATCH /agents/{id}` (settings are merged, `null` deletes a key; `model`, `effort`, `context_size` apply from the next turn) `{name?, context?, settings?, avatar_seed?}`, `DELETE /agents/{id}` | read/edit/archive |
+| `GET /agents/{id}`, `PATCH /agents/{id}` (settings are merged, `null` deletes a key; `model`, `effort`, `context_size` apply from the next turn) `{name?, context?, settings?, avatar_seed?, project_ids?}` (`project_ids` replaces the set of projects the cat may access: every id must exist (400), duplicates are ignored, `[]` is allowed; the project a kitten works in (`project_id`, its worktree) cannot be removed here (400, use `POST /agents/{id}/project`). Tools see the change at once, the project context from the next turn; `agent.updated` is published), `DELETE /agents/{id}` | read/edit/archive |
 | `GET /agents/{id}/messages?after_seq=` | transcript |
 | `POST /agents/{id}/messages` `{text}` | send a message (slash commands are handled here) |
 | `POST /agents/{id}/cancel` | interrupt the current turn |

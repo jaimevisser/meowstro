@@ -668,3 +668,31 @@ func resolveCommand(c string) string {
 	}
 	return c
 }
+
+// SetAgentProjects replaces the projects an agent may access. Every project must exist, and the project the agent
+// works in (its worktree) must stay in the set.
+func (m *Manager) SetAgentProjects(ctx context.Context, agentID string, projectIDs []string) error {
+	a, err := m.DB.GetAgent(ctx, agentID)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	ids := []string{}
+	for _, id := range projectIDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if _, err := m.DB.GetProject(ctx, id); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return badf("project %q does not exist", id)
+			}
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if a.ProjectID != "" && !seen[a.ProjectID] {
+		return badf("%s works in project %s; change that with POST /agents/{id}/project, not project_ids", a.Name, a.ProjectID)
+	}
+	return m.DB.SetAgentProjects(ctx, agentID, ids, a.ProjectID)
+}
