@@ -539,11 +539,11 @@ func allTools() []Tool {
 			}
 			json.Unmarshal(c.Agent.Settings, &ps)
 			if !ps.CanMerge {
-				f, err := c.M.RequestReview(ctx, t.ID, c.Agent.Name+" wants to merge this work.")
+				f, err := c.M.RequestMergeApproval(ctx, t.ID, c.Agent)
 				if err != nil {
 					return nil, err
 				}
-				return map[string]string{"status": "needs_user_approval", "feed_id": f.ID}, nil
+				return map[string]string{"status": "needs_user_approval", "feed_id": f.ID, "note": "No need to call again: when the user answers, the merge runs (if approved) and you are poked with the result."}, nil
 			}
 			merged, err := c.M.MergeAgent(ctx, t.ID)
 			if err == nil && !merged {

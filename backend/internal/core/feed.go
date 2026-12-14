@@ -95,7 +95,9 @@ func (m *Manager) AnswerFeed(ctx context.Context, id, answer string) error {
 	w := m.waiters[id]
 	delete(m.waiters, id)
 	m.mu.Unlock()
-	if w != nil {
+	if mr, ok := feedMergeRequest(f); ok && w == nil {
+		m.finishMergeRequest(ctx, mr, f.Title, answer)
+	} else if w != nil {
 		w <- answer
 	} else if f.Kind == "question" || f.Kind == "diff" || f.Kind == "message" {
 		m.Poke(f.AgentID, fmt.Sprintf("User answered %q: %s", truncate(f.Title, 120), answer))

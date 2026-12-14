@@ -528,6 +528,75 @@ func (m *Manager) SpawnChild(ctx context.Context, parent store.Agent, s SpawnSpe
 	return m.SpawnAgent(ctx, s)
 }
 
+// mergeRequest is the machine-readable part of a diff feed item that asks the user to approve a merge for a Purrvisor.
+type mergeRequest struct {
+	AgentID     string `json:"agent_id"`
+	RequestedBy string `json:"requested_by"`
+	Action      string `json:"action"`
+}
+
+func feedMergeRequest(f store.FeedItem) (mergeRequest, bool) {
+	var r mergeRequest
+	if f.Kind != "diff" || json.Unmarshal(f.DiffRef, &r) != nil || r.Action != "merge" || r.RequestedBy == "" {
+		return r, false
+	}
+	return r, true
+}
+
+// RequestMergeApproval asks the user to approve merging a kitten's work on behalf of a Purrvisor. The answer is acted
+// on by AnswerFeed (the merge runs and the Purrvisor is told); an open request of the same Purrvisor for the same
+// kitten is returned instead of posting another one.
+func (m *Manager) RequestMergeApproval(ctx context.Context, kittenID string, requester store.Agent) (store.FeedItem, error) {
+	open, _ := m.DB.ListFeed(ctx, "open")
+	for _, f := range open {
+		if r, ok := feedMergeRequest(f); ok && r.AgentID == kittenID && r.RequestedBy == requester.ID {
+			return f, nil
+		}
+	}
+	a, err := m.DB.GetAgent(ctx, kittenID)
+	if err != nil {
+		return store.FeedItem{}, err
+	}
+	wt, err := m.worktreeOf(ctx, kittenID)
+	if err != nil {
+		return store.FeedItem{}, err
+	}
+	files, _ := m.AgentChanges(ctx, kittenID)
+	return m.PostFeed(ctx, FeedSpec{AgentID: kittenID, Kind: "diff", Title: fmt.Sprintf("%s: %d file(s) changed — merge?", a.Name, len(files)),
+		Body: requester.Name + " wants to merge this work. Approve to merge it.", Options: []string{"Approve", "Request changes"},
+		DiffRef: map[string]any{"agent_id": kittenID, "base": m.reviewTip(ctx, wt), "requested_by": requester.ID, "action": "merge"}})
+}
+
+// finishMergeRequest acts on the user's answer to a merge request: Approve merges, anything else does not; the
+// requesting Purrvisor is told the outcome either way.
+func (m *Manager) finishMergeRequest(ctx context.Context, r mergeRequest, title, answer string) {
+	kitten, err := m.DB.GetAgent(ctx, r.AgentID)
+	if err != nil {
+		m.Poke(r.RequestedBy, fmt.Sprintf("User answered the merge request %q: %s (the cat no longer exists)", title, answer))
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(answer), "approve") {
+		m.Poke(r.RequestedBy, fmt.Sprintf("User answered the merge request for %s: %q. The work was NOT merged.", kitten.Name, answer))
+		return
+	}
+	merged, err := m.MergeAgent(ctx, r.AgentID)
+	switch {
+	case err != nil:
+		m.Poke(r.RequestedBy, fmt.Sprintf("User approved merging %s, but the merge failed: %v", kitten.Name, err))
+	case !merged:
+		m.Poke(r.RequestedBy, fmt.Sprintf("User approved merging %s, but there is nothing to merge (already merged).", kitten.Name))
+	default:
+		branch, def := "its branch", ""
+		if wt, err := m.worktreeOf(ctx, r.AgentID); err == nil {
+			branch = wt.Branch
+		}
+		if p, err := m.DB.GetProject(ctx, kitten.ProjectID); err == nil {
+			def = p.DefaultBranch
+		}
+		m.Poke(r.RequestedBy, fmt.Sprintf("User approved; merged %s's work into %s (%s).", kitten.Name, def, branch))
+	}
+}
+
 // RequestReview posts a diff feed item for the agent's current changes.
 func (m *Manager) RequestReview(ctx context.Context, agentID, msg string) (store.FeedItem, error) {
 	a, err := m.DB.GetAgent(ctx, agentID)

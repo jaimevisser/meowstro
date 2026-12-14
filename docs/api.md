@@ -27,6 +27,7 @@ CatRef   {id, name, avatar_seed, kind: "agent|purrvisor"}
 CatMessage {id, from: CatRef, to: CatRef, kind: "prompt|answer|question|report|review|note|flag", text (markdown), reply_to ("" if none),
           chat_message_id ("" if none; the transcript message that delivered it), created_at, cc: [CatRef]}   // cc: supervising Purrvisors that see a copy (always an array); see messaging.md
 FeedItem {id, agent_id, agent_name, avatar_seed, kind: "question|message|approval|diff", title (one plain line: the server strips markdown, collapses whitespace and cuts to ~80 chars on creation), body, options: [], diff_ref,
+`diff_ref` of a diff item is `{agent_id, base, ...}`; when a Purrvisor asked for a merge (`merge_agent_work` without `can_merge`) it also has `requested_by` (the Purrvisor's agent id) and `action: "merge"`: answering `Approve` on `POST /feed/{id}/answer` then merges the work and pokes the Purrvisor with the result (the item's own cat is not poked); any other answer only pokes the Purrvisor.
           attachments: [attachment_id], state: "open|answered|dismissed", answer, created_at}
 CanvasItem {id, project_id, type: "note|diagram|file|terminal|image", x, y, w, h, z, data: {}}    // data: note {title,text}; diagram {title,mermaid}; file {title,path,ref}; terminal {agent_id|task_id}; image {title,attachment_id}
 CanvasEdge {id, project_id, from_item, to_item, label}
