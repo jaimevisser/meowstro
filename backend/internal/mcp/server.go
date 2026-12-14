@@ -234,7 +234,11 @@ func (s *Server) toolsFor(ctx context.Context, a store.Agent) []Tool {
 		off["post_to_feed"] = true // alias
 	}
 	var out []Tool
+	hasLocal := s.M.HasLocalModel(ctx)
 	for _, t := range s.Tools(a.Kind) {
+		if t.Name == "local_llm" && !hasLocal {
+			continue // offered only on a node that has a local model account
+		}
 		if !off[t.Name] {
 			out = append(out, t)
 		}
@@ -255,7 +259,7 @@ type Toy struct {
 
 var toyGroups = map[string]string{
 	"whoami": "Basics", "set_status": "Basics", "report_done": "Basics", "list_agents": "Basics", "project_info": "Basics",
-	"ask_user": "Talking", "send_message": "Talking", "find_cats": "Basics", "post_purr": "Talking", "request_review": "Talking", "attach_file": "Talking", "screenshot": "Talking",
+	"ask_user": "Talking", "send_message": "Talking", "find_cats": "Basics", "local_llm": "Basics", "post_purr": "Talking", "request_review": "Talking", "attach_file": "Talking", "screenshot": "Talking",
 	"terminal_send": "Terminals", "terminal_read": "Terminals", "task_start": "Terminals", "task_list": "Terminals", "task_status": "Terminals", "task_output": "Terminals", "task_send_input": "Terminals", "task_stop": "Terminals", "task_wait": "Terminals",
 	"checkpoint": "Git", "get_diff": "Git", "sync_upstream": "Git", "push_branch": "Git", "open_pr": "Git", "rebase_onto": "Git",
 	"canvas_list": "Canvas", "canvas_add": "Canvas", "canvas_update": "Canvas", "canvas_remove": "Canvas", "canvas_link": "Canvas",

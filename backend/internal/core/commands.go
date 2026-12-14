@@ -249,6 +249,9 @@ func cmdAccount(m *Manager, ctx context.Context, a store.Agent, args string) (st
 	}
 	for _, ac := range accs {
 		if strings.EqualFold(ac.Label, args) || ac.ID == args {
+			if err := notAHarness(ac); err != nil {
+				return "", "", err
+			}
 			for _, n := range ac.Nodes {
 				if n.NodeID == m.NodeID && n.Status == "ready" {
 					m.DB.SetAgentAccount(ctx, a.ID, ac.ID)

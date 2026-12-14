@@ -18,7 +18,8 @@ var LockedToys = map[string]bool{"whoami": true, "set_status": true, "report_don
 
 // ToyDefaults returns the disabled toys per kind ("agent", "purrvisor").
 func (m *Manager) ToyDefaults(ctx context.Context) map[string][]string {
-	out := map[string][]string{"agent": {}, "purrvisor": {}}
+	// local_llm is off for kittens until the user turns it on (Purrvisors get it by default)
+	out := map[string][]string{"agent": {"local_llm"}, "purrvisor": {}}
 	if raw, err := m.DB.GetSetting(ctx, toyDefaultsKey); err == nil {
 		var in map[string][]string
 		if json.Unmarshal([]byte(raw), &in) == nil {

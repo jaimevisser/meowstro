@@ -1,6 +1,8 @@
 package api
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
@@ -31,12 +33,20 @@ func (s *Server) accountRoutes(p string) {
 		return writeJSON(w, a)
 	})
 	s.handle("PATCH "+p+"/accounts/{id}", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct{ Label, Command *string }
+		var in struct {
+			Label, Command *string
+			Settings       json.RawMessage
+		}
 		if err := bind(r, &in); err != nil {
 			return err
 		}
 		if err := s.M.DB.UpdateAccount(r.Context(), r.PathValue("id"), in.Label, in.Command); err != nil {
 			return err
+		}
+		if len(in.Settings) > 0 {
+			if err := s.M.DB.SetAccountSettings(r.Context(), r.PathValue("id"), in.Settings); err != nil {
+				return err
+			}
 		}
 		a, err := s.M.DB.GetAccount(r.Context(), r.PathValue("id"))
 		if err != nil {
@@ -45,10 +55,26 @@ func (s *Server) accountRoutes(p string) {
 		return writeJSON(w, a)
 	})
 	s.handle("DELETE "+p+"/accounts/{id}", func(w http.ResponseWriter, r *http.Request) error {
-		if err := s.M.DB.DeleteAccount(r.Context(), r.PathValue("id")); err != nil {
+		if err := s.M.DeleteAccount(r.Context(), r.PathValue("id")); err != nil {
 			return err
 		}
 		return writeJSON(w, map[string]bool{"ok": true})
+	})
+	// the on-demand local model (Ollama): status and manual start/stop
+	s.handle("GET "+p+"/local-model", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, s.M.Local.Status(r.Context()))
+	})
+	s.handle("POST "+p+"/local-model/start", func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.M.Local.Start(r.Context()); err != nil {
+			return localModelErr(err)
+		}
+		return writeJSON(w, s.M.Local.Status(r.Context()))
+	})
+	s.handle("POST "+p+"/local-model/stop", func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.M.Local.Stop(r.Context()); err != nil {
+			return localModelErr(err)
+		}
+		return writeJSON(w, s.M.Local.Status(r.Context()))
 	})
 	s.handle("POST "+p+"/accounts/{id}/login", func(w http.ResponseWriter, r *http.Request) error {
 		acc, err := s.M.DB.GetAccount(r.Context(), r.PathValue("id"))
@@ -158,3 +184,6 @@ func (s *Server) accountRoutes(p string) {
 		return writeJSON(w, u)
 	})
 }
+
+// localModelErr turns a local model failure into a 400 with its one-sentence message.
+func localModelErr(err error) error { return fmt.Errorf("%w: %s", core.ErrBadRequest, err.Error()) }

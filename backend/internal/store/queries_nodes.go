@@ -96,8 +96,8 @@ func (db *DB) CreateAccount(ctx context.Context, a Account) (Account, error) {
 	if a.CredentialKind == "" {
 		a.CredentialKind = "login"
 	}
-	_, err := db.ExecContext(ctx, `INSERT INTO provider_account(id,provider,protocol,label,credential_kind,command,env,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		a.ID, a.Provider, a.Protocol, a.Label, a.CredentialKind, a.Command, string(rawOr(a.Env, "{}")), a.CreatedAt)
+	_, err := db.ExecContext(ctx, `INSERT INTO provider_account(id,provider,protocol,label,credential_kind,command,env,settings,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+		a.ID, a.Provider, a.Protocol, a.Label, a.CredentialKind, a.Command, string(rawOr(a.Env, "{}")), string(rawOr(a.Settings, "{}")), a.CreatedAt)
 	return a, err
 }
 
@@ -126,13 +126,14 @@ func (db *DB) accountNodes(ctx context.Context, accountID string) ([]AccountNode
 
 func (db *DB) GetAccount(ctx context.Context, id string) (Account, error) {
 	var a Account
-	var env string
-	err := db.QueryRowContext(ctx, `SELECT id,provider,protocol,label,credential_kind,command,env,created_at FROM provider_account WHERE id=?`, id).
-		Scan(&a.ID, &a.Provider, &a.Protocol, &a.Label, &a.CredentialKind, &a.Command, &env, &a.CreatedAt)
+	var env, settings string
+	err := db.QueryRowContext(ctx, `SELECT id,provider,protocol,label,credential_kind,command,env,settings,created_at FROM provider_account WHERE id=?`, id).
+		Scan(&a.ID, &a.Provider, &a.Protocol, &a.Label, &a.CredentialKind, &a.Command, &env, &settings, &a.CreatedAt)
 	if err != nil {
 		return a, notFound(err)
 	}
 	a.Env = json.RawMessage(env)
+	a.Settings = json.RawMessage(settings)
 	a.Nodes, err = db.accountNodes(ctx, id)
 	return a, err
 }
@@ -161,6 +162,12 @@ func (db *DB) ListAccounts(ctx context.Context) ([]Account, error) {
 		out = append(out, a)
 	}
 	return out, nil
+}
+
+// SetAccountSettings replaces an account's settings.
+func (db *DB) SetAccountSettings(ctx context.Context, id string, settings json.RawMessage) error {
+	_, err := db.ExecContext(ctx, `UPDATE provider_account SET settings=? WHERE id=?`, string(rawOr(settings, "{}")), id)
+	return err
 }
 
 func (db *DB) UpdateAccount(ctx context.Context, id string, label, command *string) error {

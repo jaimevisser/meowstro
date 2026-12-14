@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/localmodel"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -17,6 +18,8 @@ type catBrief struct {
 
 func catTools() []Tool {
 	return []Tool{
+		{Name: "local_llm", Description: "Ask the small local model (free, slow, 4B parameters): summarize, tag, extract, draft. Not for code or tool use.",
+			Schema: `{"type":"object","properties":{"prompt":{"type":"string"},"system":{"type":"string"},"max_tokens":{"type":"integer","description":"default 512, max 2048"}},"required":["prompt"]}`, Run: toolLocalLLM},
 		{Name: "send_message", Description: "Send a message to another cat (name or id). The recipient sees who wrote it and the user can read it in the Messages tab; a Purrvisor supervising a kitten gets a read-only copy of its messages with other cats. kind: note (default; FYI or a question between peers) or answer (to a question; pass reply_to). prompt is only for your own children (see message_agent). Reach: your Purrvisor and your children, your siblings, any Purrvisor (if you are one), cats on a project you share; otherwise ask your Purrvisor to relay. Find cats with find_cats. If two peers exchange 12 messages without outside input the conversation is paused and the user is asked.",
 			Schema: `{"type":"object","properties":{"to":{"type":"string","description":"cat name or id"},"text":{"type":"string"},"kind":{"type":"string","enum":["note","answer","prompt"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"}},"required":["to","text"]}`, Run: toolSendMessage},
 		{Name: "find_cats", Description: "Directory of the live cats on this node: id, name, kind, status, status_text, parent, projects, branch, files_changed, relation to you (parent | child | sibling | same_project | other) and can_message (whether send_message would reach them). Optional filters: project (name or id), name (substring).",
@@ -207,4 +210,19 @@ func catRelations(ctx context.Context, c *Call) map[string]any {
 	}
 	rel["projects"] = projects
 	return rel
+}
+
+func toolLocalLLM(ctx context.Context, c *Call) (any, error) {
+	var a struct {
+		Prompt, System string
+		MaxTokens      int `json:"max_tokens"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	res, err := c.M.Local.Chat(ctx, localmodel.ChatRequest{Prompt: a.Prompt, System: a.System, MaxTokens: a.MaxTokens})
+	if err != nil {
+		return nil, err // one sentence, never a fallback to a cloud model
+	}
+	return res, nil
 }

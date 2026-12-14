@@ -60,7 +60,8 @@ func TestEnabledToysIsAnAllowList(t *testing.T) {
 	if got := m.DisabledToys(ctx, kitten(`{"disabled_toys":["canvas_add"]}`), catalog); sorted(got) != "canvas_add" {
 		t.Fatalf("disabled_toys: %s", sorted(got))
 	}
-	if got := m.DisabledToys(ctx, kitten(`{}`), catalog); len(got) != 0 {
+	// the only kitten default is local_llm, which is off until the user turns it on
+	if got := m.DisabledToys(ctx, kitten(`{}`), catalog); sorted(got) != "local_llm" {
 		t.Fatalf("defaults: %s", sorted(got))
 	}
 }

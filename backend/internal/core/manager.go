@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/events"
+	"github.com/jaimevisser/meowstro/backend/internal/localmodel"
+	"github.com/jaimevisser/meowstro/backend/internal/provider"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -28,6 +30,10 @@ type Config struct {
 	MCPBase    string // base URL agents use to reach this node's MCP endpoint, e.g. http://127.0.0.1:7777
 	DockerMode string // none | host | isolated (explicit opt-in)
 	Version    string
+
+	// LocalModelHost overrides the local model server address. For tests only: it is not exposed as a flag or setting,
+	// and the server's memory settings are never configurable.
+	LocalModelHost string
 
 	// Storage layout (see internal/storage). Empty values fall back to DataDir.
 	StateDir     string // pointer file and local token
@@ -76,6 +82,7 @@ type Manager struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	Notify   func(title, body string) // optional OS notification hook
+	Local    *localmodel.Service      // the on-demand local model (inert without a local-llm account)
 }
 
 // ErrBadRequest marks user errors (HTTP 400).
@@ -132,6 +139,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 			db.FinishTask(ctx, t.ID, "failed", &code)
 		}
 	}
+	m.initLocalModel()
 	m.reconcileInterrupted(ctx)
 	go m.scheduler()
 	m.loadCopilotModels()
@@ -142,6 +150,9 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 // Close stops background work and kills task terminals.
 func (m *Manager) Close() {
 	m.cancel()
+	if m.Local != nil {
+		m.Local.Shutdown()
+	}
 	m.mu.Lock()
 	for _, p := range m.ptys {
 		p.Kill()
@@ -291,7 +302,7 @@ func (m *Manager) NewAccount(ctx context.Context, a store.Account, token string)
 		return a, badf("provider and label are required")
 	}
 	if a.Protocol == "" {
-		a.Protocol = map[string]string{"fake": "fake", "claude": "claude-headless", "copilot": "copilot-cli"}[a.Provider]
+		a.Protocol = map[string]string{"fake": "fake", "claude": "claude-headless", "copilot": "copilot-cli", "ollama": provider.LocalLLMProtocol}[a.Provider]
 		if a.Protocol == "" {
 			a.Protocol = "claude-headless"
 		}
@@ -311,7 +322,7 @@ func (m *Manager) NewAccount(ctx context.Context, a store.Account, token string)
 		return a, err
 	}
 	status := "logged_out"
-	if token != "" || a.Provider == "fake" {
+	if token != "" || a.Provider == "fake" || a.Protocol == provider.LocalLLMProtocol { // the local model needs no login
 		status = "ready"
 	}
 	if err := m.DB.SetAccountNode(ctx, a.ID, m.NodeID, home, status); err != nil {

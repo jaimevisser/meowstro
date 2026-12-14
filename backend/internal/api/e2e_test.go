@@ -20,6 +20,7 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/auth"
 	"github.com/jaimevisser/meowstro/backend/internal/core"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
+	"github.com/jaimevisser/meowstro/backend/internal/localmodel/fakeollama"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -45,7 +46,7 @@ func newEnvAuth(t *testing.T, cfg auth.Config) *env {
 		t.Fatal(err)
 	}
 	url := "http://" + ln.Addr().String()
-	m, err := core.New(core.Config{DataDir: dir, NodeName: "test", MCPBase: url, Version: "test"}, db, events.New(db))
+	m, err := core.New(core.Config{DataDir: dir, NodeName: "test", MCPBase: url, Version: "test", LocalModelHost: freeLocalHost()}, db, events.New(db))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1846,5 +1847,118 @@ func TestCancelAlwaysLeavesWorking(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if strings.Contains(e.transcript(ag.ID), "assistant: [{\"text\":\"queued\"") || status().Status != "idle" {
 		t.Fatal("queued prompt ran after cancel")
+	}
+}
+
+func TestMain(m *testing.M) {
+	if os.Getenv(fakeollama.EnvVar) == "1" { // this binary doubles as the fake ollama server
+		fakeollama.Main()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func freeLocalHost() string {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	defer ln.Close()
+	return ln.Addr().String()
+}
+
+func fakeOllamaBinary(t *testing.T) string {
+	exe, _ := os.Executable()
+	p := filepath.Join(t.TempDir(), "ollama")
+	os.WriteFile(p, []byte("#!/bin/sh\n"+fakeollama.EnvVar+"=1 exec '"+exe+"' \"$@\"\n"), 0o755)
+	return p
+}
+
+func TestLocalModel(t *testing.T) {
+	e := newEnv(t)
+	var fakeAcc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &fakeAcc)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Boss", "account_id": fakeAcc.ID}, &pv)
+
+	type status struct {
+		AccountID     *string `json:"account_id"`
+		State         string  `json:"state"`
+		Model         string  `json:"model"`
+		StartedByUs   bool    `json:"started_by_us"`
+		IdleStopInSec int     `json:"idle_stop_in_secs"`
+		Error         string  `json:"error"`
+	}
+	get := func() status { var s status; e.must("GET", "/local-model", nil, &s); return s }
+
+	// no account: inert, the tool is not offered, nothing starts
+	if s := get(); s.AccountID != nil || s.State != "stopped" {
+		t.Fatalf("status without account: %+v", s)
+	}
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool local_llm {"prompt":"hi"}`}, nil)
+	eventually(t, "tool not offered", func() bool { return strings.Contains(e.transcript(pv.ID), "unknown tool, not allowed") })
+	var eb struct {
+		Error struct{ Code, Message string }
+	}
+	if code := e.do("POST", "/local-model/start", nil, &eb); code != 400 || !strings.Contains(eb.Error.Message, "no local model account") {
+		t.Fatalf("start without account: %d %+v", code, eb)
+	}
+
+	// the account: provider ollama, no login, settings in the account
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "ollama", "label": "Local", "command": fakeOllamaBinary(t),
+		"settings": map[string]any{"model": "qwen3:4b", "idle_stop_secs": 1}}, &acc)
+	if acc.Protocol != "local-llm" || len(acc.Nodes) != 1 || acc.Nodes[0].Status != "ready" {
+		t.Fatalf("account %+v", acc)
+	}
+	if s := get(); s.AccountID == nil || *s.AccountID != acc.ID || s.State != "stopped" || s.Model != "qwen3:4b" {
+		t.Fatalf("status with account (nothing started yet): %+v", s)
+	}
+	// cats cannot run on it, explicitly or by default
+	if code := e.do("POST", "/agents", map[string]any{"name": "Nope", "account_id": acc.ID}, &eb); code != 400 || !strings.Contains(eb.Error.Message, "not an agent harness") {
+		t.Fatalf("spawn on local model: %d %+v", code, eb)
+	}
+
+	// the tool: lazy start, answer, idle stop
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool local_llm {"prompt":"summarize this","max_tokens":64}`}, nil)
+	eventually(t, "local answer", func() bool {
+		return strings.Contains(e.transcript(pv.ID), "fake reply to: summarize this (num_predict 64)")
+	})
+	if s := get(); s.State != "ready" || !s.StartedByUs {
+		t.Fatalf("status after a call: %+v", s)
+	}
+	eventually(t, "idle stop", func() bool { return get().State == "stopped" })
+
+	// manual start and stop
+	var s status
+	e.must("POST", "/local-model/start", nil, &s)
+	if s.State != "ready" || !s.StartedByUs {
+		t.Fatalf("start: %+v", s)
+	}
+	e.must("POST", "/local-model/stop", nil, &s)
+	if s.State != "stopped" {
+		t.Fatalf("stop: %+v", s)
+	}
+	evs, _ := e.m.DB.ListEvents(context.Background(), 0, 2000)
+	n := 0
+	for _, ev := range evs {
+		if ev.Type == "local_model.state" {
+			n++
+		}
+	}
+	if n < 4 {
+		t.Fatalf("want local_model.state events, got %d", n)
+	}
+
+	// a model that is not installed says so, and nothing else is used instead
+	e.must("PATCH", "/accounts/"+acc.ID, map[string]any{"settings": map[string]any{"model": "missing:model", "idle_stop_secs": 1}}, nil)
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool local_llm {"prompt":"x"}`}, nil)
+	eventually(t, "missing model", func() bool { return strings.Contains(e.transcript(pv.ID), "ollama pull missing:model") })
+
+	// removing the account stops the server we started
+	e.must("POST", "/local-model/start", nil, &s)
+	e.must("DELETE", "/accounts/"+acc.ID, nil, nil)
+	if s := get(); s.State != "stopped" || s.AccountID != nil {
+		t.Fatalf("after removing the account: %+v", s)
 	}
 }

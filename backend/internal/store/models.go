@@ -43,6 +43,7 @@ type Account struct {
 	Command        string          `json:"command"`
 	CredentialKind string          `json:"credential_kind"`
 	Env            json.RawMessage `json:"env,omitempty"`
+	Settings       json.RawMessage `json:"settings,omitempty"` // provider specific, e.g. ollama {model, idle_stop_secs}
 	Nodes          []AccountNode   `json:"nodes"`
 	CreatedAt      int64           `json:"created_at"`
 }

@@ -13,8 +13,8 @@ JSON over HTTP plus one WebSocket for live events. Used by the Flutter client an
 
 ```jsonc
 Node     {id, name, is_self, url, status: "online|offline", capabilities: {os, arch, in_container, docker: {mode: "none|host|isolated"}, git, gh, browser}, last_seen_at}
-Account  {id, provider, protocol: "claude-headless|acp|fake", label, command, credential_kind: "token|login",
-          nodes: [{node_id, node_name, status: "ready|logged_out|error"}]}
+Account  {id, provider, protocol: "claude-headless|copilot-cli|acp|fake|local-llm", label, command, credential_kind: "token|login",
+          settings: {} (provider specific, e.g. ollama {model, idle_stop_secs}), nodes: [{node_id, node_name, status: "ready|logged_out|error"}]}
 Project  {id, name, upstream_kind: "none|github", upstream_url, default_branch, context, settings: {}, agent_count,
           replicas: [{node_id, node_name, synced_at}]}
 Agent    {id, name, kind: "agent|purrvisor", avatar_seed, project_id, project_ids: [], parent_id, parent_name ("" if none; resolves archived/ended parents), node_id, node_name,
@@ -50,7 +50,9 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 | `GET /info` | `{node: Node, version}` |
 | `GET /nodes`, `POST /nodes` `{url, key?}` (`token` accepted as an alias; `key` is the peer's pairing key, `url` must be http(s); a wrong key answers `400` "the peer rejected the pairing key"), `PATCH /nodes/{id}` `{name}` | list peers, add/pair a peer, rename a node (the local node keeps its new name across restarts; a peer is only relabelled locally) |
 | `GET /accounts`, `POST /accounts` `{provider, protocol, label, command?, credential_kind, token?}` | provider accounts |
-| `PATCH /accounts/{id}`, `DELETE /accounts/{id}` | edit/remove |
+| `PATCH /accounts/{id}` `{label?, command?, settings?}`, `DELETE /accounts/{id}` | edit/remove. `Account.settings` (free-form JSON, replaced as a whole) holds provider specific settings. The local model is an account with provider `ollama` (protocol `local-llm`, `command`, `settings {model, idle_stop_secs}`): it needs no login (ready on creation), serves only the `local_llm` tool and is rejected wherever an agent harness is needed (400 when spawning a cat or switching `/account` to it). Removing it stops the server this node started |
+| `GET /local-model` | `{account_id: id\|null, state: "stopped\|starting\|ready\|stopping\|error", model, started_by_us, idle_stop_in_secs, error}`; `account_id: null` = no local model account on this node, the service is inert |
+| `POST /local-model/start`, `POST /local-model/stop` | start the server now (it still stops after the idle time) / stop it; both return the status. 400 with a one-sentence reason (no account, binary missing, did not come up, in use, not started by Meowstro) |
 | `POST /accounts/{id}/login` | start login PTY on this node → `{ws: "/ws/pty/<id>"}` |
 | `GET /agents/suggest-name` | `{name}`: a random funny cat name not used by a live agent |
 | `POST /agents/{id}/project` `{project_id}` | attach a project-less agent to a project (creates a worktree) or detach with `""`; only agents started without a project (`settings.cwd = "scratch"`) can switch |
@@ -92,7 +94,7 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 
 ## Streams
 
-- `WS /ws/events?after=<event_id>&token=` — JSON frames `{id, at, type, agent_id, project_id, payload}`. Types: `agent.created`, `agent.updated`, `message.created`, `cat_message.created` (payload: `CatMessage`), `message.delta` (payload `{text}`), `feed.created`, `feed.updated`, `canvas.changed`, `task.updated`, `task.output`, `node.status`, `usage.updated`, `login.updated` (payload: `Login`), `account.updated`. Frames after `after` are replayed first; clients re-fetch objects by id on `*.updated`.
+- `WS /ws/events?after=<event_id>&token=` — JSON frames `{id, at, type, agent_id, project_id, payload}`. Types: `agent.created`, `agent.updated`, `message.created`, `local_model.state` (payload: the `GET /local-model` status), `cat_message.created` (payload: `CatMessage`), `message.delta` (payload `{text}`), `feed.created`, `feed.updated`, `canvas.changed`, `task.updated`, `task.output`, `node.status`, `usage.updated`, `login.updated` (payload: `Login`), `account.updated`. Frames after `after` are replayed first; clients re-fetch objects by id on `*.updated`.
 - `WS /ws/pty/{id}?token=` — raw terminal bytes in both directions (login PTYs, tasks, worktree shells).
 
 ## Peer-only

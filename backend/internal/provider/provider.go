@@ -74,6 +74,10 @@ type Adapter interface {
 	Run(ctx context.Context, spec Spec, emit func(Event)) error
 }
 
+// LocalLLMProtocol is the protocol of the local model account (Ollama on demand). It serves the local_llm tool and
+// is not an agent harness.
+const LocalLLMProtocol = "local-llm"
+
 // ForProtocol returns the adapter for a provider protocol.
 func ForProtocol(protocol string) (Adapter, error) {
 	switch protocol {
@@ -83,6 +87,8 @@ func ForProtocol(protocol string) (Adapter, error) {
 		return Copilot{}, nil
 	case "fake":
 		return Fake{}, nil
+	case LocalLLMProtocol:
+		return nil, fmt.Errorf("%s is a local model, not an agent harness: cats cannot run on it", LocalLLMProtocol)
 	}
 	return nil, fmt.Errorf("unsupported provider protocol %q", protocol)
 }

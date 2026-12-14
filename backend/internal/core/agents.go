@@ -65,7 +65,7 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 		accs, _ := m.DB.ListAccounts(ctx)
 		for _, a := range accs {
 			for _, n := range a.Nodes {
-				if n.NodeID == m.NodeID && n.Status == "ready" {
+				if n.NodeID == m.NodeID && n.Status == "ready" && notAHarness(a) == nil {
 					s.AccountID = a.ID
 				}
 			}
@@ -80,6 +80,9 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 	acc, err := m.DB.GetAccount(ctx, s.AccountID)
 	if err != nil {
 		return store.Agent{}, badf("unknown account")
+	}
+	if err := notAHarness(acc); err != nil {
+		return store.Agent{}, err
 	}
 	ready := false
 	for _, n := range acc.Nodes {
