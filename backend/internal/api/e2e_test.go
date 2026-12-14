@@ -2097,7 +2097,11 @@ func TestSwitchAccount(t *testing.T) {
 	e := newEnv(t)
 	mkAcc := func(provider, label string) store.Account {
 		var a store.Account
-		e.must("POST", "/accounts", map[string]any{"provider": provider, "label": label}, &a)
+		body := map[string]any{"provider": provider, "label": label}
+		if provider == "claude" {
+			body["token"] = "x" // a token makes the account ready without a login
+		}
+		e.must("POST", "/accounts", body, &a)
 		return a
 	}
 	accA, accB := mkAcc("fake", "Acc A"), mkAcc("fake", "Acc B")
@@ -2130,6 +2134,11 @@ func TestSwitchAccount(t *testing.T) {
 	orphan, _ := e.m.DB.CreateAccount(context.Background(), store.Account{Provider: "fake", Protocol: "fake", Label: "Elsewhere"})
 	if code := e.do("PATCH", "/agents/"+cat.ID, map[string]any{"account_id": orphan.ID}, &eb); code != 400 || !strings.Contains(eb.Error.Message, "account not available on this node") {
 		t.Fatalf("account not on this node: %d %+v", code, eb)
+	}
+	var loggedOut store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "claude", "label": "Claude not logged in"}, &loggedOut)
+	if code := e.do("PATCH", "/agents/"+cat.ID, map[string]any{"account_id": loggedOut.ID}, &eb); code != 400 || !strings.Contains(eb.Error.Message, `account "Claude not logged in" is not ready on this node`) {
+		t.Fatalf("account not ready: %d %+v", code, eb)
 	}
 	local := mkLocalAccount(t, e)
 	if code := e.do("PATCH", "/agents/"+cat.ID, map[string]any{"account_id": local.ID}, &eb); code != 400 || !strings.Contains(eb.Error.Message, "not an agent harness") {
@@ -2198,6 +2207,36 @@ func TestSwitchAccount(t *testing.T) {
 	if cat.Settings["model"] != "claude-sonnet-4-5" {
 		t.Fatalf("full claude model id must be kept: %+v", cat.Settings)
 	}
+
+	// the /account slash command goes through the same switch: note, new session, recap, working check
+	if code := e.do("POST", "/agents/"+cat.ID+"/messages", map[string]string{"text": "/account Nobody"}, &eb); code != 400 || !strings.Contains(eb.Error.Message, `unknown account "Nobody"`) {
+		t.Fatalf("/account unknown: %d %+v", code, eb)
+	}
+	before = sessions()
+	e.must("POST", "/agents/"+cat.ID+"/messages", map[string]string{"text": "/account " + accB.Label}, nil)
+	if sessions() != before+1 || e.accountOf(cat.ID) != accB.ID {
+		t.Fatalf("/account did not switch: sessions %d->%d", before, sessions())
+	}
+	if tr := e.transcript(cat.ID); !strings.Contains(tr, "Switched from Claude C (claude) to Acc B (fake).") || !strings.Contains(tr, "Switched to Acc B (new session).") {
+		t.Fatalf("/account note: %s", tr)
+	}
+	n = strings.Count(e.transcript(cat.ID), "you were continued from another session")
+	e.must("POST", "/agents/"+cat.ID+"/messages", map[string]string{"text": "after the slash switch"}, nil)
+	eventually(t, "recap after /account", func() bool { return strings.Count(e.transcript(cat.ID), "you were continued from another session") > n })
+	e.must("POST", "/agents/"+cat.ID+"/messages", map[string]string{"text": "sleep 1500"}, nil)
+	eventually(t, "working again", func() bool { return e.status(cat.ID) == "working" })
+	if code := e.do("POST", "/agents/"+cat.ID+"/messages", map[string]string{"text": "/account " + accA.Label}, &eb); code != 409 || !strings.Contains(eb.Error.Message, "stop the cat first") {
+		t.Fatalf("/account while working: %d %+v", code, eb)
+	}
+	eventually(t, "idle", func() bool { return e.status(cat.ID) == "idle" })
+}
+
+func (e *env) accountOf(agentID string) string {
+	var a struct {
+		AccountID string `json:"account_id"`
+	}
+	e.must("GET", "/agents/"+agentID, nil, &a)
+	return a.AccountID
 }
 
 func (e *env) status(agentID string) string {

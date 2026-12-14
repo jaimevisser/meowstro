@@ -36,12 +36,17 @@ func (m *Manager) SwitchAccount(ctx context.Context, agentID, accountID string) 
 	if _, err := provider.ForProtocol(acc.Protocol); err != nil {
 		return badf("%s", err.Error())
 	}
-	onNode := false
+	onNode, ready := false, false
 	for _, n := range acc.Nodes {
-		onNode = onNode || n.NodeID == m.NodeID
+		if n.NodeID == m.NodeID {
+			onNode, ready = true, n.Status == "ready"
+		}
 	}
 	if !onNode {
 		return badf("account not available on this node")
+	}
+	if !ready {
+		return badf("account %q is not ready on this node", acc.Label)
 	}
 	if a.Status == "working" {
 		return fmt.Errorf("%w: stop the cat first", ErrConflict)
