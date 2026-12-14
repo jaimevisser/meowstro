@@ -1,6 +1,6 @@
 # Messaging between cats
 
-Status: designed and agreed with the user; phase 1 in progress. Source of truth for the feature; the API contract lands in [api.md](api.md) and the tool changes in [mcp-tools.md](mcp-tools.md) as each phase ships.
+Status: designed and agreed with the user; phase 1 shipped, phase 2 next. Source of truth for the feature; the API contract lands in [api.md](api.md) and the tool changes in [mcp-tools.md](mcp-tools.md) as each phase ships.
 
 ## Goal
 Cats talk to each other through **structured messages the user can always see**. A cat knows who is writing to it, and the user can follow every cat-to-cat exchange without it passing through them. Phase 1 covers the existing Purrvisor ↔ kitten hierarchy; phase 2 opens up direct cat ↔ cat messages.
