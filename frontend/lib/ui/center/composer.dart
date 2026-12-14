@@ -1,12 +1,26 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pasteboard/pasteboard.dart';
 
+import '../../api/api_client.dart';
 import '../../models/models.dart';
+import '../../state/attachments.dart';
 import '../../state/composer_logic.dart';
+import '../../state/connection.dart';
 import '../../state/providers.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
+
+/// Reads the clipboard's image (png) or null. A seam: tests replace it, so they need no platform channel.
+final clipboardImageProvider = Provider<Future<Uint8List?> Function()>((ref) => () => Pasteboard.image);
+
+/// Opens the file dialog for images. A seam for tests.
+final pickImagesProvider = Provider<Future<List<XFile>> Function()>((ref) => () => openFiles(acceptedTypeGroups: [_imageTypes]));
+
+const _imageTypes = XTypeGroup(label: 'images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'], uniformTypeIdentifiers: ['public.image']);
 
 class Composer extends ConsumerStatefulWidget {
   final Agent agent;
@@ -26,6 +40,7 @@ class _ComposerState extends ConsumerState<Composer> {
   void initState() {
     super.initState();
     _loadDraft();
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
   }
 
   @override
@@ -43,8 +58,45 @@ class _ComposerState extends ConsumerState<Composer> {
 
   void _saveDraft() => ref.read(draftsProvider.notifier).set(widget.agent.id, _ctl.text);
 
+  /// Cmd+V with an image on the clipboard adds it; the text field still pastes text as usual (the key is never consumed).
+  bool _onHardwareKey(KeyEvent e) {
+    final hk = HardwareKeyboard.instance;
+    if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.keyV && (hk.isMetaPressed || hk.isControlPressed) && _focus.hasFocus && widget.agent.supportsImages) {
+      _pasteImage();
+    }
+    return false;
+  }
+
+  Future<void> _pasteImage() async {
+    final bytes = await ref.read(clipboardImageProvider)();
+    if (bytes == null || !mounted) return;
+    _addImages([PendingImage(bytes, sniffImageMime(bytes) ?? 'image/png', 'pasted.png')]);
+  }
+
+  Future<void> _attach() async {
+    final files = await ref.read(pickImagesProvider)();
+    if (files.isNotEmpty) await _addFiles(files);
+  }
+
+  /// Dropped or picked files; reads them and keeps the ones within the limits (the rest are reported).
+  Future<void> _addFiles(List<XFile> files) async {
+    if (!widget.agent.supportsImages) return;
+    final l = <PendingImage>[];
+    for (final f in files) {
+      final b = await f.readAsBytes();
+      l.add(PendingImage(b, sniffImageMime(b) ?? '', f.name));
+    }
+    if (mounted) _addImages(l);
+  }
+
+  void _addImages(List<PendingImage> l) {
+    final problems = ref.read(draftImagesProvider.notifier).add(widget.agent.id, l);
+    if (problems.isNotEmpty && mounted) toast(context, problems.join(' '), error: true);
+  }
+
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _ctl.dispose();
     _focus.dispose();
     super.dispose();
@@ -67,9 +119,11 @@ class _ComposerState extends ConsumerState<Composer> {
 
   Future<void> _send() async {
     final text = _ctl.text.trim();
-    if (text.isEmpty || _sending) return;
+    final images = ref.read(draftImagesProvider)[widget.agent.id] ?? const <PendingImage>[];
+    if ((text.isEmpty && images.isEmpty) || _sending) return;
     final a = widget.agent;
-    final cmd = text.startsWith('/') ? text.split(RegExp(r'\s+')).first.substring(1) : '';
+    // slash commands are for text only; with images the line is sent as a message
+    final cmd = images.isEmpty && text.startsWith('/') ? text.split(RegExp(r'\s+')).first.substring(1) : '';
     // UI-handled commands
     if (cmd == 'help') {
       final lines = _cmds().map((c) => '/${c.bare}${c.args.isEmpty ? '' : ' ${c.args}'} — ${c.description}').join('\n');
@@ -98,7 +152,17 @@ class _ComposerState extends ConsumerState<Composer> {
       return;
     }
     setState(() => _sending = true);
-    final ok = await guarded(context, () => ref.read(messagesProvider(a.id).notifier).send(text));
+    final api = ref.read(apiProvider);
+    final ok = await guarded(context, () async {
+      try {
+        final ids = <String>[for (final im in images) await api.uploadAttachment(im.bytes, im.mime)];
+        await ref.read(messagesProvider(a.id).notifier).send(text, attachments: ids);
+      } on ApiException catch (e) {
+        if (e.code == 'images_unsupported') throw ApiException("This cat's provider can't take images", status: e.status, code: e.code);
+        rethrow;
+      }
+    });
+    if (ok && images.isNotEmpty) ref.read(draftImagesProvider.notifier).drop(a.id, images);
     if (mounted) {
       setState(() => _sending = false);
       if (ok && widget.agent.id == a.id) _setText('');
@@ -152,7 +216,13 @@ class _ComposerState extends ConsumerState<Composer> {
   Widget build(BuildContext context) {
     final slash = _slash, ments = slash.isEmpty ? _mentions : const <Mention>[];
     final shell = _ctl.text.startsWith('!');
-    return Container(
+    final images = ref.watch(draftImagesProvider)[widget.agent.id] ?? const <PendingImage>[];
+    final canImages = widget.agent.supportsImages;
+    final canSend = _ctl.text.trim().isNotEmpty || images.isNotEmpty;
+    return DropTarget(
+      enable: canImages,
+      onDragDone: (d) => _addFiles(d.files),
+      child: Container(
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         if (slash.isNotEmpty || ments.isNotEmpty)
@@ -187,11 +257,38 @@ class _ComposerState extends ConsumerState<Composer> {
                 ),
             ]),
           ),
+        if (images.isNotEmpty)
+          Padding(
+            key: const ValueKey('image-tray'),
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Wrap(spacing: 10, runSpacing: 6, children: [
+              for (var i = 0; i < images.length; i++)
+                Stack(clipBehavior: Clip.none, children: [
+                  ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.memory(images[i].bytes, key: ValueKey('image-thumb-$i'), width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox(width: 64, height: 64, child: Icon(Icons.broken_image_outlined, color: C.dim)))),
+                  Positioned(
+                    top: -6,
+                    right: -6,
+                    child: InkWell(
+                      key: ValueKey('remove-image-$i'),
+                      customBorder: const CircleBorder(),
+                      onTap: () => ref.read(draftImagesProvider.notifier).remove(widget.agent.id, images[i]),
+                      child: Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(color: C.panel2, shape: BoxShape.circle, border: Border.all(color: C.line)),
+                        child: const Icon(Icons.close, size: 12, color: C.text),
+                      ),
+                    ),
+                  ),
+                ]),
+            ]),
+          ),
         Container(
           key: const ValueKey('composer-input'), // keyed so the popup appearing above never rebuilds (and unfocuses) the field
           decoration: BoxDecoration(color: C.panel2, border: Border.all(color: shell ? C.ok : C.line), borderRadius: BorderRadius.circular(12)),
           padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
           child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            if (canImages)
+              IconButton(key: const ValueKey('attach-image'), icon: const Icon(Icons.attach_file, size: 18), color: C.dim, tooltip: 'Attach images', onPressed: _attach),
             Expanded(
               child: Focus(
                 onKeyEvent: _onKey,
@@ -219,12 +316,13 @@ class _ComposerState extends ConsumerState<Composer> {
             IconButton(
               icon: _sending ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.arrow_upward, size: 18),
               color: C.accent,
-              onPressed: _send,
+              onPressed: canSend && !_sending ? _send : null,
               tooltip: 'Send',
             ),
           ]),
         ),
       ]),
+      ),
     );
   }
 }

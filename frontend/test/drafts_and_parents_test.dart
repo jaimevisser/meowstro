@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:meowstro/api/api_client.dart';
+import 'package:meowstro/state/connection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meowstro/models/models.dart';
@@ -12,11 +14,12 @@ class _Msgs extends MessagesNotifier {
   @override
   Future<MessagesState> build() async => const MessagesState([]);
   @override
-  Future<void> send(String text) async => sent.add('$agentId:$text');
+  Future<void> send(String text, {List<String> attachments = const []}) async => sent.add('$agentId:$text');
 }
 
 Widget _scope(List<Agent> agents, List<String> sent, Widget child, {List<Project> projects = const []}) => ProviderScope(
   overrides: [
+    apiProvider.overrideWithValue(ApiClient('http://127.0.0.1:1', 'x')),
     agentsProvider.overrideWith((_) => agents),
     feedProvider.overrideWith((_) => const <FeedItem>[]),
     tasksProvider.overrideWith((ref, id) => const <TaskInfo>[]),

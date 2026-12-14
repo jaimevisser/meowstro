@@ -178,10 +178,12 @@ class Changes {
 class Agent {
   final String id, name, kind, avatarSeed, projectId, parentId, parentName, nodeId, nodeName, accountId, accountLabel, status, statusText, branch, worktreePath, context;
   final List<String> projectIds;
+  /// False when the cat's provider cannot take images; true when the backend does not say (older backends).
+  final bool supportsImages;
   final Json settings;
   final Changes changes;
   final int tasksRunning, createdAt;
-  const Agent({required this.id, required this.name, this.kind = 'agent', String? avatarSeed, this.projectId = '', this.projectIds = const [], this.parentId = '', this.parentName = '', this.nodeId = '', this.nodeName = '', this.accountId = '', this.accountLabel = '', this.status = 'idle', this.statusText = '', this.branch = '', this.worktreePath = '', this.context = '', this.settings = const {}, this.changes = const Changes(), this.tasksRunning = 0, this.createdAt = 0})
+  const Agent({required this.id, required this.name, this.kind = 'agent', String? avatarSeed, this.projectId = '', this.projectIds = const [], this.parentId = '', this.parentName = '', this.supportsImages = true, this.nodeId = '', this.nodeName = '', this.accountId = '', this.accountLabel = '', this.status = 'idle', this.statusText = '', this.branch = '', this.worktreePath = '', this.context = '', this.settings = const {}, this.changes = const Changes(), this.tasksRunning = 0, this.createdAt = 0})
       : avatarSeed = avatarSeed ?? id;
   bool get isPurrvisor => kind == 'purrvisor';
   /// Started without a project: works in a scratch dir and can attach to any project later.
@@ -201,6 +203,7 @@ class Agent {
         projectIds: _strs(j['project_ids']),
         parentId: _s(j['parent_id']),
         parentName: _s(j['parent_name']),
+        supportsImages: j['supports_images'] != false,
         nodeId: _s(j['node_id']),
         nodeName: _s(j['node_name']),
         accountId: _s(j['account_id']),

@@ -237,7 +237,8 @@ class MessageBubble extends ConsumerWidget {
         case 'tool_result':
           parts.add(ToolChip(ContentPart(type: 'tool_result', name: 'result', text: c.text), result: true));
         case 'image':
-          parts.add(AttachmentImage(c.attachmentId, width: 320));
+          // the user's own images are thumbnails (tap to enlarge)
+          parts.add(AttachmentImage(c.attachmentId, width: isUser ? 200 : 320));
       }
     }
     if (parts.isEmpty) return const SizedBox.shrink();

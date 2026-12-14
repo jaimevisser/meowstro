@@ -162,8 +162,8 @@ class MessagesNotifier extends AsyncNotifier<MessagesState> {
     }
   }
 
-  Future<void> send(String text) async {
-    await ref.read(apiProvider).sendMessage(agentId, text);
+  Future<void> send(String text, {List<String> attachments = const []}) async {
+    await ref.read(apiProvider).sendMessage(agentId, text, attachments: attachments);
     // Optimistic echo; server copy arrives via message.created (deduped by refetch of seq > last).
   }
 }

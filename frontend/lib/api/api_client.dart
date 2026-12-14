@@ -42,9 +42,9 @@ class ApiClient {
     );
   }
 
-  Future<dynamic> _req(String method, String path, {Object? body, Map<String, dynamic>? query}) async {
+  Future<dynamic> _req(String method, String path, {Object? body, Map<String, dynamic>? query, String? contentType}) async {
     try {
-      final r = await _dio.request<dynamic>(path, data: body, queryParameters: query, options: Options(method: method));
+      final r = await _dio.request<dynamic>(path, data: body, queryParameters: query, options: Options(method: method, contentType: contentType));
       return r.data;
     } on DioException catch (e) {
       final d = e.response?.data;
@@ -144,7 +144,11 @@ class ApiClient {
     return CatMessagePage(_l(r['items'], CatMessage.fromJson), r['has_more'] == true);
   }
 
-  Future<void> sendMessage(String id, String text) => _req('POST', '/agents/$id/messages', body: {'text': text});
+  /// Raw upload of one image; returns the attachment id to send with a message.
+  Future<String> uploadAttachment(Uint8List bytes, String contentType) async => '${_m(await _req('POST', '/attachments', body: bytes, contentType: contentType))['id'] ?? ''}';
+
+  Future<void> sendMessage(String id, String text, {List<String> attachments = const []}) =>
+      _req('POST', '/agents/$id/messages', body: {'text': text, if (attachments.isNotEmpty) 'attachments': attachments});
   Future<void> cancel(String id) => _req('POST', '/agents/$id/cancel');
   Future<List<FileChange>> changes(String id) async => _l(_m(await _req('GET', '/agents/$id/changes'))['files'], FileChange.fromJson);
   Future<String> diff(String id, {String? path}) async =>

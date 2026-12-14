@@ -42,6 +42,9 @@ dependencies:
   xterm: ^4.0.0
   flutter_svg: ^2.5.1
   flutter_markdown_plus: ^1.1.0
+  pasteboard: ^0.6.2
+  file_selector: ^1.1.0
+  desktop_drop: ^0.8.4
 
 dev_dependencies:
   flutter_test:
