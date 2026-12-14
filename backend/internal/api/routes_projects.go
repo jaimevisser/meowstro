@@ -87,6 +87,36 @@ func (s *Server) projectRoutes(p string) {
 		}
 		return writeJSON(w, res)
 	})
+	s.handle("GET "+p+"/projects/{id}/git/refs", func(w http.ResponseWriter, r *http.Request) error {
+		res, err := s.M.ProjectRefs(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, res)
+	})
+	s.handle("GET "+p+"/projects/{id}/git/commits/{sha}", func(w http.ResponseWriter, r *http.Request) error {
+		res, err := s.M.ProjectCommit(r.Context(), r.PathValue("id"), r.PathValue("sha"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, res)
+	})
+	s.handle("GET "+p+"/projects/{id}/git/commits/{sha}/diff", func(w http.ResponseWriter, r *http.Request) error {
+		res, err := s.M.ProjectCommitDiff(r.Context(), r.PathValue("id"), r.PathValue("sha"), r.URL.Query().Get("path"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, res)
+	})
+	s.handle("GET "+p+"/projects/{id}/search", func(w http.ResponseWriter, r *http.Request) error {
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		res, err := s.M.ProjectSearch(r.Context(), r.PathValue("id"), q.Get("ref"), q.Get("q"), q.Get("mode"), limit)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, res)
+	})
 	s.handle("GET "+p+"/github/repos", func(w http.ResponseWriter, r *http.Request) error {
 		rs, err := s.M.ListGitHubRepos(r.Context(), r.URL.Query().Get("q"))
 		if err != nil {

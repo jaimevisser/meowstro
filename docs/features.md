@@ -88,6 +88,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 
 - [x] Project browsing API: file tree, file content and commit graph (branches/tags) of the replica on this node, for the project view's Files and Git tabs (M5)
 - [x] Project view tabs (Canvas · Files · Git · Settings) with a lazy file browser and a metro-line commit graph; icon-only canvas toolbar; typing `/` in a chat no longer drops focus (the popup used to rebuild the input)
+- [x] Project browsing API, round 2: all branches/tags (`git/refs`), commit details and per-commit diff, search by file name or content (M5)
 - [~] Project settings (cog on each project row): context, upstream/replicas, agent defaults, setup/test commands (M2)
 - [~] ＋ buttons on Projects / Purrvisors / Kittens headers: add project, new Purrvisor, spawn agent (M2)
 - [~] Composer with slash-command autocomplete, `@` mentions and `!` shell; custom commands from markdown (M2)

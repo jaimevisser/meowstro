@@ -902,4 +902,126 @@ func TestProjectBrowse(t *testing.T) {
 	if len(graph.Commits) != 1 {
 		t.Fatalf("limit ignored: %+v", graph)
 	}
+
+	// ---- refs, commit details, commit diff, search ----
+	e.must("GET", "/projects/"+proj.ID+"/git/graph", nil, &graph)
+	second, first, root := graph.Commits[0], graph.Commits[1], graph.Commits[2]
+
+	var refs struct {
+		DefaultBranch string `json:"default_branch"`
+		Branches      []struct {
+			Name, SHA string
+			Time      int64
+			Default   bool
+		} `json:"branches"`
+		Tags []struct{ Name, SHA string } `json:"tags"`
+	}
+	e.must("GET", "/projects/"+proj.ID+"/git/refs", nil, &refs)
+	if len(refs.Branches) != 2 || !refs.Branches[0].Default || refs.Branches[0].Name != refs.DefaultBranch || refs.Branches[1].Name != "feature" ||
+		refs.Branches[1].SHA != second.ID || refs.Branches[1].Time == 0 {
+		t.Fatalf("refs %+v", refs)
+	}
+	if len(refs.Tags) != 1 || refs.Tags[0].Name != "v1" || refs.Tags[0].SHA != first.ID {
+		t.Fatalf("tags %+v", refs.Tags)
+	}
+
+	type commitFile struct {
+		Path, Status   string
+		Added, Removed int
+		Binary         bool
+	}
+	var cd struct {
+		ID, Short, Author, Subject, Body string
+		Parents                          []string
+		Time                             int64
+		Files                            []commitFile
+	}
+	e.must("GET", "/projects/"+proj.ID+"/git/commits/"+second.Short, nil, &cd) // abbreviated id
+	if cd.ID != second.ID || cd.Subject != "second on feature" || cd.Author != "T" || len(cd.Parents) != 1 || len(cd.Files) != 1 ||
+		cd.Files[0] != (commitFile{Path: "src/extra.txt", Status: "A", Added: 1}) {
+		t.Fatalf("commit %+v", cd)
+	}
+	e.must("GET", "/projects/"+proj.ID+"/git/commits/"+first.ID, nil, &cd)
+	bin := false
+	for _, f := range cd.Files {
+		if f.Path == "bin.dat" {
+			bin = f.Binary && f.Status == "A"
+		}
+	}
+	if len(cd.Files) != 3 || !bin {
+		t.Fatalf("first commit files %+v", cd.Files)
+	}
+	e.must("GET", "/projects/"+proj.ID+"/git/commits/"+root.ID, nil, &cd) // root: empty tree base
+	if len(cd.Parents) != 0 || len(cd.Files) != 0 {
+		t.Fatalf("root commit %+v", cd)
+	}
+
+	var diff struct {
+		Path, Unified string
+		Truncated     bool
+	}
+	e.must("GET", "/projects/"+proj.ID+"/git/commits/"+second.ID+"/diff", nil, &diff)
+	if !strings.Contains(diff.Unified, "+extra") || !strings.Contains(diff.Unified, "src/extra.txt") || diff.Truncated {
+		t.Fatalf("diff %+v", diff)
+	}
+	e.must("GET", "/projects/"+proj.ID+"/git/commits/"+first.ID+"/diff?path=README.md", nil, &diff)
+	if !strings.Contains(diff.Unified, "+# hello") || strings.Contains(diff.Unified, "main.go") {
+		t.Fatalf("path diff %+v", diff)
+	}
+	for path, want := range map[string]int{
+		"/git/commits/zz":                              400,
+		"/git/commits/-x":                              400,
+		"/git/commits/deadbeef":                        404,
+		"/git/commits/" + first.ID + "/diff?path=../x": 400,
+		"/search":                              400,
+		"/search?q=x&mode=nope":                400,
+		"/search?q=main&ref=nope":              404,
+		"/search?q=main&mode=content&ref=nope": 404,
+		"/search?q=main&ref=-x":                400,
+	} {
+		if got := e.do("GET", "/projects/"+proj.ID+path, nil, nil); got != want {
+			t.Errorf("GET %s -> %d, want %d", path, got, want)
+		}
+	}
+
+	var sr struct {
+		Mode, Ref, Q string
+		Truncated    bool
+		Results      []struct {
+			Path, Text string
+			Line       int
+		}
+	}
+	e.must("GET", "/projects/"+proj.ID+"/search?q=MAIN", nil, &sr)
+	if sr.Mode != "files" || len(sr.Results) != 1 || sr.Results[0].Path != "src/main.go" {
+		t.Fatalf("file search %+v", sr)
+	}
+	e.must("GET", "/projects/"+proj.ID+"/search?q=extra&ref=feature", nil, &sr)
+	if len(sr.Results) != 1 || sr.Results[0].Path != "src/extra.txt" {
+		t.Fatalf("file search on feature %+v", sr)
+	}
+	e.must("GET", "/projects/"+proj.ID+"/search?q=extra", nil, &sr) // not on the default branch
+	if len(sr.Results) != 0 || sr.Truncated {
+		t.Fatalf("file search on default %+v", sr)
+	}
+	e.must("GET", "/projects/"+proj.ID+"/search?q=.&limit=1", nil, &sr)
+	if len(sr.Results) != 1 || !sr.Truncated {
+		t.Fatalf("limit %+v", sr)
+	}
+	e.must("GET", "/projects/"+proj.ID+"/search?q=PACKAGE&mode=content", nil, &sr)
+	if sr.Mode != "content" || len(sr.Results) != 1 || sr.Results[0].Path != "src/main.go" || sr.Results[0].Line != 1 || sr.Results[0].Text != "package main" {
+		t.Fatalf("content search %+v", sr)
+	}
+	e.must("GET", "/projects/"+proj.ID+"/search?q=hello&mode=content&ref=feature", nil, &sr)
+	if len(sr.Results) != 1 || sr.Results[0].Path != "README.md" {
+		t.Fatalf("content search README %+v", sr)
+	}
+	e.must("GET", "/projects/"+proj.ID+"/search?q=a&mode=content&ref=feature&limit=1", nil, &sr) // main.go and extra.txt both match
+	if len(sr.Results) != 1 || !sr.Truncated {
+		t.Fatalf("content limit %+v", sr)
+	}
+	e.must("GET", "/projects/"+proj.ID+"/search?q=zzz-nothing&mode=content", nil, &sr) // no match is a 200 with no results
+	if len(sr.Results) != 0 {
+		t.Fatalf("expected no hits %+v", sr)
+	}
 }
