@@ -1907,11 +1907,11 @@ func TestLocalModel(t *testing.T) {
 	// the account: provider ollama, no login, settings in the account
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "ollama", "label": "Local", "command": fakeOllamaBinary(t),
-		"settings": map[string]any{"model": "qwen3:4b", "idle_stop_secs": 1}}, &acc)
+		"settings": map[string]any{"model": "qwen3:4b-instruct", "idle_stop_secs": 1}}, &acc)
 	if acc.Protocol != "local-llm" || len(acc.Nodes) != 1 || acc.Nodes[0].Status != "ready" {
 		t.Fatalf("account %+v", acc)
 	}
-	if s := get(); s.AccountID == nil || *s.AccountID != acc.ID || s.State != "stopped" || s.Model != "qwen3:4b" {
+	if s := get(); s.AccountID == nil || *s.AccountID != acc.ID || s.State != "stopped" || s.Model != "qwen3:4b-instruct" {
 		t.Fatalf("status with account (nothing started yet): %+v", s)
 	}
 	// cats cannot run on it, explicitly or by default
@@ -1997,8 +1997,8 @@ func TestLocalModelSetupAndPull(t *testing.T) {
 	// no account yet: setup still works and lists the installed models
 	e.must("GET", "/local-model/setup", nil, &setup)
 	if !setup.Binary.Found || setup.Binary.Path != bin || setup.Binary.InstallHint != "brew install ollama" ||
-		len(setup.Models) != 1 || setup.Models[0].Name != "qwen3:4b" || !setup.Models[0].Installed ||
-		setup.Suggested[0].Name != "qwen3:4b" || !setup.Suggested[0].Installed || setup.Pull != nil {
+		len(setup.Models) != 1 || setup.Models[0].Name != "qwen3:4b-instruct" || !setup.Models[0].Installed ||
+		setup.Suggested[0].Name != "qwen3:4b-instruct" || !setup.Suggested[0].Installed || setup.Pull != nil {
 		t.Fatalf("setup: %+v", setup)
 	}
 	var st struct {

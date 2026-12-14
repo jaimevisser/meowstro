@@ -18,7 +18,7 @@ const EnvVar = "GO_WANT_FAKE_OLLAMA"
 func Main() {
 	mux := http.NewServeMux()
 	var mu sync.Mutex
-	installed := []string{"qwen3:4b"}
+	installed := []string{"qwen3:4b-instruct"}
 	if v, ok := os.LookupEnv("FAKE_OLLAMA_MODELS"); ok {
 		installed = nil
 		for _, m := range strings.Split(v, ",") {
@@ -106,6 +106,20 @@ func Main() {
 			return
 		}
 		last := req.Messages[len(req.Messages)-1].Content
+		switch req.Model {
+		case "tags:model": // reasons out loud in the content, then closes with </think>
+			json.NewEncoder(w).Encode(map[string]any{"model": req.Model, "done": true,
+				"message": map[string]string{"role": "assistant", "content": "We are given a task. Steps: 1. think\n</think>\n\nthe final answer \n"}})
+			return
+		case "reasoning:model": // reasoning goes to message.thinking and the budget runs out before any content
+			json.NewEncoder(w).Encode(map[string]any{"model": req.Model, "done": true,
+				"message": map[string]string{"role": "assistant", "content": "", "thinking": "hmm, let me think about " + last}})
+			return
+		case "stray:model": // a stray </think> and nothing after it
+			json.NewEncoder(w).Encode(map[string]any{"model": req.Model, "done": true,
+				"message": map[string]string{"role": "assistant", "content": "still reasoning...</think>"}})
+			return
+		}
 		json.NewEncoder(w).Encode(map[string]any{"model": req.Model, "done": true, "prompt_eval_count": len(last) / 4,
 			"message": map[string]string{"role": "assistant", "content": "fake reply to: " + last + " (num_predict " + itoa(req.Options.NumPredict) + ")"}})
 	})

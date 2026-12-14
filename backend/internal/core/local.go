@@ -100,7 +100,7 @@ func checkLocalAccount(a store.Account) error {
 		}
 	}
 	if strings.TrimSpace(s.Model) == "" {
-		return badf("settings.model is required for a local model account (e.g. \"qwen3:4b\")")
+		return badf("settings.model is required for a local model account (e.g. \"qwen3:4b-instruct\")")
 	}
 	return nil
 }

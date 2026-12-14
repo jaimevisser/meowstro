@@ -314,7 +314,7 @@ func TestSetupDetectsBinary(t *testing.T) {
 	if info.Binary.Found || info.Binary.InstallHint != "brew install ollama" || info.Binary.Path != "" || len(info.Models) != 0 || info.State != "stopped" || up(host) {
 		t.Fatalf("missing binary: %+v", info)
 	}
-	if len(info.Suggested) == 0 || info.Suggested[0].Name != "qwen3:4b" || info.Suggested[0].Installed {
+	if len(info.Suggested) == 0 || info.Suggested[0].Name != "qwen3:4b-instruct" || info.Suggested[0].Installed {
 		t.Fatalf("suggested: %+v", info.Suggested)
 	}
 	if _, err := s.StartPull(context.Background(), "qwen3:4b"); err == nil || !strings.Contains(err.Error(), "binary was not found") {
@@ -327,7 +327,7 @@ func TestSetupDetectsBinary(t *testing.T) {
 		t.Fatalf("homebrew fallback: %+v", info.Binary)
 	}
 	// found: installed models are read through a lease and the idle timer stops the server again
-	if len(info.Models) != 1 || info.Models[0].Name != "qwen3:4b" || !info.Models[0].Installed || info.Models[0].SizeBytes == 0 {
+	if len(info.Models) != 1 || info.Models[0].Name != "qwen3:4b-instruct" || !info.Models[0].Installed || info.Models[0].SizeBytes == 0 {
 		t.Fatalf("models: %+v", info.Models)
 	}
 	if !info.Suggested[0].Installed {
@@ -393,5 +393,29 @@ func TestPullProgressCancelAndErrors(t *testing.T) {
 	}
 	if _, err := s.StartPull(ctx, " "); err == nil {
 		t.Fatal("empty model must be refused")
+	}
+}
+
+func TestChatAnswerCleanup(t *testing.T) {
+	ctx := context.Background()
+	chat := func(model string) (ChatResult, error) {
+		s, _ := newSvc(t, Config{Command: fakeBinary(t), Model: model, IdleStop: time.Minute})
+		return s.Chat(ctx, ChatRequest{Prompt: "say hi"})
+	}
+	// reasoning in the content, closed by </think>: only the text after it is the answer
+	if r, err := chat("tags:model"); err != nil || r.Text != "the final answer" {
+		t.Fatalf("</think> stripping: %+v %v", r, err)
+	}
+	// message.thinking is never returned; empty content is a clear error
+	if r, err := chat("reasoning:model"); err == nil || !strings.Contains(err.Error(), "no answer within max_tokens") || !strings.Contains(err.Error(), "qwen3:4b-instruct") || strings.Contains(r.Text, "hmm") {
+		t.Fatalf("thinking-only: %+v %v", r, err)
+	}
+	// nothing after a stray </think> is the same error, not the reasoning
+	if r, err := chat("stray:model"); err == nil || r.Text != "" {
+		t.Fatalf("stray </think>: %+v %v", r, err)
+	}
+	// a normal answer is untouched
+	if r, err := chat("qwen3:4b-instruct"); err != nil || !strings.HasPrefix(r.Text, "fake reply to: say hi") {
+		t.Fatalf("normal: %+v %v", r, err)
 	}
 }

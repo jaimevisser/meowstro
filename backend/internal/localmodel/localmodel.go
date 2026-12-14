@@ -26,7 +26,7 @@ const (
 	ContextLength     = 4096
 	DefaultMaxTokens  = 512
 	MaxMaxTokens      = 2048
-	DefaultModel      = "qwen3:4b"
+	DefaultModel      = "qwen3:4b-instruct"
 	DefaultIdleStop   = 180 * time.Second
 	defaultStartWait  = 20 * time.Second
 	defaultBusyWait   = 60 * time.Second
@@ -605,7 +605,7 @@ func (s *Service) Chat(ctx context.Context, req ChatRequest) (ChatResult, error)
 		return ChatResult{}, fmt.Errorf("local model error: %s", firstNonEmpty(e.Error, resp.Status))
 	}
 	var out struct {
-		Message         struct{ Content string } `json:"message"`
+		Message         struct{ Content string } `json:"message"` // message.thinking is never read: it must not leak into the answer
 		PromptEvalCount int                      `json:"prompt_eval_count"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
@@ -614,7 +614,16 @@ func (s *Service) Chat(ctx context.Context, req ChatRequest) (ChatResult, error)
 	if out.PromptEvalCount >= ContextLength-16 {
 		return ChatResult{}, fmt.Errorf("prompt too long for the %d context (the server would have truncated it)", ContextLength)
 	}
-	return ChatResult{Text: strings.TrimSpace(out.Message.Content), Model: cfg.Model, MS: time.Since(start).Milliseconds()}, nil
+	text := out.Message.Content
+	// some models reason out loud in the content and close it with </think>: only what follows the last one is the answer
+	if i := strings.LastIndex(text, "</think>"); i >= 0 {
+		text = text[i+len("</think>"):]
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ChatResult{}, fmt.Errorf("model produced no answer within max_tokens: it seems to be a reasoning model; use a non-reasoning model such as %s or raise max_tokens", DefaultModel)
+	}
+	return ChatResult{Text: text, Model: cfg.Model, MS: time.Since(start).Milliseconds()}, nil
 }
 
 func firstNonEmpty(a ...string) string {

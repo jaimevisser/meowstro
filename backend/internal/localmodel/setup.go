@@ -68,9 +68,10 @@ type pullRun struct {
 }
 
 var suggested = []Suggestion{
-	{Name: "qwen3:4b", SizeGB: 2.5, Note: "fits in 4 GB; the default"},
+	{Name: "qwen3:4b-instruct", SizeGB: 2.5, Note: "no reasoning, fits in 4 GB"},
 	{Name: "llama3.2:3b", SizeGB: 2.0, Note: "small and quick"},
 	{Name: "gemma3:4b", SizeGB: 3.3, Note: "good at summaries"},
+	{Name: "qwen3:4b", SizeGB: 2.5, Note: "reasoning, slow"},
 }
 
 // setupConfig is the account's config, or the defaults when no account exists yet (adding one needs setup first).
