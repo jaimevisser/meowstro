@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -115,11 +116,46 @@ func (s *Server) agentRoutes(p string) {
 		return writeJSON(w, map[string]bool{"ok": true})
 	})
 	s.handle("GET "+p+"/agents/{id}/messages", func(w http.ResponseWriter, r *http.Request) error {
-		after, _ := strconv.Atoi(r.URL.Query().Get("after_seq"))
-		ms, err := s.M.DB.ListMessages(r.Context(), r.PathValue("id"), after, 0)
+		q := r.URL.Query()
+		num := func(name string, min, max int) (*int, error) {
+			v := q.Get(name)
+			if v == "" {
+				return nil, nil
+			}
+			n, err := strconv.Atoi(v)
+			if err != nil || n < min || (max > 0 && n > max) {
+				return nil, fmt.Errorf("%w: %s must be an integer between %d and %d", core.ErrBadRequest, name, min, max)
+			}
+			return &n, nil
+		}
+		after, err := num("after_seq", 0, 1<<62)
 		if err != nil {
 			return err
 		}
+		before, err := num("before_seq", 0, 1<<62)
+		if err != nil {
+			return err
+		}
+		limit, err := num("limit", 1, 500)
+		if err != nil {
+			return err
+		}
+		if limit == nil {
+			a := 0
+			if after != nil {
+				a = *after
+			}
+			ms, _, err := s.M.DB.MessagePage(r.Context(), r.PathValue("id"), &a, before, 0)
+			if err != nil {
+				return err
+			}
+			return writeJSON(w, ms)
+		}
+		ms, more, err := s.M.DB.MessagePage(r.Context(), r.PathValue("id"), after, before, *limit)
+		if err != nil {
+			return err
+		}
+		w.Header().Set("X-Has-More-Before", strconv.FormatBool(more))
 		return writeJSON(w, ms)
 	})
 	s.handle("GET "+p+"/agents/{id}/cat-messages", func(w http.ResponseWriter, r *http.Request) error {

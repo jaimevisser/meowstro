@@ -2250,3 +2250,87 @@ func mkLocalAccount(t *testing.T, e *env) store.Account {
 	e.must("POST", "/accounts", map[string]any{"provider": "ollama", "label": "Local", "settings": map[string]any{"model": "m"}}, &a)
 	return a
 }
+
+func TestTranscriptPaging(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"name": "Pager", "account_id": acc.ID}, &ag)
+	for i := 1; i <= 12; i++ { // each note is one transcript message
+		e.m.SystemNote(context.Background(), ag, fmt.Sprintf("note %d", i))
+	}
+	get := func(q string) ([]store.Message, string, int) {
+		req, _ := http.NewRequest("GET", e.url+"/api/v1/agents/"+ag.ID+"/messages"+q, nil)
+		req.Header.Set("Authorization", "Bearer "+e.tok)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var ms []store.Message
+		if resp.StatusCode == 200 {
+			json.NewDecoder(resp.Body).Decode(&ms)
+		}
+		return ms, resp.Header.Get("X-Has-More-Before"), resp.StatusCode
+	}
+	seqs := func(ms []store.Message) []int {
+		var o []int
+		for _, m := range ms {
+			o = append(o, m.Seq)
+		}
+		return o
+	}
+	all, hdr, _ := get("")
+	if len(all) != 12 || hdr != "" {
+		t.Fatalf("no limit: %d messages, header %q", len(all), hdr)
+	}
+	first := all[0].Seq
+	// newest limit, oldest first
+	ms, hdr, _ := get("?limit=5")
+	if len(ms) != 5 || ms[4].Seq != all[11].Seq || ms[0].Seq != all[7].Seq || hdr != "true" {
+		t.Fatalf("newest 5: %v header %q", seqs(ms), hdr)
+	}
+	// walk back with before_seq to the start
+	var walked []int
+	cursor := ms[0].Seq
+	for i := 0; i < 5; i++ {
+		page, more, _ := get(fmt.Sprintf("?limit=5&before_seq=%d", cursor))
+		if len(page) == 0 {
+			t.Fatal("empty page while walking back")
+		}
+		walked = append(seqs(page), walked...)
+		cursor = page[0].Seq
+		if more == "false" {
+			if page[0].Seq != first {
+				t.Fatalf("has_more_before false before the start: %v", seqs(page))
+			}
+			break
+		}
+		if more != "true" {
+			t.Fatalf("header %q", more)
+		}
+	}
+	if len(walked) != 7 || walked[0] != first {
+		t.Fatalf("walk back: %v", walked)
+	}
+	// the whole thing fits: header false
+	if ms, hdr, _ := get("?limit=500"); len(ms) != 12 || hdr != "false" {
+		t.Fatalf("limit 500: %d %q", len(ms), hdr)
+	}
+	// before_seq without limit and after_seq keep their meaning
+	if ms, _, _ := get(fmt.Sprintf("?before_seq=%d", all[3].Seq)); len(ms) != 3 {
+		t.Fatalf("before_seq only: %v", seqs(ms))
+	}
+	if ms, hdr, _ := get(fmt.Sprintf("?after_seq=%d", all[9].Seq)); len(ms) != 2 || hdr != "" {
+		t.Fatalf("after_seq: %v %q", seqs(ms), hdr)
+	}
+	if ms, hdr, _ := get(fmt.Sprintf("?after_seq=%d&limit=3", all[1].Seq)); len(ms) != 3 || ms[0].Seq != all[2].Seq || hdr != "true" {
+		t.Fatalf("after_seq+limit (forward page): %v %q", seqs(ms), hdr)
+	}
+	for _, q := range []string{"?limit=0", "?limit=501", "?limit=x", "?before_seq=-1", "?after_seq=abc"} {
+		if _, _, code := get(q); code != 400 {
+			t.Fatalf("%s -> %d, want 400", q, code)
+		}
+	}
+}
