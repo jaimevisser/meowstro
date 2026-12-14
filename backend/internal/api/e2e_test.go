@@ -1392,3 +1392,277 @@ tool message_agent {"agent":"Kid","text":"bad","kind":"shout"}`, q.ID)}, nil)
 		t.Fatal("unsupervised report_done lost its purr")
 	}
 }
+
+// chainScript builds the prompt that makes a ping-pong between cats happen on its own: the fake provider runs every
+// line that starts with "tool ", so each message carries the tool call the recipient makes next.
+func chainScript(steps [][2]string, i int) string { // steps[i] = {from, to}
+	text := fmt.Sprintf("hop %d", i)
+	if i+1 < len(steps) {
+		text += "\n" + chainScript(steps, i+1)
+	}
+	b, _ := json.Marshal(map[string]string{"to": steps[i][1], "text": text})
+	return "tool send_message " + string(b)
+}
+
+// chainTool is the tool call that starts the chain at steps[0] (its text carries the rest).
+func chainTool(steps [][2]string) string { return chainScript(steps, 0) }
+
+type catsEnv struct {
+	*env
+	proj, proj2 store.Project
+	pv          store.Agent
+	kids        map[string]store.Agent
+}
+
+// newCats starts a Purrvisor (Whiskers, project p1) that spawns the given kittens with send_message/find_cats.
+func newCats(t *testing.T, names ...string) *catsEnv {
+	e := newEnv(t)
+	c := &catsEnv{env: e, kids: map[string]store.Agent{}}
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &c.proj)
+	e.must("POST", "/projects", map[string]any{"name": "p2"}, &c.proj2)
+	task := ""
+	for _, n := range names {
+		task += fmt.Sprintf("tool spawn_agent {\"project\":\"p1\",\"task\":\"say hi\",\"name\":%q,\"enabled_toys\":[\"send_message\",\"find_cats\"]}\n", n)
+	}
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{c.proj.ID}, "account_id": acc.ID,
+		"settings": map[string]any{"max_children": 6}, "task": strings.TrimSpace(task)}, &c.pv)
+	eventually(t, "kittens spawned", func() bool {
+		var kids []store.Agent
+		e.must("GET", "/agents?kind=agent", nil, &kids)
+		for _, k := range kids {
+			c.kids[k.Name] = k
+		}
+		return len(kids) == len(names)
+	})
+	for _, n := range names {
+		id := c.kids[n].ID
+		eventually(t, n+" idle", func() bool {
+			var a store.Agent
+			var ms []store.Message
+			e.must("GET", "/agents/"+id, nil, &a)
+			e.must("GET", "/agents/"+id+"/messages", nil, &ms)
+			return a.Status == "idle" && len(ms) >= 2
+		})
+	}
+	return c
+}
+
+func (c *catsEnv) catMessages(id, query string) catPage {
+	var p catPage
+	c.must("GET", "/agents/"+id+"/cat-messages?"+query, nil, &p)
+	return p
+}
+
+func TestDirectMessaging(t *testing.T) {
+	c := newCats(t, "Ann", "Bob", "Eve")
+	ann, bob, eve := c.kids["Ann"], c.kids["Bob"], c.kids["Eve"]
+
+	// siblings: record, attribution, supervisor copy (API only, not in the Purrvisor's transcript)
+	c.must("POST", "/agents/"+ann.ID+"/messages", map[string]string{"text": `tool send_message {"to":"Bob","text":"hello peer"}`}, nil)
+	eventually(t, "sibling message", func() bool { return len(c.catMessages(bob.ID, "kind=note").Items) == 1 })
+	m := c.catMessages(bob.ID, "kind=note").Items[0]
+	if m.From.ID != ann.ID || m.To.ID != bob.ID || m.Text != "hello peer" || len(m.CC) != 1 || m.CC[0].ID != c.pv.ID || m.ChatMessageID == "" {
+		t.Fatalf("sibling record %+v", m)
+	}
+	var msgs []store.Message
+	c.must("GET", "/agents/"+bob.ID+"/messages", nil, &msgs)
+	attributed := false
+	for _, x := range msgs {
+		if x.From != nil && x.From.ID == ann.ID && strings.Contains(string(x.Content), "Message from Ann: hello peer") {
+			attributed = true
+		}
+	}
+	if !attributed {
+		t.Fatalf("Bob's chat does not show Ann as sender: %+v", msgs)
+	}
+	if got := c.catMessages(c.pv.ID, "with="+ann.ID+"&kind=note").Items; len(got) != 1 || got[0].ID != m.ID {
+		t.Fatalf("supervisor copy missing from its cat-messages: %+v", got)
+	}
+	if got := c.catMessages(c.pv.ID, "with="+bob.ID+"&kind=note").Items; len(got) != 1 {
+		t.Fatalf("with filter must match either end: %+v", got)
+	}
+	if strings.Contains(c.transcript(c.pv.ID), "hello peer") {
+		t.Fatal("supervisor copy leaked into the Purrvisor's transcript")
+	}
+	evs, _ := c.m.DB.ListEvents(context.Background(), 0, 1000)
+	n := 0
+	for _, ev := range evs {
+		if ev.Type == "cat_message.created" && strings.Contains(string(ev.Payload), m.ID) {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("cat_message.created published %d times", n)
+	}
+
+	// kitten to its own Purrvisor: no copy
+	c.must("POST", "/agents/"+ann.ID+"/messages", map[string]string{"text": `tool send_message {"to":"Whiskers","text":"hi boss"}`}, nil)
+	eventually(t, "to purrvisor", func() bool { return len(c.catMessages(c.pv.ID, "with="+ann.ID+"&kind=note").Items) == 2 })
+	if got := c.catMessages(ann.ID, "kind=note&limit=1").Items[0]; got.To.ID != c.pv.ID || len(got.CC) != 0 {
+		t.Fatalf("hierarchy message %+v", got)
+	}
+
+	// refusals leave no record
+	var solo store.Agent
+	accs := []store.Account{}
+	c.must("GET", "/accounts", nil, &accs)
+	acc := accs[0]
+	c.must("POST", "/agents", map[string]any{"name": "Solo", "project_id": c.proj2.ID, "account_id": acc.ID}, &solo)
+	c.must("DELETE", "/agents/"+eve.ID, nil, nil)
+	before := len(c.catMessages(ann.ID, "limit=200").Items)
+	c.must("POST", "/agents/"+ann.ID+"/messages", map[string]string{"text": fmt.Sprintf(`tool send_message {"to":"Solo","text":"x"}
+tool send_message {"to":"Ann","text":"x"}
+tool send_message {"to":%q,"text":"x"}
+tool send_message {"to":"Bob","text":"x","kind":"prompt"}
+tool send_message {"to":"Bob","text":"x","kind":"shout"}
+tool send_message {"to":"Nobody","text":"x"}`, eve.ID)}, nil)
+	var tr string
+	eventually(t, "refusals", func() bool {
+		tr = c.transcript(ann.ID)
+		return strings.Contains(tr, "unknown cat") && strings.Contains(tr, "kind must be")
+	})
+	for _, want := range []string{"ask your Purrvisor Whiskers to relay", "cannot message yourself", "Eve has ended", "only for your own children"} {
+		if !strings.Contains(tr, want) {
+			t.Fatalf("missing refusal %q in %s", want, tr)
+		}
+	}
+	if after := len(c.catMessages(ann.ID, "limit=200").Items); after != before {
+		t.Fatalf("refused sends left records: %d -> %d", before, after)
+	}
+
+	// find_cats and whoami.relations
+	c.must("POST", "/agents/"+ann.ID+"/messages", map[string]string{"text": "tool find_cats {}\ntool whoami {}"}, nil)
+	unesc := func(s string) string { return strings.NewReplacer(`\"`, `"`, `\n`, "\n").Replace(s) }
+	eventually(t, "find_cats", func() bool { return strings.Contains(unesc(c.transcript(ann.ID)), `"relations"`) })
+	tr = unesc(c.transcript(ann.ID))
+	for _, want := range []string{`"relation": "sibling"`, `"relation": "parent"`, `"relation": "other"`, `"can_message": true`, `"can_message": false`, `"siblings"`, `"children"`} {
+		if !strings.Contains(tr, want) {
+			t.Fatalf("find_cats/whoami output lacks %s", want)
+		}
+	}
+
+	// rate cap: 10 messages per sender per minute, the rest is refused without a record
+	var script []string
+	for i := 0; i < 12; i++ {
+		script = append(script, fmt.Sprintf(`tool send_message {"to":"Bob","text":"spam %d"}`, i))
+	}
+	c.must("POST", "/agents/"+ann.ID+"/messages", map[string]string{"text": strings.Join(script, "\n")}, nil)
+	eventually(t, "rate cap", func() bool { return strings.Contains(c.transcript(ann.ID), "slow down") })
+	time.Sleep(300 * time.Millisecond)
+	sent := 0
+	for _, it := range c.catMessages(ann.ID, "limit=200").Items {
+		if it.From.ID == ann.ID {
+			sent++
+		}
+	}
+	if sent != core.CatRateLimit {
+		t.Fatalf("Ann has %d records, want exactly the cap %d", sent, core.CatRateLimit)
+	}
+}
+
+func TestLoopGuard(t *testing.T) {
+	c := newCats(t, "Cy", "Dot")
+	cy, dot := c.kids["Cy"], c.kids["Dot"]
+	pair := func() store.CatPair { p, _ := c.m.DB.GetCatPair(context.Background(), cy.ID, dot.ID); return p }
+	steps := make([][2]string, core.CatLoopLimit)
+	for i := range steps {
+		if i%2 == 0 {
+			steps[i] = [2]string{"Cy", "Dot"}
+		} else {
+			steps[i] = [2]string{"Dot", "Cy"}
+		}
+	}
+	c.must("POST", "/agents/"+cy.ID+"/messages", map[string]string{"text": chainTool(steps)}, nil)
+	eventually(t, "pair paused", func() bool { return pair().Paused })
+	p := pair()
+	if p.Count != core.CatLoopLimit || p.FeedID == "" {
+		t.Fatalf("pair %+v", p)
+	}
+	var open []store.FeedItem
+	c.must("GET", "/feed?state=open", nil, &open)
+	var loops []store.FeedItem
+	for _, f := range open {
+		if strings.Contains(f.Title, "look stuck in a loop") {
+			loops = append(loops, f)
+		}
+	}
+	if len(loops) != 1 || loops[0].ID != p.FeedID || loops[0].Kind != "question" || !strings.Contains(string(loops[0].Options), "Let them continue") ||
+		!strings.Contains(string(loops[0].Options), "Keep paused") || !strings.Contains(loops[0].Body, "hop") {
+		t.Fatalf("loop hairball: %+v", loops)
+	}
+	if !strings.Contains(c.transcript(c.pv.ID), "look stuck in a loop") {
+		t.Fatal("supervisor not poked")
+	}
+
+	// further sends are refused, and no second Hairball appears
+	c.must("POST", "/agents/"+cy.ID+"/messages", map[string]string{"text": `tool send_message {"to":"Dot","text":"again"}`}, nil)
+	eventually(t, "refused", func() bool { return strings.Contains(c.transcript(cy.ID), "paused:") })
+	c.must("GET", "/feed?state=open", nil, &open)
+	n := 0
+	for _, f := range open {
+		if strings.Contains(f.Title, "look stuck in a loop") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d loop hairballs", n)
+	}
+	// a user message in Chat does not lift the pause
+	if !pair().Paused {
+		t.Fatal("pause lifted")
+	}
+
+	// Keep paused resolves the item and keeps the pause; Let them continue clears it (new loop item after re-trip is not needed here)
+	c.must("POST", "/feed/"+p.FeedID+"/answer", map[string]string{"answer": "Let them continue"}, nil)
+	if q := pair(); q.Paused || q.Count != 0 {
+		t.Fatalf("after continue: %+v", q)
+	}
+	c.must("POST", "/agents/"+cy.ID+"/messages", map[string]string{"text": `tool send_message {"to":"Dot","text":"back at it"}`}, nil)
+	eventually(t, "send works again", func() bool { return pair().Count == 1 })
+
+	// outside input resets the counter: a user message in Chat to either cat, a message from their Purrvisor
+	c.must("POST", "/agents/"+dot.ID+"/messages", map[string]string{"text": "hello from the user"}, nil)
+	eventually(t, "reset by user", func() bool { return pair().Count == 0 })
+	c.must("POST", "/agents/"+cy.ID+"/messages", map[string]string{"text": `tool send_message {"to":"Dot","text":"one more"}`}, nil)
+	eventually(t, "counting", func() bool { return pair().Count == 1 })
+	c.must("POST", "/agents/"+c.pv.ID+"/messages", map[string]string{"text": `tool message_agent {"agent":"Cy","text":"carry on"}`}, nil)
+	eventually(t, "reset by supervisor", func() bool { return pair().Count == 0 })
+}
+
+func TestLoopGuardKeepPaused(t *testing.T) {
+	c := newCats(t, "Cy", "Dot")
+	cy, dot := c.kids["Cy"], c.kids["Dot"]
+	steps := make([][2]string, core.CatLoopLimit)
+	for i := range steps {
+		steps[i] = [2]string{[]string{"Cy", "Dot"}[i%2], []string{"Dot", "Cy"}[i%2]}
+	}
+	c.must("POST", "/agents/"+cy.ID+"/messages", map[string]string{"text": chainTool(steps)}, nil)
+	var p store.CatPair
+	eventually(t, "paused", func() bool { p, _ = c.m.DB.GetCatPair(context.Background(), cy.ID, dot.ID); return p.Paused })
+	c.must("POST", "/feed/"+p.FeedID+"/answer", map[string]string{"answer": "Keep paused"}, nil)
+	if q, _ := c.m.DB.GetCatPair(context.Background(), cy.ID, dot.ID); !q.Paused {
+		t.Fatal("Keep paused lifted the pause")
+	}
+}
+
+// parent <-> child traffic is never paused or loop-counted
+func TestHierarchyNeverPaused(t *testing.T) {
+	c := newCats(t, "Kit")
+	kit := c.kids["Kit"]
+	steps := make([][2]string, 14) // 7 messages each way: over the loop limit, under the rate cap
+	for i := range steps {
+		steps[i] = [2]string{[]string{"Whiskers", "Kit"}[i%2], []string{"Kit", "Whiskers"}[i%2]}
+	}
+	c.must("POST", "/agents/"+c.pv.ID+"/messages", map[string]string{"text": chainTool(steps)}, nil)
+	eventually(t, "all 14 delivered", func() bool { return len(c.catMessages(kit.ID, "kind=note&limit=200").Items) == 14 })
+	if p, _ := c.m.DB.GetCatPair(context.Background(), c.pv.ID, kit.ID); p.Paused || p.Count != 0 {
+		t.Fatalf("hierarchy pair tracked: %+v", p)
+	}
+	var open []store.FeedItem
+	c.must("GET", "/feed?state=open", nil, &open)
+	if len(open) != 0 {
+		t.Fatalf("hairballs: %+v", open)
+	}
+}

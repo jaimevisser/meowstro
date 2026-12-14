@@ -28,7 +28,7 @@ func bad(format string, a ...any) error {
 const noArgs = `{"type":"object","properties":{}}`
 
 func allTools() []Tool {
-	return []Tool{
+	return append([]Tool{
 		// ---- context and status ----
 		{Name: "whoami", Description: "Your identity, the model you run on (provider, model, effort, context size), project(s), worktree, node capabilities and limits.", Schema: noArgs, Run: toolWhoami},
 		{Name: "set_status", Description: "Set a short status line shown under your name in the UI.", Schema: `{"type":"object","properties":{"text":{"type":"string"},"state":{"type":"string","enum":["working","waiting","blocked"]}},"required":["text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
@@ -535,7 +535,7 @@ func allTools() []Tool {
 			f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "question", Title: "Add project " + ifEmpty(a.Name, a.UpstreamURL, "?") + "?", Body: a.UpstreamURL, Options: []string{"Add it", "No"}})
 			return map[string]string{"status": "needs_user_approval", "feed_id": f.ID}, err
 		}},
-	}
+	}, catTools()...)
 }
 
 // ---- helpers ----
@@ -649,7 +649,8 @@ func toolWhoami(ctx context.Context, c *Call) (any, error) {
 	if a.Kind == "purrvisor" {
 		mc, md = 4, 1
 	}
-	return map[string]any{"agent": a, "model": c.M.AgentModel(ctx, c.Agent), "node": c.M.Cfg.NodeName, "capabilities": c.M.Caps, "max_children": mc, "max_depth": md}, nil
+	return map[string]any{"agent": a, "model": c.M.AgentModel(ctx, c.Agent), "node": c.M.Cfg.NodeName, "capabilities": c.M.Caps, "max_children": mc, "max_depth": md,
+		"relations": catRelations(ctx, c)}, nil
 }
 
 func toolReportDone(ctx context.Context, c *Call) (any, error) {
