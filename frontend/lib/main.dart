@@ -8,9 +8,16 @@ import 'app.dart';
 const imageCacheMaxBytes = 32 << 20;
 const imageCacheMaxCount = 100;
 
-void main() {
+/// Caps the decoded-image cache. Initialises the binding first: PaintingBinding.instance throws before that,
+/// which makes main() fail before runApp (a black window, and the node never starts).
+void configureImageCache() {
+  WidgetsFlutterBinding.ensureInitialized();
   final cache = PaintingBinding.instance.imageCache;
   cache.maximumSizeBytes = imageCacheMaxBytes;
   cache.maximumSize = imageCacheMaxCount;
+}
+
+void main() {
+  configureImageCache();
   runApp(const ProviderScope(child: MeowstroApp()));
 }
