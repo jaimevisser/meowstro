@@ -296,6 +296,14 @@ class Message {
       );
 }
 
+/// One page of the transcript (`GET /agents/{id}/messages` with `limit`): [hasMoreBefore] is the
+/// `X-Has-More-Before` header, whether messages older than the first one exist.
+class MessagePage {
+  final List<Message> items;
+  final bool hasMoreBefore;
+  const MessagePage(this.items, {this.hasMoreBefore = false});
+}
+
 /// The local model (Ollama) as the setup endpoint describes it (docs/local-models.md, "Adding it").
 class LocalSetup {
   final bool found;

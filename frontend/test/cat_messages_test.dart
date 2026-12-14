@@ -192,7 +192,7 @@ void main() {
     expect(find.byKey(const ValueKey('cat-bubble')), findsNWidgets(2));
     expect(find.text('Boss'), findsOneWidget);
     expect(find.text('Pip'), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const ValueKey('cat-bubble')).first, matching: find.textContaining('task from the boss', findRichText: true)), findsOneWidget);
+    expect(find.ancestor(of: find.textContaining('task from the boss', findRichText: true), matching: find.byKey(const ValueKey('cat-bubble'))), findsOneWidget);
     expect(find.textContaining('typed by the user', findRichText: true), findsOneWidget);
     expect(find.byType(CatBubble), findsNWidgets(2));
   });

@@ -32,6 +32,16 @@ class TranscriptApi extends ApiClient {
     return all.where((m) => m.seq > afterSeq).toList();
   }
 
+  /// Paging as the backend does it: the newest `limit` (or the `limit` before `beforeSeq`), oldest first.
+  @override
+  Future<MessagePage> messagePage(String id, {required int limit, int? beforeSeq}) async {
+    messageCalls++;
+    final all = [for (var i = 1; i <= total; i++) _msg(i)];
+    final upTo = beforeSeq == null ? all : all.where((m) => m.seq < beforeSeq).toList();
+    final items = upTo.length <= limit ? upTo : upTo.sublist(upTo.length - limit);
+    return MessagePage(items, hasMoreBefore: upTo.length > items.length);
+  }
+
   @override
   Future<List<FileChange>> changes(String id) async {
     changeCalls++;
@@ -52,15 +62,16 @@ ProviderContainer containerFor(TranscriptApi api, Stream<ApiEvent> events) => Pr
 
 void main() {
   group('messages transcript', () {
-    test('keeps only the latest 200 messages in state', () async {
+    test('opens with only the newest page of 200 and says there is more before it', () async {
       final api = TranscriptApi(total: 350);
       final c = containerFor(api, const Stream<ApiEvent>.empty());
       addTearDown(c.dispose);
       final sub = c.listen(messagesProvider('a'), (_, _) {});
       final st = await c.read(messagesProvider('a').future);
-      expect(st.messages.length, keepLatest);
+      expect(st.messages.length, pageSize);
       expect(st.messages.first.seq, 151);
       expect(st.messages.last.seq, 350);
+      expect(st.hasMoreBefore, isTrue);
       sub.close();
     });
 
@@ -73,7 +84,7 @@ void main() {
       sub.close();
     });
 
-    test('a live message for the open cat arrives and the window still holds 200', () async {
+    test('a live message for the open cat arrives at the end', () async {
       final api = TranscriptApi(total: 200);
       final ev = StreamController<ApiEvent>.broadcast();
       addTearDown(ev.close);
@@ -89,8 +100,8 @@ void main() {
 
       final st = c.read(messagesProvider('a')).requireValue;
       expect(st.messages.last.id, 'new');
-      expect(st.messages.length, keepLatest);
-      expect(st.messages.first.seq, 2);
+      expect(st.messages.length, 201);
+      expect(st.messages.first.seq, 1);
       sub.close();
     });
 

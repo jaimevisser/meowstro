@@ -27,21 +27,15 @@ class ChatView extends ConsumerStatefulWidget {
 }
 
 class _ChatViewState extends ConsumerState<ChatView> {
+  // The list is reversed: offset 0 is the newest message and older pages are added at the far end, so the
+  // messages on screen keep their place without any measuring.
   final _scroll = ScrollController();
   final List<String> localNotes = [];
-
-  /// Jumps to the newest message. The list builds lazily, so its extent grows while we jump: repeat for a few frames.
-  void _toBottom([int frames = 4]) => WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_scroll.hasClients) return;
-        final before = _scroll.position.maxScrollExtent;
-        _scroll.jumpTo(before);
-        if (frames > 1) _toBottom(frames - 1);
-      });
 
   @override
   void initState() {
     super.initState();
-    _toBottom(); // opening a chat whose messages are already loaded shows the end of the conversation
+    _scroll.addListener(_onScroll);
   }
 
   @override
@@ -50,12 +44,36 @@ class _ChatViewState extends ConsumerState<ChatView> {
     super.dispose();
   }
 
+  /// Near the oldest loaded message: ask for the page before it (when the server says there is one).
+  void _onScroll() {
+    final p = _scroll.hasClients ? _scroll.position : null;
+    if (p == null || p.maxScrollExtent - p.pixels > 300) return;
+    final st = ref.read(messagesProvider(widget.agentId)).value;
+    if (st == null || !st.hasMoreBefore || st.loadingEarlier) return;
+    ref.read(messagesProvider(widget.agentId).notifier).loadEarlier();
+  }
+
+  /// Back to the newest message.
+  void _toNewest() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
   @override
   Widget build(BuildContext context) {
     final id = widget.agentId;
     final agent = ref.watch(agentsProvider).value?.where((a) => a.id == id).firstOrNull;
     final msgs = ref.watch(messagesProvider(id));
-    ref.listen(messagesProvider(id), (_, _) => _toBottom());
+    ref.listen(messagesProvider(id), (prev, next) {
+      final p = prev?.value, n = next.value;
+      if (p != null && n != null) {
+        // older messages added at the far end (same newest message): nothing on screen moves
+        final prepended = n.messages.length > p.messages.length && p.messages.isNotEmpty && n.messages.last.id == p.messages.last.id && n.streaming == p.streaming;
+        if (prepended) return;
+        // only the "loading earlier" flag changed
+        if (p.loadingEarlier != n.loadingEarlier && n.messages.length == p.messages.length) return;
+      }
+      _toNewest();
+    });
     final feed = (ref.watch(feedProvider).value ?? const <FeedItem>[]).where((f) => f.agentId == id).toList();
     final sel = ref.watch(selectionProvider);
 
@@ -66,17 +84,26 @@ class _ChatViewState extends ConsumerState<ChatView> {
         child: msgs.when(
           loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
           error: (e, _) => Center(child: Text('$e', style: const TextStyle(color: C.bad))),
-          data: (st) => ListView(
-            controller: _scroll,
-            padding: const EdgeInsets.all(16),
-            children: [
+          data: (st) {
+            // in source order, oldest first; the reversed list draws it bottom-up
+            final items = <Widget>[
               ..._bubbles(st.messages, agent),
               if (st.streaming.isNotEmpty)
                 MessageBubble(Message(id: 'stream', role: 'assistant', content: [ContentPart(type: 'text', text: st.streaming)]), agent, streaming: true),
               for (final n in localNotes) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(n, style: const TextStyle(color: C.dim, fontSize: 12))),
               for (final f in feed.where((f) => f.state == 'open')) FeedCard(f, highlighted: sel.feedId == f.id),
-            ],
-          ),
+            ];
+            return Stack(fit: StackFit.expand, children: [
+              ListView(
+                controller: _scroll,
+                reverse: true,
+                padding: const EdgeInsets.all(16),
+                children: items.reversed.toList(),
+              ),
+              // an overlay, not a list row: showing it must not move the messages
+              if (st.loadingEarlier) const Positioned(top: 8, left: 0, right: 0, child: _LoadingEarlier()),
+            ]);
+          },
         ),
       ),
       Composer(agent: agent, onLocalNote: (t) => setState(() => localNotes.add(t))),
@@ -174,6 +201,19 @@ List<Widget> _bubbles(List<Message> msgs, Agent agent) {
     }
   }
   return out;
+}
+
+class _LoadingEarlier extends StatelessWidget {
+  const _LoadingEarlier();
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Container(
+          key: const ValueKey('loading-earlier'),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          decoration: BoxDecoration(color: C.panel, borderRadius: BorderRadius.circular(12), border: Border.all(color: C.line)),
+          child: const Text('Loading earlier messages', style: TextStyle(color: C.dim, fontSize: 12)),
+        ),
+      );
 }
 
 /// What the agent ran in its built-in shell, rendered like a terminal: `$ command` and its output.
