@@ -20,6 +20,7 @@ type Tool struct {
 	Description   string
 	Schema        string // JSON schema of the arguments
 	PurrvisorOnly bool
+	Hidden        bool // callable, but not advertised in tools/list (aliases)
 	Run           func(ctx context.Context, c *Call) (any, error)
 }
 
@@ -153,11 +154,7 @@ func (s *Server) handle(ctx context.Context, agentID string, req rpcReq) map[str
 		if err != nil {
 			return rpcErr(req.ID, -32000, err.Error())
 		}
-		var list []map[string]any
-		for _, t := range s.toolsFor(ctx, a) {
-			list = append(list, map[string]any{"name": t.Name, "description": t.Description, "inputSchema": json.RawMessage(t.Schema)})
-		}
-		return ok(map[string]any{"tools": list})
+		return ok(map[string]any{"tools": toolEntries(s.toolsFor(ctx, a))})
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`
@@ -206,6 +203,18 @@ func errorJSON(err error) string {
 	return string(b)
 }
 
+// toolEntries is the tools/list payload: hidden tools are left out.
+func toolEntries(tools []Tool) []map[string]any {
+	list := []map[string]any{}
+	for _, t := range tools {
+		if t.Hidden {
+			continue
+		}
+		list = append(list, map[string]any{"name": t.Name, "description": t.Description, "inputSchema": json.RawMessage(t.Schema)})
+	}
+	return list
+}
+
 func render(v any) string {
 	switch x := v.(type) {
 	case nil:
@@ -213,7 +222,7 @@ func render(v any) string {
 	case string:
 		return x
 	}
-	b, err := json.MarshalIndent(v, "", "  ")
+	b, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Sprint(v)
 	}

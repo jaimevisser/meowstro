@@ -1431,6 +1431,127 @@ tool message_agent {"agent":"Kid","text":"bad","kind":"shout"}`, q.ID)}, nil)
 
 // chainScript builds the prompt that makes a ping-pong between cats happen on its own: the fake provider runs every
 // line that starts with "tool ", so each message carries the tool call the recipient makes next.
+// message_agent runs a known slash command in the child (/new starts a new session); an unknown "/x" stays a message.
+func TestMessageAgentRunsSlashCommands(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID,
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"say working\",\"name\":\"Kid\",\"enabled_toys\":[]}"}, &pv)
+	var kids []store.Agent
+	eventually(t, "kid spawned", func() bool { e.must("GET", "/agents?kind=agent", nil, &kids); return len(kids) == 1 })
+	kid := kids[0]
+	eventually(t, "kid idle", func() bool {
+		var a store.Agent
+		e.must("GET", "/agents/"+kid.ID, nil, &a)
+		return a.Status == "idle"
+	})
+
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool message_agent {"agent":"Kid","text":"/new"}`}, nil)
+	eventually(t, "new session started", func() bool { return strings.Contains(e.transcript(kid.ID), "Started a new session.") })
+
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool message_agent {"agent":"Kid","text":"/nosuch hello"}`}, nil)
+	eventually(t, "unknown slash stays a message", func() bool {
+		return strings.Contains(e.transcript(kid.ID), "Message from Whiskers: /nosuch hello")
+	})
+}
+
+// toolResults returns the text of an agent's tool results, oldest first.
+func (e *env) toolResults(agentID string) []string {
+	var ms []store.Message
+	e.must("GET", "/agents/"+agentID+"/messages", nil, &ms)
+	var out []string
+	for _, m := range ms {
+		if m.Role != "tool_result" {
+			continue
+		}
+		var blocks []struct {
+			Text string `json:"text"`
+		}
+		json.Unmarshal(m.Content, &blocks)
+		if len(blocks) > 0 {
+			out = append(out, blocks[0].Text)
+		}
+	}
+	return out
+}
+
+// Purrvisors get compact tool output: get_diff with stat and a path filter, and a bounded transcript page.
+func TestPurrvisorCompactToolOutputs(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID,
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"say working\",\"name\":\"Kid\",\"enabled_toys\":[]}"}, &pv)
+	var kids []store.Agent
+	eventually(t, "kid spawned", func() bool { e.must("GET", "/agents?kind=agent", nil, &kids); return len(kids) == 1 })
+	kid := kids[0]
+	var kidNow store.Agent
+	eventually(t, "kid idle", func() bool {
+		e.must("GET", "/agents/"+kid.ID, nil, &kidNow)
+		return kidNow.Status == "idle" && kidNow.WorktreePath != ""
+	})
+	os.MkdirAll(filepath.Join(kidNow.WorktreePath, "dir"), 0o755)
+	os.WriteFile(filepath.Join(kidNow.WorktreePath, "dir", "a.txt"), []byte("hi\n"), 0o644)
+	eventually(t, "kid changes seen", func() bool { e.must("GET", "/agents/"+kid.ID, nil, &kidNow); return kidNow.Changes.Files > 0 })
+
+	call := func(text string) string {
+		n := len(e.toolResults(pv.ID))
+		e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": text}, nil)
+		var res []string
+		eventually(t, "tool result: "+text, func() bool { res = e.toolResults(pv.ID); return len(res) > n })
+		return res[len(res)-1]
+	}
+
+	var stat struct {
+		Files []struct {
+			Path  string `json:"path"`
+			Added int    `json:"added"`
+		} `json:"files"`
+	}
+	json.Unmarshal([]byte(call(`tool get_diff {"agent_id":"`+kid.ID+`","stat":true}`)), &stat)
+	if len(stat.Files) != 1 || stat.Files[0].Path != "dir/a.txt" || stat.Files[0].Added != 1 {
+		t.Fatalf("stat: %+v", stat)
+	}
+	var dir struct {
+		Files []json.RawMessage `json:"files"`
+		Diff  string            `json:"diff"`
+	}
+	json.Unmarshal([]byte(call(`tool get_diff {"agent_id":"`+kid.ID+`","path":"dir"}`)), &dir)
+	if len(dir.Files) != 1 || !strings.Contains(dir.Diff, "+hi") {
+		t.Fatalf("directory filter: %+v", dir)
+	}
+	var none struct {
+		Files []json.RawMessage `json:"files"`
+		Diff  string            `json:"diff"`
+	}
+	json.Unmarshal([]byte(call(`tool get_diff {"agent_id":"`+kid.ID+`","path":"other"}`)), &none)
+	if len(none.Files) != 0 || none.Diff != "" {
+		t.Fatalf("filter matching nothing: %+v", none)
+	}
+
+	var page []struct {
+		Seq int `json:"seq"`
+	}
+	json.Unmarshal([]byte(call(`tool read_agent_transcript {"agent":"Kid","limit":2}`)), &page)
+	if len(page) != 2 || page[0].Seq >= page[1].Seq {
+		t.Fatalf("limit=2 page: %+v", page)
+	}
+	var older []struct {
+		Seq int `json:"seq"`
+	}
+	json.Unmarshal([]byte(call(`tool read_agent_transcript {"agent":"Kid","limit":1,"before":`+fmt.Sprint(page[1].Seq)+`}`)), &older)
+	if len(older) != 1 || older[0].Seq != page[0].Seq {
+		t.Fatalf("before cursor: %+v (page %+v)", older, page)
+	}
+}
+
 func chainScript(steps [][2]string, i int) string { // steps[i] = {from, to}
 	text := fmt.Sprintf("hop %d", i)
 	if i+1 < len(steps) {
@@ -1574,7 +1695,7 @@ tool send_message {"to":"Nobody","text":"x"}`, eve.ID)}, nil)
 	unesc := func(s string) string { return strings.NewReplacer(`\"`, `"`, `\n`, "\n").Replace(s) }
 	eventually(t, "find_cats", func() bool { return strings.Contains(unesc(c.transcript(ann.ID)), `"relations"`) })
 	tr = unesc(c.transcript(ann.ID))
-	for _, want := range []string{`"relation": "sibling"`, `"relation": "parent"`, `"relation": "other"`, `"can_message": true`, `"can_message": false`, `"siblings"`, `"children"`} {
+	for _, want := range []string{`"relation":"sibling"`, `"relation":"parent"`, `"relation":"other"`, `"can_message":true`, `"can_message":false`, `"siblings"`, `"children"`} {
 		if !strings.Contains(tr, want) {
 			t.Fatalf("find_cats/whoami output lacks %s", want)
 		}

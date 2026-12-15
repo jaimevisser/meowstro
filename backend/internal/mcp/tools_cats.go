@@ -18,11 +18,11 @@ type catBrief struct {
 
 func catTools() []Tool {
 	return []Tool{
-		{Name: "local_llm", Description: "Ask the small local model (free, slow, 4B parameters): summarize, tag, extract, draft. Not for code or tool use.",
+		{Name: "local_llm", Description: "Ask the small local model (free, slow, 4B): summarize, tag, extract, draft. Not for code or tools.",
 			Schema: `{"type":"object","properties":{"prompt":{"type":"string"},"system":{"type":"string"},"max_tokens":{"type":"integer","description":"default 512, max 2048"}},"required":["prompt"]}`, Run: toolLocalLLM},
-		{Name: "send_message", Description: "Send a message to another cat (name or id). The recipient sees who wrote it and the user can read it in the Messages tab; a Purrvisor supervising a kitten gets a read-only copy of its messages with other cats. kind: note (default; FYI or a question between peers) or answer (to a question; pass reply_to). prompt is only for your own children (see message_agent). Reach: your Purrvisor and your children, your siblings, any Purrvisor (if you are one), cats on a project you share; otherwise ask your Purrvisor to relay. Find cats with find_cats. If two peers exchange 12 messages without outside input the conversation is paused and the user is asked.",
+		{Name: "send_message", Description: "Message another cat by name or id; reach rules apply (see find_cats can_message). kind: note (default) or answer (pass reply_to). Two peers exchanging 12 messages unprompted are paused.",
 			Schema: `{"type":"object","properties":{"to":{"type":"string","description":"cat name or id"},"text":{"type":"string"},"kind":{"type":"string","enum":["note","answer","prompt"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"}},"required":["to","text"]}`, Run: toolSendMessage},
-		{Name: "find_cats", Description: "Directory of the live cats on this node: id, name, kind, status, status_text, parent, projects, branch, files_changed, relation to you (parent | child | sibling | same_project | other) and can_message (whether send_message would reach them). Optional filters: project (name or id), name (substring).",
+		{Name: "find_cats", Description: "Live cats on this node with status, parent, projects, branch and relation to you. Filter by project or name.",
 			Schema: `{"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"}}}`, Run: toolFindCats},
 	}
 }
@@ -135,11 +135,11 @@ func toolFindCats(ctx context.Context, c *Call) (any, error) {
 		Name         string    `json:"name"`
 		Kind         string    `json:"kind"`
 		Status       string    `json:"status"`
-		StatusText   string    `json:"status_text"`
-		Parent       *catBrief `json:"parent"`
-		Projects     []string  `json:"projects"`
-		Branch       string    `json:"branch"`
-		FilesChanged int       `json:"files_changed"`
+		StatusText   string    `json:"status_text,omitempty"`
+		Parent       *catBrief `json:"parent,omitempty"`
+		Projects     []string  `json:"projects,omitempty"`
+		Branch       string    `json:"branch,omitempty"`
+		FilesChanged int       `json:"files_changed,omitempty"`
 		Relation     string    `json:"relation"`
 		CanMessage   bool      `json:"can_message"`
 	}
@@ -148,7 +148,7 @@ func toolFindCats(ctx context.Context, c *Call) (any, error) {
 		if x.ID == c.Agent.ID || (a.Name != "" && !strings.Contains(strings.ToLower(x.Name), strings.ToLower(a.Name))) {
 			continue
 		}
-		r := row{ID: x.ID, Name: x.Name, Kind: x.Kind, Status: x.Status, StatusText: x.StatusText, Projects: []string{}, Relation: core.Relation(c.Agent, x)}
+		r := row{ID: x.ID, Name: x.Name, Kind: x.Kind, Status: x.Status, StatusText: clip(x.StatusText, 120), Relation: core.Relation(c.Agent, x)}
 		if x.ParentID != "" {
 			n := names[x.ParentID]
 			if n == "" {

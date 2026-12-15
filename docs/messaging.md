@@ -35,7 +35,7 @@ Message (transcript) gets optional  from: CatRef
 
 ### Who writes records (phase 1)
 - `spawn_agent` task text → `prompt` from the spawning Purrvisor to the new kitten (attributed in the kitten's Chat).
-- `message_agent` → `prompt` by default; optional `kind` argument (`prompt | answer | note`) and `reply_to`.
+- `message_agent` → `prompt` by default; optional `kind` argument (`prompt | answer | note`) and `reply_to`. A known slash command in `text` (`/new`, `/compact`, …) runs as that command in the child, the same as a user's message.
 - Kitten `ask_user` to a supervising Purrvisor → `question`; `report_done` → `report`; `request_review` → `review`. These still reach the Purrvisor as notifications; the record and `from` make them attributable.
 - Unsupervised agents behave as today (they talk to the user's feed, not to a cat).
 
