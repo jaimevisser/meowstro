@@ -285,7 +285,9 @@ class Message {
   final List<ContentPart> content;
   /// The cat that wrote this, when it was not the user or the model itself (absent on older backends).
   final CatRef? from;
-  const Message({required this.id, this.sessionId = '', this.agentId = '', this.seq = 0, required this.role, this.content = const [], this.createdAt = 0, this.from});
+  /// Set on a `usage` row: the tokens of the cat's turn that ends here.
+  final TurnUsage? usage;
+  const Message({required this.id, this.sessionId = '', this.agentId = '', this.seq = 0, required this.role, this.content = const [], this.createdAt = 0, this.from, this.usage});
   String get plainText => content.where((c) => c.type == 'text' || c.type == 'tool_result').map((c) => c.text).join('\n');
   factory Message.fromJson(Json j) => Message(
         id: _s(j['id']),
@@ -296,7 +298,34 @@ class Message {
         content: _list(j['content'], ContentPart.fromJson),
         createdAt: _i(j['created_at']),
         from: CatRef.maybe(j['from']),
+        usage: _s(j['role']) == 'usage' ? TurnUsage.fromContent(j['content']) : null,
       );
+}
+
+/// Token use of one cat turn (the `usage` block of a `usage` transcript row).
+class TurnUsage {
+  final int input, output, cacheRead, cacheWrite, context;
+  final String model;
+  const TurnUsage({this.input = 0, this.output = 0, this.cacheRead = 0, this.cacheWrite = 0, this.context = 0, this.model = ''});
+  /// Tokens the turn is charged for: input, cache writes and output (cache reads are left out).
+  int get billed => input + cacheWrite + output;
+  /// The usage block in a row's content, or null when there is none.
+  static TurnUsage? fromContent(dynamic content) {
+    if (content is! List) return null;
+    for (final b in content) {
+      if (b is Map && b['type'] == 'usage') {
+        return TurnUsage(
+          input: _i(b['input']),
+          output: _i(b['output']),
+          cacheRead: _i(b['cache_read']),
+          cacheWrite: _i(b['cache_write']),
+          context: _i(b['context']),
+          model: _s(b['model']),
+        );
+      }
+    }
+    return null;
+  }
 }
 
 /// One page of the transcript (`GET /agents/{id}/messages` with `limit`): [hasMoreBefore] is the

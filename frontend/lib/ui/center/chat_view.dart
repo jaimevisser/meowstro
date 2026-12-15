@@ -251,6 +251,7 @@ class MessageBubble extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (m.role == 'usage') return m.usage == null ? const SizedBox.shrink() : UsageLine(m.usage!);
     final from = m.from;
     if (from != null) {
       final text = stripMessageId(m.content.where((c) => c.type == 'text').map((c) => c.text).join('\n'));
@@ -382,6 +383,20 @@ class _SystemEventBlockState extends State<SystemEventBlock> {
       ),
     );
   }
+}
+
+/// Tokens of a finished cat turn: a small dim line under the reply, no box or avatar.
+class UsageLine extends StatelessWidget {
+  final TurnUsage usage;
+  const UsageLine(this.usage, {super.key});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(left: 44, bottom: 6),
+        child: Tooltip(
+          message: 'in ${formatTokens(usage.input)} · out ${formatTokens(usage.output)} · cache read ${formatTokens(usage.cacheRead)} · cache write ${formatTokens(usage.cacheWrite)} · context ${formatTokens(usage.context)}',
+          child: Text('${formatTokens(usage.billed)} tk', key: const ValueKey('turn-usage'), style: const TextStyle(color: C.dim, fontSize: 11)),
+        ),
+      );
 }
 
 class AttachmentImage extends ConsumerWidget {
