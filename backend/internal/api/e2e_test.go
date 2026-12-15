@@ -2776,6 +2776,18 @@ func TestContextTokens(t *testing.T) {
 		return a
 	}
 	eventually(t, "context size recorded", func() bool { return get().ContextTokens == 2004 })
+	var ms []store.Message
+	e.must("GET", "/agents/"+ag.ID+"/messages", nil, &ms)
+	var usage []store.Message
+	for _, m := range ms {
+		if m.Role == "usage" {
+			usage = append(usage, m)
+		}
+	}
+	if len(usage) != 1 || !strings.Contains(string(usage[0].Content), `"context":2004`) || !strings.Contains(string(usage[0].Content), `"input":14`) ||
+		!strings.Contains(string(usage[0].Content), `"model":"fake-model"`) || ms[len(ms)-1].Role != "usage" {
+		t.Fatalf("usage messages %+v", usage)
+	}
 	if a := get(); a.TokensTotal != 10+20+1000+5+4+6+2000 {
 		t.Fatalf("tokens_total %d", a.TokensTotal)
 	}
@@ -2784,6 +2796,10 @@ func TestContextTokens(t *testing.T) {
 	eventually(t, "quiet turn", func() bool { return strings.Contains(e.transcript(ag.ID), "quiet") && e.status(ag.ID) == "idle" })
 	if a := get(); a.ContextTokens != 2004 {
 		t.Fatalf("context %d", a.ContextTokens)
+	}
+	e.must("GET", "/agents/"+ag.ID+"/messages", nil, &ms)
+	if n := strings.Count(e.transcript(ag.ID), `"usage"`); n > 1 {
+		t.Fatalf("quiet turn added a usage message: %d", n)
 	}
 	// /new starts a fresh session: unknown again
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "/new"}, nil)
