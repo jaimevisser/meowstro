@@ -6,6 +6,7 @@ import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/left/left_pane.dart';
+import 'package:meowstro/ui/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> pumpBox(WidgetTester t, List<Usage> usage) async {
@@ -61,5 +62,41 @@ void main() {
     await pumpBox(t, [const Usage('a1', 'Personal', [], error: 'no token in keychain')]);
     expect(find.text('meter unavailable · hover for why'), findsOneWidget);
     expect(find.byTooltip('no token in keychain'), findsOneWidget);
+  });
+
+  testWidgets('no percentage text; each window is a labelled bar on the account row', (t) async {
+    final now = DateTime.now();
+    await pumpBox(t, [
+      Usage('a1', 'Personal', [
+        UsageWindow('5h', 0, 100, 50, now.add(const Duration(hours: 4)).millisecondsSinceEpoch),
+        UsageWindow('week', 0, 100, 10, now.add(const Duration(days: 1)).millisecondsSinceEpoch),
+      ]),
+    ]);
+    expect(find.byWidgetPredicate((w) => w is Text && (w.data ?? '').contains('%')), findsNothing);
+    expect(find.text('5h'), findsOneWidget);
+    expect(find.text('week'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
+  });
+
+  testWidgets('a bar is accent while usage runs ahead of the period, neutral otherwise', (t) async {
+    final now = DateTime.now();
+    await pumpBox(t, [
+      Usage('a1', 'Personal', [
+        // 50% used, 20% of the 5h period gone: burning faster
+        UsageWindow('5h', 0, 100, 50, now.add(const Duration(hours: 4)).millisecondsSinceEpoch),
+        // 10% used, ~86% of the week gone: behind the period
+        UsageWindow('week', 0, 100, 10, now.add(const Duration(days: 1)).millisecondsSinceEpoch),
+      ]),
+    ]);
+    final bars = t.widgetList<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).toList();
+    expect(bars[0].color, C.accent);
+    expect(bars[1].color, C.ok);
+  });
+
+  test('burningFaster compares the used share with the elapsed share of the period', () {
+    expect(burningFaster(50, 0.2), isTrue);
+    expect(burningFaster(20, 0.5), isFalse);
+    expect(burningFaster(30, 0.3), isFalse, reason: 'on the marker is not ahead of it');
+    expect(burningFaster(50, null), isFalse, reason: 'unknown period: nothing to compare');
   });
 }
