@@ -323,7 +323,6 @@ class UsageWidget extends ConsumerWidget {
         const Text('LITTER BOX', style: TextStyle(fontSize: 10.5, letterSpacing: .8, color: C.dim)),
         const SizedBox(height: 6),
         if (usage.isEmpty) const Text('No accounts', style: TextStyle(color: C.dim, fontSize: 11)),
-        if (usage.isEmpty) const Text('No accounts', style: TextStyle(color: C.dim, fontSize: 11)),
         if (usage.isNotEmpty)
           // one table: the account column and the period-label column take the width they need (shared by all rows, so
           // the bars line up); the bars take the rest
