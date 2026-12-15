@@ -18,6 +18,7 @@ import (
 //	tool <name> <json args>        -> calls the agent's MCP tool and reports the result
 //	bash <command>                 -> runs like the built-in shell tool (use `+"`bash <cmd>`"+`; output is the echoed command)
 //	sleep <ms>                     -> wait
+//	usage <in> <out> <cr> <cw>     -> report one model call's token usage
 //
 // Any other prompt is echoed ("You said: ...").
 type Fake struct{}
@@ -32,6 +33,7 @@ func (Fake) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	}
 	emit(Event{Kind: EvSession, SessionID: sid})
 	handled := false
+	usageCalls := 0
 	if len(spec.Images) > 0 {
 		var ids []string
 		for _, im := range spec.Images {
@@ -45,6 +47,12 @@ func (Fake) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 		case strings.HasPrefix(line, "say "):
 			handled = true
 			emit(Event{Kind: EvText, Text: strings.TrimPrefix(line, "say ")})
+		case strings.HasPrefix(line, "usage "):
+			handled = true
+			var t Tokens
+			fmt.Sscan(strings.TrimPrefix(line, "usage "), &t.Input, &t.Output, &t.CacheRead, &t.CacheWrite)
+			usageCalls++
+			emit(Event{Kind: EvTokens, MsgID: fmt.Sprint("fake-call-", usageCalls), Model: "fake-model", Tokens: &t})
 		case strings.HasPrefix(line, "sleep "):
 			handled = true
 			var ms int

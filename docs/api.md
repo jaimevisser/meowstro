@@ -19,7 +19,9 @@ Project  {id, name, upstream_kind: "none|github", upstream_url, default_branch, 
           replicas: [{node_id, node_name, synced_at}]}
 Agent    {id, name, kind: "agent|purrvisor", avatar_seed, project_id, project_ids: [], parent_id, parent_name ("" if none; resolves archived/ended parents), node_id, node_name,
           account_id, account_label, status: "idle|working|waiting|done|failed", status_text, branch, worktree_path,
-          context, settings: {}, changes: {files, added, removed}, tasks_running, supports_images: bool (the account's provider can take images in chat), created_at}
+          context, settings: {}, changes: {files, added, removed}, tasks_running, supports_images: bool (the account's provider can take images in chat), created_at,
+          context_tokens: int (total input tokens of the LAST model call of the current session = how full the context is; 0 = unknown / no turn yet / after `/new` or an account switch),
+          tokens_total: int (input+output+cache tokens of all recorded turns, last 90 days; 0 = none/unknown)}
 Message  {id, session_id, agent_id, seq, role: "user|assistant|tool_call|tool_result|system",
           content: [{type: "text", text} | {type: "tool_use", name, input} | {type: "tool_result", text} | {type: "image", attachment_id}], created_at,
           from?: CatRef   // only when another cat sent it (not the user); resolved at read time, also for ended cats}
@@ -100,7 +102,7 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 
 ## Streams
 
-- `WS /ws/events?after=<event_id>&token=` — JSON frames `{id, at, type, agent_id, project_id, payload}`. Types: `agent.created`, `agent.updated`, `message.created`, `local_model.state` (payload: the `GET /local-model` status), `local_model.pull` (payload `{model, state: "pulling|done|error", completed, total, error?}`; `completed`/`total` are bytes of the layer Ollama is currently downloading, `total` 0 until known; the terminal frame is `done` or `error` (cancel is `error` "cancelled")), `cat_message.created` (payload: `CatMessage`), `message.delta` (payload `{text}`), `feed.created`, `feed.updated`, `canvas.changed`, `task.updated`, `task.output`, `node.status`, `usage.updated`, `login.updated` (payload: `Login`), `account.updated`. Frames after `after` are replayed first; clients re-fetch objects by id on `*.updated`.
+- `WS /ws/events?after=<event_id>&token=` — JSON frames `{id, at, type, agent_id, project_id, payload}`. Types: `agent.created`, `agent.updated`, `message.created`, `local_model.state` (payload: the `GET /local-model` status), `local_model.pull` (payload `{model, state: "pulling|done|error", completed, total, error?}`; `completed`/`total` are bytes of the layer Ollama is currently downloading, `total` 0 until known; the terminal frame is `done` or `error` (cancel is `error` "cancelled")), `cat_message.created` (payload: `CatMessage`), `message.delta` (payload `{text}`), `feed.created`, `feed.updated`, `canvas.changed`, `task.updated`, `task.output`, `node.status`, `usage.updated`, `login.updated` (payload: `Login`), `account.updated`. Frames after `after` are replayed first; clients re-fetch objects by id on `*.updated`. `agent.updated` is also published (payload `{context_tokens}`) once after each turn whose `context_tokens` changed, and by `/new` when it reset to 0; never more often.
 - `WS /ws/pty/{id}?token=` — raw terminal bytes in both directions (login PTYs, tasks, worktree shells).
 
 ## Peer-only

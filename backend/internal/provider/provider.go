@@ -15,6 +15,7 @@ const (
 	EvToolUse    = "tool_use"    // Name, Input
 	EvToolResult = "tool_result" // Text
 	EvUsage      = "usage"       // CostUSD, tokens
+	EvTokens     = "tokens"      // Tokens: one model call's usage (MsgID dedups repeats); Final = whole-turn totals
 	EvDone       = "done"        // turn finished; Text = final result, IsError
 )
 
@@ -28,7 +29,17 @@ type Event struct {
 	SessionID string
 	CostUSD   float64
 	IsError   bool
+	Tokens    *Tokens
+	MsgID     string // EvTokens: provider message id (one API call can span several stream lines)
+	Final     bool   // EvTokens: totals for the whole turn (fallback when no per-call events came)
+	Model     string // EvTokens
 }
+
+// Tokens is token usage as the provider reported it.
+type Tokens struct{ Input, Output, CacheRead, CacheWrite int64 }
+
+// Context is the total input of the call: what the model had in its context window.
+func (t Tokens) Context() int64 { return t.Input + t.CacheRead + t.CacheWrite }
 
 // Spec describes one turn.
 type Spec struct {

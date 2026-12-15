@@ -40,6 +40,9 @@ func init() {
 			if _, err := m.DB.CreateSession(ctx, a.ID); err != nil {
 				return "", "", err
 			}
+			if a.ContextTokens != 0 {
+				m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"context_tokens": 0})
+			}
 			return "Started a new session.", "", nil
 		}},
 		{"compact", "[focus]", "Summarize history to free context", "both", "provider", nil},

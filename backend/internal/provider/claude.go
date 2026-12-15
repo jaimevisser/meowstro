@@ -150,14 +150,18 @@ func (c Claude) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 // ParseClaudeLine converts one stream-json line into events.
 func ParseClaudeLine(line []byte) []Event {
 	var m struct {
-		Type      string  `json:"type"`
-		Subtype   string  `json:"subtype"`
-		SessionID string  `json:"session_id"`
-		Result    string  `json:"result"`
-		IsError   bool    `json:"is_error"`
-		Cost      float64 `json:"total_cost_usd"`
+		Type      string       `json:"type"`
+		Subtype   string       `json:"subtype"`
+		SessionID string       `json:"session_id"`
+		Result    string       `json:"result"`
+		IsError   bool         `json:"is_error"`
+		Cost      float64      `json:"total_cost_usd"`
+		Usage     *claudeUsage `json:"usage"`
 		Message   struct {
+			ID      string          `json:"id"`
+			Model   string          `json:"model"`
 			Content json.RawMessage `json:"content"`
+			Usage   *claudeUsage    `json:"usage"`
 		} `json:"message"`
 	}
 	if json.Unmarshal(line, &m) != nil {
@@ -179,6 +183,9 @@ func ParseClaudeLine(line []byte) []Event {
 		}
 		if json.Unmarshal(m.Message.Content, &blocks) != nil {
 			return nil
+		}
+		if m.Message.Usage != nil && m.Message.ID != "" {
+			out = append(out, Event{Kind: EvTokens, MsgID: m.Message.ID, Model: m.Message.Model, Tokens: m.Message.Usage.tokens()})
 		}
 		for _, b := range blocks {
 			switch b.Type {
@@ -208,12 +215,26 @@ func ParseClaudeLine(line []byte) []Event {
 		if m.SessionID != "" {
 			out = append(out, Event{Kind: EvSession, SessionID: m.SessionID})
 		}
+		if m.Usage != nil {
+			out = append(out, Event{Kind: EvTokens, Final: true, Tokens: m.Usage.tokens()})
+		}
 		if m.Cost > 0 {
 			out = append(out, Event{Kind: EvUsage, CostUSD: m.Cost})
 		}
 		out = append(out, Event{Kind: EvDone, Text: m.Result, IsError: m.IsError || strings.HasPrefix(m.Subtype, "error")})
 	}
 	return out
+}
+
+type claudeUsage struct {
+	Input      int64 `json:"input_tokens"`
+	Output     int64 `json:"output_tokens"`
+	CacheRead  int64 `json:"cache_read_input_tokens"`
+	CacheWrite int64 `json:"cache_creation_input_tokens"`
+}
+
+func (u *claudeUsage) tokens() *Tokens {
+	return &Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}
 }
 
 func flattenContent(raw json.RawMessage) string {

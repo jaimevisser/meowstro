@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	mrand "math/rand/v2"
 	"mime"
 	"os"
@@ -604,6 +605,7 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 	m.setStatus(a, "working", "")
 	var final string
 	var isErr bool
+	tu := newTurnTokens()
 	err = ad.Run(ctx, spec, func(ev provider.Event) {
 		switch ev.Kind {
 		case provider.EvSession:
@@ -626,10 +628,13 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 			m.addMessage(bg, a, "tool_result", []map[string]any{{"type": "tool_result", "text": truncate(ev.Text, 8000)}})
 		case provider.EvUsage:
 			m.RecordUsage(bg, a.AccountID, ev.CostUSD)
+		case provider.EvTokens:
+			tu.add(ev)
 		case provider.EvDone:
 			final, isErr = ev.Text, ev.IsError
 		}
 	})
+	m.recordTurnTokens(bg, a, sess.ID, tu)
 	switch {
 	case ctx.Err() != nil:
 		m.SystemNote(bg, a, "Turn cancelled.")
@@ -882,4 +887,64 @@ func (m *Manager) SetAgentProjects(ctx context.Context, agentID string, projectI
 		return badf("%s works in project %s; change that with POST /agents/{id}/project, not project_ids", a.Name, a.ProjectID)
 	}
 	return m.DB.SetAgentProjects(ctx, agentID, ids, a.ProjectID)
+}
+
+// turnTokens collects one turn's usage events: one entry per model call (a call can span several stream lines).
+type turnTokens struct {
+	order []string
+	calls map[string]*provider.Tokens
+	model string
+	final *provider.Tokens
+}
+
+func newTurnTokens() *turnTokens { return &turnTokens{calls: map[string]*provider.Tokens{}} }
+
+func (t *turnTokens) add(ev provider.Event) {
+	if ev.Tokens == nil {
+		return
+	}
+	if ev.Final {
+		t.final = ev.Tokens
+		return
+	}
+	if _, ok := t.calls[ev.MsgID]; !ok {
+		t.order = append(t.order, ev.MsgID)
+	}
+	t.calls[ev.MsgID] = ev.Tokens
+	if ev.Model != "" {
+		t.model = ev.Model
+	}
+}
+
+// recordTurnTokens stores the turn's totals and the last call's input as the context size; nothing reported = nothing
+// stored. agent.updated goes out only when the context size changed.
+func (m *Manager) recordTurnTokens(ctx context.Context, a store.Agent, sessionID string, t *turnTokens) {
+	var sum, last provider.Tokens
+	switch {
+	case len(t.order) > 0:
+		for _, id := range t.order {
+			c := t.calls[id]
+			sum.Input += c.Input
+			sum.Output += c.Output
+			sum.CacheRead += c.CacheRead
+			sum.CacheWrite += c.CacheWrite
+		}
+		last = *t.calls[t.order[len(t.order)-1]]
+	case t.final != nil:
+		sum, last = *t.final, *t.final
+	default:
+		return
+	}
+	cur, err := m.DB.GetAgent(ctx, a.ID)
+	if err != nil {
+		return
+	}
+	u := store.TurnUsage{AgentID: a.ID, SessionID: sessionID, Model: t.model, Input: sum.Input, Output: sum.Output, CacheRead: sum.CacheRead, CacheWrite: sum.CacheWrite}
+	if err := m.DB.RecordTurnUsage(ctx, u, last.Context()); err != nil {
+		slog.Warn("record turn usage", "agent", a.ID, "err", err)
+		return
+	}
+	if cur.ContextTokens != last.Context() {
+		m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"context_tokens": last.Context()})
+	}
 }

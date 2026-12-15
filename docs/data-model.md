@@ -36,6 +36,10 @@ Worktrees and repos are stored as absolute paths in the DB and git links them to
 
 Git object stores (`repos/*.git`, worktrees), account home directories (provider credentials), and the node's own TLS/identity key. Config that must exist before the DB opens (data dir, listen address) lives in a small TOML/flag set.
 
+## turn_usage
+
+Token accounting per turn, no content: `id` (ULID), `agent_id` (FK, cascades), `session_id`, `ts` (unix ms), `input`, `output`, `cache_read`, `cache_write`, `model`; index `(agent_id, ts)`. One row per turn, summed over the turn's model calls; providers that report no usage write nothing. Rows older than 90 days are pruned at startup and daily. `session.context_tokens` (same migration, `0010_turn_usage`) holds the last model call's total input (input+cache_read+cache_write) of that session; a new session starts at 0. `agent.context_tokens` in the API is the latest session's value, `tokens_total` the sum over `turn_usage`.
+
 ## Migrations
 
 Numbered `NNNN_name.sql`, applied in order inside a transaction, tracked via `PRAGMA user_version`. Never edit an applied migration.

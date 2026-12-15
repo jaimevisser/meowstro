@@ -2639,3 +2639,35 @@ func TestAgyProviderAndAccount(t *testing.T) {
 		t.Fatalf("defaults %d", code)
 	}
 }
+
+func TestContextTokens(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "tok"}, &proj)
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID,
+		"task": "say hi\nusage 10 20 1000 5\nusage 4 6 2000 0"}, &ag)
+	get := func() store.Agent {
+		var a store.Agent
+		e.must("GET", "/agents/"+ag.ID, nil, &a)
+		return a
+	}
+	eventually(t, "context size recorded", func() bool { return get().ContextTokens == 2004 })
+	if a := get(); a.TokensTotal != 10+20+1000+5+4+6+2000 {
+		t.Fatalf("tokens_total %d", a.TokensTotal)
+	}
+	// a provider that reports nothing leaves the context size alone
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say quiet"}, nil)
+	eventually(t, "quiet turn", func() bool { return strings.Contains(e.transcript(ag.ID), "quiet") && e.status(ag.ID) == "idle" })
+	if a := get(); a.ContextTokens != 2004 {
+		t.Fatalf("context %d", a.ContextTokens)
+	}
+	// /new starts a fresh session: unknown again
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "/new"}, nil)
+	eventually(t, "reset", func() bool { return get().ContextTokens == 0 })
+	if a := get(); a.TokensTotal != 3045 {
+		t.Fatalf("tokens_total after /new %d", a.TokensTotal)
+	}
+}

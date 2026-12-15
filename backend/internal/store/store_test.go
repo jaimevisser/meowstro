@@ -271,6 +271,8 @@ func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
 		`INSERT INTO wakeup(id,agent_id,at,note,done) VALUES('W1','` + ag.ID + `',4102444800000,'check CI',0)`,
 		`INSERT INTO wakeup(id,agent_id,at,note,done) VALUES('W2','` + ag.ID + `',1000,'overdue',0)`,
 		`INSERT INTO wakeup(id,agent_id,at,note,done) VALUES('W3','` + ag.ID + `',2000,'already fired',1)`,
+		`DROP TABLE turn_usage`, // 0010 ran at Open and runs again
+		`ALTER TABLE session DROP COLUMN context_tokens`,
 		`PRAGMA user_version = 8`,
 	} {
 		if _, err := db.Exec(q); err != nil {
@@ -304,5 +306,28 @@ func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
 	}
 	if _, err := db.Exec(`SELECT 1 FROM wakeup`); err == nil {
 		t.Fatal("the wakeup table must be gone")
+	}
+}
+
+func TestTurnUsagePrune(t *testing.T) {
+	db, n, acc, _ := setup(t)
+	ctx := context.Background()
+	a, err := db.CreateAgent(ctx, Agent{Name: "c", Kind: "agent", NodeID: n.ID, AccountID: acc.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := db.CreateSession(ctx, a.ID)
+	if err := db.RecordTurnUsage(ctx, TurnUsage{AgentID: a.ID, SessionID: s.ID, Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4}, 8); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := db.GetAgent(ctx, a.ID)
+	if got.ContextTokens != 8 || got.TokensTotal != 10 {
+		t.Fatalf("%+v", got)
+	}
+	if n, _ := db.PruneTurnUsage(ctx, Now()-1000); n != 0 {
+		t.Fatalf("pruned fresh row: %d", n)
+	}
+	if n, _ := db.PruneTurnUsage(ctx, Now()+1000); n != 1 {
+		t.Fatalf("pruned %d", n)
 	}
 }
