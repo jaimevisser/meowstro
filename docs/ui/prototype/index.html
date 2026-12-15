@@ -237,7 +237,7 @@ function renderLeft(){
   document.querySelectorAll('[data-go]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();S.sel=e.dataset.go;S.right=null;renderAll()});
 }
 function select(id){S.sel=id;const a=agents.find(x=>x.id===id);S.right=a&&a.diff?'diff':null;renderAll()}
-S.boops=[{id:1,n:'Morning stand-up',cat:'Purrvisor',w:'Weekdays at 09:00',next:'14h',last:'yesterday · 12×',msg:'Check the open PRs and post a Purr with what needs attention.',on:true},{id:2,n:'Dependency check',cat:'Biscuit',w:'Every Mon at 10:00',next:'paused',last:'',msg:'Look for outdated Go modules and open a PR.',on:false}];S.boopEdit=null;S.boopKind='daily';
+S.boops=[{id:1,n:'Morning stand-up',cat:'Purrvisor',w:'Weekdays at 09:00',next:'14h',last:'yesterday · 12×',msg:'Check the open PRs and post a Purr with what needs attention.',on:true},{id:2,n:'Dependency check',cat:'Biscuit',w:'Every Mon at 10:00',next:'paused',last:'',msg:'Look for outdated Go modules and open a PR.',on:false},{id:3,n:'Boot check',cat:'Purrvisor',src:'node_start',w:'',next:'',last:'today · 2×',msg:'Check the open PRs and post a Purr with what needs attention.',on:true}];S.boopEdit=null;S.boopKind='daily';S.boopSrc='schedule';
 function boopFormHTML(){
   const b=S.boopEdit==='new'?{n:'',cat:'Purrvisor',msg:''}:S.boops.find(x=>x.id===S.boopEdit);if(!b)return '';
   const kinds=[['once','Once'],['daily','Daily'],['weekly','Weekly'],['interval','Every…']];
@@ -247,12 +247,12 @@ function boopFormHTML(){
    :`<label>Time</label><input type="text" value="09:00" style="width:100px"><label>${S.boopKind==='daily'?'Only on (empty = every day)':'On'}</label>${days.map((d,i)=>`<span class="chip" style="cursor:pointer;${i<5&&S.boopKind==='daily'?'color:var(--accent);border-color:var(--accent)':''}">${d}</span>`).join('')}`;
   return `<div class="scard form" style="border-color:var(--accent);margin-bottom:12px"><b>${S.boopEdit==='new'?'New boop':'Edit boop'}</b>
    <label>Name</label><input type="text" value="${b.n}" placeholder="Morning stand-up">
-   <div class="two"><div><label>Cat to boop</label><select><option>${b.cat}</option><option>Purrvisor</option><option>Biscuit</option></select></div><div><label>Boop source</label><select disabled><option>Schedule</option></select></div></div>
+   <div class="two"><div><label>Cat to boop</label><select><option>${b.cat}</option><option>Purrvisor</option><option>Biscuit</option></select></div><div><label>Boop source</label><select data-bsrc><option value="schedule" ${S.boopSrc==='schedule'?'selected':''}>Schedule</option><option value="node_start" ${S.boopSrc==='node_start'?'selected':''}>On node start</option></select></div></div>
    <label>What to tell it</label><textarea style="min-height:70px;font-family:inherit" placeholder="Check the open PRs and post a Purr with what needs attention.">${b.msg}</textarea>
-   <label>When</label><div>${kinds.map(([k,l])=>`<button data-bkind="${k}" class="${S.boopKind===k?'primary':''}">${l}</button>`).join(' ')}</div>${when}
+   ${S.boopSrc==='node_start'?'<div class="meta">Fires once each time the node starts, about 5 seconds after it comes up. There is no next time to set.</div>':`<label>When</label><div>${kinds.map(([k,l])=>`<button data-bkind="${k}" class="${S.boopKind===k?'primary':''}">${l}</button>`).join(' ')}</div>${when}`}
    <div class="btns"><button class="primary" data-bsave>${S.boopEdit==='new'?'Create':'Save'}</button><button data-bsave>Cancel</button></div></div>`}
 function boopsPageHTML(){
-  const c=b=>`<div class="scard" style="${b.on?'':'opacity:.6'}"><div style="display:flex;align-items:center;gap:8px"><span class="status ${b.on?'working':''}" style="${b.on?'animation:none':''}" title="${b.on?'Active':'Paused'}"></span><b>${b.n}</b><span class="chip">${b.cat}</span><span class="chip">⏰ ${b.w}</span>${b.on?`<span class="chip">next in ${b.next}</span>`:'<span class="chip">paused</span>'}${b.last?`<span class="chip">last boop ${b.last}</span>`:''}
+  const c=b=>`<div class="scard" style="${b.on?'':'opacity:.6'}"><div style="display:flex;align-items:center;gap:8px"><span class="status ${b.on?'working':''}" style="${b.on?'animation:none':''}" title="${b.on?'Active':'Paused'}"></span><b>${b.n}</b><span class="chip">${b.cat}</span><span class="chip">${b.src==='node_start'?'⚡ Every time the node starts':'⏰ '+b.w}</span>${b.on&&b.src!=='node_start'?`<span class="chip">next in ${b.next}</span>`:!b.on?'<span class="chip">paused</span>':''}${b.last?`<span class="chip">last boop ${b.last}</span>`:''}
    <span style="margin-left:auto;display:flex;gap:4px"><button data-bpause="${b.id}" title="${b.on?'Pause':'Resume'}">${b.on?'⏸':'▶'}</button><button title="Boop now">👆</button><button data-bedit="${b.id}" title="Edit">✎</button><button data-bdel="${b.id}" title="Delete">🗑</button></span></div>
    <div class="meta" style="margin-top:6px">${b.msg}</div></div>`;
   return `<div class="tabs"><span class="title">Boops</span><span class="actions"><button class="primary" data-bedit="new">＋ New boop</button></span></div><div class="chat">${boopFormHTML()}${S.boops.map(c).join('')||'<div class="empty">No boops yet.</div>'}</div>`}
@@ -521,7 +521,8 @@ function renderAll(){
   document.querySelectorAll('[data-wnext]').forEach(e=>e.onclick=()=>{S.wiz.step=+e.dataset.wnext;renderAll()});
   document.querySelectorAll('[data-bpause]').forEach(e=>e.onclick=()=>{const b=S.boops.find(x=>x.id==e.dataset.bpause);b.on=!b.on;renderAll()});
   document.querySelectorAll('[data-bdel]').forEach(e=>e.onclick=()=>{S.boops=S.boops.filter(x=>x.id!=e.dataset.bdel);renderAll()});
-  document.querySelectorAll('[data-bedit]').forEach(e=>e.onclick=()=>{S.boopEdit=e.dataset.bedit==='new'?'new':+e.dataset.bedit;renderAll()});
+  document.querySelectorAll('[data-bedit]').forEach(e=>e.onclick=()=>{S.boopEdit=e.dataset.bedit==='new'?'new':+e.dataset.bedit;const bb=S.boops.find(x=>x.id===S.boopEdit);S.boopSrc=(bb&&bb.src)||'schedule';renderAll()});
+  document.querySelectorAll('[data-bsrc]').forEach(e=>e.onchange=()=>{S.boopSrc=e.value;renderAll()});
   document.querySelectorAll('[data-bkind]').forEach(e=>e.onclick=()=>{S.boopKind=e.dataset.bkind;renderAll()});
   document.querySelectorAll('[data-bsave]').forEach(e=>e.onclick=()=>{S.boopEdit=null;renderAll()});
   document.querySelectorAll('[data-tree]').forEach(e=>e.onclick=()=>{S.sel='settings';S.tab='nodes';S.right=null;renderAll()});

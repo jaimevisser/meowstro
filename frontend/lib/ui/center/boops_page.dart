@@ -8,7 +8,7 @@ import '../../state/providers.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
 
-/// Boops: automations that activate a cat. The only source today is a schedule; more sources will follow.
+/// Boops: automations that activate a cat. Sources: a schedule, or each time the node starts.
 class BoopsPage extends ConsumerWidget {
   const BoopsPage({super.key});
 
@@ -57,8 +57,8 @@ class _BoopCard extends ConsumerWidget {
               const SizedBox(height: 2),
               Wrap(spacing: 6, runSpacing: 4, children: [
                 Pill(b.agentName.isEmpty ? 'cat missing' : b.agentName),
-                Pill(b.when, icon: Icons.schedule),
-                if (b.enabled && b.nextFireAt > 0) Pill('next in ${resetsIn(b.nextFireAt)}'),
+                Pill(b.when, icon: b.source == 'node_start' ? Icons.power_settings_new : Icons.schedule),
+                if (b.enabled && !b.isNodeStart && b.nextFireAt > 0) Pill('next in ${resetsIn(b.nextFireAt)}'),
                 if (!b.enabled) const Pill('paused'),
                 if (b.lastFiredAt > 0) Pill('last boop ${relTime(b.lastFiredAt)} · ${b.fireCount}×'),
               ]),
@@ -103,11 +103,13 @@ class _BoopDialogState extends ConsumerState<_BoopDialog> {
   DateTime date = DateTime.now().add(const Duration(days: 1));
   final Set<int> days = {};
   bool hours = false;
+  late String source;
 
   @override
   void initState() {
     super.initState();
     final b = widget.existing;
+    source = b?.source ?? 'schedule';
     if (b == null) return;
     name.text = b.name;
     prompt.text = b.prompt;
@@ -173,41 +175,58 @@ class _BoopDialogState extends ConsumerState<_BoopDialog> {
                   onChanged: (v) => setState(() => agentId = v),
                 )),
             Labeled('What to tell it', TextField(controller: prompt, minLines: 3, maxLines: 8, decoration: const InputDecoration(hintText: 'Check the open PRs and post a Purr with what needs attention.'))),
-            Labeled('Boop source', DropdownButtonFormField<String>(initialValue: 'schedule', items: const [DropdownMenuItem(value: 'schedule', child: Text('Schedule'))], onChanged: null)),
-            SegmentedButton<String>(
-              segments: const [ButtonSegment(value: 'once', label: Text('Once')), ButtonSegment(value: 'daily', label: Text('Daily')), ButtonSegment(value: 'weekly', label: Text('Weekly')), ButtonSegment(value: 'interval', label: Text('Every…'))],
-              selected: {kind},
-              onSelectionChanged: (s) => setState(() => kind = s.first),
-            ),
-            const SizedBox(height: 12),
-            if (kind == 'once')
-              Row(children: [
-                OutlinedButton.icon(
-                    icon: const Icon(Icons.calendar_today, size: 14),
-                    label: Text('${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}'),
-                    onPressed: () async {
-                      final d = await showDatePicker(context: context, initialDate: date, firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 3650)));
-                      if (d != null) setState(() => date = d);
-                    }),
-                const SizedBox(width: 8),
+            Labeled(
+                'Boop source',
+                DropdownButtonFormField<String>(
+                  initialValue: source,
+                  items: [
+                    const DropdownMenuItem(value: 'schedule', child: Text('Schedule')),
+                    const DropdownMenuItem(value: 'node_start', child: Text('On node start')),
+                    if (source != 'schedule' && source != 'node_start') DropdownMenuItem(value: source, child: Text(source)),
+                  ],
+                  onChanged: (v) => setState(() => source = v ?? 'schedule'),
+                )),
+            if (source == 'node_start')
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text('Fires once each time the node starts, about 5 seconds after it comes up. There is no next time to set.', style: TextStyle(color: C.dim, fontSize: 12)),
+              ),
+            if (source == 'schedule') ...[
+              SegmentedButton<String>(
+                segments: const [ButtonSegment(value: 'once', label: Text('Once')), ButtonSegment(value: 'daily', label: Text('Daily')), ButtonSegment(value: 'weekly', label: Text('Weekly')), ButtonSegment(value: 'interval', label: Text('Every…'))],
+                selected: {kind},
+                onSelectionChanged: (s) => setState(() => kind = s.first),
+              ),
+              const SizedBox(height: 12),
+              if (kind == 'once')
+                Row(children: [
+                  OutlinedButton.icon(
+                      icon: const Icon(Icons.calendar_today, size: 14),
+                      label: Text('${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}'),
+                      onPressed: () async {
+                        final d = await showDatePicker(context: context, initialDate: date, firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 3650)));
+                        if (d != null) setState(() => date = d);
+                      }),
+                  const SizedBox(width: 8),
+                  _timeButton(),
+                ]),
+              if (kind == 'daily' || kind == 'weekly') ...[
                 _timeButton(),
-              ]),
-            if (kind == 'daily' || kind == 'weekly') ...[
-              _timeButton(),
-              const SizedBox(height: 10),
-              Text(kind == 'daily' ? 'Only on (leave empty for every day)' : 'On', style: const TextStyle(color: C.dim, fontSize: 12)),
-              const SizedBox(height: 4),
-              Wrap(spacing: 6, children: [
-                for (final d in order) FilterChip(label: Text(names[d]), selected: days.contains(d), onSelected: (v) => setState(() => v ? days.add(d) : days.remove(d))),
-              ]),
+                const SizedBox(height: 10),
+                Text(kind == 'daily' ? 'Only on (leave empty for every day)' : 'On', style: const TextStyle(color: C.dim, fontSize: 12)),
+                const SizedBox(height: 4),
+                Wrap(spacing: 6, children: [
+                  for (final d in order) FilterChip(label: Text(names[d]), selected: days.contains(d), onSelected: (v) => setState(() => v ? days.add(d) : days.remove(d))),
+                ]),
+              ],
+              if (kind == 'interval')
+                Row(children: [
+                  const Text('Every '),
+                  SizedBox(width: 80, child: TextField(controller: every, keyboardType: TextInputType.number)),
+                  const SizedBox(width: 8),
+                  DropdownButton<bool>(value: hours, items: const [DropdownMenuItem(value: false, child: Text('minutes')), DropdownMenuItem(value: true, child: Text('hours'))], onChanged: (v) => setState(() => hours = v ?? false)),
+                ]),
             ],
-            if (kind == 'interval')
-              Row(children: [
-                const Text('Every '),
-                SizedBox(width: 80, child: TextField(controller: every, keyboardType: TextInputType.number)),
-                const SizedBox(width: 8),
-                DropdownButton<bool>(value: hours, items: const [DropdownMenuItem(value: false, child: Text('minutes')), DropdownMenuItem(value: true, child: Text('hours'))], onChanged: (v) => setState(() => hours = v ?? false)),
-              ]),
           ]),
         ),
       ),
@@ -216,7 +235,7 @@ class _BoopDialogState extends ConsumerState<_BoopDialog> {
         FilledButton(
           onPressed: () async {
             final api = ref.read(apiProvider);
-            final body = {'name': name.text.trim(), 'agent_id': agentId ?? '', 'prompt': prompt.text, 'source': 'schedule', 'config': _config()};
+            final body = {'name': name.text.trim(), 'agent_id': agentId ?? '', 'prompt': prompt.text, 'source': source, 'config': source == 'node_start' ? <String, dynamic>{} : _config()};
             final ok = await guarded(context, () => isNew ? api.createBoop(body) : api.patchBoop(widget.existing!.id, body), ok: isNew ? 'Boop created' : 'Saved');
             ref.invalidate(boopsProvider);
             if (ok && context.mounted) Navigator.pop(context);
