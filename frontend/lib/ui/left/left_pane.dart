@@ -9,6 +9,7 @@ import '../../state/ui_prefs.dart';
 import '../common/cat_painter.dart';
 import '../common/widgets.dart';
 import '../center/project_shell.dart';
+import 'cat_menu.dart';
 import '../theme.dart';
 
 final searchFocusProvider = Provider<FocusNode>((ref) {
@@ -131,7 +132,6 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       sub: '${p.upstreamKind == 'github' ? 'github' : p.upstreamKind == 'none' ? 'mesh (no upstream)' : p.upstreamKind} · ${p.agentCount} agent${p.agentCount == 1 ? '' : 's'}',
                       selected: isProjectView(sel.view) && sel.id == p.id,
                       onTap: () => nav.go(AppView.project, id: p.id),
-                      onCog: () => nav.go(AppView.projectSettings, id: p.id),
                     ),
                   _SectionHeader('Purrvisors', section: sectionPurrvisors, collapsed: collapsed.contains(sectionPurrvisors), onToggle: toggle, filterTooltip: purrFilter?.label, trailing: TinyIcon(Icons.add, 'New Purrvisor', () => nav.go(AppView.newPurrvisor))),
                   for (final a in collapsed.contains(sectionPurrvisors) ? const <Agent>[] : purrsShown)
@@ -147,10 +147,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       contextTokens: a.contextTokens,
                       selected: sel.view == AppView.agent && sel.id == a.id,
                       onTap: () => nav.go(AppView.agent, id: a.id),
-                      onCog: () {
-                        ref.read(agentTabProvider.notifier).set(a.id, AgentTab.settings);
-                        nav.go(AppView.agent, id: a.id);
-                      },
+                      onMenu: (at) => showCatMenu(context, ref, a, at),
                     ),
                   _SectionHeader('Kittens', section: sectionKittens, collapsed: collapsed.contains(sectionKittens), onToggle: toggle, filterTooltip: workerFilter?.label, trailing: TinyIcon(Icons.add, 'Spawn kitten', () => nav.go(AppView.spawn))),
                   for (final a in collapsed.contains(sectionKittens) ? const <Agent>[] : workersShown)
@@ -165,10 +162,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       contextTokens: a.contextTokens,
                       selected: sel.view == AppView.agent && sel.id == a.id,
                       onTap: () => nav.go(AppView.agent, id: a.id),
-                      onCog: () {
-                        ref.read(agentTabProvider.notifier).set(a.id, AgentTab.settings);
-                        nav.go(AppView.agent, id: a.id);
-                      },
+                      onMenu: (at) => showCatMenu(context, ref, a, at),
                     ),
                   if (projects.isEmpty && agents.isEmpty)
                     const Padding(padding: EdgeInsets.all(16), child: Text('Nothing here yet. Add a provider account (⚙), a project (＋), then a Purrvisor.', style: TextStyle(color: C.dim, fontSize: 12))),
@@ -230,11 +224,12 @@ class _Row extends StatefulWidget {
   final int tasksRunning, contextTokens;
   final bool selected;
   final VoidCallback onTap;
-  final VoidCallback? onCog;
+  /// Opens the row's menu at a global position (secondary tap or long-press).
+  final void Function(Offset at)? onMenu;
   final Widget? trailing;
   final bool indent; // a kitten grouped under its parent
   final String tooltip;
-  const _Row({required this.leading, required this.title, required this.sub, this.status, this.tasksRunning = 0, this.contextTokens = 0, required this.selected, required this.onTap, this.onCog, this.trailing, this.indent = false, this.tooltip = ''});
+  const _Row({required this.leading, required this.title, required this.sub, this.status, this.tasksRunning = 0, this.contextTokens = 0, required this.selected, required this.onTap, this.onMenu, this.trailing, this.indent = false, this.tooltip = ''});
   @override
   State<_Row> createState() => _RowState();
 }
@@ -250,27 +245,30 @@ class _RowState extends State<_Row> {
   Widget _row() => MouseRegion(
         onEnter: (_) => setState(() => hover = true),
         onExit: (_) => setState(() => hover = false),
-        child: InkWell(
-          onTap: widget.onTap,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(9, 6, 8, 6),
-            decoration: BoxDecoration(
-              color: widget.selected || hover ? C.panel2 : null,
-              // a kitten under its parent keeps the avatar edge of the other rows; a faint guide in the border slot marks the group
-              border: Border(left: BorderSide(color: widget.selected ? C.accent : (widget.indent ? C.line : Colors.transparent), width: 3)),
+        child: GestureDetector(
+          onSecondaryTapUp: widget.onMenu == null ? null : (d) => widget.onMenu!(d.globalPosition),
+          onLongPressStart: widget.onMenu == null ? null : (d) => widget.onMenu!(d.globalPosition),
+          child: InkWell(
+            onTap: widget.onTap,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(9, 6, 8, 6),
+              decoration: BoxDecoration(
+                color: widget.selected || hover ? C.panel2 : null,
+                // a kitten under its parent keeps the avatar edge of the other rows; a faint guide in the border slot marks the group
+                border: Border(left: BorderSide(color: widget.selected ? C.accent : (widget.indent ? C.line : Colors.transparent), width: 3)),
+              ),
+              child: Row(children: [
+                SizedBox(width: 28, child: Center(child: widget.leading)),
+                const SizedBox(width: 8),
+                Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(widget.title, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+                  if (widget.sub.isNotEmpty) Text(widget.sub, style: const TextStyle(color: C.dim, fontSize: 11), overflow: TextOverflow.ellipsis),
+                ])),
+                if (widget.trailing != null) Padding(padding: const EdgeInsets.only(left: 4), child: widget.trailing),
+                if (widget.status != null) Padding(padding: const EdgeInsets.only(left: 4), child: StatusDot(widget.status!, tasksRunning: widget.tasksRunning, contextTokens: widget.contextTokens)),
+              ]),
             ),
-            child: Row(children: [
-              SizedBox(width: 28, child: Center(child: widget.leading)),
-              const SizedBox(width: 8),
-              Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(widget.title, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
-                if (widget.sub.isNotEmpty) Text(widget.sub, style: const TextStyle(color: C.dim, fontSize: 11), overflow: TextOverflow.ellipsis),
-              ])),
-              if (widget.onCog != null && (hover || widget.selected)) TinyIcon(Icons.settings, 'Settings', widget.onCog!, size: 15),
-              if (widget.trailing != null) Padding(padding: const EdgeInsets.only(left: 4), child: widget.trailing),
-              if (widget.status != null) Padding(padding: const EdgeInsets.only(left: 4), child: StatusDot(widget.status!, tasksRunning: widget.tasksRunning, contextTokens: widget.contextTokens)),
-            ]),
           ),
         ),
       );
