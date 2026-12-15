@@ -20,20 +20,19 @@ import (
 // pass it back with --conversation. The Meowstro MCP server is attached through the workspace file
 // <cwd>/.agents/mcp_config.json (written before the turn, excluded from git).
 //
-// UNVERIFIED: this adapter was written against Google's documentation (flags and event names) and a fake binary;
-// it has not been run against a real `agy`. The stream parser therefore accepts payload fields at the top level of an
-// event or nested under a key named like the event ("step_update": {...}) or "data"/"payload".
+// Verified on agy 1.5.31 (see docs/providers.md, Google Antigravity): the flags, the signed-out error envelope and the
+// MCP config loading. The stream parser still accepts payload fields at the top level of an event or nested under a
+// key named like the event ("step_update": {...}) or "data"/"payload", since not every event shape has been seen.
 type Agy struct{}
 
-// agyModeFlag is how the permission mode is set so headless kittens can use their tools. `--mode auto` is the
-// documented-looking choice; if this agy rejects it the turn is retried with agyBypassFlag.
-var (
-	agyModeFlag   = []string{"--mode", "auto"}
-	agyBypassFlag = []string{"--dangerously-skip-permissions"}
-)
+// agyPermissionFlag lets headless kittens use their tools. `--mode auto` is not enough: in print mode agy
+// soft-denies MCP tool calls ("Print mode: soft-denying tool confirmation \"McpTool\"") and cancels the turn, so the
+// Meowstro MCP tools never run. Kittens already work inside their own worktree, the same trust as the other
+// providers' skip-permissions modes.
+var agyPermissionFlag = []string{"--dangerously-skip-permissions"}
 
-// Args builds the arguments for a turn (exported for tests). bypass selects the fallback permission flag.
-func (Agy) Args(spec Spec, bypass bool) []string {
+// Args builds the arguments for a turn (exported for tests).
+func (Agy) Args(spec Spec) []string {
 	args := []string{"-p", spec.Prompt, "--output-format", "stream-json"}
 	if spec.ProviderSessionID != "" {
 		args = append(args, "--conversation", spec.ProviderSessionID)
@@ -44,12 +43,7 @@ func (Agy) Args(spec Spec, bypass bool) []string {
 	if spec.Effort != "" {
 		args = append(args, "--effort", spec.Effort)
 	}
-	if bypass {
-		args = append(args, agyBypassFlag...)
-	} else {
-		args = append(args, agyModeFlag...)
-	}
-	return args
+	return append(args, agyPermissionFlag...)
 }
 
 // agyMCPConfig writes the workspace MCP config for the per-agent Meowstro server and keeps it out of git.
@@ -93,21 +87,11 @@ func (a Agy) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 		spec.Prompt = spec.SystemPrompt + "\n\n---\n\n" + spec.Prompt
 	}
 	defer agyMCPConfig(spec.Cwd, spec.MCPURL)()
-	err := a.runOnce(ctx, name, spec, false, emit)
-	var pe *agyArgError
-	if errors.As(err, &pe) {
-		err = a.runOnce(ctx, name, spec, true, emit)
-	}
-	return err
+	return a.runOnce(ctx, name, spec, emit)
 }
 
-// agyArgError means agy rejected the permission flag (so the turn can be retried with the other one).
-type agyArgError struct{ msg string }
-
-func (e *agyArgError) Error() string { return e.msg }
-
-func (a Agy) runOnce(ctx context.Context, name string, spec Spec, bypass bool, emit func(Event)) error {
-	cmd := exec.CommandContext(ctx, name, a.Args(spec, bypass)...)
+func (a Agy) runOnce(ctx context.Context, name string, spec Spec, emit func(Event)) error {
+	cmd := exec.CommandContext(ctx, name, a.Args(spec)...)
 	cmd.Dir = spec.Cwd
 	cmd.Env = spec.Env
 	configureProcess(cmd)
@@ -142,28 +126,34 @@ func (a Agy) runOnce(ctx context.Context, name string, spec Spec, bypass bool, e
 	if p.done {
 		return nil
 	}
-	msg := strings.TrimSpace(errb.String())
-	if msg == "" {
-		msg = strings.TrimSpace(p.raw.String())
-	}
-	if werr != nil {
-		if !bypass && strings.Contains(msg, "--mode") && (strings.Contains(msg, "unknown") || strings.Contains(msg, "unrecognized") || strings.Contains(msg, "invalid") || strings.Contains(msg, "flag")) {
-			return &agyArgError{msg}
-		}
-		if msg == "" {
-			msg = werr.Error()
-		}
-		return errors.New("agy: " + agyFriendly(msg))
-	}
-	// exit 0 but no result event: use what was streamed
-	if p.emittedText {
+	// exit 0 but no result event: the streamed text is the answer
+	if werr == nil && p.emittedText {
 		emit(Event{Kind: EvDone})
 		return nil
 	}
-	if msg == "" {
-		msg = "no result"
+	// No result and no usable text: say so, with the last stderr line (or stdout) as the hint, so the cat fails
+	// instead of ending idle.
+	msg := "agy ended without a result"
+	if werr != nil {
+		msg += " (" + werr.Error() + ")"
+	}
+	hint := agyTail(strings.TrimSpace(errb.String()))
+	if hint == "" {
+		hint = agyTail(strings.TrimSpace(p.raw.String()))
+	}
+	if hint != "" {
+		msg += ": " + hint
 	}
 	return errors.New("agy: " + agyFriendly(msg))
+}
+
+// agyTail keeps the end of a CLI output, where the reason usually is, capped for an error message.
+func agyTail(s string) string {
+	const max = 300
+	if len(s) > max {
+		return "..." + s[len(s)-max:]
+	}
+	return s
 }
 
 // agyFriendly turns the CLI's authentication error into a sentence that says what to do.
