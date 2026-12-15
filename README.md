@@ -4,7 +4,7 @@
 
 An agent orchestration tool. Run coding agents (Claude, and anything that speaks ACP) across your machines, each in its own git worktree, supervised by **Purrvisors** that can spawn and manage other agents. Every project gets an infinite canvas; everything that needs *you* lands in one feed.
 
-> Status: **early implementation.** The Go node (store, git worktrees, Claude headless + scripted providers, background tasks, MCP server, HTTP/WS API) is built and tested; the Flutter app exists but has not yet been run against the node. Node mesh sync/failover is designed but not implemented. See [docs/features.md](docs/features.md) for exactly what is done and verified.
+> Status: **working, used daily.** The Go node (store, git worktrees, Claude / Copilot / scripted providers, background tasks, MCP server, HTTP/WS API, boops, cat-to-cat messaging) and the Flutter macOS app run together and are developed by Meowstro's own cats. Node mesh sync/failover is designed but not implemented. GitHub Actions is currently off, so checks run locally before each push. See [docs/features.md](docs/features.md) for exactly what is done and verified.
 
 ## Highlights
 
@@ -12,6 +12,7 @@ An agent orchestration tool. Run coding agents (Claude, and anything that speaks
 - **Git-native**: agents work in worktrees; projects come from GitHub (via `gh`) or from another node when there is no upstream.
 - **Multiple provider accounts**: each login gets its own `HOME`, so you can run several subscriptions of the same provider side by side. Talks ACP or Claude headless JSON.
 - **Purrvisors** (supervisor agents) span projects, spawn agents, and ask you questions through a feed (with screenshots).
+- **Boops**: automations that poke a cat on a schedule (once, daily, weekly, interval) or on every node start. Cats can set their own timers with `create_boop`.
 - **Per-project infinite canvas**: notes, diagrams, file views, live agent terminals.
 - **Everything in one SQLite file** per node — portable and easy to back up.
 - **Flutter frontend** (macOS first, Android and others later) with a three-pane layout and randomly generated cartoon-cat avatars.
@@ -51,7 +52,7 @@ CI (GitHub Actions): `release.yml` computes the version and calls `macos.yml` an
 
 ## Where data lives
 
-By default in `~/Library/Application Support/Meowstro` (macOS) or `~/.local/share/meowstro`: `meowstro.db`, `repos/` (bare clones), `work/` (agent worktrees), `scratch/`. Settings → Storage moves all of it to a folder of your choice such as `~/meowstro`. Provider account logins and the local token stay in the default folder. `--data` / `MEOWSTRO_DATA` pins the location (Docker uses `/data`).
+By default in `~/Library/Application Support/Meowstro` (macOS) or `~/.local/share/meowstro`: `meowstro.db`, `repos/` (bare clones), `work/` (agent worktrees), `scratch/`, `accounts/` (provider account homes, with their logins and cat memory). Settings → Storage moves all of it to a folder of your choice such as `~/meowstro`; the local token and the pointer to the chosen folder (`storage.json`) stay in the default folder. Browser-login credentials live in the macOS keychain keyed by the account home path, so after moving accounts you log in again in Settings → Accounts. `--data` / `MEOWSTRO_DATA` pins the location (Docker uses `/data`).
 
 ## Repo layout
 
@@ -61,6 +62,7 @@ backend/            Go node (API, orchestrator, git, providers, SQLite store)
 frontend/           Flutter app (macOS first; web/Android targets compile)
 deploy/             docker-compose example
 ci/                 packaging scripts (macOS app assembly)
+scripts/            install-mac.sh (build, install and restart the local app)
 docs/
   architecture.md   components, node mesh, git, docker, providers
   features.md       planned features with status checkboxes
