@@ -335,25 +335,36 @@ class UsageWidget extends ConsumerWidget {
                 child: InkWell(
                   key: ValueKey('litter-account-${u.accountId}'),
                   onTap: () => _openProviders(ref),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    AccountTag(u.accountId, fallback: u.label, style: const TextStyle(fontSize: 11.5), iconSize: 13),
-              if (u.error.isNotEmpty && u.windows.isEmpty) Tooltip(message: u.error, child: Text('meter unavailable · hover for why', style: const TextStyle(fontSize: 9.5, color: C.warn))),
-              for (final w in u.windows)
-                Tooltip(
-                  message: w.quota > 0
-                      ? '${w.window}: ${w.percent.toStringAsFixed(0)}%${periodElapsed(w.window, w.resetsAt) != null ? ' · ${(periodElapsed(w.window, w.resetsAt)! * 100).round()}% of the period elapsed' : ''}${w.resetsAt > 0 ? ' · resets in ${resetsIn(w.resetsAt)}' : ''}'
-                      : '${w.window}: \$${w.used.toStringAsFixed(2)} spent (no quota set)${w.resetsAt > 0 ? ' · window resets in ${resetsIn(w.resetsAt)}' : ''}',
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Row(children: [
-                      SizedBox(width: 34, child: Text(w.window, style: const TextStyle(fontSize: 9.5, color: C.dim))),
-                      Expanded(
-                        child: _PacedBar(percent: w.percent, elapsed: periodElapsed(w.window, w.resetsAt)),
-                      ),
-                      SizedBox(width: 44, child: Text(w.quota > 0 ? '${w.percent.toStringAsFixed(0)}%' : '\$${w.used.toStringAsFixed(2)}', textAlign: TextAlign.right, style: const TextStyle(fontSize: 9.5, color: C.dim))),
-                    ]),
-                  ),
-                ),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                    SizedBox(
+                      width: 118,
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                        AccountTag(u.accountId, fallback: u.label, style: const TextStyle(fontSize: 11.5), iconSize: 13),
+                        if (u.error.isNotEmpty && u.windows.isEmpty) Tooltip(message: u.error, child: const Text('meter unavailable · hover for why', style: TextStyle(fontSize: 9.5, color: C.warn))),
+                      ]),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                        for (final w in u.windows)
+                          Tooltip(
+                            message: w.quota > 0
+                                ? '${w.window}: ${w.percent.toStringAsFixed(0)}%${periodElapsed(w.window, w.resetsAt) != null ? ' · ${(periodElapsed(w.window, w.resetsAt)! * 100).round()}% of the period elapsed' : ''}${w.resetsAt > 0 ? ' · resets in ${resetsIn(w.resetsAt)}' : ''}'
+                                : '${w.window}: \$${w.used.toStringAsFixed(2)} spent (no quota set)${w.resetsAt > 0 ? ' · window resets in ${resetsIn(w.resetsAt)}' : ''}',
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Row(children: [
+                                SizedBox(width: 30, child: Text(w.window, style: const TextStyle(fontSize: 9.5, color: C.dim))),
+                                Expanded(
+                                  child: w.quota > 0
+                                      ? _PacedBar(percent: w.percent, elapsed: periodElapsed(w.window, w.resetsAt))
+                                      : Text('\$${w.used.toStringAsFixed(2)} spent', style: const TextStyle(fontSize: 9.5, color: C.dim)),
+                                ),
+                              ]),
+                            ),
+                          ),
+                      ]),
+                    ),
                   ]),
                 ),
               ),
@@ -384,26 +395,34 @@ double? periodElapsed(String window, int resetsAtMs) {
   return (1 - reset.difference(DateTime.now()).inSeconds / len.inSeconds).clamp(0.0, 1.0);
 }
 
-/// Usage bar with a tick showing how far through the usage period we are (above the tick = burning faster than the period).
+/// Whether usage is running ahead of the period: the used share is above the share of the period that has passed.
+/// False when the period's elapsed share is unknown.
+bool burningFaster(double percent, double? elapsed) => elapsed != null && percent / 100 > elapsed;
+
+/// Usage bar with a tick showing how far through the usage period we are. The bar is accent-coloured while usage runs
+/// ahead of the period (see [burningFaster]); otherwise it goes green, amber at 75%, red at 90%.
 class _PacedBar extends StatelessWidget {
   final double percent;
   final double? elapsed;
   const _PacedBar({required this.percent, this.elapsed});
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) {
+    final color = burningFaster(percent, elapsed) ? C.accent : (percent >= 90 ? C.bad : (percent >= 75 ? C.warn : C.ok));
+    return LayoutBuilder(
         builder: (context, c) => Stack(clipBehavior: Clip.none, children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(3),
             child: LinearProgressIndicator(
               value: (percent / 100).clamp(0.0, 1.0),
-              minHeight: 6,
+              minHeight: 5,
               backgroundColor: C.panel2,
-              color: percent >= 90 ? C.bad : (percent >= 75 ? C.warn : C.ok),
+              color: color,
             ),
           ),
           if (elapsed != null) Positioned(left: (c.maxWidth * elapsed!).clamp(1.0, c.maxWidth - 1) - 1, top: -2, bottom: -2, child: Container(width: 2, decoration: BoxDecoration(color: C.text, borderRadius: BorderRadius.circular(1)))),
         ]),
       );
+  }
 }
 
 
