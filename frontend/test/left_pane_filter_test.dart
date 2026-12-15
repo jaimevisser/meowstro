@@ -153,6 +153,24 @@ void main() {
   });
 
   testWidgets(
+    'a Purrvisor selected with the filter on narrows only the Kittens list',
+    (t) async {
+      await _pump(t, prefs: {filterCatsKey: true});
+      _containerOf(t)
+          .read(selectionProvider.notifier)
+          .go(AppView.agent, id: 'pv1');
+      await t.pumpAndSettle();
+      expect(find.text('Whiskers'), findsOneWidget);
+      expect(find.text('Pickles'), findsOneWidget, reason: 'the Purrvisors list is not filtered');
+      expect(find.text('Biscuit'), findsOneWidget);
+      expect(find.text('Nori'), findsNothing);
+      expect(find.byKey(const ValueKey('section-filter-purrvisors')), findsNothing);
+      expect(find.byKey(const ValueKey('section-filter-kittens')), findsOneWidget);
+      expect(find.byTooltip('Only the kittens of Whiskers'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'a kitten selected with the filter on keeps its parent and siblings only',
     (t) async {
       await _pump(t, prefs: {filterCatsKey: true});

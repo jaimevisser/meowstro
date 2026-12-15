@@ -57,8 +57,10 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
     final toggle = ref.read(collapsedSectionsProvider.notifier).toggle;
     // "Filter cats by selection": the Purrvisors and Kittens lists keep only the cats related to the selection
     final filter = ref.watch(filterCatsProvider) ? catFilterFor(view: sel.view, selectedId: sel.id, agents: agents, projects: projects) : null;
-    final purrsShown = applyCatFilter(purrs, filter);
-    final workersShown = applyCatFilter(workers, filter);
+    final purrFilter = filter != null && filter.purrvisors ? filter : null;
+    final workerFilter = filter != null && filter.kittens ? filter : null;
+    final purrsShown = applyCatFilter(purrs, purrFilter);
+    final workersShown = applyCatFilter(workers, workerFilter);
 
     return Container(
       color: C.panel,
@@ -115,7 +117,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                     trailing: unreadPurrs == 0 ? null : _Badge(unreadPurrs),
                   ),
                   _Row(
-                    leading: Icon(Icons.pets, size: 20, color: activeBoops == 0 ? C.dim : C.accent),
+                    leading: Icon(Icons.pets, size: 20, color: C.dim),
                     title: 'Boops',
                     sub: activeBoops == 0 ? 'Automations' : '$activeBoops active',
                     selected: sel.view == AppView.boops,
@@ -131,7 +133,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       onTap: () => nav.go(AppView.project, id: p.id),
                       onCog: () => nav.go(AppView.projectSettings, id: p.id),
                     ),
-                  _SectionHeader('Purrvisors', section: sectionPurrvisors, collapsed: collapsed.contains(sectionPurrvisors), onToggle: toggle, filterTooltip: filter?.label, trailing: TinyIcon(Icons.add, 'New Purrvisor', () => nav.go(AppView.newPurrvisor))),
+                  _SectionHeader('Purrvisors', section: sectionPurrvisors, collapsed: collapsed.contains(sectionPurrvisors), onToggle: toggle, filterTooltip: purrFilter?.label, trailing: TinyIcon(Icons.add, 'New Purrvisor', () => nav.go(AppView.newPurrvisor))),
                   for (final a in collapsed.contains(sectionPurrvisors) ? const <Agent>[] : purrsShown)
                     _Row(
                       leading: CatAvatar(a.avatarSeed, size: 26, bowtie: true),
@@ -149,7 +151,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                         nav.go(AppView.agent, id: a.id);
                       },
                     ),
-                  _SectionHeader('Kittens', section: sectionKittens, collapsed: collapsed.contains(sectionKittens), onToggle: toggle, filterTooltip: filter?.label, trailing: TinyIcon(Icons.add, 'Spawn kitten', () => nav.go(AppView.spawn))),
+                  _SectionHeader('Kittens', section: sectionKittens, collapsed: collapsed.contains(sectionKittens), onToggle: toggle, filterTooltip: workerFilter?.label, trailing: TinyIcon(Icons.add, 'Spawn kitten', () => nav.go(AppView.spawn))),
                   for (final a in collapsed.contains(sectionKittens) ? const <Agent>[] : workersShown)
                     _Row(
                       leading: CatAvatar(a.avatarSeed, size: 26),
@@ -199,7 +201,7 @@ class _SectionHeader extends StatelessWidget {
                 Flexible(child: Text(title.toUpperCase(), style: const TextStyle(fontSize: 10.5, letterSpacing: .8, color: C.dim), overflow: TextOverflow.ellipsis)),
                 if (filterTooltip != null) ...[
                   const SizedBox(width: 6),
-                  Tooltip(message: filterTooltip!, child: Icon(Icons.filter_alt_outlined, key: ValueKey('section-filter-$section'), size: 13, color: C.accent)),
+                  Tooltip(message: filterTooltip!, child: Icon(Icons.filter_alt_outlined, key: ValueKey('section-filter-$section'), size: 13, color: C.dim)),
                 ],
               ]),
             ),

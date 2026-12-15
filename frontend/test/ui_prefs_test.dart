@@ -270,7 +270,7 @@ void main() {
           agents: _all,
           projects: _projects,
         )!.label,
-        'Only Whiskers and its kittens',
+        'Only the kittens of Whiskers',
       );
       expect(
         catFilterFor(
@@ -281,6 +281,16 @@ void main() {
         )!.label,
         'Only Biscuit, Whiskers and siblings',
       );
+    });
+
+    test('a Purrvisor narrows only the Kittens list; a project and a kitten narrow both', () {
+      CatFilter f(AppView v, String id) => catFilterFor(view: v, selectedId: id, agents: _all, projects: _projects)!;
+      final pv = f(AppView.agent, 'pv1');
+      expect((pv.purrvisors, pv.kittens), (false, true));
+      final kitten = f(AppView.agent, 'k1');
+      expect((kitten.purrvisors, kitten.kittens), (true, true));
+      final project = f(AppView.project, 'p1');
+      expect((project.purrvisors, project.kittens), (true, true));
     });
   });
 }

@@ -228,7 +228,7 @@ function catFilter(){
   const pr=projects.find(x=>x.id===sid);
   if(pr)return {ids:new Set([...agents.filter(a=>a.project===pr.name).map(a=>a.id),...purrvisors.filter(v=>v.sub.split(' · ')[0].split(', ').includes(pr.name)).map(v=>v.id)]),label:`Only cats in project ${pr.name}`};
   const pv=purrvisors.find(x=>x.id===sid);
-  if(pv)return {ids:new Set([pv.id,...agents.filter(a=>a.parent===pv.id).map(a=>a.id)]),label:`Only ${pv.name} and its kittens`};
+  if(pv)return {ids:new Set([pv.id,...agents.filter(a=>a.parent===pv.id).map(a=>a.id)]),label:`Only the kittens of ${pv.name}`,purrs:false};
   const k=agents.find(x=>x.id===sid);
   if(!k)return null;
   const sibs=k.parent?agents.filter(a=>a.parent===k.parent).map(a=>a.id):[];
@@ -236,12 +236,12 @@ function catFilter(){
 }
 const hid=k=>S.ui.collapsed.includes(k)?'hidden':'';
 const sechead=(k,title,btn,filt='')=>`<h4 class="sec" data-sec="${k}"><span>${S.ui.collapsed.includes(k)?'▸':'▾'} ${title}${filt}</span>${btn}</h4>`;
-const filtIcon=f=>f?` <span title="${f.label}" style="display:inline-flex;vertical-align:middle;color:var(--accent)"><svg width="12" height="12" viewBox="0 0 24 24"><path fill="currentColor" d="M4.25 5.61C6.27 8.2 10 13 10 13v6c0 .55.45 1 1 1h2c.55 0 1-.45 1-1v-6s3.72-4.8 5.74-7.39A.998.998 0 0 0 18.95 4H5.04c-.83 0-1.3.95-.79 1.61z"/></svg></span>`:'';
+const filtIcon=f=>f?` <span title="${f.label}" style="display:inline-flex;vertical-align:middle;color:var(--dim)"><svg width="12" height="12" viewBox="0 0 24 24"><path fill="currentColor" d="M4.25 5.61C6.27 8.2 10 13 10 13v6c0 .55.45 1 1 1h2c.55 0 1-.45 1-1v-6s3.72-4.8 5.74-7.39A.998.998 0 0 0 18.95 4H5.04c-.83 0-1.3.95-.79 1.61z"/></svg></span>`:'';
 const $=id=>document.getElementById(id);
 
 function rowCat(o,extra='',cog=false){return `<div class="row ${S.sel===o.id?'sel':''}" data-id="${o.id}" ${o.parent?'style="border-left-color:var(--line)"':''} ${o.wt?`title="branch ${o.branch}&#10;worktree ${o.wt}"`:''} ${extra}>${cat(o.id,30)}<div class="t"><div>${o.name}</div><div class="sub">${o.sub}</div></div>${cog?`<button class="cog" data-catset="${o.id}" title="Purrvisor settings">⚙</button>`:''}<span class="status ${o.st==='working'?'working':o.tasks?'tasks':o.st||''}"></span></div>`}
 function renderLeft(){
-  const f=catFilter(), keepF=l=>f?l.filter(x=>f.ids.has(x.id)):l;
+  const f=catFilter(), keepF=l=>f?l.filter(x=>f.ids.has(x.id)):l, fp=f&&f.purrs!==false?f:null, keepP=l=>fp?l.filter(x=>fp.ids.has(x.id)):l;
   $('left').innerHTML=`<div class="lefttop"><button class="gear ${S.sel==='settings'?'on':''}" id="gear" title="Settings">⚙</button><b>Meowstro</b></div><div class="scroll">
   <div class="search"><span>🔍 Search projects, agents, chats…</span><span>⌘K</span></div>
   <div class="row ${S.sel==='hairballs'?'sel':''}" data-go="hairballs"><span class="folder">🧶</span><div class="t"><div>Hairballs</div><div class="sub">${feed.length?feed.length+' need you':'Nothing needs you'}</div></div>${feed.length?`<b class="badge">${feed.length}</b>`:''}</div>
@@ -249,8 +249,8 @@ function renderLeft(){
   <div class="row ${S.sel==='boops'?'sel':''}" data-go="boops"><span class="folder">🐾</span><div class="t"><div>Boops</div><div class="sub">${S.boops.filter(x=>x.on).length} active</div></div></div>
   ${sechead('projects','Projects','<button class="plus" data-go="new:project" title="Add project">＋</button>')}
   <div ${hid('projects')}>${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div><button class="cog" data-go="set:${p.id}" title="Project settings">⚙</button></div>`).join('')}</div>
-  ${sechead('purrvisors','Purrvisors','<button class="plus" data-go="new:purrvisor" title="New Purrvisor">＋</button>',filtIcon(f))}
-  <div ${hid('purrvisors')}>${keepF(purrvisors).map(p=>rowCat(p,'',true)).join('')}</div>
+  ${sechead('purrvisors','Purrvisors','<button class="plus" data-go="new:purrvisor" title="New Purrvisor">＋</button>',filtIcon(fp))}
+  <div ${hid('purrvisors')}>${keepP(purrvisors).map(p=>rowCat(p,'',true)).join('')}</div>
   ${sechead('kittens','Kittens','<button class="plus" data-go="new:agent" title="Spawn kitten">＋</button>',filtIcon(f))}
   <div ${hid('kittens')}>${keepF(agents).map(a=>rowCat(a)).join('')}</div>
   <div style="height:10px"></div></div>${usageHTML()}`;
