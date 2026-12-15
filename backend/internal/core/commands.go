@@ -461,8 +461,12 @@ func cmdSchedule(m *Manager, ctx context.Context, a store.Agent, args string) (s
 	if err != nil || note == "" {
 		return "", "", badf("usage: /schedule <30m|2h> <note>")
 	}
-	w, err := m.ScheduleWakeup(ctx, a.ID, time.Now().Add(d), note)
-	return "Wake-up scheduled (" + w.ID + ").", "", err
+	b, err := m.CreateBoop(ctx, BoopSpec{Name: "Wake-up", AgentID: a.ID, Source: "schedule", Prompt: &note,
+		Config: json.RawMessage(fmt.Sprintf(`{"kind":"once","at":%d}`, time.Now().Add(d).UnixMilli()))})
+	if err != nil {
+		return "", "", err
+	}
+	return "Wake-up scheduled (boop " + b.ID + ").", "", nil
 }
 
 // limits returns max_children and max_depth for a Purrvisor (defaults 4 and 1).

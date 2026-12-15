@@ -21,7 +21,7 @@ Agents should **not** block, sleep or poll. Instead the node *pokes* an idle age
 | background task trigger | "Task `tests` exited 1 after 4m12s. Last 40 lines: …" |
 | user answered a feed question | "User answered: Approve" |
 | child agent changed state (Purrvisor) | "Biscuit finished: summary …" / "Pixel is asking: …" |
-| scheduled wake-up | "Wake-up: check CI on PR #12" |
+| scheduled boop (wake-up) | "Boop! \"Boss wake-up\" was scheduled for you." + prompt |
 | peer node lost / failover | "lab-box unreachable; tasks lost: dev-server" |
 
 Pokes are truncated; the agent pulls details with the read tools below.
@@ -95,8 +95,7 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 
 | Tool | Purpose |
 |---|---|
-| `schedule_wakeup(in_secs\|at, note)` | poke me later without sleeping (e.g. re-check CI). Cancelable with `cancel_wakeup(id)` |
-| `create_boop(name?, source: "node_start"\|"schedule", config?, prompt)` | create a boop for myself (a standing trigger that pokes me): `node_start` (default, `config` `{}`) pokes me about 5 s after every node start, e.g. to check which cats need to continue; `schedule` takes the same `config` as `POST /boops`. Returns the boop. `list_boops()` lists mine, `delete_boop(id)` removes one of mine. Boops are also managed in the UI (Purrs > Boops) |
+| `create_boop(prompt, in_secs?, name?, source?, config?)` | poke myself later instead of sleeping: `in_secs` seconds from now makes a one-time boop (`schedule` source, `{kind: once, at}`), **deleted after it fires** (re-check CI, wait for a task). Without `in_secs`/`config` it is a standing `node_start` boop that pokes me about 5 s after every node start (e.g. to check which cats need to continue); `source: schedule` + `config` (same as `POST /boops`) makes a recurring one. Delivered as `Boop! "<name>" was scheduled for you.` + prompt (name defaults to "<cat> wake-up" / "<cat> boop"). Returns the boop. `list_boops()` lists mine, `delete_boop(id)` removes one of mine (cancels a pending wake-up). Boops are also managed in the UI (Purrs > Boops) |
 
 ## Orchestration (P)
 
