@@ -26,6 +26,13 @@ void main() {
     expect(Login.fromJson({'id': 'x'}).action, isNull);
   });
 
+  test('agy login (backend shape) asks for the pasted code', () {
+    final v = wizardView(Login.fromJson({'id': 'L', 'provider': 'agy', 'state': 'action', 'action': {'type': 'open_url', 'url': 'https://accounts.google.com/x', 'paste': true, 'prompt': 'If the browser shows a code, paste it here'}}));
+    expect(v.step, WizardStep.openUrl);
+    expect(v.canPaste, true);
+    expect(v.prompt, 'If the browser shows a code, paste it here');
+  });
+
   test('wizardView maps states', () {
     WizardView v(Map<String, dynamic> j) => wizardView(Login.fromJson({'id': 'L', ...j}));
     expect(v({'state': 'starting'}).step, WizardStep.starting);
