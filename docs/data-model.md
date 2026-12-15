@@ -21,7 +21,6 @@ agent ─< session ─< message ;  agent ─< feed_item ─< feed_attachment >�
 
 `session.recap_pending` (migration 0007): set on the session an account switch (`PATCH /agents/{id} {account_id}`) starts; the first turn of that session gets a recap of the earlier sessions' text messages prepended to the prompt (not stored), and the flag is cleared once the provider reports its session.
 
-`wakeup.kind` (migration 0008): `once` (fires when `at` passes, then `done=1`; also after a node restart if it came due while the node was down) or `on_start` (`at` = 0; a standing boop delivered to its agent about 5 s after every node start, never marked done by firing, ended agents skipped, removed with `cancel_wakeup`).
 agent ─< cat_message >─ agent   (cat-to-cat messages: from_agent_id, to_agent_id; message.from_agent_id attributes a transcript row to the sending cat)
 worktree.base_ref is the spawn-time commit; it is only the fallback base. "Changes to review" are diffed from the merge-base with the project's default branch (see api.md `GET /agents/{id}/changes`), computed on the fly.
 provider_account.settings (JSON): provider specific, e.g. the local model account {model, idle_stop_secs}. The local model server's pid file (`<data>/local-model.pid`) is a file, not DB state: it only lets a restarted node kill a server it left behind.
@@ -43,4 +42,6 @@ Numbered `NNNN_name.sql`, applied in order inside a transaction, tracked via `PR
 
 ## boop
 
-Automation that activates (pokes) an agent. `id`, `name`, `agent_id` (FK, cascades), `source` (`schedule` for now), `config` (JSON, source-specific), `prompt`, `enabled`, `next_fire_at`, `last_fired_at`, `fire_count`, `last_error`, `created_at`. Added in migration `0003_boop`.
+Automation that activates (pokes) an agent. `id`, `name`, `agent_id` (FK, cascades), `source` (`schedule` or `node_start`), `config` (JSON, source-specific; `{}` for `node_start`, whose `next_fire_at` stays 0 and which fires once per node start), `prompt`, `enabled`, `next_fire_at`, `last_fired_at`, `fire_count`, `last_error`, `created_at`. Added in migration `0003_boop`.
+
+(`wakeup.kind`, migration 0008, is unused: every wake-up is `once`. The node-start trigger is the `node_start` boop source.)

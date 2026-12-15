@@ -53,7 +53,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [ ] screenshot + preview_url (proxied task ports) (M4)
 - [x] Pokes: notifications into sessions from tasks, answers, children, wake-ups (M2)
 - [x] schedule_wakeup / cancel_wakeup (M4)
-- [x] Boop on node start: `schedule_wakeup(on_start: true)` + `list_wakeups` (standing wake-up delivered after every node start)
+- [x] Boop source "On node start" (`node_start`): a boop that pokes its cat once per node start; `create_boop` / `list_boops` / `delete_boop` tools for cats
 - [ ] CLI shim (`meowstro-tool`) for adapters without MCP support (later)
 
 ### Background tasks

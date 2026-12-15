@@ -387,29 +387,58 @@ func allTools() []Tool {
 			}
 			return c.M.DB.Search(ctx, a.Query, 20)
 		}},
-		{Name: "schedule_wakeup", Description: "Poke yourself later instead of sleeping: after in_secs seconds, with a note. With on_start=true it is a standing boop instead: you are poked with the note every time the node starts (until cancel_wakeup); in_secs is ignored. Returns {id}.", Schema: `{"type":"object","properties":{"in_secs":{"type":"integer"},"note":{"type":"string"},"on_start":{"type":"boolean"}},"required":["note"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "schedule_wakeup", Description: "Poke yourself later instead of sleeping: after in_secs seconds, with a note.", Schema: `{"type":"object","properties":{"in_secs":{"type":"integer"},"note":{"type":"string"}},"required":["in_secs","note"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
-				InSecs  int `json:"in_secs"`
-				Note    string
-				OnStart bool `json:"on_start"`
+				InSecs int `json:"in_secs"`
+				Note   string
 			}
 			if err := c.Bind(&a); err != nil {
 				return nil, err
 			}
-			if strings.TrimSpace(a.Note) == "" {
-				return nil, errors.New("note is required")
-			}
-			if a.OnStart {
-				return c.M.DB.AddStartWakeup(ctx, c.Agent.ID, a.Note)
-			}
-			if a.InSecs <= 0 {
-				return nil, errors.New("in_secs is required (or set on_start=true)")
-			}
 			w, err := c.M.ScheduleWakeup(ctx, c.Agent.ID, time.Now().Add(time.Duration(a.InSecs)*time.Second), a.Note)
 			return w, err
 		}},
-		{Name: "list_wakeups", Description: "List your pending wake-ups: [{id, kind (once|on_start), at, note}].", Schema: `{"type":"object","properties":{}}`, Run: func(ctx context.Context, c *Call) (any, error) {
-			return c.M.DB.ListWakeups(ctx, c.Agent.ID)
+		{Name: "create_boop", Description: "Create a boop for yourself: a standing trigger that pokes you with the prompt. source node_start (default): about 5 s after every node start (use it to check which cats need to continue); source schedule: config {kind: once|daily|weekly|interval, ...}. Returns the boop.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"source":{"type":"string","enum":["node_start","schedule"]},"config":{"type":"object"},"prompt":{"type":"string"}},"required":["prompt"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct {
+				Name   string
+				Source string
+				Config json.RawMessage
+				Prompt string
+			}
+			if err := c.Bind(&a); err != nil {
+				return nil, err
+			}
+			if a.Source == "" {
+				a.Source = "node_start"
+			}
+			if a.Name == "" {
+				a.Name = c.Agent.Name + " boop"
+			}
+			return c.M.CreateBoop(ctx, core.BoopSpec{Name: a.Name, AgentID: c.Agent.ID, Source: a.Source, Config: a.Config, Prompt: &a.Prompt})
+		}},
+		{Name: "list_boops", Description: "List your boops: [{id, name, source, config, prompt, enabled, next_fire_at, last_fired_at, fire_count, last_error}].", Schema: `{"type":"object","properties":{}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			all, err := c.M.DB.ListBoops(ctx)
+			mine := []store.Boop{}
+			for _, b := range all {
+				if b.AgentID == c.Agent.ID {
+					mine = append(mine, b)
+				}
+			}
+			return mine, err
+		}},
+		{Name: "delete_boop", Description: "Delete one of your boops.", Schema: `{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct{ ID string }
+			if err := c.Bind(&a); err != nil {
+				return nil, err
+			}
+			b, err := c.M.DB.GetBoop(ctx, a.ID)
+			if err != nil || b.AgentID != c.Agent.ID {
+				return nil, errors.New("no such boop of yours")
+			}
+			if err := c.M.DB.DeleteBoop(ctx, a.ID); err != nil {
+				return nil, err
+			}
+			return "ok", nil
 		}},
 		{Name: "cancel_wakeup", Description: "Cancel a scheduled wake-up.", Schema: `{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ ID string }

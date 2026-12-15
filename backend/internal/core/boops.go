@@ -10,8 +10,8 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
-// Boops activate a cat on a trigger. The only source so far is "schedule"; its config is a BoopSchedule.
-// Times are in the node's local time zone.
+// Boops activate a cat on a trigger. Sources: "schedule" (config is a BoopSchedule) and "node_start" (config {}; fires
+// once per node start, see FireStartBoops). Times are in the node's local time zone.
 
 // BoopSchedule is the config of a schedule boop.
 type BoopSchedule struct {
@@ -109,8 +109,8 @@ func (m *Manager) validateBoop(ctx context.Context, b *store.Boop) error {
 	if b.Source == "" {
 		b.Source = "schedule"
 	}
-	if b.Source != "schedule" {
-		return badf("unknown boop source %q", b.Source)
+	if b.Source != "schedule" && b.Source != "node_start" {
+		return badf("unknown boop source %q (use schedule or node_start)", b.Source)
 	}
 	a, err := m.DB.GetAgent(ctx, b.AgentID)
 	if err != nil {
@@ -118,6 +118,14 @@ func (m *Manager) validateBoop(ctx context.Context, b *store.Boop) error {
 	}
 	if a.EndedAt != 0 {
 		return badf("%s is archived", a.Name)
+	}
+	if b.Source == "node_start" {
+		var cfg map[string]any
+		if len(b.Config) > 0 && string(b.Config) != "null" && (json.Unmarshal(b.Config, &cfg) != nil) {
+			return badf("config for node_start must be an object (use {})")
+		}
+		b.Config = json.RawMessage("{}")
+		return nil
 	}
 	if _, err := parseSchedule(b.Config); err != nil {
 		return err
@@ -143,7 +151,7 @@ func (m *Manager) UpdateBoop(ctx context.Context, id string, in BoopSpec) (store
 	if err != nil {
 		return b, err
 	}
-	wasEnabled, oldCfg := b.Enabled, string(b.Config)
+	wasEnabled, oldCfg, oldSource := b.Enabled, string(b.Config), b.Source
 	if in.Name != "" {
 		b.Name = strings.TrimSpace(in.Name)
 	}
@@ -165,7 +173,7 @@ func (m *Manager) UpdateBoop(ctx context.Context, id string, in BoopSpec) (store
 	if err := m.validateBoop(ctx, &b); err != nil {
 		return b, err
 	}
-	if b.Enabled && (!wasEnabled || string(b.Config) != oldCfg) {
+	if b.Enabled && (!wasEnabled || string(b.Config) != oldCfg || b.Source != oldSource) {
 		m.scheduleBoop(&b)
 	}
 	if !b.Enabled {
@@ -188,6 +196,10 @@ func deref(p *string) string {
 
 // scheduleBoop sets NextFireAt from now; a finished one-off is switched off.
 func (m *Manager) scheduleBoop(b *store.Boop) {
+	if b.Source == "node_start" { // fires at node start, never by time
+		b.NextFireAt = 0
+		return
+	}
 	s, err := parseSchedule(b.Config)
 	if err != nil || !b.Enabled {
 		b.NextFireAt = 0
@@ -220,6 +232,9 @@ func (m *Manager) fire(ctx context.Context, b *store.Boop) {
 		b.LastError = a.Name + " is archived"
 	default:
 		text := fmt.Sprintf("Boop! %q was scheduled for you.", b.Name)
+		if b.Source == "node_start" {
+			text = fmt.Sprintf("Boop! %q: the node just started.", b.Name)
+		}
 		if strings.TrimSpace(b.Prompt) != "" {
 			text += "\n\n" + b.Prompt
 		}
@@ -244,4 +259,29 @@ func (m *Manager) runDueBoops() {
 			m.Bus.Publish("boop.updated", b.AgentID, "", b)
 		}
 	}
+}
+
+// FireStartBoops fires every enabled node_start boop (about 5 s after the node started; tests call it themselves).
+// Boops of archived cats are skipped and record why. Returns how many were fired.
+func (m *Manager) FireStartBoops() int {
+	ctx := context.Background()
+	bs, err := m.DB.ListBoops(ctx)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, b := range bs {
+		if b.Source != "node_start" || !b.Enabled {
+			continue
+		}
+		before := b.FireCount
+		m.fire(ctx, &b)
+		if b.FireCount > before {
+			n++
+		}
+		if err := m.DB.SaveBoop(ctx, b); err == nil {
+			m.Bus.Publish("boop.updated", b.AgentID, "", b)
+		}
+	}
+	return n
 }
