@@ -74,7 +74,7 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 | Tool | Purpose |
 |---|---|
 | `checkpoint(message?)` | WIP commit + push to the mesh checkpoint ref so work survives node loss ([sync.md](sync.md#agent-ownership-leases-and-failover)) |
-| `get_diff(base?, paths?)` | unified diff / changed-file summary of the worktree vs base (also for another agent's worktree if Purrvisor). The diff and file list cover only what is not yet in the default branch (merge-base based, same as `Agent.changes`); when everything is merged, `files` is empty |
+| `get_diff(agent_id?, path?, stat?)` | unified diff and changed files of the worktree vs base (also for a child's worktree if Purrvisor). `path` is a file or directory; `stat: true` returns only the changed files with +/- counts. The diff and file list cover only what is not yet in the default branch (merge-base based, same as `Agent.changes`); when everything is merged, `files` is empty |
 | `sync_upstream()` | fetch from the upstream or a mesh peer and report divergence |
 | `push_branch(remote?)` | push the agent's branch via the node's upstream driver |
 | `open_pr(title, body, base?, draft?)` | open a PR through the upstream driver (`gh` for GitHub); returns URL. Policy may require user approval first |
@@ -84,7 +84,7 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 
 | Tool | Purpose |
 |---|---|
-| `canvas_list(project?)` | items and edges |
+| `canvas_list(project?, layout?)` | items and edges. Notes come as `{id, type, title, text}`, other types keep their `data`; `layout: true` adds x/y/w/h/z and `project_id` |
 | `canvas_add(type, data, x?, y?, w?, h?)` | add `note` / `diagram` (Mermaid) / `file` (path+ref) / `image` (attachment) / `terminal` (task or agent) |
 | `canvas_update(id, data?, pos?)`, `canvas_remove(id)` | edit or remove items |
 | `canvas_link(from, to, label?)` | add an edge |
@@ -108,14 +108,16 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 | `list_toys()` | the toys a kitten may be given through `enabled_toys` (name, group, description, providers) and the always-on essentials |
 | `list_models(account?)` | models, effort levels and context sizes available on an account (default: the Purrvisor's own), plus the node's kitten defaults |
 | `list_agents(filter?)` | all agents it spawned (or any in its projects) |
-| `message_agent(agent, text, kind?, reply_to?)` | send a message into a child's session (queued if mid-turn). Stored as a cat message from you (`kind`: `prompt` default \| `answer` \| `note`; `reply_to`: a cat message id); the child's chat shows you as the sender. The `spawn_agent` task is a `prompt` from you the same way |
-| `read_agent_transcript(agent_id, since?, tail?)` | read a child's chat |
+| `message_agent(agent, text, kind?, reply_to?)` | send a message into a child's session (queued if mid-turn). Stored as a cat message from you (`kind`: `prompt` default \| `answer` \| `note`; `reply_to`: a cat message id); the child's chat shows you as the sender. The `spawn_agent` task is a `prompt` from you the same way. If `text` starts with a known slash command (`/new`, `/compact`, …) it runs as that command in the child, as `POST /agents/{id}/messages` does; an unknown `/x` is sent as a normal message |
+| `read_agent_transcript(agent, before?, since_seq?, limit?, full?)` | a child's chat, oldest first: the last 30 messages by default. `before` (a seq) pages back to older messages; tool results are cut to 500 characters unless `full` |
 | `stop_agent(agent_id, reason?)` | cancel a child |
 | `merge_agent_work(agent_id, strategy?)` | merge or open a PR for a child's branch (policy: may require user approval). Without `can_merge` it returns `{status: needs_user_approval, feed_id}` and a diff hairball for the child (`diff_ref` has `requested_by` = your id and `action: "merge"`). **You do not need to call again**: when the user answers, Approve runs the merge and you are poked with the outcome ("User approved; merged <child>'s work into <default> (<branch>)", or the merge error / "nothing to merge"); any other answer (e.g. Request changes) does not merge and you are poked with the answer. Calling again while that request is open returns the same `feed_id`; after it is answered a new call asks again. When nothing is left to merge it returns `nothing_to_merge` and does nothing; `report_done`/`request_review` notifications to a Purrvisor say "nothing unmerged (all merged to <branch>)" in that case |
 | `add_project(upstream\|node_project)` | import a project (always raises a feed approval first) |
 
 ## Delivery notes
 
-- The server is stateless per call; state lives in SQLite. A tool call for a remote agent/node is forwarded over the mesh, so Purrvisors on the homelab can drive agents on the Mac.
+- Tool output is compact JSON. List tools (`list_agents`, `find_cats`, `canvas_list`) leave out empty fields, and long status text is cut to 120 characters.
+- `post_to_feed` is a hidden alias of `post_purr`: it still works if called, but is not listed in `tools/list`, which keeps every cat's context smaller.
+- The server is stateless per call; state lives in SQLite. for a remote agent/node is forwarded over the mesh, so Purrvisors on the homelab can drive agents on the Mac.
 - `ask_user`/`post_to_feed` also fire OS notifications through the UI when configured.
 - Adapters that cannot take MCP servers can use the same operations through a small CLI shim (`meowstro-tool <name> <json>`) placed on the agent's PATH; same auth, same scopes.

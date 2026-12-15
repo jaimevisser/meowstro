@@ -30,8 +30,8 @@ const noArgs = `{"type":"object","properties":{}}`
 func allTools() []Tool {
 	return append([]Tool{
 		// ---- context and status ----
-		{Name: "whoami", Description: "Your identity, the model you run on (provider, model, effort, context size), project(s), worktree, node capabilities and limits.", Schema: noArgs, Run: toolWhoami},
-		{Name: "set_status", Description: "Set a short status line shown under your name in the UI.", Schema: `{"type":"object","properties":{"text":{"type":"string"},"state":{"type":"string","enum":["working","waiting","blocked"]}},"required":["text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "whoami", Description: "Your identity, model, project, worktree, node capabilities and relations.", Schema: noArgs, Run: toolWhoami},
+		{Name: "set_status", Description: "Set your status line in the UI.", Schema: `{"type":"object","properties":{"text":{"type":"string"},"state":{"type":"string","enum":["working","waiting","blocked"]}},"required":["text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Text, State string }
 			if err := c.Bind(&a); err != nil {
 				return nil, err
@@ -48,11 +48,11 @@ func allTools() []Tool {
 			c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, map[string]any{"status_text": a.Text})
 			return "ok", nil
 		}},
-		{Name: "report_done", Description: "Declare your work finished. If a Purrvisor supervises you it is notified with your summary and a changes summary, and it reviews and reports to the user; otherwise the summary is posted to the user's feed (with a review item if there are changes).", Schema: `{"type":"object","properties":{"summary":{"type":"string"},"needs_review":{"type":"boolean"}},"required":["summary"]}`, Run: toolReportDone},
-		{Name: "list_agents", Description: "Agents working on your project(s) (to avoid collisions).", Schema: `{"type":"object","properties":{"project":{"type":"string"}}}`, Run: toolListAgents},
+		{Name: "report_done", Description: "Declare your work finished; your Purrvisor is told, or the user's feed gets the summary.", Schema: `{"type":"object","properties":{"summary":{"type":"string"},"needs_review":{"type":"boolean"}},"required":["summary"]}`, Run: toolReportDone},
+		{Name: "list_agents", Description: "Agents on your projects, to avoid collisions.", Schema: `{"type":"object","properties":{"project":{"type":"string"}}}`, Run: toolListAgents},
 
 		// ---- talking to the user ----
-		{Name: "ask_user", Description: "Ask for a decision or information you cannot work out yourself. If a Purrvisor supervises you the question goes to it (it answers with message_agent, or escalates to the user); otherwise it becomes a Hairball in the user's Needs-you feed. Returns immediately; the answer arrives later as a notification. Don't ask for permission to run commands or edit files, just do the work.", Schema: `{"type":"object","properties":{"question":{"type":"string","description":"Plain text, no markdown."},"body":{"type":"string","description":"markdown details"},"options":{"type":"array","items":{"type":"string"}},"attachments":{"type":"array","items":{"type":"string"},"description":"attachment ids"}},"required":["question"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "ask_user", Description: "Ask for a decision you cannot make; it goes to your Purrvisor if you have one, else the user. Returns at once; the answer arrives as a notification.", Schema: `{"type":"object","properties":{"question":{"type":"string","description":"Plain text."},"body":{"type":"string","description":"Markdown details."},"options":{"type":"array","items":{"type":"string"}},"attachments":{"type":"array","items":{"type":"string"},"description":"Attachment ids."}},"required":["question"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Question, Body       string
 				Options, Attachments []string
@@ -81,7 +81,7 @@ func allTools() []Tool {
 			}
 			return map[string]string{"feed_id": f.ID, "note": "Question posted for the user. End your turn or continue other work; the answer will arrive as a notification."}, nil
 		}},
-		{Name: "post_to_feed", Description: "Post a progress update to the user's Purrs feed: post_purr(markdown, title?). Informational, never blocks; use ask_user for answers.", Schema: `{"type":"object","properties":{"markdown":{"type":"string","description":"The update text, in markdown. Required; the argument is named markdown, not text or message."},"title":{"type":"string","description":"Plain text, no markdown."},"attachments":{"type":"array","items":{"type":"string"},"description":"attachment_ids from attach_file or screenshot."}},"required":["markdown"],"additionalProperties":false}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "post_to_feed", Hidden: true, Description: "Alias of post_purr.", Schema: `{"type":"object","properties":{"markdown":{"type":"string","description":"The update text, in markdown. Required; the argument is named markdown, not text or message."},"title":{"type":"string","description":"Plain text, no markdown."},"attachments":{"type":"array","items":{"type":"string"},"description":"attachment_ids from attach_file or screenshot."}},"required":["markdown"],"additionalProperties":false}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Markdown, Title     string
 				Text, Body, Message string // common mistakes for markdown: accepted
@@ -106,7 +106,7 @@ func allTools() []Tool {
 			}
 			return map[string]string{"feed_id": f.ID}, nil
 		}},
-		{Name: "post_purr", Description: "Post a progress update to the user's Purrs feed: post_purr(markdown, title?). Informational, never blocks; use ask_user for answers.", Schema: `{"type":"object","properties":{"markdown":{"type":"string","description":"The update text, in markdown. Required; the argument is named markdown, not text or message."},"title":{"type":"string","description":"Plain text, no markdown."},"attachments":{"type":"array","items":{"type":"string"},"description":"attachment_ids from attach_file or screenshot."}},"required":["markdown"],"additionalProperties":false}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "post_purr", Description: "Post a progress update to the user's Purrs feed (never blocks; use ask_user for answers).", Schema: `{"type":"object","properties":{"markdown":{"type":"string","description":"Update text in markdown (required)."},"title":{"type":"string","description":"Plain text."},"attachments":{"type":"array","items":{"type":"string"},"description":"Attachment ids."}},"required":["markdown"],"additionalProperties":false}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Markdown, Title     string
 				Text, Body, Message string // common mistakes for markdown: accepted
@@ -131,7 +131,7 @@ func allTools() []Tool {
 			}
 			return map[string]string{"feed_id": f.ID}, nil
 		}},
-		{Name: "request_review", Description: "Ask for your current worktree changes to be reviewed. If a Purrvisor supervises you it gets the message and the changed-file summary (it reviews with get_diff and forwards to the user only what needs them); otherwise a diff item is posted to the user's feed to approve, comment on or discard.", Schema: `{"type":"object","properties":{"message":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "request_review", Description: "Ask for your worktree changes to be reviewed (your Purrvisor, else the user's feed).", Schema: `{"type":"object","properties":{"message":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Message string }
 			c.Bind(&a)
 			if sup, ok := supervisor(ctx, c); ok {
@@ -162,11 +162,11 @@ func allTools() []Tool {
 			}
 			return map[string]string{"feed_id": f.ID}, nil
 		}},
-		{Name: "attach_file", Description: "Store an image or file from your worktree as an attachment; returns an attachment_id to use in ask_user / post_to_feed.", Schema: `{"type":"object","properties":{"path":{"type":"string"},"mime":{"type":"string"}},"required":["path"]}`, Run: toolAttach},
-		{Name: "screenshot", Description: "Capture a screenshot of a URL (needs a headless browser on this node). Returns an attachment_id.", Schema: `{"type":"object","properties":{"url":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"}},"required":["url"]}`, Run: toolScreenshot},
+		{Name: "attach_file", Description: "Store a worktree image or file as an attachment; returns attachment_id.", Schema: `{"type":"object","properties":{"path":{"type":"string"},"mime":{"type":"string"}},"required":["path"]}`, Run: toolAttach},
+		{Name: "screenshot", Description: "Screenshot a URL (needs a headless browser on this node); returns attachment_id.", Schema: `{"type":"object","properties":{"url":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"}},"required":["url"]}`, Run: toolScreenshot},
 
 		// ---- background tasks ----
-		{Name: "task_start", Description: "Start a long-running command in a background terminal in your worktree and return immediately. You are notified when it exits (or on wake_on triggers). Do not sleep or poll.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"command":{"type":"string"},"cwd":{"type":"string"},"wake_on":{"type":"object","properties":{"exit":{"type":"boolean"},"match":{"type":"string","description":"regex on output"},"idle_secs":{"type":"integer"},"timeout_secs":{"type":"integer"}}},"detached":{"type":"boolean","description":"keep running after you finish (e.g. dev server)"}},"required":["command"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "task_start", Description: "Run a long command in a background terminal in your worktree; returns at once and you are notified when it exits. Don't sleep or poll.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"command":{"type":"string"},"cwd":{"type":"string"},"wake_on":{"type":"object","properties":{"exit":{"type":"boolean"},"match":{"type":"string","description":"regex on output"},"idle_secs":{"type":"integer"},"timeout_secs":{"type":"integer"}}},"detached":{"type":"boolean","description":"keep running after you finish"}},"required":["command"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var s core.TaskSpec
 			if err := c.Bind(&s); err != nil {
 				return nil, err
@@ -177,13 +177,13 @@ func allTools() []Tool {
 			}
 			return map[string]any{"task_id": t.ID, "name": t.Name, "state": t.State}, nil
 		}},
-		{Name: "terminal_send", Description: "Type into your shared terminal on the project canvas (a real shell in your worktree that the user can watch and use too) and return what it printed. enter=true (default) presses Enter after text; send raw control characters such as \u0003 (Ctrl-C) with enter=false. Waits until the output goes quiet (or wait_secs, default 3, max 60). Use it for interactive or long-lived work you want to share with the user; for one-off commands your normal shell is simpler. The terminal is created on first use.", Schema: `{"type":"object","properties":{"text":{"type":"string"},"enter":{"type":"boolean"},"wait_secs":{"type":"integer"},"item_id":{"type":"string","description":"canvas terminal item (default: your own)"}},"required":["text"]}`, Run: toolTerminalSend},
-		{Name: "terminal_read", Description: "Read the recent output of your shared canvas terminal (including what the user typed there).", Schema: `{"type":"object","properties":{"lines":{"type":"integer","description":"default 60"},"item_id":{"type":"string"}}}`, Run: toolTerminalRead},
+		{Name: "terminal_send", Description: "Type into your shared canvas terminal (the user sees it too) and return the output once it is quiet. Use enter=false for raw input such as Ctrl-C.", Schema: `{"type":"object","properties":{"text":{"type":"string"},"enter":{"type":"boolean"},"wait_secs":{"type":"integer"},"item_id":{"type":"string","description":"canvas terminal item (default: your own)"}},"required":["text"]}`, Run: toolTerminalSend},
+		{Name: "terminal_read", Description: "Recent output of your shared canvas terminal, including what the user typed.", Schema: `{"type":"object","properties":{"lines":{"type":"integer","description":"default 60"},"item_id":{"type":"string"}}}`, Run: toolTerminalRead},
 		{Name: "task_list", Description: "Your background tasks.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			return c.M.DB.ListTasks(ctx, c.Agent.ID)
 		}},
 		{Name: "task_status", Description: "State, exit code and last output lines of a task.", Schema: `{"type":"object","properties":{"task_id":{"type":"string"},"lines":{"type":"integer"}},"required":["task_id"]}`, Run: toolTaskStatus},
-		{Name: "task_output", Description: "Read task output incrementally: pass the returned cursor as `since` to get only new output.", Schema: `{"type":"object","properties":{"task_id":{"type":"string"},"since":{"type":"integer"},"tail":{"type":"integer","description":"only the last N lines"},"grep":{"type":"string","description":"only matching lines (regex)"}},"required":["task_id"]}`, Run: toolTaskOutput},
+		{Name: "task_output", Description: "Task output incrementally: pass the returned cursor as since to read only new output.", Schema: `{"type":"object","properties":{"task_id":{"type":"string"},"since":{"type":"integer"},"tail":{"type":"integer","description":"only the last N lines"},"grep":{"type":"string","description":"only matching lines (regex)"}},"required":["task_id"]}`, Run: toolTaskOutput},
 		{Name: "task_send_input", Description: "Send text (e.g. an answer or Ctrl-C as \\u0003) to a running task.", Schema: `{"type":"object","properties":{"task_id":{"type":"string"},"text":{"type":"string"}},"required":["task_id","text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				TaskID string `json:"task_id"`
@@ -246,7 +246,7 @@ func allTools() []Tool {
 			ok, err := c.M.CommitAgent(ctx, c.Agent.ID, ifEmpty(a.Message, "", "WIP checkpoint"))
 			return map[string]bool{"committed": ok}, err
 		}},
-		{Name: "get_diff", Description: "Unified diff and changed-file list of a worktree against its base.", Schema: `{"type":"object","properties":{"agent_id":{"type":"string","description":"Purrvisors: a child agent"},"path":{"type":"string"}}}`, Run: toolGetDiff},
+		{Name: "get_diff", Description: "Unified diff and changed files of a worktree against its base.", Schema: `{"type":"object","properties":{"agent_id":{"type":"string","description":"Purrvisors: a child agent"},"path":{"type":"string","description":"A file or directory."},"stat":{"type":"boolean","description":"Only changed files with +/- counts, no patch."}}}`, Run: toolGetDiff},
 		{Name: "sync_upstream", Description: "Fetch the project's upstream into this node's replica.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			return "synced", c.M.SyncProject(ctx, c.Agent.ProjectID)
 		}},
@@ -281,13 +281,17 @@ func allTools() []Tool {
 		}},
 
 		// ---- canvas, knowledge, search, time ----
-		{Name: "canvas_list", Description: "Canvas items and edges of a project.", Schema: `{"type":"object","properties":{"project":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "canvas_list", Description: "Canvas items and edges of a project.", Schema: `{"type":"object","properties":{"project":{"type":"string"},"layout":{"type":"boolean","description":"Include x/y/w/h/z and project_id."}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct{ Layout bool }
+			if err := c.Bind(&a); err != nil {
+				return nil, err
+			}
 			pid, err := projectArg(ctx, c)
 			if err != nil {
 				return nil, err
 			}
 			items, edges, err := c.M.DB.Canvas(ctx, pid)
-			out := map[string]any{"items": items, "edges": edges}
+			out := map[string]any{"items": canvasRows(items, a.Layout), "edges": edges}
 			for _, it := range items {
 				if it.Type == "terminal" {
 					out["terminal_note"] = "Terminal items are live shells shared with the user: type into one with terminal_send(text, item_id) and read it with terminal_read(item_id); omit item_id to use your own terminal."
@@ -387,7 +391,7 @@ func allTools() []Tool {
 			}
 			return c.M.DB.Search(ctx, a.Query, 20)
 		}},
-		{Name: "create_boop", Description: "Poke yourself later instead of sleeping: in_secs seconds from now (a one-time boop, deleted after it fires). Or a standing boop: source node_start (default when no in_secs/config: pokes you about 5 s after every node start, e.g. to check which cats need to continue) or source schedule with config {kind: once|daily|weekly|interval, ...}. The prompt is what you are told. Returns the boop; delete_boop(id) cancels it.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"in_secs":{"type":"integer"},"source":{"type":"string","enum":["node_start","schedule"]},"config":{"type":"object"},"prompt":{"type":"string"}},"required":["prompt"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "create_boop", Description: "Poke yourself later: in_secs for a one-time wake-up, else a standing boop (node_start, or schedule with config). Cancel with delete_boop.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"in_secs":{"type":"integer"},"source":{"type":"string","enum":["node_start","schedule"]},"config":{"type":"object"},"prompt":{"type":"string"}},"required":["prompt"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Name   string
 				InSecs int `json:"in_secs"`
@@ -419,7 +423,7 @@ func allTools() []Tool {
 			}
 			return c.M.CreateBoop(ctx, core.BoopSpec{Name: a.Name, AgentID: c.Agent.ID, Source: a.Source, Config: a.Config, Prompt: &a.Prompt})
 		}},
-		{Name: "list_boops", Description: "List your boops: [{id, name, source, config, prompt, enabled, next_fire_at, last_fired_at, fire_count, last_error}].", Schema: `{"type":"object","properties":{}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "list_boops", Description: "List your boops.", Schema: `{"type":"object","properties":{}}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			all, err := c.M.DB.ListBoops(ctx)
 			mine := []store.Boop{}
 			for _, b := range all {
@@ -483,10 +487,10 @@ func allTools() []Tool {
 			us, _ := c.M.DB.ListUsage(ctx)
 			return map[string]any{"accounts": accs, "usage": us}, err
 		}},
-		{Name: "spawn_agent", PurrvisorOnly: true, Description: "Spawn a kitten in its own worktree. enabled_toys is required: the tools the kitten gets (see list_toys; whoami, ask_user, set_status and report_done are always on, so [] means essentials only). Optional model/effort/context_size (see list_models); without them the kitten gets the node's defaults. notify_on: done (default) | question | all | none.", Schema: spawnSchema, Run: toolSpawnAgent},
-		{Name: "list_toys", PurrvisorOnly: true, Description: "The tools you may give a kitten through spawn_agent's enabled_toys (the user's Toybox limits what is offered).", Schema: noArgs, Run: toolListToys},
-		{Name: "list_models", PurrvisorOnly: true, Description: "Models, effort levels and context sizes a kitten can use on an account (default: your own), plus the node's defaults for kittens.", Schema: `{"type":"object","properties":{"account":{"type":"string"}}}`, Run: toolListModels},
-		{Name: "message_agent", PurrvisorOnly: true, Description: "Send a message to an agent you spawned. It is recorded as a message from you (the user can browse it) and the recipient sees who sent it. kind: prompt (default; an instruction), answer (to a question it asked; pass reply_to) or note (FYI).", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"text":{"type":"string"},"kind":{"type":"string","enum":["prompt","answer","note"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"}},"required":["agent","text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "spawn_agent", PurrvisorOnly: true, Description: "Spawn a kitten in its own worktree. enabled_toys is required (see list_toys; [] gives the essentials only). model/effort/context_size: see list_models.", Schema: spawnSchema, Run: toolSpawnAgent},
+		{Name: "list_toys", PurrvisorOnly: true, Description: "Tools you may give a kitten via spawn_agent enabled_toys.", Schema: noArgs, Run: toolListToys},
+		{Name: "list_models", PurrvisorOnly: true, Description: "Models, efforts and context sizes on an account (default: yours), with the node's kitten defaults.", Schema: `{"type":"object","properties":{"account":{"type":"string"}}}`, Run: toolListModels},
+		{Name: "message_agent", PurrvisorOnly: true, Description: "Message a child you spawned (recorded as from you). kind: prompt (default), answer (pass reply_to) or note. A known slash command (/new, /compact, ...) runs as a command in the child.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"text":{"type":"string"},"kind":{"type":"string","enum":["prompt","answer","note"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"}},"required":["agent","text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Agent, Text, Kind string
 				ReplyTo           string `json:"reply_to"`
@@ -504,17 +508,26 @@ func allTools() []Tool {
 			if err != nil {
 				return nil, err
 			}
+			if text := strings.TrimSpace(a.Text); isSlashCommand(t.Kind, text) {
+				if err := c.M.Send(ctx, t.ID, text, "user"); err != nil {
+					return nil, err
+				}
+				return map[string]string{"status": "command", "text": text}, nil
+			}
 			cm, err := c.M.SendCatMessage(ctx, core.CatSpec{From: c.Agent, To: t, Kind: a.Kind, Text: a.Text, ReplyTo: a.ReplyTo})
 			if err != nil {
 				return nil, err
 			}
 			return map[string]string{"status": "sent", "message_id": cm.ID}, nil
 		}},
-		{Name: "read_agent_transcript", PurrvisorOnly: true, Description: "Read a child agent's recent chat.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"since_seq":{"type":"integer"},"tail":{"type":"integer"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "read_agent_transcript", PurrvisorOnly: true, Description: "A child's chat, oldest first: the last 30 messages by default. Page with before (a seq); tool results are cut to 500 chars unless full.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"before":{"type":"integer","description":"only messages older than this seq"},"since_seq":{"type":"integer","description":"only messages after this seq"},"limit":{"type":"integer","description":"default 30"},"full":{"type":"boolean","description":"no truncation of tool results"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Agent    string
-				SinceSeq int `json:"since_seq"`
+				Before   *int
+				SinceSeq *int `json:"since_seq"`
+				Limit    int
 				Tail     int
+				Full     bool
 			}
 			if err := c.Bind(&a); err != nil {
 				return nil, err
@@ -523,11 +536,22 @@ func allTools() []Tool {
 			if err != nil {
 				return nil, err
 			}
-			msgs, err := c.M.DB.ListMessages(ctx, t.ID, a.SinceSeq, 0)
-			if a.Tail > 0 && len(msgs) > a.Tail {
-				msgs = msgs[len(msgs)-a.Tail:]
+			limit := a.Limit
+			if limit <= 0 {
+				limit = a.Tail
 			}
-			return msgs, err
+			if limit <= 0 {
+				limit = 30
+			}
+			msgs, _, err := c.M.DB.MessagePage(ctx, t.ID, a.SinceSeq, a.Before, limit)
+			if err != nil {
+				return nil, err
+			}
+			rows := make([]transcriptRow, 0, len(msgs))
+			for _, m := range msgs {
+				rows = append(rows, transcriptRow{ID: m.ID, Seq: m.Seq, Role: m.Role, Content: compactContent(m.Role, m.Content, a.Full), CreatedAt: m.CreatedAt, From: m.From})
+			}
+			return rows, nil
 		}},
 		{Name: "stop_agent", PurrvisorOnly: true, Description: "Cancel a child agent's current work (archive=true ends it).", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"archive":{"type":"boolean"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
@@ -547,7 +571,7 @@ func allTools() []Tool {
 			c.M.Cancel(t.ID)
 			return "stopped", nil
 		}},
-		{Name: "merge_agent_work", PurrvisorOnly: true, Description: "Merge a child's branch into the project's default branch (permission 'can_merge' required, otherwise asks the user).", Schema: `{"type":"object","properties":{"agent":{"type":"string"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "merge_agent_work", PurrvisorOnly: true, Description: "Merge a child's branch into the default branch (asks the user unless you have can_merge).", Schema: `{"type":"object","properties":{"agent":{"type":"string"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Agent string }
 			if err := c.Bind(&a); err != nil {
 				return nil, err
@@ -748,16 +772,23 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 	return map[string]string{"feed_id": f.ID}, nil
 }
 
+type agentRow struct {
+	ID         string `json:"ID"`
+	Name       string `json:"Name"`
+	Kind       string `json:"Kind"`
+	Status     string `json:"Status"`
+	StatusText string `json:"StatusText,omitempty"`
+	Project    string `json:"Project,omitempty"`
+	Branch     string `json:"Branch,omitempty"`
+	Files      int    `json:"Files,omitempty"`
+}
+
 func toolListAgents(ctx context.Context, c *Call) (any, error) {
 	all, err := c.M.DB.ListAgents(ctx, "", "", false)
 	if err != nil {
 		return nil, err
 	}
-	type row struct {
-		ID, Name, Kind, Status, StatusText, Project, Branch string
-		Files                                               int
-	}
-	var out []row
+	out := []agentRow{}
 	for _, x := range all {
 		share := false
 		for _, id := range append([]string{x.ProjectID}, x.ProjectIDs...) {
@@ -769,7 +800,7 @@ func toolListAgents(ctx context.Context, c *Call) (any, error) {
 			continue
 		}
 		v := c.M.AgentView(ctx, x)
-		out = append(out, row{x.ID, x.Name, x.Kind, x.Status, x.StatusText, x.ProjectID, v.Branch, v.Changes.Files})
+		out = append(out, agentRow{x.ID, x.Name, x.Kind, x.Status, clip(x.StatusText, 120), x.ProjectID, v.Branch, v.Changes.Files})
 	}
 	return out, nil
 }
@@ -940,10 +971,17 @@ func toolTaskOutput(ctx context.Context, c *Call) (any, error) {
 	return map[string]any{"output": text, "cursor": cur, "state": t.State, "exit_code": t.ExitCode}, nil
 }
 
+type statRow struct {
+	Path    string `json:"path"`
+	Added   int    `json:"added"`
+	Removed int    `json:"removed"`
+}
+
 func toolGetDiff(ctx context.Context, c *Call) (any, error) {
 	var a struct {
 		AgentID string `json:"agent_id"`
 		Path    string
+		Stat    bool
 	}
 	if err := c.Bind(&a); err != nil {
 		return nil, err
@@ -956,15 +994,36 @@ func toolGetDiff(ctx context.Context, c *Call) (any, error) {
 		}
 		target = t
 	}
-	files, err := c.M.AgentChanges(ctx, target.ID)
+	all, err := c.M.AgentChanges(ctx, target.ID)
 	if err != nil {
 		return nil, err
 	}
-	d, err := c.M.AgentDiff(ctx, target.ID, a.Path)
+	files := []gitx.File{}
+	var paths []string
+	for _, f := range all {
+		if pathMatch(f.Path, a.Path) {
+			files = append(files, f)
+			paths = append(paths, f.Path)
+		}
+	}
+	if a.Stat {
+		rows := make([]statRow, 0, len(files))
+		for _, f := range files {
+			rows = append(rows, statRow{f.Path, f.Added, f.Removed})
+		}
+		return map[string]any{"files": rows}, nil
+	}
+	d, err := c.M.AgentDiff(ctx, target.ID, "")
+	if err != nil {
+		return nil, err
+	}
+	if a.Path != "" {
+		d = keepDiffFiles(d, paths)
+	}
 	if len(d) > 60000 {
 		d = d[:60000] + "\n…(truncated)"
 	}
-	return map[string]any{"files": files, "diff": d}, err
+	return map[string]any{"files": files, "diff": d}, nil
 }
 
 // supervisor returns the live Purrvisor that spawned the calling agent, if any. A supervised kitten reports,

@@ -1,0 +1,135 @@
+package mcp
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+// The tool list is part of every cat's permanent context; this guards its size.
+func TestToolListSize(t *testing.T) {
+	s := &Server{tools: allTools()}
+	budgets := map[string]int{"purrvisor": 13500, "agent": 10200}
+	for kind := range budgets {
+		b, err := json.Marshal(map[string]any{"tools": toolEntries(s.Tools(kind))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s: %d tools, %d chars", kind, len(toolEntries(s.Tools(kind))), len(b))
+		if len(b) > budgets[kind] {
+			t.Errorf("%s tool list is %d chars, budget %d", kind, len(b), budgets[kind])
+		}
+	}
+}
+
+func TestToolEntriesHidesAliasButKeepsIt(t *testing.T) {
+	var hidden bool
+	for _, tl := range allTools() {
+		if tl.Name == "post_to_feed" {
+			hidden = tl.Hidden
+		}
+	}
+	if !hidden {
+		t.Fatal("post_to_feed should stay callable but not be advertised")
+	}
+	for _, e := range toolEntries(allTools()) {
+		if e["name"] == "post_to_feed" {
+			t.Fatal("post_to_feed is advertised in tools/list")
+		}
+	}
+}
+
+func TestRenderIsCompact(t *testing.T) {
+	got := render(map[string]any{"a": []int{1, 2}, "b": "x"})
+	if strings.Contains(got, "\n") || strings.Contains(got, "  ") {
+		t.Fatalf("render should be compact JSON, got %q", got)
+	}
+}
+
+func TestCanvasRowsCompactsNotes(t *testing.T) {
+	items := []store.CanvasItem{
+		{ID: "n1", ProjectID: "p", Type: "note", X: 10, Y: 20, W: 280, H: 180, Z: 2, Data: json.RawMessage(`{"title":"T","text":"body"}`)},
+		{ID: "f1", ProjectID: "p", Type: "file", Data: json.RawMessage(`{"title":"F","path":"a.go"}`)},
+	}
+	b, _ := json.Marshal(canvasRows(items, false))
+	if s := string(b); strings.Contains(s, `"x"`) || strings.Contains(s, "project_id") || !strings.Contains(s, `"text":"body"`) {
+		t.Fatalf("compact note without layout: %s", s)
+	}
+	if s := string(b); !strings.Contains(s, `"data":{"title":"F","path":"a.go"}`) {
+		t.Fatalf("non-note items should keep their data: %s", s)
+	}
+	b, _ = json.Marshal(canvasRows(items, true))
+	if s := string(b); !strings.Contains(s, `"project_id":"p"`) || !strings.Contains(s, `"x":10`) || !strings.Contains(s, `"z":2`) {
+		t.Fatalf("layout should include geometry: %s", s)
+	}
+}
+
+func TestCompactContentClipsToolResults(t *testing.T) {
+	long := strings.Repeat("é", 400) // 800 bytes
+	content := json.RawMessage(`[{"type":"tool_result","text":"` + long + `"}]`)
+	var blocks []struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(compactContent("tool_result", content, false), &blocks); err != nil {
+		t.Fatalf("clipped content is not valid JSON: %v", err)
+	}
+	if got := blocks[0].Text; len(got) > toolResultMax+len("…") || !strings.HasSuffix(got, "…") {
+		t.Fatalf("tool result not clipped: %d bytes", len(got))
+	}
+	if string(compactContent("tool_result", content, true)) != string(content) {
+		t.Fatal("full=true must not clip")
+	}
+	text := json.RawMessage(`[{"type":"text","text":"` + long + `"}]`)
+	if string(compactContent("assistant", text, false)) != string(text) {
+		t.Fatal("non-tool text must not be clipped")
+	}
+}
+
+func TestPathMatchAndDiffFilter(t *testing.T) {
+	cases := []struct {
+		p, filter string
+		want      bool
+	}{
+		{"a/b.go", "", true},
+		{"a/b.go", "a/b.go", true},
+		{"a/b.go", "./a/", true},
+		{"a/b.go", "a", true},
+		{"ab/c.go", "a", false},
+		{"a/b.go", "a/b", false},
+	}
+	for _, c := range cases {
+		if got := pathMatch(c.p, c.filter); got != c.want {
+			t.Errorf("pathMatch(%q,%q)=%v, want %v", c.p, c.filter, got, c.want)
+		}
+	}
+	diff := "diff --git a/x.go b/x.go\n+one\ndiff --git a/y/z.go b/y/z.go\n+two\n"
+	got := keepDiffFiles(diff, []string{"y/z.go"})
+	if strings.Contains(got, "x.go") || !strings.Contains(got, "+two") {
+		t.Fatalf("keepDiffFiles kept the wrong sections: %q", got)
+	}
+}
+
+func TestIsSlashCommand(t *testing.T) {
+	for text, want := range map[string]bool{
+		"/new":                    true,
+		"/compact focus on tests": true,
+		"/NEW":                    true,
+		"/nope":                   false,
+		"new":                     false,
+		"/":                       false,
+		"hello /new":              false,
+	} {
+		if got := isSlashCommand("agent", text); got != want {
+			t.Errorf("isSlashCommand(%q)=%v, want %v", text, got, want)
+		}
+	}
+}
+
+func TestAgentRowOmitsEmptyFields(t *testing.T) {
+	b, _ := json.Marshal(agentRow{ID: "a1", Name: "Kid", Kind: "agent", Status: "idle"})
+	if s := string(b); strings.Contains(s, "Branch") || strings.Contains(s, "Files") || strings.Contains(s, "StatusText") {
+		t.Fatalf("empty fields should be omitted: %s", s)
+	}
+}
