@@ -7,6 +7,7 @@ import 'toys.dart';
 import '../../state/connection.dart';
 import '../../models/models.dart';
 import '../../state/providers.dart';
+import '../../state/ui_prefs.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
 import 'local_model.dart';
@@ -18,8 +19,10 @@ class SettingsScreen extends ConsumerStatefulWidget {
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
 }
 
+const _tabCount = 6;
+
 class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 5, vsync: this, initialIndex: ref.read(settingsTabProvider).clamp(0, 4));
+  late final TabController _tabs = TabController(length: _tabCount, vsync: this, initialIndex: ref.read(settingsTabProvider).clamp(0, _tabCount - 1));
 
   @override
   void dispose() {
@@ -29,20 +32,50 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(settingsTabProvider, (_, i) => _tabs.animateTo(i.clamp(0, 4)));
+    ref.listen(settingsTabProvider, (_, i) => _tabs.animateTo(i.clamp(0, _tabCount - 1)));
     return DefaultTabController(
-      length: 5,
+      length: _tabCount,
       child: PageFrame(
         title: 'Settings',
         child: Column(children: [
           Align(
             alignment: Alignment.centerLeft,
-            child: TabBar(controller: _tabs, onTap: (i) => ref.read(settingsTabProvider.notifier).set(i), isScrollable: true, tabAlignment: TabAlignment.start, indicatorColor: C.accent, tabs: [Tab(text: 'Accounts'), Tab(text: 'Toybox'), Tab(text: 'Cat Trees'), Tab(text: 'Storage'), Tab(text: 'Connection')]),
+            child: TabBar(controller: _tabs, onTap: (i) => ref.read(settingsTabProvider.notifier).set(i), isScrollable: true, tabAlignment: TabAlignment.start, indicatorColor: C.accent, tabs: [Tab(text: 'Accounts'), Tab(text: 'Toybox'), Tab(text: 'Cat Trees'), Tab(text: 'Storage'), Tab(text: 'Connection'), Tab(text: 'UI')]),
           ),
-          Expanded(child: TabBarView(controller: _tabs, children: [const _AccountsTab(), const ToyboxTab(), const _NodesTab(), const _StorageTab(), const _ConnectionTab()])),
+          Expanded(child: TabBarView(controller: _tabs, children: [const _AccountsTab(), const ToyboxTab(), const _NodesTab(), const _StorageTab(), const _ConnectionTab(), const _UiTab()])),
         ]),
       ),
     );
+  }
+}
+
+/// Settings > UI: how the app shows cats. Remembered on this device.
+class _UiTab extends ConsumerWidget {
+  const _UiTab();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hideCat = ref.watch(hideCatMessagesProvider);
+    final filterCats = ref.watch(filterCatsProvider);
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      const Text('UI', style: TextStyle(fontWeight: FontWeight.w600)),
+      const SizedBox(height: 8),
+      SwitchListTile(
+        key: const ValueKey('ui-hide-cat-messages'),
+        value: hideCat,
+        onChanged: (v) => ref.read(hideCatMessagesProvider.notifier).set(v),
+        title: const Text('Hide cat-to-cat messages in the chat'),
+        subtitle: const Text('The chat tab shows only your messages and the cat\'s own. Cat-to-cat messages stay on the Messages tab.', style: TextStyle(color: C.dim, fontSize: 12)),
+        contentPadding: EdgeInsets.zero,
+      ),
+      SwitchListTile(
+        key: const ValueKey('ui-filter-cats'),
+        value: filterCats,
+        onChanged: (v) => ref.read(filterCatsProvider.notifier).set(v),
+        title: const Text('Filter cats by selection'),
+        subtitle: const Text('The Purrvisors and Kittens lists show only the cats of the selected project, or of the selected cat\'s Purrvisor (for a kitten: its parent and siblings).', style: TextStyle(color: C.dim, fontSize: 12)),
+        contentPadding: EdgeInsets.zero,
+      ),
+    ]);
   }
 }
 
