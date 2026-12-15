@@ -14,7 +14,6 @@ import '../theme.dart';
 import 'account_switch.dart';
 import 'agent_toys.dart';
 import 'composer.dart';
-import 'task_view.dart';
 import '../right/diff_pane.dart' show nothingToReview, nothingToReviewText;
 
 class ChatView extends ConsumerStatefulWidget {
@@ -116,7 +115,6 @@ class AgentHeader extends ConsumerWidget {
   const AgentHeader(this.a, {super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tasks = ref.watch(tasksProvider(a.id)).value ?? const <TaskInfo>[];
     final all = ref.watch(agentsProvider).value ?? const <Agent>[];
     final parent = parentLabel(a, all);
     final parentAgent = a.parentId.isEmpty ? null : all.where((p) => p.id == a.parentId).firstOrNull;
@@ -157,18 +155,12 @@ class AgentHeader extends ConsumerWidget {
               ),
             // the branch and worktree stay reachable here for debugging
             if (a.branch.isNotEmpty) Tooltip(message: a.worktreePath.isEmpty ? a.branch : 'worktree ${a.worktreePath}', child: Pill(a.branch, icon: Icons.call_split)),
-            for (final t in tasks.take(4))
-              ActionChip(
-                visualDensity: VisualDensity.compact,
-                label: Text('${t.running ? '●' : t.state == 'exited' && t.exitCode == 0 ? '✓' : '✗'} ${t.name.isEmpty ? t.command : t.name}', style: const TextStyle(fontSize: 11)),
-                onPressed: () => showTaskDialog(context, t),
-              ),
             if (a.status == 'working') TinyIcon(Icons.stop_circle_outlined, 'Interrupt', () => guarded(context, () => ref.read(apiProvider).cancel(a.id))),
             if (a.changes.files > 0)
               TextButton(
                   onPressed: () => ref.read(selectionProvider.notifier).go(AppView.agent, id: a.id, forceDiff: true),
                   child: Text('${a.changes.files} files +${a.changes.added} -${a.changes.removed}', style: const TextStyle(fontSize: 11.5))),
-            TinyIcon(Icons.settings, a.isPurrvisor ? 'Purrvisor settings' : 'Kitten settings', () => ref.read(selectionProvider.notifier).go(AppView.purrvisorSettings, id: a.id)),
+            TinyIcon(Icons.settings, a.isPurrvisor ? 'Purrvisor settings' : 'Kitten settings', () => ref.read(agentTabProvider.notifier).set(a.id, AgentTab.settings)),
           ]),
         ),
       ]),

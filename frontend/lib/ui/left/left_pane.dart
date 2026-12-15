@@ -136,7 +136,10 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       tasksRunning: a.tasksRunning,
                       selected: sel.view == AppView.agent && sel.id == a.id,
                       onTap: () => nav.go(AppView.agent, id: a.id),
-                      onCog: () => nav.go(AppView.purrvisorSettings, id: a.id),
+                      onCog: () {
+                        ref.read(agentTabProvider.notifier).set(a.id, AgentTab.settings);
+                        nav.go(AppView.agent, id: a.id);
+                      },
                     ),
                   SectionHeader('Kittens', trailing: TinyIcon(Icons.add, 'Spawn kitten', () => nav.go(AppView.spawn))),
                   for (final a in workers)
@@ -150,7 +153,10 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       tasksRunning: a.tasksRunning,
                       selected: sel.view == AppView.agent && sel.id == a.id,
                       onTap: () => nav.go(AppView.agent, id: a.id),
-                      onCog: () => nav.go(AppView.purrvisorSettings, id: a.id),
+                      onCog: () {
+                        ref.read(agentTabProvider.notifier).set(a.id, AgentTab.settings);
+                        nav.go(AppView.agent, id: a.id);
+                      },
                     ),
                   if (projects.isEmpty && agents.isEmpty)
                     const Padding(padding: EdgeInsets.all(16), child: Text('Nothing here yet. Add a provider account (⚙), a project (＋), then a Purrvisor.', style: TextStyle(color: C.dim, fontSize: 12))),

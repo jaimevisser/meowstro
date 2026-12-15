@@ -39,7 +39,7 @@ final diffProvider = FutureProvider.autoDispose.family<String, DiffQuery>((ref, 
 
 // ---- selection ---------------------------------------------------------
 
-enum AppView { empty, hairballs, purrs, boops, project, projectFiles, projectGit, agent, settings, projectSettings, purrvisorSettings, newPurrvisor, addProject, spawn }
+enum AppView { empty, hairballs, purrs, boops, project, projectFiles, projectGit, agent, settings, projectSettings, newPurrvisor, addProject, spawn }
 
 class Selection {
   final AppView view;
@@ -51,7 +51,7 @@ class Selection {
 }
 
 /// Views that are remembered across restarts; forms and one-off screens (new Purrvisor, add project, spawn) are not.
-const _restorable = {AppView.hairballs, AppView.purrs, AppView.boops, AppView.project, AppView.projectFiles, AppView.projectGit, AppView.agent, AppView.settings, AppView.projectSettings, AppView.purrvisorSettings};
+const _restorable = {AppView.hairballs, AppView.purrs, AppView.boops, AppView.project, AppView.projectFiles, AppView.projectGit, AppView.agent, AppView.settings, AppView.projectSettings};
 const _lastViewKey = 'last_view', _lastIdKey = 'last_id';
 
 class SelectionNotifier extends Notifier<Selection> {
@@ -86,7 +86,7 @@ class SelectionNotifier extends Notifier<Selection> {
       if (accounts.isEmpty || projects.isEmpty || !agents.any((a) => a.isPurrvisor)) return;
       final exists = switch (view) {
         AppView.project || AppView.projectFiles || AppView.projectGit || AppView.projectSettings => projects.any((p) => p.id == id),
-        AppView.agent || AppView.purrvisorSettings => agents.any((a) => a.id == id),
+        AppView.agent => agents.any((a) => a.id == id),
         _ => true,
       };
       if (!exists || _navigated || !ref.mounted) return;
@@ -352,7 +352,7 @@ final draftsProvider = NotifierProvider<DraftsNotifier, Map<String, String>>(Dra
 /// Events of the live connection; a provider of its own so tests can feed it.
 final eventStreamProvider = Provider<Stream<ApiEvent>>((ref) => ref.watch(eventBusProvider).stream);
 
-enum AgentTab { chat, messages }
+enum AgentTab { chat, messages, tasks, settings }
 
 /// The selected tab of each cat screen, remembered while the app runs.
 class AgentTabsNotifier extends Notifier<Map<String, AgentTab>> {

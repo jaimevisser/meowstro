@@ -2,13 +2,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/models.dart';
+import '../../state/connection.dart';
 import '../../state/providers.dart';
 import '../common/cat_painter.dart';
 import '../common/markdown_text.dart';
+import '../common/widgets.dart';
+import '../settings/purrvisor_form.dart';
 import '../theme.dart';
 import 'chat_view.dart';
+import 'task_view.dart';
 
-/// A cat's screen: the header, then the tabs Chat and Messages (cat-to-cat traffic). The tab is remembered per cat while the app runs.
+/// A cat's screen: the header, then the tabs Chat, Messages (cat-to-cat traffic), Tasks (background tasks) and Settings.
+/// The tab is remembered per cat while the app runs; the cat's ⚙ opens Settings.
 class AgentShell extends ConsumerWidget {
   final String agentId;
   const AgentShell(this.agentId, {super.key});
@@ -22,42 +27,93 @@ class AgentShell extends ConsumerWidget {
     return Column(children: [
       AgentHeader(agent),
       Container(
-        height: 36,
+        height: 40,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: const BoxDecoration(color: C.panel, border: Border(bottom: BorderSide(color: C.line))),
         child: Row(children: [
-          _Tab(icon: Icons.chat_bubble_outline, label: 'Chat', selected: tab == AgentTab.chat, onTap: () => tabs.set(agentId, AgentTab.chat)),
-          _Tab(icon: Icons.forum_outlined, label: 'Messages', selected: tab == AgentTab.messages, onTap: () => tabs.set(agentId, AgentTab.messages)),
+          ShellTab(icon: Icons.chat_bubble_outline, label: 'Chat', selected: tab == AgentTab.chat, onTap: () => tabs.set(agentId, AgentTab.chat)),
+          ShellTab(icon: Icons.forum_outlined, label: 'Messages', selected: tab == AgentTab.messages, onTap: () => tabs.set(agentId, AgentTab.messages)),
+          ShellTab(icon: Icons.terminal, label: 'Tasks', badge: agent.tasksRunning, selected: tab == AgentTab.tasks, onTap: () => tabs.set(agentId, AgentTab.tasks)),
+          ShellTab(icon: Icons.settings_outlined, label: 'Settings', selected: tab == AgentTab.settings, onTap: () => tabs.set(agentId, AgentTab.settings)),
         ]),
       ),
       Expanded(
-        child: tab == AgentTab.messages ? MessagesTab(agent, key: ValueKey('messages-$agentId')) : ChatView(agentId, showHeader: false, key: ValueKey('chat-body-$agentId')),
+        child: switch (tab) {
+          AgentTab.messages => MessagesTab(agent, key: ValueKey('messages-$agentId')),
+          AgentTab.tasks => TasksTab(agent, key: ValueKey('tasks-$agentId')),
+          AgentTab.settings => PurrvisorFormScreen(agentId: agentId, key: ValueKey('settings-$agentId')),
+          AgentTab.chat => ChatView(agentId, showHeader: false, key: ValueKey('chat-body-$agentId')),
+        },
       ),
     ]);
   }
 }
 
-class _Tab extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  const _Tab({required this.icon, required this.label, required this.selected, required this.onTap});
+/// The cat's background tasks (task_start): each one expands into its output, with Kill while it runs and input for a running task.
+class TasksTab extends ConsumerStatefulWidget {
+  final Agent agent;
+  const TasksTab(this.agent, {super.key});
   @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: onTap,
-        canRequestFocus: false,
-        child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: selected ? C.accent : Colors.transparent, width: 2))),
-          child: Row(children: [
-            Icon(icon, size: 15, color: selected ? C.accent : C.dim),
-            const SizedBox(width: 6),
-            Text(label, style: TextStyle(fontSize: 13, color: selected ? C.text : C.dim)),
-          ]),
+  ConsumerState<TasksTab> createState() => _TasksTabState();
+}
+
+class _TasksTabState extends ConsumerState<TasksTab> {
+  String? _open;
+
+  @override
+  Widget build(BuildContext context) {
+    final tasks = ref.watch(tasksProvider(widget.agent.id)).value ?? const <TaskInfo>[];
+    if (tasks.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('No background tasks. When this cat starts a long command with task_start, it shows here while it runs and keeps its output after it exits.', textAlign: TextAlign.center, style: TextStyle(color: C.dim, height: 1.5)),
         ),
       );
+    }
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      Center(
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: Column(children: [for (final t in tasks) _taskCard(t)])),
+      ),
+    ]);
+  }
+
+  Widget _taskCard(TaskInfo t) {
+    final open = _open == t.id;
+    final (icon, color) = t.running ? (Icons.circle, C.teal) : t.exitCode == 0 ? (Icons.check, C.ok) : (Icons.close, C.bad);
+    return Container(
+      key: ValueKey('task-${t.id}'),
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      decoration: BoxDecoration(color: C.panel, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(10)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => setState(() => _open = open ? null : t.id),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              Icon(icon, size: 10, color: color),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(t.name.isEmpty ? t.command : t.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  if (t.name.isNotEmpty) Text(t.command, maxLines: 1, overflow: TextOverflow.ellipsis, style: mono.copyWith(fontSize: 11, color: C.dim)),
+                ]),
+              ),
+              Text(t.running ? 'running' : 'exited ${t.exitCode ?? ''}', style: const TextStyle(color: C.dim, fontSize: 12)),
+              if (t.running)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: OutlinedButton(onPressed: () => guarded(context, () => ref.read(apiProvider).taskStop(t.id), ok: 'Stop requested'), child: const Text('Kill')),
+                ),
+              Icon(open ? Icons.expand_less : Icons.expand_more, size: 18, color: C.dim),
+            ]),
+          ),
+        ),
+        if (open) SizedBox(height: 360, child: TaskOutputView(t.id, allowInput: t.running)),
+      ]),
+    );
+  }
 }
 
 const catMessageKinds = ['prompt', 'answer', 'question', 'report', 'review', 'note'];
