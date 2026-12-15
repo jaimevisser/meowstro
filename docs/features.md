@@ -146,5 +146,6 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] Toybox: per-kind default toys (MCP tools) in settings, per-cat override on the new-cat screen
 - [x] Interactive xterm canvas terminals (real shell over `/ws/pty`)
 - [x] Copilot model list (via ACP) and reasoning effort
-- [~] Google Antigravity (`agy`) provider: headless stream-json, conversations as sessions, `agy models` list, login via `agy login --no-browser`. Coded to Google's docs and tested with a fake binary only (see providers.md)
+- [x] Google Antigravity (`agy`) provider: headless stream-json turns with `--dangerously-skip-permissions`, conversations as sessions, `agy models` list, login via `agy login --no-browser` (file token storage, no keychain), usage meter from `agy usage --json`. Verified with a real kitten on agy 1.5.31 (Meowstro MCP tools, shell, background-task wake-up); the stream shape for long turns and tool errors is only partly seen (see providers.md)
+- [x] Teal pulsing status dot for cats with running background tasks
 - [x] Litter box (usage meter) shows why a meter is unavailable; node.log
