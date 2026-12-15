@@ -36,6 +36,7 @@
   .bar.warn i { background: var(--warn); } .bar.hot i { background: var(--bad); }
   .bl { font-size: 9.5px; color: var(--dim); margin-top: 1px; }
   .search { margin: 10px; padding: 7px 10px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; color: var(--dim); display: flex; justify-content: space-between; }
+  h4.sec { cursor: pointer; }
   h4 { margin: 14px 12px 4px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); display: flex; justify-content: space-between; }
   h4 b { background: var(--accent); color: #000; border-radius: 9px; padding: 0 6px; }
   .row { display: flex; align-items: center; gap: 9px; padding: 6px 12px; cursor: pointer; border-left: 3px solid transparent; }
@@ -218,25 +219,46 @@ function usageHTML(){
   return `<div class="usage"><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill ok">macbook (local)</span><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill ok">lab-box · docker: isolated</span><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill off">nas · offline</span></div><h5><span>Litter box</span><span>⚙</span></h5>${usage.filter(u=>!u.hide).map(u=>`<div class="u"><span class="n">${accTag(u.acct)}</span>${bar(u.a)}${bar(u.b)}</div>`).join('')}</div>`;
 }
 /* ---------- state ---------- */
-const S={sel:null,right:null,view:'chat',ctab:{}};
+const S={sel:null,right:null,view:'chat',ctab:{},ui:{hideCat:localStorage.getItem('ui_hide_cat_messages')==='true',filterCats:localStorage.getItem('ui_filter_cats_by_selection')==='true',collapsed:JSON.parse(localStorage.getItem('ui_collapsed_sections')||'[]')}};
+const saveUi=()=>{localStorage.setItem('ui_hide_cat_messages',S.ui.hideCat);localStorage.setItem('ui_filter_cats_by_selection',S.ui.filterCats);localStorage.setItem('ui_collapsed_sections',JSON.stringify(S.ui.collapsed))};
+/* left pane: "Filter cats by selection" (docs/ui/storyboard.md) and collapsible sections */
+function catFilter(){
+  const sid=(S.sel||'').replace(/^set:/,'');
+  if(!S.ui.filterCats||!sid)return null;
+  const pr=projects.find(x=>x.id===sid);
+  if(pr)return {ids:new Set([...agents.filter(a=>a.project===pr.name).map(a=>a.id),...purrvisors.filter(v=>v.sub.split(' · ')[0].split(', ').includes(pr.name)).map(v=>v.id)]),label:`Only cats in project ${pr.name}`};
+  const pv=purrvisors.find(x=>x.id===sid);
+  if(pv)return {ids:new Set([pv.id,...agents.filter(a=>a.parent===pv.id).map(a=>a.id)]),label:`Only ${pv.name} and its kittens`};
+  const k=agents.find(x=>x.id===sid);
+  if(!k)return null;
+  const sibs=k.parent?agents.filter(a=>a.parent===k.parent).map(a=>a.id):[];
+  return {ids:new Set([k.id,...(k.parent?[k.parent]:[]),...sibs]),label:`Only ${k.name}${k.parent?', '+((purrvisors.concat(agents).find(x=>x.id===k.parent)||{}).name||'its parent'):''} and siblings`};
+}
+const hid=k=>S.ui.collapsed.includes(k)?'hidden':'';
+const sechead=(k,title,btn,filt='')=>`<h4 class="sec" data-sec="${k}"><span>${S.ui.collapsed.includes(k)?'▸':'▾'} ${title}${filt}</span>${btn}</h4>`;
+const filtIcon=f=>f?` <span title="${f.label}" style="display:inline-flex;vertical-align:middle;color:var(--accent)"><svg width="12" height="12" viewBox="0 0 24 24"><path fill="currentColor" d="M4.25 5.61C6.27 8.2 10 13 10 13v6c0 .55.45 1 1 1h2c.55 0 1-.45 1-1v-6s3.72-4.8 5.74-7.39A.998.998 0 0 0 18.95 4H5.04c-.83 0-1.3.95-.79 1.61z"/></svg></span>`:'';
 const $=id=>document.getElementById(id);
 
 function rowCat(o,extra='',cog=false){return `<div class="row ${S.sel===o.id?'sel':''}" data-id="${o.id}" ${o.parent?'style="border-left-color:var(--line)"':''} ${o.wt?`title="branch ${o.branch}&#10;worktree ${o.wt}"`:''} ${extra}>${cat(o.id,30)}<div class="t"><div>${o.name}</div><div class="sub">${o.sub}</div></div>${cog?`<button class="cog" data-catset="${o.id}" title="Purrvisor settings">⚙</button>`:''}<span class="status ${o.st==='working'?'working':o.tasks?'tasks':o.st||''}"></span></div>`}
 function renderLeft(){
+  const f=catFilter(), keepF=l=>f?l.filter(x=>f.ids.has(x.id)):l;
   $('left').innerHTML=`<div class="lefttop"><button class="gear ${S.sel==='settings'?'on':''}" id="gear" title="Settings">⚙</button><b>Meowstro</b></div><div class="scroll">
   <div class="search"><span>🔍 Search projects, agents, chats…</span><span>⌘K</span></div>
   <div class="row ${S.sel==='hairballs'?'sel':''}" data-go="hairballs"><span class="folder">🧶</span><div class="t"><div>Hairballs</div><div class="sub">${feed.length?feed.length+' need you':'Nothing needs you'}</div></div>${feed.length?`<b class="badge">${feed.length}</b>`:''}</div>
   <div class="row ${S.sel==='purrs'?'sel':''}" data-go="purrs"><span class="folder">💗</span><div class="t"><div>Purrs</div><div class="sub">${purrs.filter(x=>x.unread).length?purrs.filter(x=>x.unread).length+' new':'Progress updates'}</div></div>${purrs.some(x=>x.unread)?`<b class="badge">${purrs.filter(x=>x.unread).length}</b>`:''}</div>
   <div class="row ${S.sel==='boops'?'sel':''}" data-go="boops"><span class="folder">🐾</span><div class="t"><div>Boops</div><div class="sub">${S.boops.filter(x=>x.on).length} active</div></div></div>
-  <h4>Projects<button class="plus" data-go="new:project" title="Add project">＋</button></h4>
-  ${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div><button class="cog" data-go="set:${p.id}" title="Project settings">⚙</button></div>`).join('')}
-  <h4>Purrvisors<button class="plus" data-go="new:purrvisor" title="New Purrvisor">＋</button></h4>${purrvisors.map(p=>rowCat(p,'',true)).join('')}
-  <h4>Kittens<button class="plus" data-go="new:agent" title="Spawn kitten">＋</button></h4>${agents.map(a=>rowCat(a)).join('')}
+  ${sechead('projects','Projects','<button class="plus" data-go="new:project" title="Add project">＋</button>')}
+  <div ${hid('projects')}>${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div><button class="cog" data-go="set:${p.id}" title="Project settings">⚙</button></div>`).join('')}</div>
+  ${sechead('purrvisors','Purrvisors','<button class="plus" data-go="new:purrvisor" title="New Purrvisor">＋</button>',filtIcon(f))}
+  <div ${hid('purrvisors')}>${keepF(purrvisors).map(p=>rowCat(p,'',true)).join('')}</div>
+  ${sechead('kittens','Kittens','<button class="plus" data-go="new:agent" title="Spawn kitten">＋</button>',filtIcon(f))}
+  <div ${hid('kittens')}>${keepF(agents).map(a=>rowCat(a)).join('')}</div>
   <div style="height:10px"></div></div>${usageHTML()}`;
   $('gear').onclick=()=>{S.sel='settings';S.right=null;renderAll()};
   document.querySelectorAll('#left [data-id]').forEach(e=>e.onclick=()=>select(e.dataset.id));
   document.querySelectorAll('[data-go]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();S.sel=e.dataset.go;S.right=null;renderAll()});
   document.querySelectorAll('[data-catset]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();S.sel=e.dataset.catset;S.ctab[S.sel]='settings';S.right=null;renderAll()});
+  document.querySelectorAll('#left [data-sec]').forEach(e=>e.onclick=()=>{const k=e.dataset.sec,c=S.ui.collapsed;S.ui.collapsed=c.includes(k)?c.filter(x=>x!==k):[...c,k];saveUi();renderAll()});
 }
 function select(id){S.sel=id;const a=agents.find(x=>x.id===id);S.right=a&&a.diff?'diff':null;renderAll()}
 S.boops=[{id:1,n:'Morning stand-up',cat:'Purrvisor',w:'Weekdays at 09:00',next:'14h',last:'yesterday · 12×',msg:'Check the open PRs and post a Purr with what needs attention.',on:true},{id:2,n:'Dependency check',cat:'Biscuit',w:'Every Mon at 10:00',next:'paused',last:'',msg:'Look for outdated Go modules and open a PR.',on:false},{id:3,n:'Boot check',cat:'Purrvisor',src:'node_start',w:'',next:'',last:'today · 2×',msg:'Check the open PRs and post a Purr with what needs attention.',on:true}];S.boopEdit=null;S.boopKind='daily';S.boopSrc='schedule';
@@ -385,7 +407,10 @@ function settingsHTML(){
   const toyRows=[...TOYS.map(g=>[g[0],g[1],false]),sup].map(([name,items,pv])=>{const open=S.toyOpen[name];return `<tr data-toygrp="${name}" style="cursor:pointer"><td class="meta" style="padding-top:12px">${open?'▾':'▸'} ${name.toUpperCase()}</td><td class="meta" style="text-align:center;padding-top:12px">${items.length}/${items.length} on</td><td class="meta" style="text-align:center;padding-top:12px">${pv?'—':items.length+'/'+items.length+' on'}</td></tr>`+(open?items.map(n=>row(n,pv)).join(''):'')}).join('');
   const toybox=`<div class="sh">Toybox</div><div class="meta">Toys are the tools agents can play with: Meowstro tools and each provider's built-in tools. These are the defaults for new Purrvisors and kittens; each new cat can adjust them on the new-cat screen.</div>
   <div class="scard"><table style="width:100%;border-collapse:collapse"><tr><th></th><th style="width:90px">Purrvisor</th><th style="width:90px">Kitten</th></tr>${toyRows}</table></div>`;
-  const tabs=[['accounts','Accounts',acc],['toybox','Toybox',toybox],['nodes','Cat Trees',nodes],['storage','Storage',storage],['connection','Connection',conn]];
+  const uiTab=`<div class="sh">UI</div><div class="meta">Remembered on this device. Off by default.</div>
+  <div class="scard form"><label><input type="checkbox" id="ui-hide" ${S.ui.hideCat?'checked':''}> Hide cat-to-cat messages in the chat</label><div class="meta">The chat tab shows only your messages and the cat's own. Cat-to-cat messages stay on the Messages tab.</div>
+    <label style="margin-top:10px"><input type="checkbox" id="ui-filter" ${S.ui.filterCats?'checked':''}> Filter cats by selection</label><div class="meta">The Purrvisors and Kittens lists show only the cats of the selected project, or of the selected cat's Purrvisor (for a kitten: its parent and siblings). A filter icon in the header says what the filter is.</div></div>`;
+  const tabs=[['accounts','Accounts',acc],['toybox','Toybox',toybox],['nodes','Cat Trees',nodes],['storage','Storage',storage],['connection','Connection',conn],['ui','UI',uiTab]];
   return `<div class="tabs"><span class="title">Settings</span></div>
   <div class="settings"><div class="stabs">${tabs.map(t=>`<button data-tab="${t[0]}" class="${S.tab===t[0]?'on':''}">${t[1]}</button>`).join('')}</div>${tabs.find(t=>t[0]===S.tab)[2]}</div>`;
 }
@@ -521,6 +546,8 @@ function renderAll(){
   wireComposer();
   document.querySelectorAll('#center [data-go]').forEach(e=>e.onclick=()=>{S.sel=e.dataset.go;S.right=null;renderAll()});
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;renderAll()});
+  const uh=$('ui-hide');if(uh)uh.onchange=()=>{S.ui.hideCat=uh.checked;saveUi()};
+  const uf=$('ui-filter');if(uf)uf.onchange=()=>{S.ui.filterCats=uf.checked;saveUi();renderAll()};
   document.querySelectorAll('[data-toggle]').forEach(e=>e.onclick=()=>{S.open[e.dataset.toggle]=!S.open[e.dataset.toggle];renderAll()});
   document.querySelectorAll('[data-wopen]').forEach(e=>e.onclick=()=>{S.wiz={step:1,p:0};renderAll()});
   document.querySelectorAll('[data-wclose]').forEach(e=>e.onclick=()=>{S.wiz=null;renderAll()});

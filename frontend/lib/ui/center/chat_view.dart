@@ -8,6 +8,7 @@ import '../common/markdown_text.dart';
 import '../../models/models.dart';
 import '../../state/connection.dart';
 import '../../state/providers.dart';
+import '../../state/ui_prefs.dart';
 import '../common/cat_painter.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
@@ -75,6 +76,7 @@ class _ChatViewState extends ConsumerState<ChatView> {
     });
     final feed = (ref.watch(feedProvider).value ?? const <FeedItem>[]).where((f) => f.agentId == id).toList();
     final sel = ref.watch(selectionProvider);
+    final hideCatMessages = ref.watch(hideCatMessagesProvider);
 
     if (agent == null) return const Center(child: Text('Agent not found', style: TextStyle(color: C.dim)));
     return Column(children: [
@@ -86,7 +88,7 @@ class _ChatViewState extends ConsumerState<ChatView> {
           data: (st) {
             // in source order, oldest first; the reversed list draws it bottom-up
             final items = <Widget>[
-              ..._bubbles(st.messages, agent),
+              ..._bubbles([for (final m in st.messages) if (!hiddenInChat(m, id, hideCatMessages: hideCatMessages)) m], agent),
               if (st.streaming.isNotEmpty)
                 MessageBubble(Message(id: 'stream', role: 'assistant', content: [ContentPart(type: 'text', text: st.streaming)]), agent, streaming: true),
               for (final n in localNotes) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(n, style: const TextStyle(color: C.dim, fontSize: 12))),

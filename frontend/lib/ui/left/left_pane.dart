@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/models.dart';
+import '../../state/cat_filter.dart';
 import '../../state/connection.dart';
 import '../../state/providers.dart';
+import '../../state/ui_prefs.dart';
 import '../common/cat_painter.dart';
 import '../common/widgets.dart';
 import '../center/project_shell.dart';
@@ -51,6 +53,12 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
       });
     final q = ref.watch(searchQueryProvider);
     final searchFocus = ref.watch(searchFocusProvider);
+    final collapsed = ref.watch(collapsedSectionsProvider);
+    final toggle = ref.read(collapsedSectionsProvider.notifier).toggle;
+    // "Filter cats by selection": the Purrvisors and Kittens lists keep only the cats related to the selection
+    final filter = ref.watch(filterCatsProvider) ? catFilterFor(view: sel.view, selectedId: sel.id, agents: agents, projects: projects) : null;
+    final purrsShown = applyCatFilter(purrs, filter);
+    final workersShown = applyCatFilter(workers, filter);
 
     return Container(
       color: C.panel,
@@ -113,8 +121,8 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                     selected: sel.view == AppView.boops,
                     onTap: () => nav.go(AppView.boops),
                   ),
-                  SectionHeader('Projects', trailing: TinyIcon(Icons.add, 'Add project', () => nav.go(AppView.addProject))),
-                  for (final p in projects)
+                  _SectionHeader('Projects', section: sectionProjects, collapsed: collapsed.contains(sectionProjects), onToggle: toggle, trailing: TinyIcon(Icons.add, 'Add project', () => nav.go(AppView.addProject))),
+                  for (final p in collapsed.contains(sectionProjects) ? const <Project>[] : projects)
                     _Row(
                       leading: const Icon(Icons.folder_outlined, size: 20, color: C.dim),
                       title: p.name,
@@ -123,8 +131,8 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       onTap: () => nav.go(AppView.project, id: p.id),
                       onCog: () => nav.go(AppView.projectSettings, id: p.id),
                     ),
-                  SectionHeader('Purrvisors', trailing: TinyIcon(Icons.add, 'New Purrvisor', () => nav.go(AppView.newPurrvisor))),
-                  for (final a in purrs)
+                  _SectionHeader('Purrvisors', section: sectionPurrvisors, collapsed: collapsed.contains(sectionPurrvisors), onToggle: toggle, filterTooltip: filter?.label, trailing: TinyIcon(Icons.add, 'New Purrvisor', () => nav.go(AppView.newPurrvisor))),
+                  for (final a in collapsed.contains(sectionPurrvisors) ? const <Agent>[] : purrsShown)
                     _Row(
                       leading: CatAvatar(a.avatarSeed, size: 26, bowtie: true),
                       title: a.name,
@@ -141,8 +149,8 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                         nav.go(AppView.agent, id: a.id);
                       },
                     ),
-                  SectionHeader('Kittens', trailing: TinyIcon(Icons.add, 'Spawn kitten', () => nav.go(AppView.spawn))),
-                  for (final a in workers)
+                  _SectionHeader('Kittens', section: sectionKittens, collapsed: collapsed.contains(sectionKittens), onToggle: toggle, filterTooltip: filter?.label, trailing: TinyIcon(Icons.add, 'Spawn kitten', () => nav.go(AppView.spawn))),
+                  for (final a in collapsed.contains(sectionKittens) ? const <Agent>[] : workersShown)
                     _Row(
                       leading: CatAvatar(a.avatarSeed, size: 26),
                       title: a.name,
@@ -166,6 +174,39 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
       ]),
     );
   }
+}
+
+/// A left pane section header: the title (and a chevron) toggles the section; [trailing] (the ＋) stays separate.
+/// [filterTooltip] set = the section is narrowed by the selection; the icon's tooltip says how.
+class _SectionHeader extends StatelessWidget {
+  final String title, section;
+  final bool collapsed;
+  final void Function(String section) onToggle;
+  final String? filterTooltip;
+  final Widget trailing;
+  const _SectionHeader(this.title, {required this.section, required this.collapsed, required this.onToggle, required this.trailing, this.filterTooltip});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 14, 8, 4),
+        child: Row(children: [
+          Expanded(
+            child: InkWell(
+              key: ValueKey('section-$section'),
+              onTap: () => onToggle(section),
+              child: Row(children: [
+                Icon(collapsed ? Icons.chevron_right : Icons.expand_more, size: 16, color: C.dim),
+                const SizedBox(width: 2),
+                Flexible(child: Text(title.toUpperCase(), style: const TextStyle(fontSize: 10.5, letterSpacing: .8, color: C.dim), overflow: TextOverflow.ellipsis)),
+                if (filterTooltip != null) ...[
+                  const SizedBox(width: 6),
+                  Tooltip(message: filterTooltip!, child: Icon(Icons.filter_alt_outlined, key: ValueKey('section-filter-$section'), size: 13, color: C.accent)),
+                ],
+              ]),
+            ),
+          ),
+          trailing,
+        ]),
+      );
 }
 
 class _Badge extends StatelessWidget {
