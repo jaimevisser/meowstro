@@ -2623,7 +2623,7 @@ func TestAgyProviderAndAccount(t *testing.T) {
 	found := false
 	for _, p := range ps {
 		if p.ID == "agy" {
-			found = p.Name == "Google Antigravity" && len(p.Methods) == 1 && p.Methods[0].ID == "login" && len(p.Efforts) == 6
+			found = p.Name == "Google Antigravity" && len(p.Methods) == 1 && p.Methods[0].ID == "login" && len(p.Efforts) == 7
 		}
 	}
 	if !found {

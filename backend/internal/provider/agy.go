@@ -168,7 +168,8 @@ func (a Agy) runOnce(ctx context.Context, name string, spec Spec, bypass bool, e
 
 // agyFriendly turns the CLI's authentication error into a sentence that says what to do.
 func agyFriendly(msg string) string {
-	if strings.Contains(strings.ToLower(msg), "authentication required") {
+	l := strings.ToLower(msg)
+	if strings.Contains(l, "authentication required") || strings.Contains(l, "authentication failed") || strings.Contains(l, "not signed in") || strings.Contains(l, "please sign in") {
 		return "authentication required: sign in again (Settings > Accounts)"
 	}
 	return msg

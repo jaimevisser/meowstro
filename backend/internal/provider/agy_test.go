@@ -194,3 +194,13 @@ func TestAgyProtocol(t *testing.T) {
 		t.Fatalf("adapter %T", a)
 	}
 }
+
+func TestAgyRealErrorEnvelope(t *testing.T) {
+	// verbatim shape printed by agy 1.5.31 when signed out: the payload is nested under "result"
+	body := `{"event":"result","result":{"conversation_id":"","status":"ERROR","response":"","error":"authentication failed or timed out","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0},"finished_reason":"error"}}`
+	script, _ := fakeAgy(t, body, 1)
+	r, err := runAgy(t, script, Spec{Prompt: "x"})
+	if err != nil || r.done == nil || !r.done.IsError || !strings.Contains(r.done.Text, "sign in again") {
+		t.Fatalf("err %v done %+v", err, r.done)
+	}
+}

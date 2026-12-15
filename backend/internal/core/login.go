@@ -82,7 +82,7 @@ func (m *Manager) providerCatalog(cl, gh, cp string) []ProviderInfo {
 				{ID: "login", Name: "Sign in with Google", Description: "Runs agy login --no-browser; open the link and paste the code.", Default: true},
 			},
 			Models:  cachedAgyModels(),
-			Efforts: []ModelInfo{{"", "Default"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}, {"xhigh", "Extra high"}, {"max", "Max"}}},
+			Efforts: []ModelInfo{{"", "Default"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}, {"xhigh", "Extra high"}, {"max", "Max"}, {"none", "None"}}},
 		{ID: "fake", Name: "Demo provider", Description: "Scripted fake agent for demos and tests", Dev: true, Installed: true,
 			Methods: []LoginMethod{{ID: "none", Name: "No login", Default: true}}, Models: []ModelInfo{{"", "Default"}}},
 	}
