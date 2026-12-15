@@ -492,8 +492,11 @@ class Boop {
         fireCount: _i(j['fire_count']),
       );
 
-  /// Human summary of the schedule ("Weekdays at 09:00").
+  /// Human summary of the boop's trigger ("Weekdays at 09:00", "Every time the node starts"). Unknown sources show their name.
+  bool get isNodeStart => source == 'node_start';
   String get when {
+    if (isNodeStart) return 'Every time the node starts';
+    if (source != 'schedule') return source;
     final k = _s(config['kind']);
     final time = _s(config['time']);
     final days = [for (final d in (config['days'] is List ? config['days'] as List : const [])) _i(d)]..sort();
