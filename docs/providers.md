@@ -111,6 +111,19 @@ Tested against a fake `agy` script plus what the real agy 1.5.31 shows signed ou
 
 **Models**: `agy models` is parsed (one slug per line, format unverified) and cached in the `setting` table (`agy_models`), refreshed every 30 minutes like Copilot's.
 
-**Usage meter**: `agy usage [--json]` exists but its output is unknown (signed-out run only errors), so there is no meter yet: the account shows "usage meter unavailable". Next step once someone signed in can capture `agy usage --json`.
+**Usage meter**: `agy usage --json` (run with the account env, cwd = temp dir, 30 s timeout, every 2 minutes with the other meters) prints one JSON line. Verified against a signed-in account:
+
+```json
+{"conversation_id":"","status":"SUCCESS","response":"Gemini Models\tWeekly Limit Remaining\t100%\t2026-12-22T07:58:52Z\n","duration_seconds":0,"num_turns":0,"usage":{...},"command":{"name":"usage","data":{"description":"...","groups":[{"name":"Gemini Models","description":"Models within this group: Gemini 4 Hydrogen","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":1,"reset_time":"2026-12-22T07:58:52Z"}]}]}}}
+```
+
+Mapping (`ParseAgyUsage` in `internal/core/agyusage.go`): each `groups[].buckets[]` entry is one window, stored in `account_usage` with quota 100 so percent = used:
+- `window` `weekly` → `week`, `monthly` → `month`, `5h` → `5h` (a 5-hour window is not seen yet); any other value is stored as is.
+- `used` = `(1 - remaining_fraction) * 100`, `resets_at` = `reset_time` (RFC 3339) in unix ms.
+- Several groups with the same window name: the highest used percent is kept.
+- A bucket without `window`, `remaining_fraction` (or outside 0..1) or a valid `reset_time` is skipped. If no bucket is usable the meter is unavailable.
+- `status` other than `SUCCESS` makes the meter unavailable with the reason in `response`; a reply that says the account is not logged in reads "agy is not signed in for this account; log in again". Failures are reported like the Copilot meter (`usage meter unavailable` in node.log and the Litter box hover).
+
+The output format of signed-out or other error replies is not captured yet, so those reasons come from the status text only.
 
 Later: `agy acp` (ACP over stdio) once the headless mode is proven.

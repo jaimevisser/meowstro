@@ -40,6 +40,8 @@ func (m *Manager) refreshAllUsage() {
 			err = m.RefreshClaudeUsage(m.ctx, a.ID)
 		case "copilot":
 			err = m.RefreshCopilotUsage(m.ctx, a.ID)
+		case "agy":
+			err = m.RefreshAgyUsage(m.ctx, a.ID)
 		default:
 			continue
 		}
@@ -70,7 +72,7 @@ func (m *Manager) noteUsage(a store.Account, err error) {
 	m.usageErrs.Store(a.ID, msg)
 }
 
-// usagePoller keeps the usage meters (Claude, Copilot) and the Copilot model list fresh.
+// usagePoller keeps the usage meters (Claude, Copilot, Antigravity) and the Copilot and agy model lists fresh.
 func (m *Manager) usagePoller() {
 	t := time.NewTicker(2 * time.Minute)
 	defer t.Stop()
