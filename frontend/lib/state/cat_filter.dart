@@ -8,7 +8,10 @@ class CatFilter {
 
   /// What the filter is, for the tooltip of the section headers.
   final String label;
-  const CatFilter(this.ids, this.label);
+
+  /// Which lists the filter narrows; a list it does not narrow is shown whole.
+  final bool purrvisors, kittens;
+  const CatFilter(this.ids, this.label, {this.purrvisors = true, this.kittens = true});
 }
 
 /// The filter for the current selection, or null when nothing narrows the lists (no project or cat selected), in
@@ -16,8 +19,8 @@ class CatFilter {
 ///
 /// - A **project** (project view, its files, git or settings): the cats whose projects include it (`project_ids`,
 ///   or `project_id` when that list is empty).
-/// - A **Purrvisor** (its chat or settings): the Purrvisor and every kitten below it (`parent_id`, also kittens
-///   spawned by kittens).
+/// - A **Purrvisor** (its chat or settings): the kittens below it (`parent_id`, also kittens spawned by kittens). The
+///   Purrvisors list is not narrowed.
 /// - A **kitten**: its parent, and its siblings (kittens with the same parent), and itself. A kitten without a parent
 ///   lists only itself.
 CatFilter? catFilterFor({
@@ -63,7 +66,7 @@ CatFilter? _catFilter(String catId, List<Agent> agents) {
     return CatFilter({
       cat.id,
       ..._descendants(cat.id, agents),
-    }, 'Only ${cat.name} and its kittens');
+    }, 'Only the kittens of ${cat.name}', purrvisors: false);
   }
   if (cat.parentId.isEmpty) return CatFilter({cat.id}, 'Only ${cat.name}');
   final parent = agents.where((a) => a.id == cat.parentId).firstOrNull;

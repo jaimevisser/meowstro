@@ -14,7 +14,9 @@ import 'form_helpers.dart';
 
 class PurrvisorFormScreen extends ConsumerStatefulWidget {
   final String? agentId; // null = new
-  const PurrvisorFormScreen({super.key, this.agentId});
+  /// Shown inside a cat's Settings tab: the tab already names the cat, so no page header.
+  final bool embedded;
+  const PurrvisorFormScreen({super.key, this.agentId, this.embedded = false});
   @override
   ConsumerState<PurrvisorFormScreen> createState() => _PurrvisorFormState();
 }
@@ -94,9 +96,7 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
     final acct = isNew ? defaultAccount(accts, account, allProjects.where((p) => projects.contains(p.id))) : account;
     final nodeId = isNew ? defaultNode(node, allProjects.where((p) => projects.contains(p.id))) : node;
     final info = infoFor(ref, acct);
-    return PageFrame(
-      title: isNew ? 'New Purrvisor' : '${isPv ? 'Purrvisor' : 'Kitten'} settings · ${name.text}',
-      child: ListView(padding: const EdgeInsets.all(20), children: [
+    final body = ListView(padding: const EdgeInsets.all(20), children: [
         Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
@@ -218,8 +218,8 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
             ]),
           ),
         ),
-      ]),
-    );
+      ]);
+    return widget.embedded ? body : PageFrame(title: isNew ? 'New Purrvisor' : '${isPv ? 'Purrvisor' : 'Kitten'} settings · ${name.text}', child: body);
   }
 }
 
@@ -280,7 +280,8 @@ class _Relations extends ConsumerWidget {
       decoration: BoxDecoration(color: C.panel2, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(8)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         row('Project', Text(project.isEmpty ? '-' : project, style: t)),
-        row(
+        if (!a.isPurrvisor)
+          row(
             'Parent',
             parent.isEmpty
                 ? const Text('-', style: t)

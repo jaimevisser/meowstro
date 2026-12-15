@@ -41,7 +41,7 @@ class AgentShell extends ConsumerWidget {
         child: switch (tab) {
           AgentTab.messages => MessagesTab(agent, key: ValueKey('messages-$agentId')),
           AgentTab.tasks => TasksTab(agent, key: ValueKey('tasks-$agentId')),
-          AgentTab.settings => PurrvisorFormScreen(agentId: agentId, key: ValueKey('settings-$agentId')),
+          AgentTab.settings => PurrvisorFormScreen(agentId: agentId, embedded: true, key: ValueKey('settings-$agentId')),
           AgentTab.chat => ChatView(agentId, showHeader: false, key: ValueKey('chat-body-$agentId')),
         },
       ),

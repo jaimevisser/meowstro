@@ -18,14 +18,14 @@ class _Msgs extends MessagesNotifier {
   Future<MessagesState> build() async => const MessagesState([]);
 }
 
-Future<void> _pumpCat(WidgetTester t, {int tasksRunning = 0}) async {
+Future<void> _pumpCat(WidgetTester t, {int tasksRunning = 0, String kind = 'agent'}) async {
   t.view.physicalSize = const Size(1200, 800);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
   await t.pumpWidget(ProviderScope(
     overrides: [
       apiProvider.overrideWithValue(_Api()),
-      agentsProvider.overrideWith((_) => [Agent(id: 'k1', name: 'Biscuit', tasksRunning: tasksRunning)]),
+      agentsProvider.overrideWith((_) => [Agent(id: 'k1', name: 'Biscuit', kind: kind, tasksRunning: tasksRunning)]),
       tasksProvider.overrideWith(
         (ref, id) => const [
           TaskInfo(id: 't1', agentId: 'k1', name: 'tests', command: 'go test ./...', state: 'running'),
@@ -66,12 +66,21 @@ void main() {
     expect(find.byKey(const ValueKey('tab-badge')), findsNothing);
   });
 
+  testWidgets('the settings tab of a Purrvisor has no Parent row', (t) async {
+    await _pumpCat(t, kind: 'purrvisor');
+    await t.tap(find.text('Settings'));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('Parent'), findsNothing);
+    expect(find.text('Project'), findsOneWidget);
+  });
+
   testWidgets('Settings is a tab on the cat page that shows the cat settings form', (t) async {
     await _pumpCat(t);
     expect(find.byType(PurrvisorFormScreen), findsNothing);
     await t.tap(find.text('Settings'));
     await t.pump(const Duration(milliseconds: 300));
     expect(find.byType(PurrvisorFormScreen), findsOneWidget);
-    expect(find.textContaining('Kitten settings'), findsOneWidget);
+    expect(find.textContaining('Kitten settings'), findsNothing, reason: 'the cat tab already names the cat: no page header');
+    expect(find.text('Parent'), findsOneWidget, reason: 'a kitten has a parent row');
   });
 }

@@ -162,7 +162,6 @@ class AgentHeader extends ConsumerWidget {
               TextButton(
                   onPressed: () => ref.read(selectionProvider.notifier).go(AppView.agent, id: a.id, forceDiff: true),
                   child: Text('${a.changes.files} files +${a.changes.added} -${a.changes.removed}', style: const TextStyle(fontSize: 11.5))),
-            TinyIcon(Icons.settings, a.isPurrvisor ? 'Purrvisor settings' : 'Kitten settings', () => ref.read(agentTabProvider.notifier).set(a.id, AgentTab.settings)),
           ]),
         ),
       ]),
