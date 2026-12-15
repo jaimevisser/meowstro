@@ -183,7 +183,9 @@ class Agent {
   final Json settings;
   final Changes changes;
   final int tasksRunning, createdAt;
-  const Agent({required this.id, required this.name, this.kind = 'agent', String? avatarSeed, this.projectId = '', this.projectIds = const [], this.parentId = '', this.parentName = '', this.supportsImages = true, this.nodeId = '', this.nodeName = '', this.accountId = '', this.accountLabel = '', this.status = 'idle', this.statusText = '', this.branch = '', this.worktreePath = '', this.context = '', this.settings = const {}, this.changes = const Changes(), this.tasksRunning = 0, this.createdAt = 0})
+  /// Tokens of the cat's last model call (its context size); 0 = unknown.
+  final int contextTokens;
+  const Agent({required this.id, required this.name, this.kind = 'agent', String? avatarSeed, this.projectId = '', this.projectIds = const [], this.parentId = '', this.parentName = '', this.supportsImages = true, this.nodeId = '', this.nodeName = '', this.accountId = '', this.accountLabel = '', this.status = 'idle', this.statusText = '', this.branch = '', this.worktreePath = '', this.context = '', this.settings = const {}, this.changes = const Changes(), this.tasksRunning = 0, this.createdAt = 0, this.contextTokens = 0})
       : avatarSeed = avatarSeed ?? id;
   bool get isPurrvisor => kind == 'purrvisor';
   /// Started without a project: works in a scratch dir and can attach to any project later.
@@ -217,6 +219,7 @@ class Agent {
         changes: Changes.fromJson(_map(j['changes'])),
         tasksRunning: _i(j['tasks_running']),
         createdAt: _i(j['created_at']),
+        contextTokens: _i(j['context_tokens']),
       );
 }
 

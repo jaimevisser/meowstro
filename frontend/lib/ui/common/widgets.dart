@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,11 +9,76 @@ import '../../models/models.dart';
 import '../../state/providers.dart';
 import '../theme.dart';
 
+/// The context window the status ring is measured against.
+const kContextWindowTokens = 200000;
+
+/// Above this many context tokens the ring turns accent.
+const kContextWarnTokens = 100000;
+
+/// Share of the context window in use, 0..1.
+double contextFraction(int tokens) => (tokens / kContextWindowTokens).clamp(0.0, 1.0).toDouble();
+
+/// Compact token count: 512, 112k, 1.2M.
+String formatTokens(int n) {
+  if (n >= 1000000) {
+    final m = (n / 1000000).toStringAsFixed(1);
+    return '${m.endsWith('.0') ? m.substring(0, m.length - 2) : m}M';
+  }
+  if (n >= 1000) return '${(n / 1000).round()}k';
+  return '$n';
+}
+
+/// Tooltip of a status dot, e.g. "Working · 112k context · tasks running". Unknown context (0) is left out.
+String statusDotTooltip({required String status, int contextTokens = 0, int tasksRunning = 0}) {
+  final word = status.isEmpty ? '' : '${status[0].toUpperCase()}${status.substring(1)}';
+  final parts = [
+    if (word.isNotEmpty) word,
+    if (contextTokens > 0) '${formatTokens(contextTokens)} context',
+    if (tasksRunning > 0) 'tasks running',
+  ];
+  return parts.join(' · ');
+}
+
+/// Draws the context ring: a faint track with the used share as an arc from the top.
+class ContextRingPainter extends CustomPainter {
+  final double fraction;
+  final Color color;
+  const ContextRingPainter(this.fraction, this.color);
+  static const stroke = 2.0;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = (size.shortestSide - stroke) / 2;
+    canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke
+          ..color = C.dim.withValues(alpha: .25));
+    canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius),
+        -math.pi / 2,
+        2 * math.pi * fraction,
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke
+          ..strokeCap = StrokeCap.round
+          ..color = color);
+  }
+
+  @override
+  bool shouldRepaint(ContextRingPainter old) => old.fraction != fraction || old.color != color;
+}
+
 class StatusDot extends StatefulWidget {
   final String status;
   /// Background tasks still running for this cat: a teal pulse, unless the cat is working (green) or failed (red).
   final int tasksRunning;
-  const StatusDot(this.status, {super.key, this.tasksRunning = 0});
+  /// The cat's last-call context size in tokens; a ring fills with it. 0 = unknown: no ring.
+  final int contextTokens;
+  const StatusDot(this.status, {super.key, this.tasksRunning = 0, this.contextTokens = 0});
   @override
   State<StatusDot> createState() => _StatusDotState();
 }
@@ -29,8 +96,25 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
     final tasks = widget.tasksRunning > 0 && widget.status != 'working' && widget.status != 'failed';
     final col = switch (widget.status) { 'working' => C.ok, 'failed' => C.bad, _ when tasks => C.teal, 'waiting' => C.accent, _ => C.dim };
     final dot = Container(width: 8, height: 8, decoration: BoxDecoration(color: col, shape: BoxShape.circle));
-    if (widget.status != 'working' && !tasks) return dot;
-    return FadeTransition(opacity: Tween(begin: .4, end: 1.0).animate(_c), child: dot);
+    final pulsing = widget.status == 'working' || tasks;
+    final animated = pulsing ? FadeTransition(opacity: Tween(begin: .4, end: 1.0).animate(_c), child: dot) : dot;
+    final tokens = widget.contextTokens;
+    final child = tokens > 0
+        ? SizedBox(
+            width: 14,
+            height: 14,
+            child: Stack(alignment: Alignment.center, children: [
+              CustomPaint(
+                key: const ValueKey('context-ring'),
+                size: const Size.square(14),
+                painter: ContextRingPainter(contextFraction(tokens), tokens > kContextWarnTokens ? C.accent : C.dim),
+              ),
+              animated,
+            ]),
+          )
+        : animated;
+    final tip = statusDotTooltip(status: widget.status, contextTokens: tokens, tasksRunning: widget.tasksRunning);
+    return tip.isEmpty ? child : Tooltip(message: tip, waitDuration: const Duration(milliseconds: 600), child: child);
   }
 }
 

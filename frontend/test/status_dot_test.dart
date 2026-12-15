@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:meowstro/models/models.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
 
@@ -35,5 +36,54 @@ void main() {
     expect(pulses, isFalse);
     final (idle, _) = await _dot(t, 'idle', 0);
     expect(idle, C.dim);
+  });
+
+  testWidgets('context ring: none at 0 tokens, dim up to 100k, accent above', (t) async {
+    Future<Color?> ring(int tokens) async {
+      await t.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: StatusDot('idle', contextTokens: tokens)))));
+      final finder = find.byKey(const ValueKey('context-ring'));
+      if (finder.evaluate().isEmpty) return null;
+      return (t.widget<CustomPaint>(finder).painter! as ContextRingPainter).color;
+    }
+
+    expect(await ring(0), isNull);
+    expect(await ring(45000), C.dim);
+    expect(await ring(100000), C.dim);
+    expect(await ring(112000), C.accent);
+  });
+
+  testWidgets('the ring fraction follows the context size and is clamped', (t) async {
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: StatusDot('idle', contextTokens: 500000)))));
+    final painter = t.widget<CustomPaint>(find.byKey(const ValueKey('context-ring'))).painter! as ContextRingPainter;
+    expect(painter.fraction, 1.0);
+  });
+
+  testWidgets('the tooltip names the status, context and running tasks', (t) async {
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: StatusDot('working', contextTokens: 112000, tasksRunning: 1)))));
+    expect(t.widget<Tooltip>(find.byType(Tooltip)).message, 'Working · 112k context · tasks running');
+  });
+
+  test('contextFraction is the share of the 200k window, clamped to 0..1', () {
+    expect(contextFraction(0), 0);
+    expect(contextFraction(50000), 0.25);
+    expect(contextFraction(400000), 1);
+  });
+
+  test('formatTokens: 512, 112k, 1.2M, 1M', () {
+    expect(formatTokens(512), '512');
+    expect(formatTokens(112000), '112k');
+    expect(formatTokens(1200000), '1.2M');
+    expect(formatTokens(1000000), '1M');
+  });
+
+  test('statusDotTooltip leaves out unknown context and an empty status', () {
+    expect(statusDotTooltip(status: 'idle'), 'Idle');
+    expect(statusDotTooltip(status: 'done', contextTokens: 45000), 'Done · 45k context');
+    expect(statusDotTooltip(status: '', tasksRunning: 2), 'tasks running');
+  });
+
+  test('Agent.fromJson reads context_tokens and defaults to 0 when missing', () {
+    expect(Agent.fromJson({'id': 'a', 'name': 'x', 'context_tokens': 112000}).contextTokens, 112000);
+    expect(Agent.fromJson({'id': 'a', 'name': 'x'}).contextTokens, 0);
   });
 }
