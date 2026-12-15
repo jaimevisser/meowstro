@@ -83,16 +83,34 @@ Each agent conversation is one Copilot session: the first turn generates a UUID,
 
 ## Google Antigravity (`agy`)
 
-Provider id `agy` (label "Google Antigravity"), protocol `agy-cli`, command `agy`. Works with a free personal Google account.
+Provider id `agy` (label "Google Antigravity"), protocol `agy-cli`, command `agy`. Works with a free personal Google account; Google allows agy inside other tools.
 
-**Status: coded to Google's documentation and tested against a fake `agy` script. Verified against the real binary (agy 1.5.31, brew cask `antigravity-cli`, signed out): `HOME` override puts the config in `$HOME/.gemini/{antigravity-cli,config}`; `agy login --no-browser` prints a Google URL then "Paste the authorization code (or full callback URL)"; `agy login --status` exits 1 when signed out; `agy models` needs a sign-in. Still unverified (needs a signed-in account): the exact nesting of keys in the stream, `--mode auto`, the `agy models` output format, whether the keyring works with a fake HOME, `agy usage` (could feed a usage meter).**
+Tested against a fake `agy` script plus what the real agy 1.5.31 shows signed out and in `agy --help`/the binary. Still unverified for lack of a signed-in run in tests: a full turn (stream details), `agy models`/`agy usage` output, tool use.
 
-- **Turns**: one process per turn, `agy -p <prompt> --output-format stream-json [--conversation <id>] [--model <slug>] [--effort low|medium|high|xhigh|max] --mode auto`. The first turn has no system prompt flag, so the Meowstro context is prepended to the prompt. No image input (`SupportsImages` is false); native tool exclusion (`ExcludeTools`) is ignored.
-- **Stream**: `init`, `step_update` (`agent_response` `text_delta`s become text deltas and one text per step, `tool` steps become tool use/result), then one `result`. Payload fields are read at the top level of the event or under a key named like the event (`"step_update": {...}`), `data` or `payload`. `result.status` other than SUCCESS (ERROR, INVALID, CANCELED, INTERRUPTED, WAITING) ends the turn as an error. No token usage is recorded.
-- **Sessions**: `conversation_id` is the agent's provider session id; later turns pass `--conversation`.
-- **Permissions**: headless agy soft-denies unapproved tool actions, so kittens run with `--mode auto`. If agy rejects that flag (stderr mentions `--mode` as unknown/invalid), the turn is retried once with `--dangerously-skip-permissions`.
-- **MCP**: before each turn the node writes the workspace file `<worktree>/.agents/mcp_config.json` with the per-agent Meowstro server (`mcpServers.meowstro`, URL under `url`, `httpUrl` and `serverUrl`, `type: http`), adds `/.agents/` to the worktree's `info/exclude` so it never shows as a change, and removes the file after the turn. Chosen over the account's settings file because it is per agent and needs no write into shared config.
-- **Accounts and login**: HOME is set to the account home (no config-dir env var is documented), so `~/.gemini/antigravity-cli/settings.json` is per account. Login runs `agy login --no-browser` on a PTY; the first URL becomes an `open_url` action with a paste field; the login is done when `agy login --status` exits 0. Caveat: if agy keeps credentials in the OS keyring, a fake HOME may hide or fail the keychain (macOS keychains live under the real HOME, which is why Claude and Copilot keep it there); if that turns out true, add agy to the real-HOME list in `AccountEnv`, but then accounts share a credential store. A signed-out run fails with `authentication required: sign in again`.
-- **Models**: `agy models` is parsed (one slug per line) and cached in the `setting` table (`agy_models`), refreshed every 30 minutes like Copilot's.
-- **Usage meter**: none known; the account shows "usage meter unavailable".
-- Later: `agy acp` (ACP over stdio) once the headless mode is proven.
+**Verified on the real binary (1.5.31)**
+- `agy login --status` exits 1 with "not signed in" when signed out (0 when signed in); `login --no-browser` prints a Google URL then "Paste the authorization code (or full callback URL)". `agy models` and `agy usage` fail signed out with "Please sign in…".
+- `-p ... --output-format stream-json` signed out prints the OAuth URL and "Waiting for authentication (timeout 60s)" on the terminal, then ends with `{"event":"result","result":{"conversation_id":"","status":"ERROR","error":"authentication failed or timed out",...}}` and exit 1. So the `result` payload is nested under a key named like the event (the parser accepts that and top-level fields). The adapter runs agy without a stdin, and maps that error to "sign in again".
+- With HOME overridden, agy writes everything under `$HOME/.gemini/` (`config/`, `antigravity-cli/` with `cli.log`, `settings`, conversations, `antigravity-oauth-token-unified`), so HOME isolates accounts.
+- Flags exist: `--mode accept-edits|auto|plan`, `--dangerously-skip-permissions`, `--effort none|low|medium|high|xhigh|max`, `--conversation/-r/--resume`, `--model`, `--settings <json|file>` (session-only), `--add-dir`, `--print-timeout`, `--input-format stream-json`, `agy mcp add|remove|list|enable|disable`, `agy usage [--json]`, `agy acp`.
+- `--settings` accepts only settings.json keys: `mcpServers` is rejected ("unknown setting"), so MCP can't be passed that way.
+- A user confirmed signing in through the node's login flow works (token file in the account home, `login --status` and `models` fine with HOME = account home).
+
+**macOS keychain.** By default agy keeps its OAuth token in the OS keyring (cli.log: "keyringAuth: loaded unified token", "authenticated via keyring"). Under an account's fake HOME there is no `~/Library/Keychains`, and macOS showed a "keychain reset" dialog. The binary has a file-backed token store (used over SSH, in containers, when the keyring is unavailable) and an env switch `AGY_CLI_FORCE_FILE_TOKEN_STORAGE`; `AccountEnv` sets it to `1` for every agy account run, login and model fetch, so the keychain is never touched and the token lives only in `<account home>/.gemini/antigravity-cli/antigravity-oauth-token-unified`. The variable name comes from the binary's strings (not from the docs); the value `1` is a guess that fits any usual boolean parse. If a dialog still appears, check `cli.log` for "keyring" lines. A token already in a keychain is not migrated: sign in again.
+
+**Turns**: one process per turn, `agy -p <prompt> --output-format stream-json [--conversation <id>] [--model <slug>] [--effort ...] --mode auto`. No system prompt flag, so the Meowstro context is prepended on the first turn. No image input (`SupportsImages` false); `ExcludeTools` is ignored. Efforts offered: none, low, medium, high, xhigh, max.
+
+**Stream** (per the docs, partly verified above): `init`, `step_update` (`agent_response` `text_delta`s become text deltas and one text per step; `tool` steps become tool use/result), one `result`. A status other than SUCCESS (ERROR, INVALID, CANCELED, INTERRUPTED, WAITING) ends the turn as an error. No token usage is recorded.
+
+**Sessions**: `conversation_id` is the provider session id; later turns pass `--conversation`.
+
+**Permissions**: headless agy soft-denies unapproved tool actions, so kittens run with `--mode auto` (the flag exists). If agy rejects it (stderr mentions `--mode`), the turn retries once with `--dangerously-skip-permissions`.
+
+**MCP**: before each turn the node writes `<worktree>/.agents/mcp_config.json` (`mcpServers.meowstro`, URL under `url`/`httpUrl`/`serverUrl`, `type: http`), adds `/.agents/` to the worktree's `info/exclude` and removes the file afterwards. UNVERIFIED that agy loads this workspace file: `agy mcp list` run in a workspace holding it did not list the server (it may list global servers only, or ask for workspace trust). Fallback if it turns out not to load: `agy mcp add` into the account home (global `~/.gemini/config/mcp_config.json`), done once per agent URL; `--settings` cannot carry MCP servers.
+
+**Login**: `agy login --no-browser` on a PTY; the first URL becomes an `open_url` action with a paste field; done when `agy login --status` exits 0.
+
+**Models**: `agy models` is parsed (one slug per line, format unverified) and cached in the `setting` table (`agy_models`), refreshed every 30 minutes like Copilot's.
+
+**Usage meter**: `agy usage [--json]` exists but its output is unknown (signed-out run only errors), so there is no meter yet: the account shows "usage meter unavailable". Next step once someone signed in can capture `agy usage --json`.
+
+Later: `agy acp` (ACP over stdio) once the headless mode is proven.

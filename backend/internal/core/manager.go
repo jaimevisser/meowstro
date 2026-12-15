@@ -395,6 +395,12 @@ func (m *Manager) AccountEnv(ctx context.Context, accountID string, withSecrets 
 	}
 	env = append(env, "PATH="+CLIPath(), "HOME="+cliHome, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_DATA_HOME="+filepath.Join(home, ".local", "share"),
 		"CLAUDE_CONFIG_DIR="+filepath.Join(home, ".claude"), "CODEX_HOME="+filepath.Join(home, ".codex"))
+	if acc.Provider == "agy" {
+		// agy stores its OAuth token in the OS keyring by default; under the account's fake HOME macOS then offers to
+		// "reset" a missing login keychain. This switch (found in the binary, see docs/providers.md) forces the
+		// file-based store (<home>/.gemini/antigravity-cli/antigravity-oauth-token-unified) so the keychain is never touched.
+		env = append(env, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1")
+	}
 	var extra map[string]string
 	if json.Unmarshal(acc.Env, &extra) == nil {
 		for k, v := range extra {
