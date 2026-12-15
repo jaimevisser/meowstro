@@ -99,4 +99,37 @@ void main() {
     expect(burningFaster(30, 0.3), isFalse, reason: 'on the marker is not ahead of it');
     expect(burningFaster(50, null), isFalse, reason: 'unknown period: nothing to compare');
   });
+
+  testWidgets('a bar is green from 75% up when behind the period (no amber), red at 90% when not ahead', (t) async {
+    final now = DateTime.now();
+    await pumpBox(t, [
+      Usage('a1', 'Personal', [
+        // 80% used, ~86% of the week gone: behind the period, so not amber any more
+        UsageWindow('week', 0, 100, 80, now.add(const Duration(days: 1)).millisecondsSinceEpoch),
+        // 95% used, ~97% of the 5h period gone: behind the period, so red
+        UsageWindow('5h', 0, 100, 95, now.add(const Duration(minutes: 10)).millisecondsSinceEpoch),
+      ]),
+    ]);
+    final bars = t.widgetList<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).toList();
+    expect(bars[0].color, C.ok);
+    expect(bars[1].color, C.bad);
+  });
+
+  testWidgets('the account column takes only the width it needs; labels and bars line up across accounts', (t) async {
+    final now = DateTime.now();
+    final later = now.add(const Duration(hours: 1)).millisecondsSinceEpoch;
+    await pumpBox(t, [
+      Usage('a1', 'A much longer account name', [UsageWindow('month', 0, 100, 10, later)]),
+      Usage('a2', 'Ab', [UsageWindow('5h', 0, 100, 10, later)]),
+    ]);
+    final labelMonth = t.getTopLeft(find.text('month')).dx;
+    final label5h = t.getTopLeft(find.text('5h')).dx;
+    expect(labelMonth, label5h, reason: 'the period labels share one column');
+    final bars = t.widgetList<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).toList();
+    expect(bars.length, 2);
+    final bar1 = t.getTopLeft(find.byType(LinearProgressIndicator).at(0)).dx;
+    final bar2 = t.getTopLeft(find.byType(LinearProgressIndicator).at(1)).dx;
+    expect(bar1, bar2, reason: 'the bars share one column');
+    expect(bar1 - t.getTopRight(find.text('month')).dx >= 6, isTrue, reason: 'a gap of a few pixels between label and bar');
+  });
 }

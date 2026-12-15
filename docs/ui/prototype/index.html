@@ -27,17 +27,18 @@
   #right.hidden { display: none; }
   .usage { border-top: 1px solid var(--line); padding: 8px 12px 10px; background: var(--panel); flex: none; }
   .usage h5 { margin: 0 0 6px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); display: flex; justify-content: space-between; font-weight: 500; }
-  .u { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 11px; }
-  .u span.n { flex: none; width: 118px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .uws { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .uw { display: flex; align-items: center; gap: 6px; }
-  .uw .bl { flex: none; width: 30px; margin: 0; }
-  .uw .bar { flex: 1; min-width: 0; }
+  .ugrid { display: grid; grid-template-columns: max-content max-content 1fr; column-gap: 8px; }
+  .u { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: start; margin: 4px 0; font-size: 11px; }
+  .u span.n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ul .bl, .ub .br { height: 14px; line-height: 14px; margin: 0; }
+  .ul { padding-right: 8px; }
+  .ub .br { display: flex; align-items: center; }
+  .ub .bar { flex: 1; min-width: 0; height: 5px; }
   .bar { height: 6px; border-radius: 3px; background: var(--panel2); position: relative; }
   .bar i { border-radius: 3px; }
   .bar u { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text); border-radius: 1px; }
   .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ok); }
-  .bar.warn i { background: var(--warn); } .bar.hot i { background: var(--bad); } .bar.fast i { background: var(--accent); }
+  .bar.hot i { background: var(--bad); } .bar.fast i { background: var(--accent); }
   .bl { font-size: 9.5px; color: var(--dim); margin-top: 1px; }
   .search { margin: 10px; padding: 7px 10px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; color: var(--dim); display: flex; justify-content: space-between; }
   h4.sec { cursor: pointer; }
@@ -219,8 +220,9 @@ const usage=[
  {acct:'copilot|personal',a:{l:'month',p:77,r:'resets in 9d',e:70},b:{l:'month',p:77,r:'231/300 premium',e:70},hide:true},
 ];
 function usageHTML(){
-  const bar=m=>{const fast=m.e!=null&&m.p>m.e;return `<div class="uw"><span class="bl">${m.l}</span><div class="bar ${fast?'fast':m.p>=90?'hot':m.p>=75?'warn':''}" title="${m.l} ${m.p}% · ${m.r}${m.e!=null?` · ${m.e}% of the period elapsed`:''}"><i style="width:${m.p}%"></i>${m.e!=null?`<u style="left:${m.e}%"></u>`:''}</div></div>`};
-  return `<div class="usage"><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill ok">macbook (local)</span><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill ok">lab-box · docker: isolated</span><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill off">nas · offline</span></div><h5><span>Litter box</span><span>⚙</span></h5>${usage.filter(u=>!u.hide).map(u=>`<div class="u"><span class="n">${accTag(u.acct)}</span><div class="uws">${bar(u.a)}${bar(u.b)}</div></div>`).join('')}</div>`;
+  const bar=m=>{const fast=m.e!=null&&m.p>m.e;return `<div class="br"><div class="bar ${fast?'fast':m.p>=90?'hot':''}" title="${m.l} ${m.p}% · ${m.r}${m.e!=null?` · ${m.e}% of the period elapsed`:''}"><i style="width:${m.p}%"></i>${m.e!=null?`<u style="left:${m.e}%"></u>`:''}</div></div>`};
+  const lab=m=>`<span class="bl">${m.l}</span>`;
+  return `<div class="usage"><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill ok">macbook (local)</span><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill ok">lab-box · docker: isolated</span><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill off">nas · offline</span></div><h5><span>Litter box</span><span>⚙</span></h5>${usage.filter(u=>!u.hide).map(u=>`<div class="u"><span class="n">${accTag(u.acct)}</span><div class="ul">${lab(u.a)}${lab(u.b)}</div><div class="ub">${bar(u.a)}${bar(u.b)}</div></div>`).join('')}</div></div>`;
 }
 /* ---------- state ---------- */
 const S={sel:null,right:null,view:'chat',ctab:{},ui:{hideCat:localStorage.getItem('ui_hide_cat_messages')==='true',filterCats:localStorage.getItem('ui_filter_cats_by_selection')==='true',collapsed:JSON.parse(localStorage.getItem('ui_collapsed_sections')||'[]')}};
