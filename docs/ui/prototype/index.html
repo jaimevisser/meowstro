@@ -139,9 +139,16 @@
   .form input[type=text], .form select { width: 100%; padding: 6px 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; color: var(--text); font: inherit; }
   .form .opt { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0; color: var(--text); font-size: 12px; }
   .form .opt small { display: block; color: var(--dim); }
-  .plus, .cog { background: none; border: 0; color: var(--dim); cursor: pointer; padding: 0 4px; font-size: 14px; line-height: 1; }
-  .plus:hover, .cog:hover { color: var(--accent); }
-  .cog { opacity: 0; } .row:hover .cog, .row.sel .cog { opacity: 1; }
+  .plus { background: none; border: 0; color: var(--dim); cursor: pointer; padding: 0 4px; font-size: 14px; line-height: 1; }
+  .plus:hover { color: var(--accent); }
+  #ctxmenu { position: fixed; display: none; z-index: 50; min-width: 200px; padding: 4px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+  .mi { display: flex; gap: 10px; align-items: center; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+  .mi:hover { background: var(--panel); }
+  .mi.dis { color: var(--dim); opacity: .5; cursor: default; }
+  .mi.dis:hover { background: none; }
+  .mi.bad { color: var(--bad); }
+  .mdiv { height: 1px; background: var(--line); margin: 4px 0; }
+  .tool.sys { color: var(--dim); }
   .form textarea { width: 100%; min-height: 130px; padding: 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; color: var(--text); font: 12px/1.45 ui-monospace, Menlo, monospace; resize: vertical; }
   .form .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .repo { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); } .repo:last-child { border-bottom: 0; } .repo .t { flex: 1; }
@@ -247,7 +254,16 @@ const sechead=(k,title,btn,filt='')=>`<h4 class="sec" data-sec="${k}"><span>${S.
 const filtIcon=f=>f?` <span title="${f.label}" style="display:inline-flex;vertical-align:middle;color:var(--dim)"><svg width="12" height="12" viewBox="0 0 24 24"><path fill="currentColor" d="M4.25 5.61C6.27 8.2 10 13 10 13v6c0 .55.45 1 1 1h2c.55 0 1-.45 1-1v-6s3.72-4.8 5.74-7.39A.998.998 0 0 0 18.95 4H5.04c-.83 0-1.3.95-.79 1.61z"/></svg></span>`:'';
 const $=id=>document.getElementById(id);
 
-function rowCat(o,extra='',cog=false){return `<div class="row ${S.sel===o.id?'sel':''}" data-id="${o.id}" ${o.parent?'style="border-left-color:var(--line)"':''} ${o.wt?`title="branch ${o.branch}&#10;worktree ${o.wt}"`:''} ${extra}>${cat(o.id,30)}<div class="t"><div>${o.name}</div><div class="sub">${o.sub}</div></div>${cog?`<button class="cog" data-catset="${o.id}" title="Purrvisor settings">⚙</button>`:''}${o.ctx?`<span class="ctxring" style="--f:${Math.min(100,o.ctx/2000)};${o.ctx>100000?'--c:var(--accent)':''}" title="${o.st||''} · ${o.ctx>=1000?Math.round(o.ctx/1000)+'k':o.ctx} context"><span class="status ${o.st==='working'?'working':o.tasks?'tasks':o.st||''}"></span></span>`:`<span class="status ${o.st==='working'?'working':o.tasks?'tasks':o.st||''}"></span>`}</div>`}
+function rowCat(o,extra=''){return `<div class="row ${S.sel===o.id?'sel':''}" data-id="${o.id}" data-cat="${o.id}" ${o.parent?'style="border-left-color:var(--line)"':''} ${o.wt?`title="branch ${o.branch}&#10;worktree ${o.wt}"`:''} ${extra}>${cat(o.id,30)}<div class="t"><div>${o.name}</div><div class="sub">${o.sub}</div></div>${o.ctx?`<span class="ctxring" style="--f:${Math.min(100,o.ctx/2000)};${o.ctx>100000?'--c:var(--accent)':''}" title="${o.st||''} · ${o.ctx>=1000?Math.round(o.ctx/1000)+'k':o.ctx} context"><span class="status ${o.st==='working'?'working':o.tasks?'tasks':o.st||''}"></span></span>`:`<span class="status ${o.st==='working'?'working':o.tasks?'tasks':o.st||''}"></span>`}</div>`}
+function catMenu(id,x,y){
+  const a=purrvisors.concat(agents).find(o=>o.id===id);if(!a)return;
+  const busy=a.st==='working';
+  const item=(icon,label,act,dis,cls='')=>`<div class="mi ${dis?'dis':''} ${cls}" ${dis?'':`data-cm="${act}"`}><span>${icon}</span>${label}</div>`;
+  let m=document.getElementById('ctxmenu');if(!m){m=document.createElement('div');m.id='ctxmenu';document.body.appendChild(m)}
+  m.innerHTML=item('🧹','Clear context','clear',busy)+item('🗜','Compact context','compact',busy)+'<div class="mdiv"></div>'+item('⚙','Settings','settings',false)+item('🗑','Remove','remove',false,'bad');
+  m.style.left=x+'px';m.style.top=y+'px';m.style.display='block';
+  m.querySelectorAll('[data-cm]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();m.style.display='none';if(e.dataset.cm==='settings'){S.sel=id;S.ctab[id]='settings';S.right=null;renderAll()}else if(e.dataset.cm==='remove'){confirm(`Retire ${a.name}?`)}});
+}
 function renderLeft(){
   const f=catFilter(), keepF=l=>f?l.filter(x=>f.ids.has(x.id)):l, fp=f&&f.purrs!==false?f:null, keepP=l=>fp?l.filter(x=>fp.ids.has(x.id)):l;
   $('left').innerHTML=`<div class="lefttop"><button class="gear ${S.sel==='settings'?'on':''}" id="gear" title="Settings">⚙</button><b>Meowstro</b></div><div class="scroll">
@@ -256,16 +272,17 @@ function renderLeft(){
   <div class="row ${S.sel==='purrs'?'sel':''}" data-go="purrs"><span class="folder">💗</span><div class="t"><div>Purrs</div><div class="sub">${purrs.filter(x=>x.unread).length?purrs.filter(x=>x.unread).length+' new':'Progress updates'}</div></div>${purrs.some(x=>x.unread)?`<b class="badge">${purrs.filter(x=>x.unread).length}</b>`:''}</div>
   <div class="row ${S.sel==='boops'?'sel':''}" data-go="boops"><span class="folder">🐾</span><div class="t"><div>Boops</div><div class="sub">${S.boops.filter(x=>x.on).length} active</div></div></div>
   ${sechead('projects','Projects','<button class="plus" data-go="new:project" title="Add project">＋</button>')}
-  <div ${hid('projects')}>${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div><button class="cog" data-go="set:${p.id}" title="Project settings">⚙</button></div>`).join('')}</div>
+  <div ${hid('projects')}>${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div></div>`).join('')}</div>
   ${sechead('purrvisors','Purrvisors','<button class="plus" data-go="new:purrvisor" title="New Purrvisor">＋</button>',filtIcon(fp))}
-  <div ${hid('purrvisors')}>${keepP(purrvisors).map(p=>rowCat(p,'',true)).join('')}</div>
+  <div ${hid('purrvisors')}>${keepP(purrvisors).map(p=>rowCat(p)).join('')}</div>
   ${sechead('kittens','Kittens','<button class="plus" data-go="new:agent" title="Spawn kitten">＋</button>',filtIcon(f))}
   <div ${hid('kittens')}>${keepF(agents).map(a=>rowCat(a)).join('')}</div>
   <div style="height:10px"></div></div>${usageHTML()}`;
   $('gear').onclick=()=>{S.sel='settings';S.right=null;renderAll()};
   document.querySelectorAll('#left [data-id]').forEach(e=>e.onclick=()=>select(e.dataset.id));
   document.querySelectorAll('[data-go]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();S.sel=e.dataset.go;S.right=null;renderAll()});
-  document.querySelectorAll('[data-catset]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();S.sel=e.dataset.catset;S.ctab[S.sel]='settings';S.right=null;renderAll()});
+  document.querySelectorAll('#left [data-cat]').forEach(e=>e.oncontextmenu=ev=>{ev.preventDefault();catMenu(e.dataset.cat,ev.clientX,ev.clientY)});
+  document.addEventListener('click',()=>{const m=document.getElementById('ctxmenu');if(m)m.style.display='none'},{once:true});
   document.querySelectorAll('#left [data-sec]').forEach(e=>e.onclick=()=>{const k=e.dataset.sec,c=S.ui.collapsed;S.ui.collapsed=c.includes(k)?c.filter(x=>x!==k):[...c,k];saveUi();renderAll()});
 }
 function select(id){S.sel=id;const a=agents.find(x=>x.id===id);S.right=a&&a.diff?'diff':null;renderAll()}
@@ -299,10 +316,12 @@ function chatHTML(o){
    <div class="msg">${cat(o.id,32)}<div class="bubble">On it. Spawning <b>two agents</b> in separate worktrees; each gets only the <code>toys</code> its task needs.
      <span class="tool spawn">🐾 spawn_agent(project=meowstro, task="SQLite store", node=macbook)</span>
      <span class="tool spawn">🐾 spawn_agent(project=meowstro, task="Flutter shell", node=lab-box)</span></div></div>
+   <div class="msg" style="padding-left:36px"><span class="tool sys">Task tests · exited 0 · 1m4s</span></div>
    <div class="msg">${cat(o.id,32)}<div class="bubble">Biscuit changed <code>project.remote</code> into upstream_kind/upstream_url. Okay to migrate?
      <div class="shot">📷 rendered app screenshot</div>
      <div class="askbar"><button class="primary">Approve</button><button>Request changes</button><button>Show diff →</button></div></div></div>`:`
    <div class="msg">${cat('pv-whiskers',32)}<div><div class="from">Whiskers</div><div class="bubble fromcat">Implement the SQLite store with migrations.</div></div></div>
+   <div class="msg" style="padding-left:36px"><span class="tool sys">Boop · Morning stand-up</span></div>
    <div class="msg user"><div class="bubble">(you) Use the existing migration helper, please.</div></div>
    <div class="msg">${cat(o.id,32)}<div class="bubble">Reading the schema, then writing the store package.
      <span class="tool">⚙ read_file backend/internal/store/migrations/0001_init.sql</span>
