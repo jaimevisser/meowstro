@@ -144,6 +144,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       ].where((s) => s.isNotEmpty).join(' · '),
                       status: a.status,
                       tasksRunning: a.tasksRunning,
+                      contextTokens: a.contextTokens,
                       selected: sel.view == AppView.agent && sel.id == a.id,
                       onTap: () => nav.go(AppView.agent, id: a.id),
                       onCog: () {
@@ -161,6 +162,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       tooltip: [if (a.branch.isNotEmpty) 'branch ${a.branch}', if (a.worktreePath.isNotEmpty) 'worktree ${a.worktreePath}'].join('\n'),
                       status: a.status,
                       tasksRunning: a.tasksRunning,
+                      contextTokens: a.contextTokens,
                       selected: sel.view == AppView.agent && sel.id == a.id,
                       onTap: () => nav.go(AppView.agent, id: a.id),
                       onCog: () {
@@ -225,14 +227,14 @@ class _Row extends StatefulWidget {
   final Widget leading;
   final String title, sub;
   final String? status;
-  final int tasksRunning;
+  final int tasksRunning, contextTokens;
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback? onCog;
   final Widget? trailing;
   final bool indent; // a kitten grouped under its parent
   final String tooltip;
-  const _Row({required this.leading, required this.title, required this.sub, this.status, this.tasksRunning = 0, required this.selected, required this.onTap, this.onCog, this.trailing, this.indent = false, this.tooltip = ''});
+  const _Row({required this.leading, required this.title, required this.sub, this.status, this.tasksRunning = 0, this.contextTokens = 0, required this.selected, required this.onTap, this.onCog, this.trailing, this.indent = false, this.tooltip = ''});
   @override
   State<_Row> createState() => _RowState();
 }
@@ -267,7 +269,7 @@ class _RowState extends State<_Row> {
               ])),
               if (widget.onCog != null && (hover || widget.selected)) TinyIcon(Icons.settings, 'Settings', widget.onCog!, size: 15),
               if (widget.trailing != null) Padding(padding: const EdgeInsets.only(left: 4), child: widget.trailing),
-              if (widget.status != null) Padding(padding: const EdgeInsets.only(left: 4), child: StatusDot(widget.status!, tasksRunning: widget.tasksRunning)),
+              if (widget.status != null) Padding(padding: const EdgeInsets.only(left: 4), child: StatusDot(widget.status!, tasksRunning: widget.tasksRunning, contextTokens: widget.contextTokens)),
             ]),
           ),
         ),
