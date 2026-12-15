@@ -77,12 +77,24 @@ func (m *Manager) usagePoller() {
 	t := time.NewTicker(2 * time.Minute)
 	defer t.Stop()
 	m.refreshAllUsage()
+	m.pruneTurnUsage()
+	prune := time.NewTicker(24 * time.Hour)
+	defer prune.Stop()
 	for {
 		select {
 		case <-m.ctx.Done():
 			return
+		case <-prune.C:
+			m.pruneTurnUsage()
 		case <-t.C:
 			m.refreshAllUsage()
 		}
+	}
+}
+
+// pruneTurnUsage drops token rows older than 90 days.
+func (m *Manager) pruneTurnUsage() {
+	if _, err := m.DB.PruneTurnUsage(m.ctx, store.Now()-90*24*3600*1000); err != nil {
+		slog.Warn("prune turn_usage", "err", err)
 	}
 }

@@ -222,3 +222,14 @@ func TestClaudeRunStrayChildAndCancel(t *testing.T) {
 		t.Fatalf("cancel: err=%v after %v", err, time.Since(start))
 	}
 }
+
+func TestClaudeTokens(t *testing.T) {
+	a := ParseClaudeLine([]byte(`{"type":"assistant","message":{"id":"m1","model":"claude-x","usage":{"input_tokens":3,"output_tokens":5,"cache_read_input_tokens":100,"cache_creation_input_tokens":7},"content":[{"type":"text","text":"hi"}]}}`))
+	if len(a) != 2 || a[0].Kind != EvTokens || a[0].MsgID != "m1" || a[0].Model != "claude-x" || a[0].Tokens.Context() != 110 || a[0].Tokens.Output != 5 {
+		t.Fatalf("assistant: %+v", a)
+	}
+	r := ParseClaudeLine([]byte(`{"type":"result","subtype":"success","result":"ok","usage":{"input_tokens":1,"output_tokens":2}}`))
+	if len(r) != 2 || r[0].Kind != EvTokens || !r[0].Final || r[0].Tokens.Output != 2 {
+		t.Fatalf("result: %+v", r)
+	}
+}
