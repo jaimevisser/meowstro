@@ -26,6 +26,13 @@ func (m *Manager) refreshAllUsage() {
 		}
 	}
 	m.maybeRefreshCopilotModels(copilots)
+	var agys []string
+	for _, a := range accs {
+		if a.Provider == "agy" {
+			agys = append(agys, a.ID)
+		}
+	}
+	m.maybeRefreshAgyModels(agys)
 	for _, a := range accs {
 		var err error
 		switch a.Provider {

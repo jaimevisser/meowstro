@@ -76,6 +76,13 @@ func (m *Manager) providerCatalog(cl, gh, cp string) []ProviderInfo {
 			},
 			Models:  cachedCopilotModels(),
 			Efforts: []ModelInfo{{"", "Default"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}}},
+		{ID: "agy", Name: "Google Antigravity", Description: "Google Antigravity CLI (agy), works with a free personal Google account", Installed: LookCLI("agy") != "", CLIPath: LookCLI("agy"),
+			InstallHint: "Install the Antigravity CLI (agy) from Google, then make sure it is on the PATH",
+			Methods: []LoginMethod{
+				{ID: "login", Name: "Sign in with Google", Description: "Runs agy login --no-browser; open the link and paste the code.", Default: true},
+			},
+			Models:  cachedAgyModels(),
+			Efforts: []ModelInfo{{"", "Default"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}, {"xhigh", "Extra high"}, {"max", "Max"}}},
 		{ID: "fake", Name: "Demo provider", Description: "Scripted fake agent for demos and tests", Dev: true, Installed: true,
 			Methods: []LoginMethod{{ID: "none", Name: "No login", Default: true}}, Models: []ModelInfo{{"", "Default"}}},
 	}
@@ -208,6 +215,8 @@ func (m *Manager) StartLogin(ctx context.Context, provider, label, method, accou
 			err = m.loginCopilot(lctx, l)
 		case provider == "copilot":
 			err = m.loginGH(lctx, l)
+		case provider == "agy":
+			err = m.loginAgy(lctx, l)
 		default:
 			err = fmt.Errorf("unsupported login method %s/%s", provider, method)
 		}
@@ -561,4 +570,57 @@ func (m *Manager) loginCopilot(ctx context.Context, l *Login) error {
 		}
 	}
 	return nil
+}
+
+// loginAgy runs `agy login --no-browser` in the account home (HOME is the account home, see AccountEnv) and
+// finishes once `agy login --status` exits 0. UNVERIFIED against a real binary: the URL is taken from the first
+// https link in the output.
+func (m *Manager) loginAgy(ctx context.Context, l *Login) error {
+	env, err := m.AccountEnv(ctx, l.AccountID, false)
+	if err != nil {
+		return err
+	}
+	exit, err := m.runLoginPTY(ctx, l, env, func(all string) {
+		if u := ExtractURL(all, func(string) bool { return true }); u != "" {
+			l.mu.Lock()
+			cur := l.Action
+			l.mu.Unlock()
+			if cur == nil || cur.URL != u {
+				l.set(func() {
+					l.State, l.Step = "action", "Sign in with Google"
+					l.Action = &LoginAction{Type: "open_url", URL: u, Paste: true, Prompt: "Paste the code Google shows after you approve"}
+				})
+			}
+		}
+	}, "agy", "login", "--no-browser")
+	if err != nil {
+		return err
+	}
+	bin := LookCLI("agy")
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("login timed out")
+		case code := <-exit:
+			if code == 0 || agyLoggedIn(ctx, bin, env) {
+				return nil
+			}
+			return fmt.Errorf("agy login exited with code %d", code)
+		case <-tick.C:
+			if agyLoggedIn(ctx, bin, env) {
+				l.set(func() { l.State, l.Step, l.Action = "verifying", "Finishing sign-in…", nil })
+				return nil
+			}
+		}
+	}
+}
+
+func agyLoggedIn(ctx context.Context, bin string, env []string) bool {
+	c, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(c, bin, "login", "--status")
+	cmd.Env = env
+	return cmd.Run() == nil
 }

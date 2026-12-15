@@ -2610,3 +2610,32 @@ func TestOnceBoopsAreDeletedAfterFiring(t *testing.T) {
 		t.Fatalf("DELETE must publish boop.deleted, got %d", n)
 	}
 }
+
+func TestAgyProviderAndAccount(t *testing.T) {
+	e := newEnv(t)
+	var ps []struct {
+		ID      string
+		Name    string
+		Methods []struct{ ID string }
+		Efforts []struct{ ID string }
+	}
+	e.must("GET", "/providers", nil, &ps)
+	found := false
+	for _, p := range ps {
+		if p.ID == "agy" {
+			found = p.Name == "Google Antigravity" && len(p.Methods) == 1 && p.Methods[0].ID == "login" && len(p.Efforts) == 6
+		}
+	}
+	if !found {
+		t.Fatalf("agy missing from the catalog: %+v", ps)
+	}
+	var acc struct{ ID, Provider, Protocol, Command string }
+	e.must("POST", "/accounts", map[string]any{"provider": "agy", "label": "Google · personal"}, &acc)
+	if acc.Protocol != "agy-cli" || acc.Command != "agy" {
+		t.Fatalf("account %+v", acc)
+	}
+	var d struct{ Model string }
+	if code := e.do("PUT", "/providers/agy/defaults", map[string]any{"kind": "agent", "effort": "xhigh"}, &d); code != 200 {
+		t.Fatalf("defaults %d", code)
+	}
+}

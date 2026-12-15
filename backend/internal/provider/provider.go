@@ -85,6 +85,8 @@ func ForProtocol(protocol string) (Adapter, error) {
 		return Claude{}, nil
 	case "copilot-cli":
 		return Copilot{}, nil
+	case "agy-cli":
+		return Agy{}, nil
 	case "fake":
 		return Fake{}, nil
 	case LocalLLMProtocol:

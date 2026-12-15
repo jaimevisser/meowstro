@@ -146,4 +146,5 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] Toybox: per-kind default toys (MCP tools) in settings, per-cat override on the new-cat screen
 - [x] Interactive xterm canvas terminals (real shell over `/ws/pty`)
 - [x] Copilot model list (via ACP) and reasoning effort
+- [~] Google Antigravity (`agy`) provider: headless stream-json, conversations as sessions, `agy models` list, login via `agy login --no-browser`. Coded to Google's docs and tested with a fake binary only (see providers.md)
 - [x] Litter box (usage meter) shows why a meter is unavailable; node.log

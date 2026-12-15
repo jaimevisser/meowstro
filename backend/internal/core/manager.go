@@ -147,6 +147,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	m.reconcileInterrupted(ctx)
 	go m.scheduler()
 	m.loadCopilotModels()
+	m.loadAgyModels()
 	go m.usagePoller()
 	return m, nil
 }
@@ -312,13 +313,13 @@ func (m *Manager) NewAccount(ctx context.Context, a store.Account, token string)
 		return a, err
 	}
 	if a.Protocol == "" {
-		a.Protocol = map[string]string{"fake": "fake", "claude": "claude-headless", "copilot": "copilot-cli", "ollama": provider.LocalLLMProtocol}[a.Provider]
+		a.Protocol = map[string]string{"fake": "fake", "claude": "claude-headless", "copilot": "copilot-cli", "agy": "agy-cli", "ollama": provider.LocalLLMProtocol}[a.Provider]
 		if a.Protocol == "" {
 			a.Protocol = "claude-headless"
 		}
 	}
 	if a.Command == "" {
-		a.Command = map[string]string{"claude": "claude", "copilot": "copilot"}[a.Provider]
+		a.Command = map[string]string{"claude": "claude", "copilot": "copilot", "agy": "agy"}[a.Provider]
 	}
 	if token != "" {
 		a.CredentialKind = "token"
