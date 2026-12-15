@@ -144,7 +144,6 @@ class CenterPane extends ConsumerWidget {
         AppView.purrs => const FeedPage(purrs: true),
         AppView.boops => const BoopsPage(),
         AppView.settings => const SettingsScreen(),
-        AppView.purrvisorSettings => PurrvisorFormScreen(agentId: sel.id, key: ValueKey('pv-${sel.id}')),
         AppView.newPurrvisor => const PurrvisorFormScreen(key: ValueKey('pv-new')),
         AppView.addProject => const AddProjectScreen(),
         AppView.spawn => const SpawnScreen(),

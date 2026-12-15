@@ -105,28 +105,6 @@ class _TaskOutputViewState extends ConsumerState<TaskOutputView> {
   }
 }
 
-Future<void> showTaskDialog(BuildContext context, TaskInfo t) => showDialog<void>(
-      context: context,
-      builder: (_) => Consumer(
-        builder: (context, ref, _) => Dialog(
-          child: SizedBox(
-            width: 760,
-            height: 480,
-            child: Column(children: [
-              ListTile(
-                title: Text('${t.name.isEmpty ? t.command : t.name}  (${t.state}${t.exitCode != null ? ' ${t.exitCode}' : ''})'),
-                subtitle: Text(t.command, style: mono.copyWith(fontSize: 11, color: C.dim)),
-                trailing: t.running
-                    ? OutlinedButton(onPressed: () => guarded(context, () => ref.read(apiProvider).taskStop(t.id), ok: 'Stop requested'), child: const Text('Kill'))
-                    : null,
-              ),
-              Expanded(child: TaskOutputView(t.id, allowInput: t.running)),
-            ]),
-          ),
-        ),
-      ),
-    );
-
 /// Terminal card body: a live shell. A card that was created for a task shows that task's output first (with an
 /// "Open shell" button once the task has finished) so the history stays readable; the shell takes over on demand.
 class TerminalCardBody extends ConsumerStatefulWidget {

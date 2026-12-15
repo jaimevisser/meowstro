@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../state/providers.dart';
+import '../common/widgets.dart';
 import '../settings/project_settings.dart';
 import '../theme.dart';
 import 'canvas_view.dart';
@@ -38,7 +39,7 @@ class ProjectShell extends ConsumerWidget {
           Text(proj?.name ?? 'Project', style: const TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(width: 16),
           for (final t in _tabs)
-            _Tab(icon: t.$2, label: t.$3, selected: t.$1 == tab, onTap: () => nav.go(t.$1, id: projectId)),
+            ShellTab(icon: t.$2, label: t.$3, selected: t.$1 == tab, onTap: () => nav.go(t.$1, id: projectId)),
         ]),
       ),
       Expanded(
@@ -51,27 +52,4 @@ class ProjectShell extends ConsumerWidget {
       ),
     ]);
   }
-}
-
-class _Tab extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  const _Tab({required this.icon, required this.label, required this.selected, required this.onTap});
-  @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: onTap,
-        canRequestFocus: false,
-        child: Container(
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: selected ? C.accent : Colors.transparent, width: 2))),
-          child: Row(children: [
-            Icon(icon, size: 16, color: selected ? C.accent : C.dim),
-            const SizedBox(width: 6),
-            Text(label, style: TextStyle(fontSize: 13, color: selected ? C.text : C.dim)),
-          ]),
-        ),
-      );
 }

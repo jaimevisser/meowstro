@@ -221,7 +221,7 @@ function usageHTML(){
 const S={sel:null,right:null,view:'chat',ctab:{}};
 const $=id=>document.getElementById(id);
 
-function rowCat(o,extra='',cog=false){return `<div class="row ${S.sel===o.id?'sel':''}" data-id="${o.id}" ${o.parent?'style="border-left-color:var(--line)"':''} ${o.wt?`title="branch ${o.branch}&#10;worktree ${o.wt}"`:''} ${extra}>${cat(o.id,30)}<div class="t"><div>${o.name}</div><div class="sub">${o.sub}</div></div>${cog?`<button class="cog" data-go="set:${o.id}" title="Purrvisor settings">⚙</button>`:''}<span class="status ${o.st==='working'?'working':o.tasks?'tasks':o.st||''}"></span></div>`}
+function rowCat(o,extra='',cog=false){return `<div class="row ${S.sel===o.id?'sel':''}" data-id="${o.id}" ${o.parent?'style="border-left-color:var(--line)"':''} ${o.wt?`title="branch ${o.branch}&#10;worktree ${o.wt}"`:''} ${extra}>${cat(o.id,30)}<div class="t"><div>${o.name}</div><div class="sub">${o.sub}</div></div>${cog?`<button class="cog" data-catset="${o.id}" title="Purrvisor settings">⚙</button>`:''}<span class="status ${o.st==='working'?'working':o.tasks?'tasks':o.st||''}"></span></div>`}
 function renderLeft(){
   $('left').innerHTML=`<div class="lefttop"><button class="gear ${S.sel==='settings'?'on':''}" id="gear" title="Settings">⚙</button><b>Meowstro</b></div><div class="scroll">
   <div class="search"><span>🔍 Search projects, agents, chats…</span><span>⌘K</span></div>
@@ -236,6 +236,7 @@ function renderLeft(){
   $('gear').onclick=()=>{S.sel='settings';S.right=null;renderAll()};
   document.querySelectorAll('#left [data-id]').forEach(e=>e.onclick=()=>select(e.dataset.id));
   document.querySelectorAll('[data-go]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();S.sel=e.dataset.go;S.right=null;renderAll()});
+  document.querySelectorAll('[data-catset]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();S.sel=e.dataset.catset;S.ctab[S.sel]='settings';S.right=null;renderAll()});
 }
 function select(id){S.sel=id;const a=agents.find(x=>x.id===id);S.right=a&&a.diff?'diff':null;renderAll()}
 S.boops=[{id:1,n:'Morning stand-up',cat:'Purrvisor',w:'Weekdays at 09:00',next:'14h',last:'yesterday · 12×',msg:'Check the open PRs and post a Purr with what needs attention.',on:true},{id:2,n:'Dependency check',cat:'Biscuit',w:'Every Mon at 10:00',next:'paused',last:'',msg:'Look for outdated Go modules and open a PR.',on:false},{id:3,n:'Boot check',cat:'Purrvisor',src:'node_start',w:'',next:'',last:'today · 2×',msg:'Check the open PRs and post a Purr with what needs attention.',on:true}];S.boopEdit=null;S.boopKind='daily';S.boopSrc='schedule';
@@ -279,9 +280,14 @@ function chatHTML(o){
      <span class="shell"><b>$</b> go test ./internal/store<br><i>ok  	meowstro/internal/store	0.412s</i></span></div></div>`;
   return `<div class="tabs">${cat(o.id,28)}<span class="title">${o.name}</span><span class="pill">${o.acct?accTag(o.acct):(o.node||'')}</span>${o.parent?`<span class="pill">📁 ${o.project}</span><span class="pill" data-open="${o.parent}" style="cursor:pointer" title="Spawned by ${purrvisors.find(p=>p.id===o.parent).name}. Open it.">↳ ${purrvisors.find(p=>p.id===o.parent).name}</span><span class="pill" title="worktree ${o.wt}">⑂ ${o.branch}</span>`:`<span class="pill">${o.sub}</span>`}<span class="pill" title="Toys: 6 of 24 on (chosen by its Purrvisor)">6/24 toys</span>
     <span class="pill" title="Model">🧠 Sonnet ▾</span><span class="pill" title="Reasoning effort">💭 High ▾</span><span class="pill" title="Context size">▦ 1M tokens ▾</span>${isPv?'':'<span class="pill" title="Attach to a project">📁 meowstro ▾</span>'}
-    <span class="actions">${isPv?`<button data-go="set:${o.id}">⚙ Settings</button>`:'<button>Terminal</button>'}<button>${S.right?'Hide':'Show'} changes</button></span></div>
-    <div class="ctabs"><span data-ctab="chat" class="${(S.ctab[o.id]||'chat')==='chat'?'on':''}">💬 Chat</span><span data-ctab="messages" class="${S.ctab[o.id]==='messages'?'on':''}">🗨 Messages</span></div>
-    ${S.ctab[o.id]==='messages'?messagesHTML(o,isPv):`<div class="chat">${msgs}</div><div class="cwrap"><div class="slash" id="slash"></div><div class="composer"><input id="cmp" placeholder="Message ${o.name}…  (/ commands · @ mention · ! shell)" autocomplete="off"><span>📎 ⏎</span></div></div>`}`;
+    <span class="actions">${isPv?'':'<button>Terminal</button>'}<button>${S.right?'Hide':'Show'} changes</button></span></div>
+    <div class="ctabs"><span data-ctab="chat" class="${(S.ctab[o.id]||'chat')==='chat'?'on':''}">💬 Chat</span><span data-ctab="messages" class="${S.ctab[o.id]==='messages'?'on':''}">🗨 Messages</span><span data-ctab="tasks" class="${S.ctab[o.id]==='tasks'?'on':''}">▸ Tasks${o.tasks?` <b class="badge" style="background:var(--teal)">${o.tasks}</b>`:''}</span><span data-ctab="settings" class="${S.ctab[o.id]==='settings'?'on':''}">⚙ Settings</span></div>
+    ${S.ctab[o.id]==='settings'?purrvisorSettingsHTML(o.id):S.ctab[o.id]==='tasks'?tasksHTML(o):S.ctab[o.id]==='messages'?messagesHTML(o,isPv):`<div class="chat">${msgs}</div><div class="cwrap"><div class="slash" id="slash"></div><div class="composer"><input id="cmp" placeholder="Message ${o.name}…  (/ commands · @ mention · ! shell)" autocomplete="off"><span>📎 ⏎</span></div></div>`}`;
+}
+function tasksHTML(o){
+  const n=o.tasks||0;
+  const rows=n?[['tests','go test ./...','running',''],['lint','golangci-lint run','exited','0']]:[];
+  return `<div class="chat">${rows.length?rows.map(([nm,cmd,st,code])=>`<div class="scard" style="display:flex;align-items:center;gap:8px"><span class="status ${st==='running'?'tasks':'working'}" style="${st==='running'?'':'background:var(--ok);animation:none'}"></span><div style="flex:1"><b>${nm}</b><div class="meta">${cmd}</div></div><span class="meta">${st==='running'?'running':'exited '+code}</span>${st==='running'?'<button>Kill</button>':''}</div>`).join(''):'<div class="empty">No background tasks. When this cat starts a long command with task_start, it shows here while it runs and keeps its output after it exits.</div>'}</div>`;
 }
 function messagesHTML(o,isPv){
   const row=(dir,who,seed,kind,time,text,open)=>`<div class="cm ${dir==='from'?'in':''}">${cat(seed,28)}<div style="flex:1"><div style="display:flex;gap:6px;align-items:center;font-size:13px"><span style="color:var(--dim)">${dir==='from'?'↙ from':'↗ to'}</span><b data-open="${seed}" style="cursor:pointer">${who}</b><span class="kind">${kind}</span><span style="margin-left:auto;color:var(--dim);font-size:11px">${time}</span></div><div style="margin-top:4px;font-size:13.5px">${text}</div>${open?'<div style="text-align:right"><button data-ctab="chat">Open in chat</button></div>':''}</div></div>`;
