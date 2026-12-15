@@ -80,3 +80,19 @@ The model list is account specific and changes often, so the node does not hard-
 ## Copilot sessions
 
 Each agent conversation is one Copilot session: the first turn generates a UUID, sends the system context once and starts the CLI with `--session-id <uuid>` (stored as the agent's provider session id once the turn succeeds); every later turn passes the same `--session-id`, which makes the CLI resume that session, so only the new message is sent and the history stays on Copilot's side (long contexts are the expensive part). Verified against Copilot CLI 1.0.124: a fact given in turn one is recalled in turn two, while a call without the id knows nothing.
+
+## Google Antigravity (`agy`)
+
+Provider id `agy` (label "Google Antigravity"), protocol `agy-cli`, command `agy`. Works with a free personal Google account.
+
+**Status: coded to Google's documentation and tested against a fake `agy` script only. `agy` is not installed on the dev machine, so nothing here has run against the real binary.** Unverified: the exact nesting of keys in the stream, `--mode auto`, the `agy models` output format, the `agy login` output, per-account isolation and the keyring.
+
+- **Turns**: one process per turn, `agy -p <prompt> --output-format stream-json [--conversation <id>] [--model <slug>] [--effort low|medium|high|xhigh|max] --mode auto`. The first turn has no system prompt flag, so the Meowstro context is prepended to the prompt. No image input (`SupportsImages` is false); native tool exclusion (`ExcludeTools`) is ignored.
+- **Stream**: `init`, `step_update` (`agent_response` `text_delta`s become text deltas and one text per step, `tool` steps become tool use/result), then one `result`. Payload fields are read at the top level of the event or under a key named like the event (`"step_update": {...}`), `data` or `payload`. `result.status` other than SUCCESS (ERROR, INVALID, CANCELED, INTERRUPTED, WAITING) ends the turn as an error. No token usage is recorded.
+- **Sessions**: `conversation_id` is the agent's provider session id; later turns pass `--conversation`.
+- **Permissions**: headless agy soft-denies unapproved tool actions, so kittens run with `--mode auto`. If agy rejects that flag (stderr mentions `--mode` as unknown/invalid), the turn is retried once with `--dangerously-skip-permissions`.
+- **MCP**: before each turn the node writes the workspace file `<worktree>/.agents/mcp_config.json` with the per-agent Meowstro server (`mcpServers.meowstro`, URL under `url`, `httpUrl` and `serverUrl`, `type: http`), adds `/.agents/` to the worktree's `info/exclude` so it never shows as a change, and removes the file after the turn. Chosen over the account's settings file because it is per agent and needs no write into shared config.
+- **Accounts and login**: HOME is set to the account home (no config-dir env var is documented), so `~/.gemini/antigravity-cli/settings.json` is per account. Login runs `agy login --no-browser` on a PTY; the first URL becomes an `open_url` action with a paste field; the login is done when `agy login --status` exits 0. Caveat: if agy keeps credentials in the OS keyring, a fake HOME may hide or fail the keychain (macOS keychains live under the real HOME, which is why Claude and Copilot keep it there); if that turns out true, add agy to the real-HOME list in `AccountEnv`, but then accounts share a credential store. A signed-out run fails with `authentication required: sign in again`.
+- **Models**: `agy models` is parsed (one slug per line) and cached in the `setting` table (`agy_models`), refreshed every 30 minutes like Copilot's.
+- **Usage meter**: none known; the account shows "usage meter unavailable".
+- Later: `agy acp` (ACP over stdio) once the headless mode is proven.
