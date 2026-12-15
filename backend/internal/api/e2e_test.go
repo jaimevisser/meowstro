@@ -2334,54 +2334,6 @@ func TestTranscriptPaging(t *testing.T) {
 	}
 }
 
-func TestStartBoop(t *testing.T) {
-	e := newEnv(t)
-	var acc store.Account
-	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
-	var pv store.Agent
-	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Boss", "account_id": acc.ID}, &pv)
-	ctx := context.Background()
-
-	// the tool: standing boop, duplicate returns the same id, listed, validation
-	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool schedule_wakeup {"on_start":true,"note":"check the cats"}`}, nil)
-	eventually(t, "boop scheduled", func() bool {
-		ws, _ := e.m.DB.ListWakeups(ctx, pv.ID)
-		return len(ws) == 1 && ws[0].Kind == "on_start"
-	})
-	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool schedule_wakeup {"on_start":true,"note":"check the cats","in_secs":99}`}, nil)
-	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool schedule_wakeup {"note":"no time given"}`}, nil)
-	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool list_wakeups {}`}, nil)
-	eventually(t, "list_wakeups output", func() bool {
-		tr := e.transcript(pv.ID)
-		return strings.Contains(tr, "in_secs is required") && strings.Contains(tr, "on_start")
-	})
-	if ws, _ := e.m.DB.ListWakeups(ctx, pv.ID); len(ws) != 1 {
-		t.Fatalf("duplicate or invalid schedule created rows: %+v", ws)
-	}
-
-	// nothing fires by itself in tests; a node start delivers the note, and the boop stays for the next start
-	if strings.Contains(e.transcript(pv.ID), "Node started: check the cats") {
-		t.Fatal("on_start boops must not fire without a start")
-	}
-	for i := 1; i <= 2; i++ {
-		if n := e.m.FireStartWakeups(); n != 1 {
-			t.Fatalf("start %d delivered %d", i, n)
-		}
-		eventually(t, "boop delivered", func() bool {
-			return strings.Count(e.transcript(pv.ID), "You said: [meowstro notification] Node started: check the cats") == i
-		})
-	}
-
-	// a one-off that came due while the node was down still fires once the scheduler runs
-	e.m.DB.AddWakeup(ctx, pv.ID, store.Now()-5000, "late one")
-	eventually(t, "overdue one-off", func() bool { return strings.Contains(e.transcript(pv.ID), "Scheduled wake-up: late one") })
-
-	// cancel stops it
-	ws, _ := e.m.DB.ListWakeups(ctx, pv.ID)
-	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool cancel_wakeup {"id":"` + ws[0].ID + `"}`}, nil)
-	eventually(t, "cancelled", func() bool { return e.m.FireStartWakeups() == 0 })
-}
-
 func TestMergeApprovalReleasesMerge(t *testing.T) {
 	e := newEnv(t)
 	var acc store.Account
@@ -2482,4 +2434,101 @@ func TestMergeApprovalReleasesMerge(t *testing.T) {
 	e.must("POST", "/agents/"+kid.ID+"/merge", nil, nil) // merged by hand meanwhile
 	e.must("POST", "/feed/"+third.ID+"/answer", map[string]string{"answer": "Approve"}, nil)
 	eventually(t, "nothing to merge told", func() bool { return strings.Contains(e.transcript(pv.ID), "nothing to merge") })
+}
+
+func TestNodeStartBoop(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Boss", "account_id": acc.ID}, &pv)
+	var eb struct {
+		Error struct{ Code, Message string }
+	}
+
+	// the API: create, validation, next_fire_at stays 0
+	var b store.Boop
+	e.must("POST", "/boops", map[string]any{"name": "Check the cats", "agent_id": pv.ID, "source": "node_start", "config": map[string]any{}, "prompt": "see who needs to continue"}, &b)
+	if b.Source != "node_start" || b.NextFireAt != 0 || !b.Enabled || string(b.Config) != "{}" {
+		t.Fatalf("boop %+v", b)
+	}
+	if code := e.do("POST", "/boops", map[string]any{"name": "x", "agent_id": pv.ID, "source": "bogus", "config": map[string]any{}}, &eb); code != 400 || !strings.Contains(eb.Error.Message, "unknown boop source") {
+		t.Fatalf("unknown source: %d %+v", code, eb)
+	}
+	if code := e.do("POST", "/boops", map[string]any{"name": "x", "agent_id": pv.ID, "source": "node_start", "config": []int{1}}, &eb); code != 400 {
+		t.Fatalf("bad config: %d", code)
+	}
+	// no time passes it by: the due loop never picks it up
+	if due, _ := e.m.DB.DueBoops(context.Background(), store.Now()+1<<40); len(due) != 0 {
+		t.Fatalf("node_start boops are never due by time: %+v", due)
+	}
+
+	// nothing fires by itself in tests; a node start fires it, every time
+	if strings.Contains(e.transcript(pv.ID), "the node just started") {
+		t.Fatal("fired without a start")
+	}
+	for i := 1; i <= 2; i++ {
+		if n := e.m.FireStartBoops(); n != 1 {
+			t.Fatalf("start %d fired %d", i, n)
+		}
+		eventually(t, "boop delivered", func() bool {
+			return strings.Count(e.transcript(pv.ID), `Boop! \"Check the cats\": the node just started.`) >= 1 &&
+				strings.Count(e.transcript(pv.ID), "see who needs to continue") >= i
+		})
+		eventually(t, "idle", func() bool { return e.status(pv.ID) == "idle" })
+	}
+	var got store.Boop
+	e.must("GET", "/boops", nil, &[]store.Boop{})
+	got, _ = e.m.DB.GetBoop(context.Background(), b.ID)
+	if got.FireCount != 2 || got.LastFiredAt == 0 || got.NextFireAt != 0 {
+		t.Fatalf("bookkeeping: %+v", got)
+	}
+
+	// pause stops it; resume starts it again; manual fire still works
+	e.must("PATCH", "/boops/"+b.ID, map[string]any{"enabled": false}, nil)
+	if n := e.m.FireStartBoops(); n != 0 {
+		t.Fatalf("paused boop fired %d", n)
+	}
+	e.must("POST", "/boops/"+b.ID+"/fire", nil, &got)
+	if got.FireCount != 3 {
+		t.Fatalf("manual fire: %+v", got)
+	}
+	e.must("PATCH", "/boops/"+b.ID, map[string]any{"enabled": true}, &got)
+	if got.NextFireAt != 0 || e.m.FireStartBoops() != 1 {
+		t.Fatalf("resume: %+v", got)
+	}
+
+	// an archived cat is skipped and the boop says why
+	var kid store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Gone", "account_id": acc.ID}, &kid)
+	var b2 store.Boop
+	e.must("POST", "/boops", map[string]any{"name": "gone boop", "agent_id": kid.ID, "source": "node_start", "config": map[string]any{}, "prompt": "hi"}, &b2)
+	e.must("DELETE", "/agents/"+kid.ID, nil, nil)
+	e.m.FireStartBoops()
+	if g, _ := e.m.DB.GetBoop(context.Background(), b2.ID); !strings.Contains(g.LastError, "archived") || g.FireCount != 0 {
+		t.Fatalf("archived cat: %+v", g)
+	}
+}
+
+func TestBoopToolsForCats(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var pv, other store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Boss", "account_id": acc.ID}, &pv)
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Other", "account_id": acc.ID}, &other)
+	ctx := context.Background()
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool create_boop {"prompt":"check the cats"}`}, nil)
+	eventually(t, "boop created", func() bool { bs, _ := e.m.DB.ListBoops(ctx); return len(bs) == 1 })
+	bs, _ := e.m.DB.ListBoops(ctx)
+	if bs[0].AgentID != pv.ID || bs[0].Source != "node_start" || bs[0].Prompt != "check the cats" || bs[0].Name == "" {
+		t.Fatalf("created boop %+v", bs[0])
+	}
+	// another cat cannot see or delete it
+	e.must("POST", "/agents/"+other.ID+"/messages", map[string]string{"text": `tool delete_boop {"id":"` + bs[0].ID + `"}`}, nil)
+	eventually(t, "refused", func() bool { return strings.Contains(e.transcript(other.ID), "no such boop of yours") })
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool list_boops {}`}, nil)
+	eventually(t, "listed", func() bool { return strings.Contains(e.transcript(pv.ID), bs[0].ID) })
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool delete_boop {"id":"` + bs[0].ID + `"}`}, nil)
+	eventually(t, "deleted", func() bool { b, _ := e.m.DB.ListBoops(ctx); return len(b) == 0 })
 }

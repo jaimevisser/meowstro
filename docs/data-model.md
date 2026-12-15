@@ -43,3 +43,5 @@ Numbered `NNNN_name.sql`, applied in order inside a transaction, tracked via `PR
 ## boop
 
 Automation that activates (pokes) an agent. `id`, `name`, `agent_id` (FK, cascades), `source` (`schedule` or `node_start`), `config` (JSON, source-specific; `{}` for `node_start`, whose `next_fire_at` stays 0 and which fires once per node start), `prompt`, `enabled`, `next_fire_at`, `last_fired_at`, `fire_count`, `last_error`, `created_at`. Added in migration `0003_boop`.
+
+(`wakeup.kind`, migration 0008, is unused: every wake-up is `once`. The node-start trigger is the `node_start` boop source.)

@@ -263,7 +263,7 @@ var toyGroups = map[string]string{
 	"terminal_send": "Terminals", "terminal_read": "Terminals", "task_start": "Terminals", "task_list": "Terminals", "task_status": "Terminals", "task_output": "Terminals", "task_send_input": "Terminals", "task_stop": "Terminals", "task_wait": "Terminals",
 	"checkpoint": "Git", "get_diff": "Git", "sync_upstream": "Git", "push_branch": "Git", "open_pr": "Git", "rebase_onto": "Git",
 	"canvas_list": "Canvas", "canvas_add": "Canvas", "canvas_update": "Canvas", "canvas_remove": "Canvas", "canvas_link": "Canvas",
-	"search": "Memory & time", "schedule_wakeup": "Memory & time", "list_wakeups": "Memory & time", "cancel_wakeup": "Memory & time",
+	"search": "Memory & time", "schedule_wakeup": "Memory & time", "create_boop": "Memory & time", "list_boops": "Memory & time", "delete_boop": "Memory & time", "cancel_wakeup": "Memory & time",
 }
 
 // Catalog lists every toy (internal ones such as the permission prompt and the post_to_feed alias are hidden).
