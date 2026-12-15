@@ -52,7 +52,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [~] Git tools via node: checkpoint, get_diff, sync_upstream, push_branch, open_pr, rebase_onto (M2)
 - [ ] screenshot + preview_url (proxied task ports) (M4)
 - [x] Pokes: notifications into sessions from tasks, answers, children, wake-ups (M2)
-- [x] schedule_wakeup / cancel_wakeup (M4)
+- [x] Wake-ups are one-time boops: `create_boop(in_secs, prompt)` / `delete_boop(id)` (the old schedule_wakeup/cancel_wakeup tools and `wakeup` table were merged into boops)
 - [x] Boop source "On node start" (`node_start`): a boop that pokes its cat once per node start; `create_boop` / `list_boops` / `delete_boop` tools for cats
 - [ ] CLI shim (`meowstro-tool`) for adapters without MCP support (later)
 

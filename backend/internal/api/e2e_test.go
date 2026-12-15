@@ -655,20 +655,20 @@ func TestBoops(t *testing.T) {
 	if b.FireCount != 1 || b.LastFiredAt == 0 {
 		t.Fatalf("after firing %+v", b)
 	}
-	// a one-off in the near future fires by itself and switches itself off
+	// a one-off in the near future fires by itself and is removed afterwards
 	var once store.Boop
 	e.must("POST", "/boops", map[string]any{"name": "Soon", "agent_id": ag.ID, "prompt": "say soon-fired",
 		"config": map[string]any{"kind": "once", "at": time.Now().Add(1500 * time.Millisecond).UnixMilli()}}, &once)
 	eventually(t, "scheduled boop fired", func() bool { return strings.Contains(e.transcript(ag.ID), "soon-fired") })
-	eventually(t, "one-off disabled", func() bool {
+	eventually(t, "one-off deleted", func() bool {
 		var list []store.Boop
 		e.must("GET", "/boops", nil, &list)
 		for _, x := range list {
 			if x.ID == once.ID {
-				return !x.Enabled && x.FireCount == 1
+				return false
 			}
 		}
-		return false
+		return true
 	})
 	// pause / resume / delete
 	e.must("PATCH", "/boops/"+b.ID, map[string]any{"enabled": false}, &b)
@@ -2531,4 +2531,82 @@ func TestBoopToolsForCats(t *testing.T) {
 	eventually(t, "listed", func() bool { return strings.Contains(e.transcript(pv.ID), bs[0].ID) })
 	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool delete_boop {"id":"` + bs[0].ID + `"}`}, nil)
 	eventually(t, "deleted", func() bool { b, _ := e.m.DB.ListBoops(ctx); return len(b) == 0 })
+}
+
+func TestOnceBoopsAreDeletedAfterFiring(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Boss", "account_id": acc.ID}, &pv)
+	ctx := context.Background()
+	boops := func() []store.Boop { bs, _ := e.m.DB.ListBoops(ctx); return bs }
+
+	// the tool: in_secs becomes a once schedule boop with the standard message; validation
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool create_boop {"in_secs":-5,"prompt":"bad"}`}, nil)
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool create_boop {"in_secs":2,"prompt":"re-check CI"}`}, nil)
+	eventually(t, "boop created", func() bool { return len(boops()) == 1 })
+	b := boops()[0]
+	var cfg struct {
+		Kind string
+		At   int64
+	}
+	json.Unmarshal(b.Config, &cfg)
+	if b.Source != "schedule" || cfg.Kind != "once" || b.Name != "Boss wake-up" || b.NextFireAt != cfg.At || cfg.At < store.Now() || cfg.At > store.Now()+3000 {
+		t.Fatalf("boop %+v cfg %+v", b, cfg)
+	}
+	if !strings.Contains(e.transcript(pv.ID), "in_secs must be positive") {
+		eventually(t, "validation error", func() bool { return strings.Contains(e.transcript(pv.ID), "in_secs must be positive") })
+	}
+
+	// it fires once with the standard message and is then gone (and the UI is told)
+	eventually(t, "fired", func() bool {
+		return strings.Contains(e.transcript(pv.ID), `Boop! \"Boss wake-up\" was scheduled for you.`) && strings.Contains(e.transcript(pv.ID), "re-check CI")
+	})
+	eventually(t, "deleted after firing", func() bool { return len(boops()) == 0 })
+	evs, _ := e.m.DB.ListEvents(ctx, 0, 5000)
+	deleted := 0
+	for _, ev := range evs {
+		if ev.Type == "boop.deleted" && strings.Contains(string(ev.Payload), b.ID) {
+			deleted++
+		}
+	}
+	if deleted != 1 {
+		t.Fatalf("boop.deleted events: %d", deleted)
+	}
+
+	// a once boop that cannot be delivered (archived cat) stays and says why
+	var kid store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Gone", "account_id": acc.ID}, &kid)
+	var kb store.Boop
+	e.must("POST", "/boops", map[string]any{"name": "late", "agent_id": kid.ID, "source": "schedule", "prompt": "x",
+		"config": map[string]any{"kind": "once", "at": store.Now() + 1500}}, &kb)
+	e.must("DELETE", "/agents/"+kid.ID, nil, nil)
+	eventually(t, "failed once boop keeps its error", func() bool {
+		g, err := e.m.DB.GetBoop(ctx, kb.ID)
+		return err == nil && strings.Contains(g.LastError, "archived")
+	})
+	if g, _ := e.m.DB.GetBoop(ctx, kb.ID); g.FireCount != 0 || g.Enabled {
+		t.Fatalf("failed once boop: %+v", g)
+	}
+
+	// DELETE /boops publishes boop.deleted and a manual fire leaves a once boop in place
+	var mb store.Boop
+	e.must("POST", "/boops", map[string]any{"name": "manual", "agent_id": pv.ID, "source": "schedule", "prompt": "y",
+		"config": map[string]any{"kind": "once", "at": store.Now() + 3600_000}}, &mb)
+	e.must("POST", "/boops/"+mb.ID+"/fire", nil, nil)
+	if _, err := e.m.DB.GetBoop(ctx, mb.ID); err != nil {
+		t.Fatal("a manual fire must not delete the boop")
+	}
+	e.must("DELETE", "/boops/"+mb.ID, nil, nil)
+	evs, _ = e.m.DB.ListEvents(ctx, 0, 5000)
+	n := 0
+	for _, ev := range evs {
+		if ev.Type == "boop.deleted" && strings.Contains(string(ev.Payload), mb.ID) {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("DELETE must publish boop.deleted, got %d", n)
+	}
 }

@@ -254,6 +254,12 @@ func (m *Manager) runDueBoops() {
 	}
 	for _, b := range due {
 		m.fire(ctx, &b)
+		if b.LastError == "" && isOnce(b) { // a one-time boop is removed after its single firing
+			if m.DB.DeleteBoop(ctx, b.ID) == nil {
+				m.Bus.Publish("boop.deleted", b.AgentID, "", map[string]any{"id": b.ID})
+			}
+			continue
+		}
 		m.scheduleBoop(&b)
 		if err := m.DB.SaveBoop(ctx, b); err == nil {
 			m.Bus.Publish("boop.updated", b.AgentID, "", b)
@@ -284,4 +290,13 @@ func (m *Manager) FireStartBoops() int {
 		}
 	}
 	return n
+}
+
+// isOnce reports whether a boop is a one-time schedule boop (deleted after it fired; a failed one stays with last_error).
+func isOnce(b store.Boop) bool {
+	if b.Source != "schedule" {
+		return false
+	}
+	s, err := parseSchedule(b.Config)
+	return err == nil && s.Kind == "once"
 }

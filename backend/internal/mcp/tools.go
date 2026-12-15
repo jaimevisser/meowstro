@@ -387,20 +387,10 @@ func allTools() []Tool {
 			}
 			return c.M.DB.Search(ctx, a.Query, 20)
 		}},
-		{Name: "schedule_wakeup", Description: "Poke yourself later instead of sleeping: after in_secs seconds, with a note.", Schema: `{"type":"object","properties":{"in_secs":{"type":"integer"},"note":{"type":"string"}},"required":["in_secs","note"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
-			var a struct {
-				InSecs int `json:"in_secs"`
-				Note   string
-			}
-			if err := c.Bind(&a); err != nil {
-				return nil, err
-			}
-			w, err := c.M.ScheduleWakeup(ctx, c.Agent.ID, time.Now().Add(time.Duration(a.InSecs)*time.Second), a.Note)
-			return w, err
-		}},
-		{Name: "create_boop", Description: "Create a boop for yourself: a standing trigger that pokes you with the prompt. source node_start (default): about 5 s after every node start (use it to check which cats need to continue); source schedule: config {kind: once|daily|weekly|interval, ...}. Returns the boop.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"source":{"type":"string","enum":["node_start","schedule"]},"config":{"type":"object"},"prompt":{"type":"string"}},"required":["prompt"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "create_boop", Description: "Poke yourself later instead of sleeping: in_secs seconds from now (a one-time boop, deleted after it fires). Or a standing boop: source node_start (default when no in_secs/config: pokes you about 5 s after every node start, e.g. to check which cats need to continue) or source schedule with config {kind: once|daily|weekly|interval, ...}. The prompt is what you are told. Returns the boop; delete_boop(id) cancels it.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"in_secs":{"type":"integer"},"source":{"type":"string","enum":["node_start","schedule"]},"config":{"type":"object"},"prompt":{"type":"string"}},"required":["prompt"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Name   string
+				InSecs int `json:"in_secs"`
 				Source string
 				Config json.RawMessage
 				Prompt string
@@ -408,8 +398,21 @@ func allTools() []Tool {
 			if err := c.Bind(&a); err != nil {
 				return nil, err
 			}
+			if a.InSecs != 0 {
+				if a.InSecs < 0 || (a.Source != "" && a.Source != "schedule") || len(a.Config) > 0 {
+					return nil, errors.New("in_secs must be positive and cannot be combined with another source or config")
+				}
+				a.Source = "schedule"
+				a.Config = json.RawMessage(fmt.Sprintf(`{"kind":"once","at":%d}`, time.Now().Add(time.Duration(a.InSecs)*time.Second).UnixMilli()))
+				if a.Name == "" {
+					a.Name = c.Agent.Name + " wake-up"
+				}
+			}
 			if a.Source == "" {
 				a.Source = "node_start"
+				if len(a.Config) > 0 {
+					a.Source = "schedule"
+				}
 			}
 			if a.Name == "" {
 				a.Name = c.Agent.Name + " boop"
@@ -439,13 +442,6 @@ func allTools() []Tool {
 				return nil, err
 			}
 			return "ok", nil
-		}},
-		{Name: "cancel_wakeup", Description: "Cancel a scheduled wake-up.", Schema: `{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
-			var a struct{ ID string }
-			if err := c.Bind(&a); err != nil {
-				return nil, err
-			}
-			return "ok", c.M.DB.CancelWakeup(ctx, a.ID, c.Agent.ID)
 		}},
 		{Name: "approve", Description: "Permission prompt tool: asks the user to allow a tool call (used by the provider, not by you).", Schema: `{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"}},"required":["tool_name"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {

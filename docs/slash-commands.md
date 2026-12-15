@@ -67,7 +67,7 @@ Commands that destroy state (`/new`, `/handoff`, `/stop` on a task) ask for conf
 | `/projects` | node | show/grant/revoke project access for this Purrvisor |
 | `/summary` | prompt | status report across agents posted to the feed |
 | `/plan <goal>` | prompt | draft a plan (tasks, nodes, accounts) and ask before spawning |
-| `/schedule <when> <note>` | node | wake the Purrvisor later (`schedule_wakeup`) |
+| `/schedule <when> <note>` | node | wake the Purrvisor later (creates a one-time boop) |
 | `/limits` | node | show/adjust max children, depth |
 
 ## Custom commands

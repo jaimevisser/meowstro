@@ -249,3 +249,60 @@ func TestCatPairsAndCC(t *testing.T) {
 		t.Fatalf("cc must be an array: %+v", got)
 	}
 }
+
+func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	n := Node{ID: NewID(), Name: "n", IsSelf: true, LastSeenAt: Now()}
+	db.UpsertNode(ctx, n)
+	acc, _ := db.CreateAccount(ctx, Account{Provider: "fake", Protocol: "fake", Label: "f", Command: "true"})
+	p, _ := db.CreateProject(ctx, Project{Name: "p"})
+	ag, err := db.CreateAgent(ctx, Agent{Name: "A", Kind: "purrvisor", ProjectID: p.ID, NodeID: n.ID, AccountID: acc.ID, Status: "idle"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// go back to schema version 8: the wakeup table exists again, with a pending, an overdue and a done row
+	for _, q := range []string{
+		`CREATE TABLE wakeup (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent(id) ON DELETE CASCADE, at INTEGER NOT NULL, note TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT 'once')`,
+		`INSERT INTO wakeup(id,agent_id,at,note,done) VALUES('W1','` + ag.ID + `',4102444800000,'check CI',0)`,
+		`INSERT INTO wakeup(id,agent_id,at,note,done) VALUES('W2','` + ag.ID + `',1000,'overdue',0)`,
+		`INSERT INTO wakeup(id,agent_id,at,note,done) VALUES('W3','` + ag.ID + `',2000,'already fired',1)`,
+		`PRAGMA user_version = 8`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	db.Close()
+	db, err = Open(path) // runs 0009
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	bs, _ := db.ListBoops(ctx)
+	if len(bs) != 2 {
+		t.Fatalf("boops: %+v", bs)
+	}
+	by := map[string]Boop{}
+	for _, b := range bs {
+		by[b.ID] = b
+	}
+	w1, w2 := by["W1"], by["W2"]
+	if w1.Name != "Wake-up" || w1.Source != "schedule" || w1.Prompt != "check CI" || !w1.Enabled || w1.NextFireAt != 4102444800000 || w1.AgentID != ag.ID ||
+		string(w1.Config) != `{"kind":"once","at":4102444800000}` {
+		t.Fatalf("W1 %+v", w1)
+	}
+	if !w2.Enabled || w2.NextFireAt <= 0 || w2.NextFireAt > 1000 {
+		t.Fatalf("an overdue wake-up must be due right away: %+v", w2)
+	}
+	if due, _ := db.DueBoops(ctx, Now()); len(due) != 1 || due[0].ID != "W2" {
+		t.Fatalf("due after migration: %+v", due)
+	}
+	if _, err := db.Exec(`SELECT 1 FROM wakeup`); err == nil {
+		t.Fatal("the wakeup table must be gone")
+	}
+}
