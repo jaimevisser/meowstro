@@ -69,6 +69,7 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       if (t == 'account.updated') ref.invalidate(accountsProvider);
     } else if (t.startsWith('task.') && e.agentId.isNotEmpty) {
       ref.invalidate(tasksProvider(e.agentId));
+      ref.invalidate(agentsProvider); // tasks_running on the cat's dot
     } else if (t == 'message.created' && e.agentId.isNotEmpty) {
       ref.invalidate(agentsProvider); // status/changes may have moved
     }

@@ -9,7 +9,9 @@ import '../theme.dart';
 
 class StatusDot extends StatefulWidget {
   final String status;
-  const StatusDot(this.status, {super.key});
+  /// Background tasks still running for this cat: a teal pulse, unless the cat is working (green) or failed (red).
+  final int tasksRunning;
+  const StatusDot(this.status, {super.key, this.tasksRunning = 0});
   @override
   State<StatusDot> createState() => _StatusDotState();
 }
@@ -24,9 +26,10 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
 
   @override
   Widget build(BuildContext context) {
-    final col = switch (widget.status) { 'working' => C.ok, 'waiting' => C.accent, 'failed' => C.bad, _ => C.dim };
+    final tasks = widget.tasksRunning > 0 && widget.status != 'working' && widget.status != 'failed';
+    final col = switch (widget.status) { 'working' => C.ok, 'failed' => C.bad, _ when tasks => C.teal, 'waiting' => C.accent, _ => C.dim };
     final dot = Container(width: 8, height: 8, decoration: BoxDecoration(color: col, shape: BoxShape.circle));
-    if (widget.status != 'working') return dot;
+    if (widget.status != 'working' && !tasks) return dot;
     return FadeTransition(opacity: Tween(begin: .4, end: 1.0).animate(_c), child: dot);
   }
 }
