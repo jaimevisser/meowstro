@@ -86,10 +86,13 @@ func TestAgyTurn(t *testing.T) {
 	}
 	b, _ := os.ReadFile(argsFile)
 	a := string(b)
-	for _, want := range []string{"-p\nSYSTEM", "--output-format\nstream-json", "--model\ngemini-3.6-flash-high", "--effort\nhigh", "--mode\nauto"} {
+	for _, want := range []string{"-p\nSYSTEM", "--output-format\nstream-json", "--model\ngemini-3.6-flash-high", "--effort\nhigh", "--dangerously-skip-permissions\n"} {
 		if !strings.Contains(a, want) {
 			t.Fatalf("missing %q in args:\n%s", want, a)
 		}
+	}
+	if strings.Contains(a, "\n--mode\n") { // the whole argument: --model is fine
+		t.Fatalf("--mode auto soft-denies MCP tools in print mode; it must not be passed:\n%s", a)
 	}
 	if strings.Contains(a, "--conversation") {
 		t.Fatalf("first turn must not resume:\n%s", a)
@@ -141,21 +144,29 @@ func TestAgyAuthRequired(t *testing.T) {
 	}
 }
 
-func TestAgyFallsBackToBypassFlag(t *testing.T) {
+// A turn that exits without a result event and without text must fail, with the CLI's reason, not end quietly idle.
+func TestAgyEndsWithoutResultIsError(t *testing.T) {
 	dir := t.TempDir()
-	argsFile := filepath.Join(dir, "args.txt")
 	script := filepath.Join(dir, "agy")
-	src := "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '" + argsFile + "'\nprintf -- '---\\n' >> '" + argsFile + "'\n" +
-		"for a in \"$@\"; do if [ \"$a\" = \"--mode\" ]; then echo 'error: unknown flag: --mode' >&2; exit 2; fi; done\n" +
-		"echo '{\"event\":\"result\",\"conversation_id\":\"c\",\"status\":\"SUCCESS\",\"response\":\"ok\"}'\n"
-	os.WriteFile(script, []byte(src), 0o755)
-	r, err := runAgy(t, script, Spec{Prompt: "x"})
-	if err != nil || r.text != "ok" {
-		t.Fatalf("err %v text %q", err, r.text)
+	os.WriteFile(script, []byte("#!/bin/sh\necho 'cascade cancelled: McpTool soft-denied' >&2\nexit 3\n"), 0o755)
+	_, err := runAgy(t, script, Spec{Prompt: "x"})
+	if err == nil || !strings.Contains(err.Error(), "agy ended without a result") || !strings.Contains(err.Error(), "soft-denied") {
+		t.Fatalf("err %v", err)
 	}
-	b, _ := os.ReadFile(argsFile)
-	if !strings.Contains(string(b), "--dangerously-skip-permissions") {
-		t.Fatalf("no fallback:\n%s", b)
+	// exit 0, nothing on stdout or stderr: still an error
+	script, _ = fakeAgy(t, "", 0)
+	if _, err := runAgy(t, script, Spec{Prompt: "x"}); err == nil || !strings.Contains(err.Error(), "agy ended without a result") {
+		t.Fatalf("silent exit 0 must be an error, got %v", err)
+	}
+}
+
+// Streamed text with exit 0 and no result event is the answer, not an error.
+func TestAgyStreamedTextWithoutResultIsDone(t *testing.T) {
+	body := `{"event":"step_update","conversation_id":"c2","step_index":2,"state":"DONE","step_type":"agent_response","text_delta":"streamed"}`
+	script, _ := fakeAgy(t, body, 0)
+	r, err := runAgy(t, script, Spec{Prompt: "x"})
+	if err != nil || r.text != "streamed" || r.done == nil || r.done.IsError {
+		t.Fatalf("err %v text %q done %+v", err, r.text, r.done)
 	}
 }
 
