@@ -41,7 +41,7 @@ func TestWorktreeLifecycle(t *testing.T) {
 		t.Fatalf("after commit %+v", files)
 	}
 	Commit(ctx, wt, "more")
-	if err := Merge(ctx, repo, "main", "agent/x"); err != nil {
+	if err := Merge(ctx, repo, "main", "agent/x", ""); err != nil {
 		t.Fatal(err)
 	}
 	out, _ := Run(ctx, repo, "show", "main:a.txt")
@@ -86,7 +86,7 @@ func TestEffectiveChanges(t *testing.T) {
 	want(files(wt, base), "a.txt") // committed, not merged
 
 	// merged into main: nothing left, and main moving on does not show up as the kitten's change
-	if err := Merge(ctx, repo, "main", "agent/x"); err != nil {
+	if err := Merge(ctx, repo, "main", "agent/x", ""); err != nil {
 		t.Fatal(err)
 	}
 	want(files(wt, base))
@@ -141,5 +141,68 @@ func TestEffectiveChanges(t *testing.T) {
 	fs, _ := EffectiveChanges(ctx, wt2, "nope", base2)
 	if len(fs) != 2 {
 		t.Fatalf("fallback: %+v", fs)
+	}
+}
+
+// mergeShow builds a replica with one kitten commit, merges it and returns the merge commit's
+// "author|committer|body" as git logs it.
+func mergeShow(t *testing.T) string {
+	t.Helper()
+	ctx := context.Background()
+	dir := t.TempDir()
+	repo := filepath.Join(dir, "r.git")
+	if err := InitBare(ctx, repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(dir, "wt")
+	if _, err := AddWorktree(ctx, repo, wt, "agent/x", "main"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(wt, "a.txt"), []byte("one\n"), 0o644)
+	if ok, err := Commit(ctx, wt, "add a"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if err := Merge(ctx, repo, "main", "agent/x", "cats@example.org"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := Run(ctx, repo, "log", "-1", "--format=%an <%ae>|%cn <%ce>|%B", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func isolateGitConfig(t *testing.T, global string) {
+	t.Helper()
+	cfg := filepath.Join(t.TempDir(), "gitconfig")
+	os.WriteFile(cfg, []byte(global), 0o644)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+}
+
+func TestMergeUsesConfiguredIdentity(t *testing.T) {
+	isolateGitConfig(t, "[user]\n\tname = Jaime Test\n\temail = jaime@example.org\n")
+	out := mergeShow(t)
+	if !strings.HasPrefix(out, "Jaime Test <jaime@example.org>|Jaime Test <jaime@example.org>|Merge agent/x") {
+		t.Fatalf("identity: %q", out)
+	}
+	if !strings.Contains(out, "Co-Authored-By: Meowstro (Meowstro) <cats@example.org>") {
+		t.Fatalf("trailer missing: %q", out)
+	}
+}
+
+func TestMergeFallsBackToMeowstroIdentity(t *testing.T) {
+	isolateGitConfig(t, "")
+	out := mergeShow(t)
+	if !strings.HasPrefix(out, "Meowstro <meowstro@localhost>|Meowstro <meowstro@localhost>|Merge agent/x") {
+		t.Fatalf("fallback: %q", out)
+	}
+	if strings.Contains(out, "Co-Authored-By") {
+		t.Fatalf("no trailer without an identity: %q", out)
 	}
 }
