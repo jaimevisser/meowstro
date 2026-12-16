@@ -62,6 +62,30 @@ class TasksTab extends ConsumerStatefulWidget {
 
 class _TasksTabState extends ConsumerState<TasksTab> {
   String? _open;
+  final _scroll = ScrollController();
+  // Whether the user is at the bottom: new tasks scroll the list down only while this holds.
+  bool _atBottom = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() {
+      final p = _scroll.position;
+      _atBottom = p.pixels >= p.maxScrollExtent - 8;
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _toBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_atBottom && _scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +98,8 @@ class _TasksTabState extends ConsumerState<TasksTab> {
         ),
       );
     }
-    return ListView(padding: const EdgeInsets.all(16), children: [
+    _toBottom();
+    return ListView(controller: _scroll, padding: const EdgeInsets.all(16), children: [
       Center(
         child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: Column(children: [for (final t in tasks) _taskCard(t)])),
       ),
@@ -83,7 +108,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
 
   Widget _taskCard(TaskInfo t) {
     final open = _open == t.id;
-    final (icon, color) = t.running ? (Icons.circle, C.teal) : t.exitCode == 0 ? (Icons.check, C.ok) : (Icons.close, C.bad);
+    final (icon, color) = t.running ? (Icons.circle, C.blue) : t.exitCode == 0 ? (Icons.check, C.ok) : (Icons.close, C.bad);
     return Container(
       key: ValueKey('task-${t.id}'),
       margin: const EdgeInsets.symmetric(vertical: 6),
