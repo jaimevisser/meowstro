@@ -60,13 +60,20 @@ void main() {
     expect(Message.fromJson(_usageRow()).usage!.credits, isNull);
   });
 
-  testWidgets('a Copilot turn shows its credits instead of tokens', (t) async {
-    await _pump(t, Message.fromJson(copilotRow({'credits': 2.1686})));
-    expect(t.widget<Text>(find.byKey(const ValueKey('turn-usage'))).data, '2.17 credits');
-    expect(t.widget<Tooltip>(find.ancestor(of: find.byKey(const ValueKey('turn-usage')), matching: find.byType(Tooltip))).message, 'AI credits of this turn');
+  testWidgets('a Copilot turn with tokens shows tokens; its credits are a hint in the tooltip', (t) async {
+    await _pump(t, Message.fromJson(copilotRow({'input': 12000, 'output': 300, 'cache_read': 5000, 'context': 45000, 'credits': 2.1686})));
+    final line = find.byKey(const ValueKey('turn-usage'));
+    expect(t.widget<Text>(line).data, '12k tk');
+    expect(t.widget<Tooltip>(find.ancestor(of: line, matching: find.byType(Tooltip))).message,
+        'in 12k · out 300 · cache read 5k · cache write 0 · context 45k · 2.17 credits');
   });
 
-  testWidgets('a Copilot turn with unknown credits shows nothing, not 0 tokens', (t) async {
+  testWidgets('a Copilot turn with credits but no tokens (log missing) shows the credits', (t) async {
+    await _pump(t, Message.fromJson(copilotRow({'credits': 2.1686})));
+    expect(t.widget<Text>(find.byKey(const ValueKey('turn-usage'))).data, '2.17 credits');
+  });
+
+  testWidgets('a Copilot turn with unknown credits and no tokens shows nothing', (t) async {
     await _pump(t, Message.fromJson(copilotRow({})));
     expect(find.byKey(const ValueKey('turn-usage')), findsNothing);
     expect(find.textContaining('tk'), findsNothing);
