@@ -26,6 +26,10 @@ class _CatStatsTabState extends ConsumerState<CatStatsTab> {
     final a = widget.agent;
     final stats = ref.watch(toolStatsProvider((days: days, agent: a.id, kind: '', sort: '')));
     return ListView(padding: const EdgeInsets.all(20), children: [
+      if (a.creditsTotal != null) ...[
+        Text('${formatCredits(a.creditsTotal!)} AI credits in the last 90 days', key: const ValueKey('cat-credits'), style: const TextStyle(color: C.dim, fontSize: 12)),
+        const SizedBox(height: 12),
+      ],
       ToolWindowPicker(days: days, onChanged: (d) => setState(() => days = d)),
       const SizedBox(height: 16),
       stats.when(

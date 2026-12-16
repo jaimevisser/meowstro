@@ -45,4 +45,30 @@ void main() {
     expect(find.byKey(const ValueKey('turn-usage')), findsNothing);
     expect(find.byType(CatAvatar), findsNothing);
   });
+
+  Map<String, dynamic> copilotRow(Map<String, dynamic> block) => {
+        'id': 'u3',
+        'role': 'usage',
+        'seq': 10,
+        'content': [
+          {'type': 'usage', 'input': 0, 'output': 0, 'cache_read': 0, 'cache_write': 0, 'context': 0, 'model': 'gpt-x', ...block},
+        ],
+      };
+
+  test('a usage block carries its Copilot credits; other providers have none', () {
+    expect(Message.fromJson(copilotRow({'credits': 2.1686})).usage!.credits, 2.1686);
+    expect(Message.fromJson(_usageRow()).usage!.credits, isNull);
+  });
+
+  testWidgets('a Copilot turn shows its credits instead of tokens', (t) async {
+    await _pump(t, Message.fromJson(copilotRow({'credits': 2.1686})));
+    expect(t.widget<Text>(find.byKey(const ValueKey('turn-usage'))).data, '2.17 credits');
+    expect(t.widget<Tooltip>(find.ancestor(of: find.byKey(const ValueKey('turn-usage')), matching: find.byType(Tooltip))).message, 'AI credits of this turn');
+  });
+
+  testWidgets('a Copilot turn with unknown credits shows nothing, not 0 tokens', (t) async {
+    await _pump(t, Message.fromJson(copilotRow({})));
+    expect(find.byKey(const ValueKey('turn-usage')), findsNothing);
+    expect(find.textContaining('tk'), findsNothing);
+  });
 }
