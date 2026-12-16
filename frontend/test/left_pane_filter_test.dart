@@ -208,4 +208,22 @@ void main() {
     expect(prefs.getBool(hideCatMessagesKey), isTrue);
     expect(prefs.getBool(filterCatsKey), isTrue);
   });
+
+  testWidgets('the Settings UI tab has the two notify switches, off by default', (t) async {
+    await _pump(t, child: const SettingsScreen());
+    ProviderScope.containerOf(t.element(find.byType(SettingsScreen)))
+        .read(settingsTabProvider.notifier)
+        .set(5);
+    await t.pumpAndSettle();
+    final c = ProviderScope.containerOf(t.element(find.byType(SettingsScreen)));
+    expect(c.read(notifyPurrsProvider), isFalse);
+    expect(c.read(notifyHairballsProvider), isFalse);
+
+    await t.tap(find.byKey(const ValueKey('ui-notify-purrs')));
+    await t.pumpAndSettle();
+    expect(c.read(notifyPurrsProvider), isTrue);
+    expect(c.read(notifyHairballsProvider), isFalse);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(notifyPurrsKey), isTrue);
+  });
 }

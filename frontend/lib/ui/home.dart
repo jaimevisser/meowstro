@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/models.dart';
 import '../state/connection.dart';
+import '../state/feed_alerts.dart';
 import '../state/providers.dart';
 import 'center/project_shell.dart';
 import 'center/agent_shell.dart';
@@ -31,6 +32,7 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
   @override
   void initState() {
     super.initState();
+    ref.read(feedAlertsProvider);
     ref.read(eventBusProvider).stream.listen(_on);
     ref.read(eventBusProvider).statusStream.listen((up) {
       if (up) _refreshAll();

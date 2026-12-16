@@ -7,34 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../common/agent_cat.dart';
 import '../common/markdown_text.dart';
 import '../../models/models.dart';
-import '../../state/connection.dart';
 import '../../state/providers.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
 import 'chat_view.dart';
-
-/// Marks purrs read: shows them read at once, then dismisses each on the server. Returns the ids that failed (they are
-/// unmarked again). With [silent] false the first failure is thrown after the cleanup, for buttons that report errors.
-Future<Set<String>> markPurrsRead(WidgetRef ref, Iterable<String> ids, {bool silent = true}) async {
-  final list = ids.toList();
-  if (list.isEmpty) return {};
-  final api = ref.read(apiProvider);
-  final local = ref.read(purrsReadLocallyProvider.notifier);
-  local.add(list);
-  final failed = <String>{};
-  Object? firstError;
-  for (final id in list) {
-    try {
-      await api.dismissFeed(id);
-    } catch (e) {
-      failed.add(id);
-      firstError ??= e;
-    }
-  }
-  local.remove(failed);
-  if (!silent && firstError != null) throw firstError;
-  return failed;
-}
+import 'feed_menu.dart';
 
 /// Main-pane feed: Hairballs (things that need the user) or Purrs (progress updates from Purrvisors).
 class FeedPage extends ConsumerWidget {
@@ -164,6 +141,7 @@ class _PurrListState extends ConsumerState<_PurrList> with WidgetsBindingObserve
   @override
   Widget build(BuildContext context) {
     final readLocally = ref.watch(purrsReadLocallyProvider);
+    final sel = ref.watch(selectionProvider);
     return ListView(padding: const EdgeInsets.all(16), children: [
       Center(
         child: ConstrainedBox(
@@ -174,6 +152,7 @@ class _PurrListState extends ConsumerState<_PurrList> with WidgetsBindingObserve
                 key: _keys.putIfAbsent(f.id, GlobalKey.new),
                 f,
                 unread: f.state == 'open' && !readLocally.contains(f.id),
+                highlighted: sel.feedId == f.id,
               ),
           ]),
         ),
@@ -184,31 +163,39 @@ class _PurrListState extends ConsumerState<_PurrList> with WidgetsBindingObserve
 
 class _PurrCard extends ConsumerWidget {
   final FeedItem f;
-  final bool unread;
-  const _PurrCard(this.f, {super.key, required this.unread});
+  final bool unread, highlighted;
+  const _PurrCard(this.f, {super.key, required this.unread, this.highlighted = false});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 300),
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: C.panel, border: Border.all(color: unread ? C.accent : C.line), borderRadius: BorderRadius.circular(10)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          AgentCat(agentId: f.agentId, seed: f.avatarSeed, size: 26),
-          const SizedBox(width: 8),
-          AnimatedOpacity(
-            opacity: unread ? 1 : 0,
-            duration: const Duration(milliseconds: 300),
-            child: Container(key: const ValueKey('unread-dot'), margin: const EdgeInsets.only(right: 6), width: 7, height: 7, decoration: const BoxDecoration(color: C.accent, shape: BoxShape.circle)),
-          ),
-          Expanded(child: Text(f.title, style: const TextStyle(fontWeight: FontWeight.w600))),
-          Text('${f.agentName} · ${relTime(f.createdAt)}', style: const TextStyle(color: C.dim, fontSize: 11)),
-          if (unread) TinyIcon(Icons.check, 'Mark read', () => guarded(context, () => markPurrsRead(ref, [f.id], silent: false).then((_) {}))),
+    return GestureDetector(
+      onSecondaryTapUp: (d) => showFeedMenu(context, ref, f, d.globalPosition, unread: unread),
+      onLongPressStart: (d) => showFeedMenu(context, ref, f, d.globalPosition, unread: unread),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: C.panel,
+          border: Border.all(color: unread || highlighted ? C.accent : C.line, width: highlighted ? 1.5 : 1),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            AgentCat(agentId: f.agentId, seed: f.avatarSeed, size: 26),
+            const SizedBox(width: 8),
+            AnimatedOpacity(
+              opacity: unread ? 1 : 0,
+              duration: const Duration(milliseconds: 300),
+              child: Container(key: const ValueKey('unread-dot'), margin: const EdgeInsets.only(right: 6), width: 7, height: 7, decoration: const BoxDecoration(color: C.accent, shape: BoxShape.circle)),
+            ),
+            Expanded(child: Text(f.title, style: const TextStyle(fontWeight: FontWeight.w600))),
+            Text('${f.agentName} · ${relTime(f.createdAt)}', style: const TextStyle(color: C.dim, fontSize: 11)),
+            if (unread) TinyIcon(Icons.check, 'Mark read', () => guarded(context, () => markPurrsRead(ref, [f.id], silent: false).then((_) {}))),
+          ]),
+          if (f.body.isNotEmpty && f.body != f.title) Padding(padding: const EdgeInsets.only(top: 6), child: MarkdownText(f.body, fontSize: 13.5)),
+          for (final a in f.attachments) Padding(padding: const EdgeInsets.only(top: 8), child: AttachmentImage(a, width: 360)),
         ]),
-        if (f.body.isNotEmpty && f.body != f.title) Padding(padding: const EdgeInsets.only(top: 6), child: MarkdownText(f.body, fontSize: 13.5)),
-        for (final a in f.attachments) Padding(padding: const EdgeInsets.only(top: 8), child: AttachmentImage(a, width: 360)),
-      ]),
+      ),
     );
   }
 }

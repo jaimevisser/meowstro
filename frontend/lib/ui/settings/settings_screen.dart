@@ -57,6 +57,8 @@ class _UiTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final hideCat = ref.watch(hideCatMessagesProvider);
     final filterCats = ref.watch(filterCatsProvider);
+    final notifyPurrs = ref.watch(notifyPurrsProvider);
+    final notifyHairballs = ref.watch(notifyHairballsProvider);
     return ListView(padding: const EdgeInsets.all(16), children: [
       const Text('UI', style: TextStyle(fontWeight: FontWeight.w600)),
       const SizedBox(height: 8),
@@ -74,6 +76,22 @@ class _UiTab extends ConsumerWidget {
         onChanged: (v) => ref.read(filterCatsProvider.notifier).set(v),
         title: const Text('Filter cats by selection'),
         subtitle: const Text('The Purrvisors and Kittens lists show only the cats of the selected project, or of the selected cat\'s Purrvisor (for a kitten: its parent and siblings).', style: TextStyle(color: C.dim, fontSize: 12)),
+        contentPadding: EdgeInsets.zero,
+      ),
+      SwitchListTile(
+        key: const ValueKey('ui-notify-purrs'),
+        value: notifyPurrs,
+        onChanged: (v) => ref.read(notifyPurrsProvider.notifier).set(v),
+        title: const Text('Notify on new purrs'),
+        subtitle: const Text('Show a system notification when a purr arrives. Clicking it opens the purr.', style: TextStyle(color: C.dim, fontSize: 12)),
+        contentPadding: EdgeInsets.zero,
+      ),
+      SwitchListTile(
+        key: const ValueKey('ui-notify-hairballs'),
+        value: notifyHairballs,
+        onChanged: (v) => ref.read(notifyHairballsProvider.notifier).set(v),
+        title: const Text('Notify on new hairballs'),
+        subtitle: const Text('Show a system notification when a hairball arrives (a question, an approval or a diff). Clicking it opens the hairball.', style: TextStyle(color: C.dim, fontSize: 12)),
         contentPadding: EdgeInsets.zero,
       ),
     ]);

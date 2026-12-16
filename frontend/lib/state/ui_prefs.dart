@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
+import 'system_notifier.dart';
 
 // UI preferences, remembered across restarts in SharedPreferences (like the last view in providers.dart).
 // Each one is read once at start; until that read finishes the default is shown, and a change made before it
@@ -10,6 +11,36 @@ import '../models/models.dart';
 const hideCatMessagesKey = 'ui_hide_cat_messages';
 const filterCatsKey = 'ui_filter_cats_by_selection';
 const collapsedSectionsKey = 'ui_collapsed_sections';
+const notifyPurrsKey = 'ui_notify_purrs';
+const notifyHairballsKey = 'ui_notify_hairballs';
+
+/// Settings > UI and the purr/hairball menus: a system notification when a new purr (resp. hairball) arrives.
+/// Turning one on asks the OS for permission (macOS asks once).
+abstract class _NotifyNotifier extends _BoolPrefNotifier {
+  @override
+  Future<void> set(bool v) {
+    if (v) ref.read(systemNotifierProvider).requestPermission();
+    return super.set(v);
+  }
+}
+
+class NotifyPurrsNotifier extends _NotifyNotifier {
+  @override
+  String get key => notifyPurrsKey;
+}
+
+final notifyPurrsProvider = NotifierProvider<NotifyPurrsNotifier, bool>(
+  NotifyPurrsNotifier.new,
+);
+
+class NotifyHairballsNotifier extends _NotifyNotifier {
+  @override
+  String get key => notifyHairballsKey;
+}
+
+final notifyHairballsProvider = NotifierProvider<NotifyHairballsNotifier, bool>(
+  NotifyHairballsNotifier.new,
+);
 
 /// The left pane's collapsible sections.
 const sectionProjects = 'projects',
