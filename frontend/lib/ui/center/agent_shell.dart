@@ -9,6 +9,7 @@ import '../common/markdown_text.dart';
 import '../common/widgets.dart';
 import '../settings/purrvisor_form.dart';
 import '../theme.dart';
+import 'cat_stats_tab.dart';
 import 'chat_view.dart';
 import 'task_view.dart';
 
@@ -34,6 +35,7 @@ class AgentShell extends ConsumerWidget {
           ShellTab(icon: Icons.chat_bubble_outline, label: 'Chat', selected: tab == AgentTab.chat, onTap: () => tabs.set(agentId, AgentTab.chat)),
           ShellTab(icon: Icons.forum_outlined, label: 'Messages', selected: tab == AgentTab.messages, onTap: () => tabs.set(agentId, AgentTab.messages)),
           ShellTab(icon: Icons.terminal, label: 'Tasks', badge: agent.tasksRunning, selected: tab == AgentTab.tasks, onTap: () => tabs.set(agentId, AgentTab.tasks)),
+          ShellTab(icon: Icons.bar_chart_outlined, label: 'Stats', selected: tab == AgentTab.stats, onTap: () => tabs.set(agentId, AgentTab.stats)),
           ShellTab(icon: Icons.settings_outlined, label: 'Settings', selected: tab == AgentTab.settings, onTap: () => tabs.set(agentId, AgentTab.settings)),
         ]),
       ),
@@ -41,6 +43,7 @@ class AgentShell extends ConsumerWidget {
         child: switch (tab) {
           AgentTab.messages => MessagesTab(agent, key: ValueKey('messages-$agentId')),
           AgentTab.tasks => TasksTab(agent, key: ValueKey('tasks-$agentId')),
+          AgentTab.stats => CatStatsTab(agent, key: ValueKey('stats-$agentId')),
           AgentTab.settings => PurrvisorFormScreen(agentId: agentId, embedded: true, key: ValueKey('settings-$agentId')),
           AgentTab.chat => ChatView(agentId, showHeader: false, key: ValueKey('chat-body-$agentId')),
         },

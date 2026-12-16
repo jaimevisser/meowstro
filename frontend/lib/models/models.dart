@@ -753,7 +753,9 @@ class ProjectSearchResult {
 class ToolStat {
   final String name;
   final int calls, cats, avgResultChars, maxResultChars, lastUsed;
-  const ToolStat({required this.name, this.calls = 0, this.cats = 0, this.avgResultChars = 0, this.maxResultChars = 0, this.lastUsed = 0});
+  /// Whether the toy is on for the cat (only sent when the request names one cat); null = not said.
+  final bool? enabled;
+  const ToolStat({required this.name, this.calls = 0, this.cats = 0, this.avgResultChars = 0, this.maxResultChars = 0, this.lastUsed = 0, this.enabled});
   factory ToolStat.fromJson(Json j) => ToolStat(
         name: _s(j['name']),
         calls: _i(j['calls']),
@@ -761,6 +763,7 @@ class ToolStat {
         avgResultChars: _i(j['avg_result_chars']),
         maxResultChars: _i(j['max_result_chars']),
         lastUsed: _i(j['last_used']),
+        enabled: j['enabled'] is bool ? j['enabled'] as bool : null,
       );
 }
 
@@ -769,10 +772,13 @@ class ToolStats {
   final int days;
   final List<ToolStat> tools;
   final List<String> neverCalled;
-  const ToolStats({this.days = 0, this.tools = const [], this.neverCalled = const []});
+  /// Toys enabled for the cat (one-cat requests) that it did not call in the window.
+  final List<String> enabledUnused;
+  const ToolStats({this.days = 0, this.tools = const [], this.neverCalled = const [], this.enabledUnused = const []});
   factory ToolStats.fromJson(Json j) => ToolStats(
         days: _i(j['days']),
         tools: _list(j['tools'], ToolStat.fromJson),
         neverCalled: _strs(j['never_called']),
+        enabledUnused: _strs(j['enabled_unused']),
       );
 }

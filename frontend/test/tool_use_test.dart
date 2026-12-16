@@ -4,14 +4,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/ui/common/tool_use.dart';
 import 'package:meowstro/ui/settings/tool_use_tab.dart';
 
 class _FakeApi extends ApiClient {
   final windows = <int>[];
+  final kinds = <String?>[];
   _FakeApi() : super('http://127.0.0.1:1', 'x');
   @override
-  Future<ToolStats> toolStats({int days = 30}) async {
+  Future<ToolStats> toolStats({int days = 30, String? agentId, String? kind}) async {
     windows.add(days);
+    kinds.add(kind);
     return ToolStats(
       days: days,
       tools: const [
@@ -84,5 +87,10 @@ void main() {
     await t.pumpAndSettle();
     expect(api.windows, [30, 7]);
     expect(find.text('Never called in 7 days'), findsOneWidget);
+
+    await t.tap(find.text('Kittens'));
+    await t.pumpAndSettle();
+    expect(api.kinds.last, 'kitten');
+    expect(api.kinds.first, isNull);
   });
 }
