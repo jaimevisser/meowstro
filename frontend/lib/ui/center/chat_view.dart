@@ -16,6 +16,7 @@ import 'account_switch.dart';
 import 'agent_toys.dart';
 import 'composer.dart';
 import '../right/diff_pane.dart' show nothingToReview, nothingToReviewText;
+import 'feed_menu.dart';
 
 class ChatView extends ConsumerStatefulWidget {
   final String agentId;
@@ -447,7 +448,7 @@ class FeedCard extends ConsumerWidget {
     final agent = ref.watch(agentsProvider).value?.where((a) => a.id == f.agentId).firstOrNull;
     final emptyReview = f.diffRef.isNotEmpty && nothingToReview(agent);
     final opts = emptyReview ? <String>[] : (f.options.isNotEmpty ? f.options : (f.kind == 'approval' ? ['Approve', 'Deny'] : <String>[]));
-    return Container(
+    final card = Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: C.panel, border: Border.all(color: highlighted ? C.accent : C.line, width: highlighted ? 1.5 : 1), borderRadius: BorderRadius.circular(10)),
@@ -474,6 +475,11 @@ class FeedCard extends ConsumerWidget {
           TextButton(onPressed: () => guarded(context, () => api.dismissFeed(f.id)), child: const Text('Dismiss')),
         ]),
       ]),
+    );
+    return GestureDetector(
+      onSecondaryTapUp: (d) => showFeedMenu(context, ref, f, d.globalPosition, unread: false),
+      onLongPressStart: (d) => showFeedMenu(context, ref, f, d.globalPosition, unread: false),
+      child: card,
     );
   }
 }
