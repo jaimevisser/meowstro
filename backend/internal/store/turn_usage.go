@@ -9,10 +9,14 @@ type TurnUsage struct {
 }
 
 // RecordTurnUsage stores one turn_usage row and sets the session's context size (the last call's total input).
+// A turn that reports no context (0, e.g. Claude's /compact) keeps the size the session already had.
 func (db *DB) RecordTurnUsage(ctx context.Context, u TurnUsage, contextTokens int64) error {
 	if _, err := db.ExecContext(ctx, `INSERT INTO turn_usage(id,agent_id,session_id,ts,input,output,cache_read,cache_write,model) VALUES(?,?,?,?,?,?,?,?,?)`,
 		NewID(), u.AgentID, u.SessionID, Now(), u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Model); err != nil {
 		return err
+	}
+	if contextTokens <= 0 {
+		return nil
 	}
 	_, err := db.ExecContext(ctx, `UPDATE session SET context_tokens=? WHERE id=?`, contextTokens, u.SessionID)
 	return err

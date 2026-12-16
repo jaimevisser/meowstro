@@ -74,7 +74,7 @@ class ContextRingPainter extends CustomPainter {
 
 class StatusDot extends StatefulWidget {
   final String status;
-  /// Background tasks still running for this cat: a teal pulse, unless the cat is working (green) or failed (red).
+  /// Background tasks still running for this cat: a blue pulse, unless the cat is working (green) or failed (red).
   final int tasksRunning;
   /// The cat's last-call context size in tokens; a ring fills with it. 0 = unknown: no ring.
   final int contextTokens;
@@ -94,7 +94,7 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     final tasks = widget.tasksRunning > 0 && widget.status != 'working' && widget.status != 'failed';
-    final col = switch (widget.status) { 'working' => C.ok, 'failed' => C.bad, _ when tasks => C.teal, 'waiting' => C.accent, _ => C.dim };
+    final col = switch (widget.status) { 'working' => C.ok, 'failed' => C.bad, _ when tasks => C.blue, 'waiting' => C.accent, _ => C.dim };
     final dot = Container(width: 8, height: 8, decoration: BoxDecoration(color: col, shape: BoxShape.circle));
     final pulsing = widget.status == 'working' || tasks;
     final animated = pulsing ? FadeTransition(opacity: Tween(begin: .4, end: 1.0).animate(_c), child: dot) : dot;
@@ -118,7 +118,7 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
   }
 }
 
-/// A tab of a shell (project or cat page). A badge shows a teal count, e.g. running tasks.
+/// A tab of a shell (project or cat page). A badge shows a blue count, e.g. running tasks.
 class ShellTab extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -143,7 +143,7 @@ class ShellTab extends StatelessWidget {
               Container(
                 key: const ValueKey('tab-badge'),
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                decoration: BoxDecoration(color: C.teal, borderRadius: BorderRadius.circular(8)),
+                decoration: BoxDecoration(color: C.blue, borderRadius: BorderRadius.circular(8)),
                 child: Text('$badge', style: const TextStyle(fontSize: 10.5, color: C.bg, fontWeight: FontWeight.w600)),
               ),
             ],

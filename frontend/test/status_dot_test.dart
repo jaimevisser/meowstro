@@ -13,9 +13,9 @@ Future<(Color, bool)> _dot(WidgetTester t, String status, int tasks) async {
 }
 
 void main() {
-  testWidgets('an idle cat with running tasks shows a pulsing teal dot', (t) async {
+  testWidgets('an idle cat with running tasks shows a pulsing blue dot', (t) async {
     final (color, pulses) = await _dot(t, 'idle', 2);
-    expect(color, C.teal);
+    expect(color, C.blue);
     expect(pulses, isTrue);
   });
 
@@ -30,7 +30,7 @@ void main() {
     expect(color, C.bad);
   });
 
-  testWidgets('no running tasks: no teal, waiting keeps its accent and does not pulse', (t) async {
+  testWidgets('no running tasks: no blue, waiting keeps its accent and does not pulse', (t) async {
     final (color, pulses) = await _dot(t, 'waiting', 0);
     expect(color, C.accent);
     expect(pulses, isFalse);

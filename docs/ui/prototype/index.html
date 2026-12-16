@@ -7,7 +7,7 @@
 <style>
   :root {
     --bg: #14161a; --panel: #1b1e24; --panel2: #22262e; --line: #2d323c;
-    --text: #e6e8ec; --dim: #8b93a1; --accent: #ff9f43; --ok: #4ac98a; --warn: #f2c14e; --bad: #ef6b6b; --teal: #2dd4bf;
+    --text: #e6e8ec; --dim: #8b93a1; --accent: #ff9f43; --ok: #4ac98a; --warn: #f2c14e; --bad: #ef6b6b; --blue: #3b82f6;
     font-family: -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; font-size: 13px;
   }
   * { box-sizing: border-box; }
@@ -54,7 +54,7 @@
   .status.working { background: var(--ok); animation: pulse 1.2s infinite; }
   .status.waiting { background: var(--accent); }
   .status.idle { background: var(--dim); }
-  .status.tasks { background: var(--teal); animation: pulse 1.2s infinite; }
+  .status.tasks { background: var(--blue); animation: pulse 1.2s infinite; }
   .ctxring { width: 14px; height: 14px; position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; }
   .ctxring::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--c, var(--dim)) calc(var(--f) * 1%), rgba(139,147,161,.25) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px)); }
   @keyframes pulse { 50% { opacity: .35; } }
