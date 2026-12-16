@@ -142,3 +142,100 @@ func TestToolStatsFilters(t *testing.T) {
 		t.Fatalf("purrvisor filter %+v never_called %v", byPurr.Tools, byPurr.NeverCalled)
 	}
 }
+
+func TestToolStatsBytes(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	kitten := newCat(t, e, "Biscuit", "agent", `{}`)
+	sess, err := e.m.DB.CreateSession(ctx, kitten.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(name string, input map[string]any) {
+		if _, err := e.m.DB.AddMessage(ctx, sess.ID, "tool_call", []map[string]any{{"type": "tool_use", "name": name, "input": input}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result := func(text string) {
+		if _, err := e.m.DB.AddMessage(ctx, sess.ID, "tool_result", []map[string]any{{"type": "tool_result", "text": text}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// input JSON: {"q":"é"} = 10 bytes, {} = 2, {"command":"ls"} = 16; "héllo" = 5 chars / 6 bytes
+	call("mcp__meowstro__say", map[string]any{"q": "é"})
+	result("héllo")
+	call("mcp__meowstro__say", map[string]any{})
+	result("ab")
+	call("Bash", map[string]any{"command": "ls"}) // no result: 0 result bytes
+
+	type statTool struct {
+		Name             string `json:"name"`
+		Calls            int    `json:"calls"`
+		AvgResultChars   int    `json:"avg_result_chars"`
+		MaxResultChars   int    `json:"max_result_chars"`
+		TotalInputBytes  int64  `json:"total_input_bytes"`
+		AvgInputBytes    int64  `json:"avg_input_bytes"`
+		MaxInputBytes    int64  `json:"max_input_bytes"`
+		TotalResultBytes int64  `json:"total_result_bytes"`
+		AvgResultBytes   int64  `json:"avg_result_bytes"`
+		MaxResultBytes   int64  `json:"max_result_bytes"`
+	}
+	type bytesOut struct {
+		Sort   string     `json:"sort"`
+		Tools  []statTool `json:"tools"`
+		Totals struct {
+			Calls       int   `json:"calls"`
+			InputBytes  int64 `json:"input_bytes"`
+			ResultBytes int64 `json:"result_bytes"`
+		} `json:"totals"`
+	}
+	names := func(o bytesOut) []string {
+		var out []string
+		for _, tl := range o.Tools {
+			out = append(out, tl.Name)
+		}
+		return out
+	}
+
+	var out bytesOut
+	if code := e.do("GET", "/stats/tools", nil, &out); code != 200 {
+		t.Fatalf("status %d", code)
+	}
+	if !slices.Equal(names(out), []string{"say", "Bash"}) {
+		t.Fatalf("default sort by calls: %v", names(out))
+	}
+	say := out.Tools[0]
+	if say.Calls != 2 || say.MaxResultChars != 5 || say.AvgResultChars != 4 {
+		t.Fatalf("chars fields changed: %+v", say)
+	}
+	if say.TotalInputBytes != 12 || say.AvgInputBytes != 6 || say.MaxInputBytes != 10 {
+		t.Fatalf("say input bytes %+v", say)
+	}
+	if say.TotalResultBytes != 8 || say.AvgResultBytes != 4 || say.MaxResultBytes != 6 {
+		t.Fatalf("say result bytes %+v", say)
+	}
+	if b := out.Tools[1]; b.TotalInputBytes != 16 || b.TotalResultBytes != 0 || b.AvgResultBytes != 0 {
+		t.Fatalf("Bash bytes %+v", b)
+	}
+	if out.Totals.Calls != 3 || out.Totals.InputBytes != 28 || out.Totals.ResultBytes != 8 {
+		t.Fatalf("totals %+v", out.Totals)
+	}
+
+	var byInput bytesOut
+	if code := e.do("GET", "/stats/tools?sort=input_bytes", nil, &byInput); code != 200 {
+		t.Fatalf("sort=input_bytes status %d", code)
+	}
+	if !slices.Equal(names(byInput), []string{"Bash", "say"}) || byInput.Sort != "input_bytes" {
+		t.Fatalf("sort=input_bytes: %v %q", names(byInput), byInput.Sort)
+	}
+	var byResult bytesOut
+	if code := e.do("GET", "/stats/tools?sort=result_bytes", nil, &byResult); code != 200 {
+		t.Fatalf("sort=result_bytes status %d", code)
+	}
+	if !slices.Equal(names(byResult), []string{"say", "Bash"}) {
+		t.Fatalf("sort=result_bytes: %v", names(byResult))
+	}
+	if code := e.do("GET", "/stats/tools?sort=cats", nil, nil); code != 400 {
+		t.Fatalf("bad sort status %d", code)
+	}
+}
