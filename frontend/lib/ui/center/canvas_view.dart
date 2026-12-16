@@ -43,6 +43,25 @@ class _CanvasViewState extends ConsumerState<CanvasView> {
 
   CanvasNotifier get ctl => ref.read(canvasProvider(widget.projectId).notifier);
 
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  /// Esc leaves link pick-target mode. Global so it works without the canvas holding focus.
+  bool _onKey(KeyEvent e) {
+    if (!linking || e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.escape) return false;
+    setState(() => linking = false);
+    return true;
+  }
+
   void _zoomAt(Offset focal, double factor) {
     final ns = (scale * factor).clamp(0.15, 3.0);
     final world = (focal - pan) / scale;
@@ -108,16 +127,56 @@ class _CanvasViewState extends ConsumerState<CanvasView> {
     return res;
   }
 
-  Future<void> _add(String type) async {
+  /// Adds a card of [type]. [at] is a viewport position (a right-click) where the card's top-left goes;
+  /// without it the card is centred in the viewport (toolbar buttons).
+  Future<void> _add(String type, {Offset? at}) async {
     // Notes are created straight away and edited in place; the other types still ask for their fields first.
     final data = type == 'terminal' ? <String, String>{} : type == 'note' ? {'title': 'New note', 'text': ''} : await _editDialog(type, const {});
     if (data == null || !mounted) return;
-    final c = (Offset(viewport.width / 2, viewport.height / 2) - pan) / scale;
     final (w, h) = switch (type) { 'terminal' => (420.0, 240.0), 'image' => (280.0, 200.0), 'diagram' => (320.0, 220.0), _ => (260.0, 170.0) };
+    final centre = (Offset(viewport.width / 2, viewport.height / 2) - pan) / scale;
+    final x = at != null ? (at.dx - pan.dx) / scale : centre.dx - w / 2;
+    final y = at != null ? (at.dy - pan.dy) / scale : centre.dy - h / 2;
     await guarded(context, () async {
-      final it = await ctl.add(type, c.dx - w / 2, c.dy - h / 2, data, w: w, h: h);
+      final it = await ctl.add(type, x, y, data, w: w, h: h);
       if (type == 'note' && mounted) setState(() => selected = _newNote = it.id);
     });
+  }
+
+  Future<void> _delete(CanvasItem it) => guarded(context, () async {
+        await ctl.remove(it.id);
+        if (mounted) setState(() => selected = null);
+      });
+
+  /// Right-click menu. On a card: link and delete. On empty space ([local] set): add a card there.
+  Future<void> _menu(Offset global, {CanvasItem? item, Offset? local}) async {
+    final size = MediaQuery.sizeOf(context);
+    final items = item != null
+        ? const [
+            PopupMenuItem<String>(value: 'link', child: Row(children: [Icon(Icons.link, size: 16, color: C.dim), SizedBox(width: 8), Text('Link to…')])),
+            PopupMenuItem<String>(value: 'delete', child: Row(children: [Icon(Icons.delete_outline, size: 16, color: C.dim), SizedBox(width: 8), Text('Delete')])),
+          ]
+        : [
+            for (final e in canvasTypeMeta.entries)
+              PopupMenuItem<String>(value: e.key, child: Row(children: [Icon(e.value.$1, size: 16, color: C.dim), const SizedBox(width: 8), Text('Add ${e.value.$2.toLowerCase()}')])),
+          ];
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(global.dx, global.dy, size.width - global.dx, size.height - global.dy),
+      items: items,
+    );
+    if (choice == null || !mounted) return;
+    switch (choice) {
+      case 'link':
+        setState(() {
+          selected = item!.id;
+          linking = true;
+        });
+      case 'delete':
+        await _delete(item!);
+      default:
+        await _add(choice, at: local);
+    }
   }
 
   void _tapCard(CanvasItem it) {
@@ -153,10 +212,7 @@ class _CanvasViewState extends ConsumerState<CanvasView> {
                 for (final e in canvasTypeMeta.entries) TinyIcon(e.value.$1, 'Add ${e.value.$2.toLowerCase()}', () => _add(e.key), size: 18),
                 const SizedBox(width: 8),
                 TinyIcon(Icons.link, linking ? 'Pick the target card…' : 'Link selected card', sel == null ? null : () => setState(() => linking = !linking), size: 18, color: linking ? C.accent : null),
-                TinyIcon(Icons.delete_outline, 'Delete selected card', sel == null ? null : () => guarded(context, () async {
-                      await ctl.remove(sel.id);
-                      setState(() => selected = null);
-                    }), size: 18),
+                TinyIcon(Icons.delete_outline, 'Delete selected card', sel == null ? null : () => _delete(sel), size: 18),
               ]),
             ),
           ),
@@ -190,6 +246,7 @@ class _CanvasViewState extends ConsumerState<CanvasView> {
                       selected = null;
                       linking = false;
                     }),
+                    onSecondaryTapUp: (d) => _menu(d.globalPosition, local: d.localPosition),
                     onScaleStart: (d) {
                       _startScale = scale;
                       _startPan = pan;
@@ -235,6 +292,7 @@ class _CanvasViewState extends ConsumerState<CanvasView> {
                               autoEditTitle: it.id == _newNote,
                               scale: scale,
                               onTap: () => _tapCard(it),
+                              onSecondaryTap: (at) => _menu(at, item: it),
                               onData: (patch) async {
                                 final cur = ref.read(canvasProvider(widget.projectId)).value?.items.where((i) => i.id == it.id).firstOrNull ?? it;
                                 final n = cur.copyWith(data: {...cur.data, ...patch});

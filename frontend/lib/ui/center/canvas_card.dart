@@ -37,9 +37,11 @@ class CanvasCard extends StatelessWidget {
   final VoidCallback onTap, onEdit, onDragEnd;
   final void Function(double, double) onMove, onResize;
   final void Function(Json) onData;
+  /// Secondary (right) click on the card, with its global position for the context menu.
+  final void Function(Offset at) onSecondaryTap;
   /// A note that was just created opens with its title in edit mode and selected, so typing replaces "New note".
   final bool autoEditTitle;
-  const CanvasCard({super.key, this.autoEditTitle = false, required this.item, required this.selected, required this.scale, required this.onTap, required this.onEdit, required this.onData, required this.onMove, required this.onResize, required this.onDragEnd});
+  const CanvasCard({super.key, this.autoEditTitle = false, required this.item, required this.selected, required this.scale, required this.onTap, required this.onEdit, required this.onData, required this.onMove, required this.onResize, required this.onDragEnd, required this.onSecondaryTap});
 
   @override
   Widget build(BuildContext context) {
@@ -84,6 +86,7 @@ class CanvasCard extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
+      onSecondaryTapUp: (d) => onSecondaryTap(d.globalPosition),
       onDoubleTap: item.type == 'terminal' || item.type == 'note' ? null : onEdit,
       child: Container(
         decoration: BoxDecoration(

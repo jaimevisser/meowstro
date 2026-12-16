@@ -19,6 +19,9 @@
   .card{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 22px rgba(0,0,0,.35);display:flex;flex-direction:column;overflow:hidden}
   .card.sel{border-color:var(--accent);box-shadow:0 0 0 2px rgba(255,159,67,.35),0 6px 22px rgba(0,0,0,.35)}
   .card.link{outline:2px dashed #7fb2ff}
+  #ctx{position:fixed;z-index:9;background:#1b1f27;border:1px solid #333;border-radius:8px;padding:4px;min-width:150px;box-shadow:0 8px 24px #0008}
+  #ctx button{display:block;width:100%;text-align:left;background:none;border:0;color:inherit;padding:6px 10px;border-radius:5px;cursor:pointer}
+  #ctx button:hover{background:#2a3040}
   .card header{padding:5px 9px;background:var(--panel2);border-bottom:1px solid var(--line);font-size:11px;color:var(--dim);display:flex;gap:6px;align-items:center;cursor:move;flex:none;user-select:none}
   .card header .x{margin-left:auto;cursor:pointer;opacity:.6}.card header .x:hover{opacity:1}
   .card .body{padding:9px;flex:1;overflow:auto;font-size:12px;line-height:1.45;cursor:text}
@@ -46,7 +49,7 @@
     <button data-add="term" title="Add agent terminal">🐱</button><button data-add="img" title="Add image">🖼</button><button id="snap" class="on">Snap</button>
   </div>
   <div id="mini"></div>
-  <div class="hint">drag header = move · drag background = pan · ⌘/ctrl+scroll = zoom · shift-click a second card = connect · ⌫ = delete</div>
+  <div class="hint">drag header = move · drag background = pan · ⌘/ctrl+scroll = zoom · shift-click a second card = connect · right-click = menu (link, delete, add here) · ⌫ = delete</div>
   <div class="hud"><button id="zo">−</button><span class="pill" id="zl"></span><button id="zi">＋</button><button id="zf">Fit</button></div>
 </div>
 <script>
@@ -110,6 +113,7 @@ vp.addEventListener('mousedown',e=>{
   if(e.target.closest('.tools,.hud,#mini'))return;
   const c=e.target.closest('.card');
   if(c){const id=c.dataset.id;
+    if(linkFrom){if(linkFrom!==id&&!edges.some(([a,b])=>(a===linkFrom&&b===id)||(a===id&&b===linkFrom)))edges.push([linkFrom,id]);stopLink();render();return}
     if(e.shiftKey&&sel&&sel!==id){if(!edges.some(([a,b])=>(a===sel&&b===id)||(a===id&&b===sel)))edges.push([sel,id]);sel=id;render();return}
     sel=id;document.querySelectorAll('.card').forEach(n=>n.classList.toggle('sel',n.dataset.id===id));
     const it=items.find(i=>i.id===id);
@@ -127,10 +131,22 @@ vp.addEventListener('wheel',e=>{if(e.target.closest('.body')&&!(e.ctrlKey||e.met
 vp.addEventListener('input',e=>{const tid=e.target.dataset&&e.target.dataset.title;if(tid){const t=items.find(i=>i.id===tid);if(t)t.t=e.target.innerText;return}const id=e.target.dataset&&e.target.dataset.id;const it=items.find(i=>i.id===id);if(it)it.d=e.target.innerText});
 vp.addEventListener('click',e=>{const id=e.target.dataset&&e.target.dataset.del;if(id){items=items.filter(i=>i.id!==id);edges=edges.filter(([a,b])=>a!==id&&b!==id);render()}});
 addEventListener('keydown',e=>{if((e.key==='Backspace'||e.key==='Delete')&&sel&&!e.target.isContentEditable){items=items.filter(i=>i.id!==sel);edges=edges.filter(([a,b])=>a!==sel&&b!==sel);sel=null;render()}});
-document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{
-  const t=b.dataset.add,cx=SNAP((vp.clientWidth/2-x)/z-130),cy=SNAP((vp.clientHeight/2-y)/z-80);
+let linkFrom=null;
+const ctx=document.createElement('div');ctx.id='ctx';ctx.hidden=true;document.body.appendChild(ctx);
+function hideCtx(){ctx.hidden=true}
+function menu(ev,list){ctx.innerHTML='';for(const[l,f]of list){const b=document.createElement('button');b.textContent=l;b.onclick=()=>{hideCtx();f()};ctx.appendChild(b)}ctx.style.left=ev.clientX+'px';ctx.style.top=ev.clientY+'px';ctx.hidden=false}
+function stopLink(){linkFrom=null;document.querySelectorAll('.card.link').forEach(n=>n.classList.remove('link'))}
+function delItem(id){items=items.filter(i=>i.id!==id);edges=edges.filter(([a,b])=>a!==id&&b!==id);if(sel===id)sel=null;render()}
+vp.addEventListener('contextmenu',e=>{e.preventDefault();const c=e.target.closest('.card');
+  if(c){const id=c.dataset.id;menu(e,[['Link to…',()=>{stopLink();linkFrom=id;c.classList.add('link')}],['Delete',()=>delItem(id)]]);return}
+  const r=vp.getBoundingClientRect(),wx=SNAP((e.clientX-r.left-x)/z),wy=SNAP((e.clientY-r.top-y)/z);
+  menu(e,[['Add note',()=>addAt('note',wx,wy)],['Add diagram',()=>addAt('diagram',wx,wy)],['Add file',()=>addAt('file',wx,wy)],['Add terminal',()=>addAt('term',wx,wy)],['Add image',()=>addAt('img',wx,wy)]])});
+addEventListener('mousedown',e=>{if(!ctx.contains(e.target))hideCtx()});
+addEventListener('keydown',e=>{if(e.key==='Escape'){hideCtx();stopLink()}});
+function addAt(t,cx,cy){
   const base={note:{w:240,h:140,t:'Note',d:'New note…'},diagram:{w:380,h:230,t:'Diagram'},file:{w:300,h:170,t:'file.go',d:'// file view'},term:{w:300,h:150,t:'Mochi',agent:'ag-mochi-'+seq,d:'$ '},img:{w:240,h:160,t:'image'}}[t];
-  const it={id:'x'+(seq++),type:t,x:cx,y:cy,...base};items.push(it);sel=it.id;render()});
+  const it={id:'x'+(seq++),type:t,x:cx,y:cy,...base};items.push(it);sel=it.id;render()}
+document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>addAt(b.dataset.add,SNAP((vp.clientWidth/2-x)/z-130),SNAP((vp.clientHeight/2-y)/z-80)));
 $('snap').onclick=e=>{snapOn=!snapOn;e.target.classList.toggle('on',snapOn)};
 $('zi').onclick=()=>{z=Math.min(3,z*1.2);apply()};$('zo').onclick=()=>{z=Math.max(.2,z/1.2);apply()};
 $('zf').onclick=()=>{const x0=Math.min(...items.map(i=>i.x)),y0=Math.min(...items.map(i=>i.y)),x1=Math.max(...items.map(i=>i.x+i.w)),y1=Math.max(...items.map(i=>i.y+i.h));

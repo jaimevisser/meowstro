@@ -8,6 +8,7 @@ import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/center/canvas_card.dart';
+import 'package:meowstro/ui/center/canvas_paint.dart';
 import 'package:meowstro/ui/center/canvas_view.dart';
 import 'package:meowstro/ui/settings/purrvisor_form.dart';
 
@@ -24,15 +25,31 @@ class _CvWithNote extends CanvasNotifier {
   Future<CanvasData> build() async => CanvasData([CanvasItem(id: 'n1', projectId: 'p1', type: 'note', x: 40, y: 40, w: 260, h: 170, data: {'title': 'Long', 'text': text})], const []);
 }
 
+class _CvTwo extends CanvasNotifier {
+  _CvTwo(super.id);
+  @override
+  Future<CanvasData> build() async => const CanvasData([
+        CanvasItem(id: 'n1', projectId: 'p1', type: 'note', x: 40, y: 40, w: 260, h: 170, data: {'title': 'One', 'text': 'first'}),
+        CanvasItem(id: 'n2', projectId: 'p1', type: 'note', x: 400, y: 40, w: 260, h: 170, data: {'title': 'Two', 'text': 'second'}),
+      ], []);
+}
+
 class _Api extends ApiClient {
   _Api() : super('http://127.0.0.1:1', 'x');
   final added = <Json>[];
   final patches = <Json>[];
+  final edges = <Json>[];
   Object? patchError;
+  @override
+  Future<CanvasEdge> addCanvasEdge(String projectId, Json body) async {
+    edges.add(body);
+    return CanvasEdge(id: 'e1', projectId: projectId, from: '${body['from_item']}', to: '${body['to_item']}');
+  }
+
   @override
   Future<CanvasItem> addCanvasItem(String projectId, Json body) async {
     added.add(body);
-    return CanvasItem(id: 'n1', projectId: projectId, type: '${body['type']}', x: (body['x'] as num).toDouble(), y: (body['y'] as num).toDouble(), data: Map<String, dynamic>.from(body['data'] as Map));
+    return CanvasItem(id: 'added-${added.length}', projectId: projectId, type: '${body['type']}', x: (body['x'] as num).toDouble(), y: (body['y'] as num).toDouble(), data: Map<String, dynamic>.from(body['data'] as Map));
   }
 
   @override
@@ -72,6 +89,60 @@ void main() {
     await t.tap(find.byTooltip('Add diagram'));
     await t.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
+  });
+
+  testWidgets('right-click on empty space adds a card at the click point; right-click a card links or deletes it', (t) async {
+    t.view.physicalSize = const Size(1300, 800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final api = _Api();
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        apiProvider.overrideWithValue(api),
+        canvasProvider('p1').overrideWith(() => _CvTwo('p1')),
+        agentsProvider.overrideWith((_) => const <Agent>[]),
+        projectsProvider.overrideWith((_) => const <Project>[]),
+      ],
+      child: const MaterialApp(home: Scaffold(body: CanvasView('p1'))),
+    ));
+    await t.pumpAndSettle();
+
+    // empty space: the menu offers the five card types; the new note's top-left lands on the click (pan 60,60, scale 1)
+    final origin = t.getTopLeft(find.byWidgetPredicate((w) => w is CustomPaint && w.painter is DotsPainter));
+    final click = origin + const Offset(500, 400);
+    final mouse = TestPointer(2, PointerDeviceKind.mouse);
+    await t.sendEventToBinding(mouse.hover(click));
+    await t.sendEventToBinding(mouse.down(click, buttons: kSecondaryMouseButton));
+    await t.sendEventToBinding(mouse.up());
+    await t.pumpAndSettle();
+    expect(find.text('Add diagram'), findsOneWidget);
+    await t.tap(find.text('Add note'));
+    await t.pumpAndSettle();
+    expect(api.added.single['type'], 'note');
+    expect(api.added.single['x'], 440);
+    expect(api.added.single['y'], 340);
+
+    // a card: link enters pick mode; Esc cancels it; then link again and click the target
+    final one = find.byType(CanvasCard).first;
+    await t.sendEventToBinding(mouse.down(t.getCenter(one), buttons: kSecondaryMouseButton));
+    await t.sendEventToBinding(mouse.up());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Link to…'));
+    await t.pumpAndSettle();
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    await t.tap(find.text('second'));
+    await t.pumpAndSettle();
+    expect(api.edges, isEmpty);
+
+    await t.sendEventToBinding(mouse.down(t.getCenter(one), buttons: kSecondaryMouseButton));
+    await t.sendEventToBinding(mouse.up());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Link to…'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('second'));
+    await t.pumpAndSettle();
+    expect(api.edges.single, {'from_item': 'n1', 'to_item': 'n2', 'label': ''});
   });
 
   testWidgets('wheel over a long note scrolls the note; ctrl/cmd + wheel over it zooms the canvas', (t) async {
