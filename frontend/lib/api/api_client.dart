@@ -103,6 +103,10 @@ class ApiClient {
   Future<void> fireBoop(String id) => _req('POST', '/boops/$id/fire');
   Future<ToyCatalog> toys() async => ToyCatalog.fromJson(_m(await _req('GET', '/toys')));
   Future<void> setToyDefaults(String kind, List<String> disabled) => _req('PUT', '/toys/defaults', body: {'kind': kind, 'disabled': disabled});
+  /// Node-wide instructions sent to every cat after the built-in layers. Empty means unset.
+  Future<String> generalContext() async => (_m(await _req('GET', '/settings/general-context'))['text'] ?? '').toString();
+  /// Saves the text (max 32 KB; the server answers 400 when it is longer) and returns the stored text.
+  Future<String> setGeneralContext(String text) async => (_m(await _req('PUT', '/settings/general-context', body: {'text': text}))['text'] ?? '').toString();
   Future<List<Usage>> usage() async => _l(await _req('GET', '/usage'), Usage.fromJson);
   Future<ToolStats> toolStats({int days = 30, String? agentId, String? kind}) async =>
       ToolStats.fromJson(_m(await _req('GET', '/stats/tools', query: {'days': days, 'agent': ?agentId, 'kind': ?kind})));

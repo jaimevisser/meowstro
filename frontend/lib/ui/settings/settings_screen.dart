@@ -10,6 +10,7 @@ import '../../state/providers.dart';
 import '../../state/ui_prefs.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
+import 'general_instructions.dart';
 import 'local_model.dart';
 import 'login_wizard.dart';
 import 'tool_use_tab.dart';
@@ -157,6 +158,7 @@ class _NodesTab extends ConsumerWidget {
             ),
         ]),
       ),
+      const GeneralInstructionsCard(),
     ]);
   }
 }
