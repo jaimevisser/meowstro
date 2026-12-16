@@ -42,6 +42,21 @@ func (s *Server) nodeRoutes(p string) {
 		}
 		return writeJSON(w, map[string]any{"email": s.M.AttributionEmail(r.Context()), "default": gitx.DefaultAttributionEmail})
 	})
+	s.handle("GET "+p+"/settings/general-context", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, map[string]string{"text": s.M.GeneralContext(r.Context())})
+	})
+	s.handle("PUT "+p+"/settings/general-context", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			Text string `json:"text"`
+		}
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		if err := s.M.SetGeneralContext(r.Context(), in.Text); err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]string{"text": s.M.GeneralContext(r.Context())})
+	})
 	s.handle("POST "+p+"/pairing/rotate", func(w http.ResponseWriter, r *http.Request) error {
 		if auth.KindOf(r.Context()) == auth.KindPairing {
 			return core.ErrForbidden

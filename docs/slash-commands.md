@@ -29,7 +29,7 @@ Commands that destroy state (`/new`, `/handoff`, `/stop` on a task) ask for conf
 | `/compact [focus]` | provider | summarize history to free context |
 | `/model [name]` | provider | show/switch model |
 | `/account [name]` | node | switch the provider account (new session if the provider can't hot-swap) |
-| `/context` | node | show the composed context (Meowstro base + Purrvisor role + project context + repo AGENTS.md); `/context edit` opens settings |
+| `/context` | node | show the composed context (Meowstro base + Purrvisor role + General instructions + role + project context + repo AGENTS.md); `/context edit` opens settings |
 | `/tasks` | node | list background tasks; `/tasks attach <n>`, `/tasks kill <n>` |
 | `/attach <file>` | UI/node | attach a file or image to the next message |
 | `/pin` | UI | pin the last reply (or selection) to the project canvas as a note |
