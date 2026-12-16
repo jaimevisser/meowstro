@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"github.com/jaimevisser/meowstro/backend/internal/gitx"
 	"net/http"
 	"strings"
 
@@ -27,6 +28,19 @@ func (s *Server) nodeRoutes(p string) {
 		}
 		k := s.Auth.PairingKey()
 		return writeJSON(w, map[string]any{"enabled": k != "", "key": k})
+	})
+	s.handle("GET "+p+"/attribution", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, map[string]any{"email": s.M.AttributionEmail(r.Context()), "default": gitx.DefaultAttributionEmail})
+	})
+	s.handle("PUT "+p+"/attribution", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct{ Email string }
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		if err := s.M.SetAttributionEmail(r.Context(), in.Email); err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]any{"email": s.M.AttributionEmail(r.Context()), "default": gitx.DefaultAttributionEmail})
 	})
 	s.handle("POST "+p+"/pairing/rotate", func(w http.ResponseWriter, r *http.Request) error {
 		if auth.KindOf(r.Context()) == auth.KindPairing {
