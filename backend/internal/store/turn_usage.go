@@ -8,6 +8,7 @@ type TurnUsage struct {
 	Input, Output, CacheRead, CacheWrite int64
 	Credits                              *float64 // AI credits of the turn; nil = not reported / unknown
 	CreditsNano                          int64    // with Credits != nil: the session's new cumulative baseline
+	ContextWindow                        int64    // the model's context window when the provider reports it; 0 = unknown (keeps the stored value)
 }
 
 // RecordTurnUsage stores one turn_usage row and sets the session's context size (the last call's total input).
@@ -19,6 +20,11 @@ func (db *DB) RecordTurnUsage(ctx context.Context, u TurnUsage, contextTokens in
 	}
 	if u.Credits != nil {
 		if _, err := db.ExecContext(ctx, `UPDATE session SET credits_nano=? WHERE id=?`, u.CreditsNano, u.SessionID); err != nil {
+			return err
+		}
+	}
+	if u.ContextWindow > 0 {
+		if _, err := db.ExecContext(ctx, `UPDATE session SET context_window=? WHERE id=?`, u.ContextWindow, u.SessionID); err != nil {
 			return err
 		}
 	}

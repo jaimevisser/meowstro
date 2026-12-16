@@ -52,9 +52,10 @@ func (Fake) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 		case strings.HasPrefix(line, "usage "):
 			handled = true
 			var t Tokens
-			fmt.Sscan(strings.TrimPrefix(line, "usage "), &t.Input, &t.Output, &t.CacheRead, &t.CacheWrite)
+			var window int64
+			fmt.Sscan(strings.TrimPrefix(line, "usage "), &t.Input, &t.Output, &t.CacheRead, &t.CacheWrite, &window) // "usage in out cr cw [window]"
 			usageCalls++
-			emit(Event{Kind: EvTokens, MsgID: fmt.Sprint("fake-call-", usageCalls), Model: "fake-model", Tokens: &t})
+			emit(Event{Kind: EvTokens, MsgID: fmt.Sprint("fake-call-", usageCalls), Model: "fake-model", Window: window, Tokens: &t})
 		case strings.HasPrefix(line, "credits "):
 			handled = true
 			var n int64

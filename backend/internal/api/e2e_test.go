@@ -3113,6 +3113,14 @@ func TestCopilotCredits(t *testing.T) {
 	if get().ContextTokens != 24978 {
 		t.Fatalf("context must stay: %d", get().ContextTokens)
 	}
+	// a provider that reports the model's window (Copilot: maxPromptTokens) fills context_window; /new clears it
+	if get().ContextWindow != 0 {
+		t.Fatalf("window before: %d", get().ContextWindow)
+	}
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say seven\nusage 100 10 900 0 872000"}, nil)
+	eventually(t, "context window", func() bool { a := get(); return a.ContextWindow == 872000 && a.ContextTokens == 1000 })
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "/new"}, nil)
+	eventually(t, "window reset", func() bool { a := get(); return a.ContextWindow == 0 && a.ContextTokens == 0 })
 }
 
 func TestAttributionEmail(t *testing.T) {

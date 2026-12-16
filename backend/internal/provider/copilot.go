@@ -132,6 +132,18 @@ func (c Copilot) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	if t := strings.TrimSpace(out.String()); t != "" {
 		emit(Event{Kind: EvText, Text: t})
 	}
+	// The session log has one usage record per model call: real per-call tokens and the model's prompt limit.
+	if f, err := os.Open(CopilotSessionLog(spec.Env, spec.ProviderSessionID)); err == nil {
+		for i, call := range ParseCopilotEvents(f) {
+			id := call.ID
+			if id == "" {
+				id = fmt.Sprint("copilot-call-", i)
+			}
+			emit(Event{Kind: EvTokens, MsgID: id, Model: call.Model, Window: call.Window,
+				Tokens: &Tokens{Input: call.Input, Output: call.Output, CacheRead: call.CacheRead, CacheWrite: call.CacheWr}})
+		}
+		f.Close()
+	}
 	if spec.usageFile != "" {
 		if b, err := os.ReadFile(spec.usageFile); err == nil {
 			if nano, ok, found := ParseCopilotUsage(b); found {

@@ -16,6 +16,7 @@ const agentSelect = `SELECT a.id,a.name,a.kind,a.avatar_seed,COALESCE(a.project_
 	a.status,a.status_text,COALESCE(w.branch,''),COALESCE(w.path,''),COALESCE(a.context,''),a.settings,a.epoch,a.created_at,COALESCE(a.ended_at,0),
 	(SELECT COUNT(*) FROM task t WHERE t.agent_id=a.id AND t.state='running'),
 	COALESCE((SELECT s.context_tokens FROM session s WHERE s.agent_id=a.id ORDER BY s.started_at DESC, s.id DESC LIMIT 1),0),
+	COALESCE((SELECT s.context_window FROM session s WHERE s.agent_id=a.id ORDER BY s.started_at DESC, s.id DESC LIMIT 1),0),
 	COALESCE((SELECT SUM(u.input+u.output+u.cache_read+u.cache_write) FROM turn_usage u WHERE u.agent_id=a.id),0),
 	(SELECT SUM(u.credits) FROM turn_usage u WHERE u.agent_id=a.id)
 	FROM agent a JOIN node n ON n.id=a.node_id JOIN provider_account pa ON pa.id=a.account_id
@@ -26,7 +27,7 @@ func scanAgent(r interface{ Scan(...any) error }) (Agent, error) {
 	var set, protocol string
 	var credits sql.NullFloat64
 	err := r.Scan(&a.ID, &a.Name, &a.Kind, &a.AvatarSeed, &a.ProjectID, &a.ParentID, &a.ParentName, &a.NodeID, &a.NodeName, &a.AccountID, &a.AccountLabel, &protocol,
-		&a.Status, &a.StatusText, &a.Branch, &a.WorktreePath, &a.Context, &set, &a.Epoch, &a.CreatedAt, &a.EndedAt, &a.TasksRunning, &a.ContextTokens, &a.TokensTotal, &credits)
+		&a.Status, &a.StatusText, &a.Branch, &a.WorktreePath, &a.Context, &set, &a.Epoch, &a.CreatedAt, &a.EndedAt, &a.TasksRunning, &a.ContextTokens, &a.ContextWindow, &a.TokensTotal, &credits)
 	if credits.Valid {
 		a.CreditsTotal = &credits.Float64
 	}

@@ -930,7 +930,8 @@ type turnTokens struct {
 	creditsSeen bool  // the provider reported credits this turn
 	creditsOK   bool  // ... and says they are complete
 	nano        int64 // cumulative nano AI credits of the provider session
-	callInput   int64 // total input of the last model call (Copilot), 0 = unknown
+	callInput   int64 // total input of the last model call (Copilot, when its session log gave no calls), 0 = unknown
+	window      int64 // the model's context window as reported by the provider, 0 = unknown
 }
 
 func newTurnTokens() *turnTokens { return &turnTokens{calls: map[string]*provider.Tokens{}} }
@@ -949,6 +950,9 @@ func (t *turnTokens) add(ev provider.Event) {
 	t.calls[ev.MsgID] = ev.Tokens
 	if ev.Model != "" {
 		t.model = ev.Model
+	}
+	if ev.Window > 0 {
+		t.window = ev.Window
 	}
 }
 
@@ -979,7 +983,7 @@ func (m *Manager) recordTurnTokens(ctx context.Context, a store.Agent, sess stor
 	if err != nil {
 		return
 	}
-	u := store.TurnUsage{AgentID: a.ID, SessionID: sessionID, Model: t.model, Input: sum.Input, Output: sum.Output, CacheRead: sum.CacheRead, CacheWrite: sum.CacheWrite}
+	u := store.TurnUsage{AgentID: a.ID, SessionID: sessionID, Model: t.model, Input: sum.Input, Output: sum.Output, CacheRead: sum.CacheRead, CacheWrite: sum.CacheWrite, ContextWindow: t.window}
 	if t.creditsSeen && t.creditsOK {
 		// totalNanoAiu is cumulative for the provider session: this turn's share is the delta to the last seen value
 		// (a lower value means the session restarted, so the whole figure is this turn's). Not "complete" = unknown:
@@ -1001,7 +1005,15 @@ func (m *Manager) recordTurnTokens(ctx context.Context, a store.Agent, sess stor
 		um["credits"] = *u.Credits
 	}
 	m.addMessage(ctx, a, "usage", []map[string]any{um})
-	if ctx := last.Context(); ctx > 0 && cur.ContextTokens != ctx {
-		m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"context_tokens": ctx})
+	tok := last.Context()
+	if (tok > 0 && cur.ContextTokens != tok) || (t.window > 0 && cur.ContextWindow != t.window) {
+		p := map[string]any{"context_tokens": cur.ContextTokens}
+		if tok > 0 {
+			p["context_tokens"] = tok
+		}
+		if w := max(t.window, cur.ContextWindow); w > 0 {
+			p["context_window"] = w
+		}
+		m.Bus.Publish("agent.updated", a.ID, a.ProjectID, p)
 	}
 }

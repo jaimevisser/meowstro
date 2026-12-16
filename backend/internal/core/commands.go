@@ -40,8 +40,8 @@ func init() {
 			if _, err := m.DB.CreateSession(ctx, a.ID); err != nil {
 				return "", "", err
 			}
-			if a.ContextTokens != 0 {
-				m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"context_tokens": 0})
+			if a.ContextTokens != 0 || a.ContextWindow != 0 {
+				m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"context_tokens": 0, "context_window": 0})
 			}
 			return "Started a new session.", "", nil
 		}},
