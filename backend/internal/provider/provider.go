@@ -35,6 +35,7 @@ type Event struct {
 	MsgID     string // EvTokens: provider message id (one API call can span several stream lines)
 	Final     bool   // EvTokens: totals for the whole turn (fallback when no per-call events came)
 	Model     string // EvTokens
+	Window    int64  // EvTokens: the model's context window (prompt limit) when the provider reports it, 0 = unknown
 
 	NanoAiu   int64 // EvCredits: cumulative nano AI credits of the provider session after this run
 	CreditsOK bool  // EvCredits: the provider says the figure is complete

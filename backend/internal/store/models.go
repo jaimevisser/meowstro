@@ -116,6 +116,7 @@ type Agent struct {
 	CreatedAt      int64           `json:"created_at"`
 	EndedAt        int64           `json:"ended_at,omitempty"`
 	ContextTokens  int64           `json:"context_tokens"`          // last call's total input of the current session; 0 unknown
+	ContextWindow  int64           `json:"context_window"`          // model context window of the current session when the provider reports it (Copilot); 0 unknown
 	TokensTotal    int64           `json:"tokens_total"`            // in+out+cache of the recorded turns (90 days)
 	CreditsTotal   *float64        `json:"credits_total,omitempty"` // AI credits of the recorded turns (90 days); omitted when no turn reported credits
 }
