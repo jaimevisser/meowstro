@@ -2818,7 +2818,7 @@ func TestAttributionEmail(t *testing.T) {
 	e := newEnv(t)
 	var a struct{ Email, Default string }
 	e.must("GET", "/attribution", nil, &a)
-	if a.Email != "noreply@meowstro.app" || a.Default != a.Email {
+	if a.Email != "cats@meowstro.app" || a.Default != a.Email {
 		t.Fatalf("default: %+v", a)
 	}
 	e.must("PUT", "/attribution", map[string]string{"email": "1+meowstro[bot]@users.noreply.github.com"}, &a)

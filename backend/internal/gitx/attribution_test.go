@@ -68,7 +68,7 @@ func TestInstallAttribution(t *testing.T) {
 		t.Fatalf("unmarked worktree got a trailer:\n%s", m)
 	}
 	// default email and empty name
-	if got := AttributionTrailer("", ""); got != "Co-Authored-By: Cat (Meowstro) <noreply@meowstro.app>" {
+	if got := AttributionTrailer("", ""); got != "Co-Authored-By: Cat (Meowstro) <cats@meowstro.app>" {
 		t.Fatal(got)
 	}
 }

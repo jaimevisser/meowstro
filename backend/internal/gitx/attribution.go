@@ -8,7 +8,7 @@ import (
 )
 
 // DefaultAttributionEmail is the trailer email used when the node has none configured.
-const DefaultAttributionEmail = "noreply@meowstro.app"
+const DefaultAttributionEmail = "cats@meowstro.app"
 
 // cleanTrailerPart strips characters that could break out of the trailer or the hook script.
 func cleanTrailerPart(s string) string {
