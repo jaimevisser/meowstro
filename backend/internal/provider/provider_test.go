@@ -233,3 +233,25 @@ func TestClaudeTokens(t *testing.T) {
 		t.Fatalf("result: %+v", r)
 	}
 }
+
+func TestParseClaudeCompactBoundary(t *testing.T) {
+	for _, l := range []string{
+		`{"type":"system","subtype":"compact_boundary","session_id":"s","compact_metadata":{"trigger":"manual","pre_tokens":100000,"post_tokens":8988}}`,
+		`{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"manual","preTokens":100000,"postTokens":8988}}`,
+	} {
+		var got int64
+		for _, e := range ParseClaudeLine([]byte(l)) {
+			if e.Kind == EvCompacted {
+				got = e.ContextTokens
+			}
+		}
+		if got != 8988 {
+			t.Fatalf("post-compact size %d from %s", got, l)
+		}
+	}
+	for _, e := range ParseClaudeLine([]byte(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":5}}`)) {
+		if e.Kind == EvCompacted {
+			t.Fatalf("no post size reported, no event: %+v", e)
+		}
+	}
+}

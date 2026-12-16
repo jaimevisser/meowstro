@@ -157,7 +157,10 @@ func ParseClaudeLine(line []byte) []Event {
 		IsError   bool         `json:"is_error"`
 		Cost      float64      `json:"total_cost_usd"`
 		Usage     *claudeUsage `json:"usage"`
-		Message   struct {
+		// compact_boundary: the stream spells it compact_metadata (snake) and the session log compactMetadata (camel).
+		CompactSnake *claudeCompact `json:"compact_metadata"`
+		CompactCamel *claudeCompact `json:"compactMetadata"`
+		Message      struct {
 			ID      string          `json:"id"`
 			Model   string          `json:"model"`
 			Content json.RawMessage `json:"content"`
@@ -172,6 +175,15 @@ func ParseClaudeLine(line []byte) []Event {
 	case "system":
 		if m.SessionID != "" {
 			out = append(out, Event{Kind: EvSession, SessionID: m.SessionID})
+		}
+		if m.Subtype == "compact_boundary" {
+			c := m.CompactSnake
+			if c == nil {
+				c = m.CompactCamel
+			}
+			if c != nil && c.post() > 0 {
+				out = append(out, Event{Kind: EvCompacted, ContextTokens: c.post()})
+			}
 		}
 	case "assistant":
 		var blocks []struct {
@@ -224,6 +236,19 @@ func ParseClaudeLine(line []byte) []Event {
 		out = append(out, Event{Kind: EvDone, Text: m.Result, IsError: m.IsError || strings.HasPrefix(m.Subtype, "error")})
 	}
 	return out
+}
+
+type claudeCompact struct {
+	PostSnake int64 `json:"post_tokens"`
+	PostCamel int64 `json:"postTokens"`
+}
+
+// post is the context size after the compaction; 0 when the CLI did not report it.
+func (c *claudeCompact) post() int64 {
+	if c.PostSnake > 0 {
+		return c.PostSnake
+	}
+	return c.PostCamel
 }
 
 type claudeUsage struct {
