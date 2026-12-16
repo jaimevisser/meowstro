@@ -4,7 +4,7 @@
 
 Response: `{layers: [{id, title, kind, source, delivery, text, bytes, truncated}], total_bytes, est_tokens}`, layers in the order the provider receives them.
 
-- `kind`: `node` (Meowstro's own prompt layers), `repo_file` (AGENTS.md / CLAUDE.md in the cat's cwd), `provider_memory` (claude only for now; copilot and agy return none).
+- `kind`: `node` (Meowstro's own prompt layers), `repo_file` (instruction files the provider loads from the cat's cwd; the set depends on the provider, see api.md), `provider_memory` (claude only for now).
 - `delivery`: `every turn`, `first message`, `provider-native` or `""`.
 - `text` is capped at 64KB per file layer (`truncated: true`); `bytes` is the full size.
 

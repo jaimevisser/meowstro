@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -103,13 +104,9 @@ func (m *Manager) AgentContext(ctx context.Context, agentID string) (ContextView
 	}
 	layers := m.nodeLayers(ctx, a)
 	cwd := m.agentCwdPath(a)
-	for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
-		if l, ok := readFileLayer(cwd, name, "repo_file", name, deliveryProviderNative); ok {
-			layers = append(layers, l)
-		}
-	}
 	if acc, err := m.DB.GetAccount(ctx, a.AccountID); err == nil {
 		if home, err := m.AccountHome(ctx, a.AccountID); err == nil {
+			layers = append(layers, repoFileLayers(acc.Protocol, home, cwd)...)
 			if dir := providerMemoryDir(acc.Protocol, home, cwd); dir != "" {
 				layers = append(layers, readMemoryLayers(dir)...)
 			}
@@ -134,27 +131,103 @@ func providerMemoryDir(protocol, home, cwd string) string {
 	return ""
 }
 
-// readMemoryLayers returns MEMORY.md first, then the other markdown files of a provider memory directory.
-func readMemoryLayers(dir string) []ContextLayer {
+// repoFileLayers returns the instruction files a provider loads itself for a cat working in cwd, in load order.
+// Each protocol reads its own set; the lists are verified against the CLIs (agy 1.5.31, copilot 1.0.x).
+func repoFileLayers(protocol, home, cwd string) []ContextLayer {
+	var out []ContextLayer
+	add := func(root, name, id string) {
+		if l, ok := readFileLayer(root, name, "repo_file", id); ok {
+			out = append(out, l)
+		}
+	}
+	switch protocol {
+	case "claude-headless":
+		add(cwd, "AGENTS.md", "AGENTS.md")
+		add(cwd, "CLAUDE.md", "CLAUDE.md")
+	case "copilot-cli":
+		add(cwd, "AGENTS.md", "AGENTS.md")
+		add(cwd, "CLAUDE.md", "CLAUDE.md")
+		add(cwd, ".github/copilot-instructions.md", ".github/copilot-instructions.md")
+		for _, n := range dirFiles(filepath.Join(cwd, ".github", "instructions"), ".instructions.md") {
+			name := ".github/instructions/" + n
+			add(cwd, name, name)
+		}
+	case "agy-cli":
+		// agy ignores CLAUDE.md and reads GEMINI.md and always-on rules from the account's global folder and from
+		// every folder from the git root down to cwd (general first)
+		add(filepath.Join(home, ".gemini"), "GEMINI.md", "global:GEMINI.md")
+		dirs := dirsToGitRoot(cwd)
+		for _, dir := range dirs {
+			rel, _ := filepath.Rel(dirs[0], dir)
+			id := func(name string) string { return path.Join(filepath.ToSlash(rel), name) }
+			add(dir, "AGENTS.md", id("AGENTS.md"))
+			add(dir, "GEMINI.md", id("GEMINI.md"))
+			for _, n := range dirFiles(filepath.Join(dir, ".agents", "rules"), ".md") {
+				name := ".agents/rules/" + n
+				if l, ok := readFileLayer(dir, name, "repo_file", id(name)); ok && alwaysOn(l.Text) {
+					out = append(out, l)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// dirsToGitRoot returns cwd and its ancestors up to the nearest folder with a .git entry, outermost first.
+// Without one, only cwd.
+func dirsToGitRoot(cwd string) []string {
+	var chain []string
+	for dir := filepath.Clean(cwd); ; dir = filepath.Dir(dir) {
+		chain = append([]string{dir}, chain...)
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return chain
+		}
+		if filepath.Dir(dir) == dir {
+			return []string{filepath.Clean(cwd)}
+		}
+	}
+}
+
+// alwaysOn reports whether a rule file's front matter sets trigger: always_on.
+func alwaysOn(text string) bool {
+	if !strings.HasPrefix(text, "---") {
+		return false
+	}
+	for _, line := range strings.Split(text, "\n")[1:] {
+		line = strings.TrimSpace(line)
+		if line == "---" {
+			break
+		}
+		if v, ok := strings.CutPrefix(line, "trigger:"); ok && strings.TrimSpace(v) == "always_on" {
+			return true
+		}
+	}
+	return false
+}
+
+// dirFiles returns the sorted names of the non-directory entries of dir that end in suffix.
+func dirFiles(dir, suffix string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
 	var names []string
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), suffix) {
 			names = append(names, e.Name())
 		}
 	}
-	sort.Slice(names, func(i, j int) bool {
-		if (names[i] == "MEMORY.md") != (names[j] == "MEMORY.md") {
-			return names[i] == "MEMORY.md"
-		}
-		return names[i] < names[j]
-	})
+	sort.Strings(names)
+	return names
+}
+
+// readMemoryLayers returns MEMORY.md first, then the other markdown files of a provider memory directory.
+func readMemoryLayers(dir string) []ContextLayer {
+	names := dirFiles(dir, ".md")
+	sort.SliceStable(names, func(i, j int) bool { return names[i] == "MEMORY.md" && names[j] != "MEMORY.md" })
 	var out []ContextLayer
 	for _, n := range names {
-		if l, ok := readFileLayer(dir, n, "provider_memory", n, deliveryProviderNative); ok {
+		if l, ok := readFileLayer(dir, n, "provider_memory", n); ok {
 			out = append(out, l)
 		}
 	}
@@ -163,7 +236,7 @@ func readMemoryLayers(dir string) []ContextLayer {
 
 // readFileLayer reads root/name as a context layer. The file must be a regular file whose symlinks resolve
 // inside root: an agent can write symlinks in its worktree and memory, so they are never followed out.
-func readFileLayer(root, name, kind, id, delivery string) (ContextLayer, bool) {
+func readFileLayer(root, name, kind, id string) (ContextLayer, bool) {
 	realRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return ContextLayer{}, false
@@ -200,5 +273,5 @@ func readFileLayer(root, name, kind, id, delivery string) (ContextLayer, bool) {
 			}
 		}
 	}
-	return ContextLayer{ID: kind + ":" + id, Title: name, Kind: kind, Source: resolved, Delivery: delivery, Text: string(buf), Bytes: int(fi.Size()), Truncated: truncated}, true
+	return ContextLayer{ID: kind + ":" + id, Title: name, Kind: kind, Source: resolved, Delivery: deliveryProviderNative, Text: string(buf), Bytes: int(fi.Size()), Truncated: truncated}, true
 }

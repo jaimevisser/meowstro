@@ -2617,6 +2617,67 @@ func TestAgentContextLayers(t *testing.T) {
 	}
 }
 
+func TestAgentContextRepoFilesPerProtocol(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	agy, err := e.m.NewAccount(ctx, store.Account{Provider: "agy", Label: "agy test"}, "test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cop, err := e.m.NewAccount(ctx, store.Account{Provider: "copilot", Label: "Copilot files test"}, "test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "files"}, &proj)
+	var ag, cp store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": agy.ID}, &ag)
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": cop.ID}, &cp)
+	write := func(root, rel, s string) {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	home, _ := e.m.AccountHome(ctx, agy.ID)
+	write(home, ".gemini/GEMINI.md", "GLOBAL")
+	write(ag.WorktreePath, "AGENTS.md", "AGENTS")
+	write(ag.WorktreePath, "GEMINI.md", "GEMINI")
+	write(ag.WorktreePath, "CLAUDE.md", "CLAUDE")
+	write(ag.WorktreePath, ".agents/rules/always.md", "---\ntrigger: always_on\n---\nRULE A")
+	write(ag.WorktreePath, ".agents/rules/manual.md", "---\ntrigger: manual\n---\nRULE M")
+	write(ag.WorktreePath, ".agents/mcp_config.json", "{}")
+	write(cp.WorktreePath, "AGENTS.md", "AGENTS")
+	write(cp.WorktreePath, "CLAUDE.md", "CLAUDE")
+	write(cp.WorktreePath, ".github/copilot-instructions.md", "COPILOT")
+	write(cp.WorktreePath, ".github/instructions/go.instructions.md", "GO")
+	write(cp.WorktreePath, "GEMINI.md", "not for copilot")
+
+	ids := func(id string) []string {
+		var v core.ContextView
+		e.must("GET", "/agents/"+id+"/context", nil, &v)
+		var out []string
+		for _, l := range v.Layers {
+			if l.Kind == "repo_file" {
+				out = append(out, l.ID)
+				if l.Delivery != "provider-native" {
+					t.Fatalf("%s delivery %q", l.ID, l.Delivery)
+				}
+			}
+		}
+		return out
+	}
+	if got, want := ids(ag.ID), "repo_file:global:GEMINI.md,repo_file:AGENTS.md,repo_file:GEMINI.md,repo_file:.agents/rules/always.md"; strings.Join(got, ",") != want {
+		t.Fatalf("agy repo files %v, want %s", got, want)
+	}
+	if got, want := ids(cp.ID), "repo_file:AGENTS.md,repo_file:CLAUDE.md,repo_file:.github/copilot-instructions.md,repo_file:.github/instructions/go.instructions.md"; strings.Join(got, ",") != want {
+		t.Fatalf("copilot repo files %v, want %s", got, want)
+	}
+}
+
 func mustJSON(t *testing.T, v any) []byte {
 	t.Helper()
 	b, err := json.Marshal(v)
