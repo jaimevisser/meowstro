@@ -13,7 +13,6 @@ import '../theme.dart';
 import 'general_instructions.dart';
 import 'local_model.dart';
 import 'login_wizard.dart';
-import 'tool_use_tab.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -21,7 +20,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-const _tabCount = 7;
+const _tabCount = 6;
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: _tabCount, vsync: this, initialIndex: ref.read(settingsTabProvider).clamp(0, _tabCount - 1));
@@ -42,9 +41,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         child: Column(children: [
           Align(
             alignment: Alignment.centerLeft,
-            child: TabBar(controller: _tabs, onTap: (i) => ref.read(settingsTabProvider.notifier).set(i), isScrollable: true, tabAlignment: TabAlignment.start, indicatorColor: C.accent, tabs: [Tab(text: 'Accounts'), Tab(text: 'Toybox'), Tab(text: 'Cat Trees'), Tab(text: 'Storage'), Tab(text: 'Connection'), Tab(text: 'UI'), Tab(text: 'Toy use')]),
+            child: TabBar(controller: _tabs, onTap: (i) => ref.read(settingsTabProvider.notifier).set(i), isScrollable: true, tabAlignment: TabAlignment.start, indicatorColor: C.accent, tabs: [Tab(text: 'Accounts'), Tab(text: 'Toybox'), Tab(text: 'Cat Trees'), Tab(text: 'Storage'), Tab(text: 'Connection'), Tab(text: 'UI')]),
           ),
-          Expanded(child: TabBarView(controller: _tabs, children: [const _AccountsTab(), const ToyboxTab(), const _NodesTab(), const _StorageTab(), const _ConnectionTab(), const _UiTab(), const ToolUseTab()])),
+          Expanded(child: TabBarView(controller: _tabs, children: [const _AccountsTab(), const ToyboxTab(), const _NodesTab(), const _StorageTab(), const _ConnectionTab(), const _UiTab()])),
         ]),
       ),
     );

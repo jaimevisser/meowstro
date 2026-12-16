@@ -6,6 +6,7 @@ import '../../state/connection.dart';
 import '../../state/providers.dart';
 import '../common/widgets.dart';
 import '../theme.dart';
+import 'tool_use_tab.dart';
 
 /// A collapsible section header: chevron, group name, and a slot for counters on the right.
 class _GroupHeader extends StatelessWidget {
@@ -179,6 +180,12 @@ class _ToyboxTabState extends ConsumerState<ToyboxTab> {
                     ]),
                   ),
                 ),
+                const SizedBox(height: 28),
+                const Text('Tool use', style: TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                const Text('How the cats use the Meowstro tools. Turn a tool off by default for the cats it is unused with, using the block icon.', style: TextStyle(color: C.dim, fontSize: 12.5)),
+                const SizedBox(height: 12),
+                const ToolUseSection(),
               ]),
             ),
           ),
