@@ -457,7 +457,10 @@ function settingsHTML(){
     <div class="meta"><span class="chip">https://lab.example.net</span><span class="chip">docker: isolated</span><span class="chip">linux/amd64</span><span class="chip">container</span><span class="chip">gh</span></div></div>
   <div class="scard"><div class="hd"><span style="color:var(--bad)">●</span><b>nas</b><span style="flex:1"></span><button title="Rename">✎</button></div>
     <div class="meta"><span class="chip">https://nas.example.net</span><span class="chip">seen 3d ago</span></div></div>
-  <div class="meta">Add cat tree asks for the other node's URL and its pairing key (<code>meowstro pair</code>).</div>`;
+  <div class="meta">Add cat tree asks for the other node's URL and its pairing key (<code>meowstro pair</code>).</div>
+  <div class="scard form"><div class="hd"><b>General instructions</b></div><div class="meta">Added to the context of every cat, after the built-in instructions.</div>
+    <textarea rows="4" placeholder="For example: write tests first, keep answers short."></textarea>
+    <div class="btns"><span class="meta" style="flex:1">0 / 32768 bytes</span><button class="primary" disabled>Save</button></div></div>`;
   const storage=`
   <div class="sh">Storage</div>
   <div class="meta">Where this node keeps its database, project repositories (bare clones) and agent worktrees. Pick a folder like ~/meowstro to browse repos and back everything up in one place.</div>
