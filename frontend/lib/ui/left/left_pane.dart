@@ -147,6 +147,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       status: a.status,
                       tasksRunning: a.tasksRunning,
                       contextTokens: a.contextTokens,
+                      contextWindow: a.contextWindow,
                       selected: sel.view == AppView.agent && sel.id == a.id,
                       onTap: () => nav.go(AppView.agent, id: a.id),
                       onMenu: (at) => showCatMenu(context, ref, a, at),
@@ -162,6 +163,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       status: a.status,
                       tasksRunning: a.tasksRunning,
                       contextTokens: a.contextTokens,
+                      contextWindow: a.contextWindow,
                       selected: sel.view == AppView.agent && sel.id == a.id,
                       onTap: () => nav.go(AppView.agent, id: a.id),
                       onMenu: (at) => showCatMenu(context, ref, a, at),
@@ -223,7 +225,7 @@ class _Row extends StatefulWidget {
   final Widget leading;
   final String title, sub;
   final String? status;
-  final int tasksRunning, contextTokens;
+  final int tasksRunning, contextTokens, contextWindow;
   final bool selected;
   final VoidCallback onTap;
   /// Opens the row's menu at a global position (secondary tap or long-press).
@@ -231,7 +233,7 @@ class _Row extends StatefulWidget {
   final Widget? trailing;
   final bool indent; // a kitten grouped under its parent
   final String tooltip;
-  const _Row({required this.leading, required this.title, required this.sub, this.status, this.tasksRunning = 0, this.contextTokens = 0, required this.selected, required this.onTap, this.onMenu, this.trailing, this.indent = false, this.tooltip = ''});
+  const _Row({required this.leading, required this.title, required this.sub, this.status, this.tasksRunning = 0, this.contextTokens = 0, this.contextWindow = 0, required this.selected, required this.onTap, this.onMenu, this.trailing, this.indent = false, this.tooltip = ''});
   @override
   State<_Row> createState() => _RowState();
 }
@@ -268,7 +270,7 @@ class _RowState extends State<_Row> {
                   if (widget.sub.isNotEmpty) Text(widget.sub, style: const TextStyle(color: C.dim, fontSize: 11), overflow: TextOverflow.ellipsis),
                 ])),
                 if (widget.trailing != null) Padding(padding: const EdgeInsets.only(left: 4), child: widget.trailing),
-                if (widget.status != null) Padding(padding: const EdgeInsets.only(left: 4), child: StatusDot(widget.status!, tasksRunning: widget.tasksRunning, contextTokens: widget.contextTokens)),
+                if (widget.status != null) Padding(padding: const EdgeInsets.only(left: 4), child: StatusDot(widget.status!, tasksRunning: widget.tasksRunning, contextTokens: widget.contextTokens, contextWindow: widget.contextWindow)),
               ]),
             ),
           ),

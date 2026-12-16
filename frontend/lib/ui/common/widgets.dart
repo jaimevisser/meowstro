@@ -9,14 +9,17 @@ import '../../models/models.dart';
 import '../../state/providers.dart';
 import '../theme.dart';
 
-/// The context window the status ring is measured against.
+/// The context window the status ring is measured against when the cat does not report its own.
 const kContextWindowTokens = 200000;
 
-/// Above this many context tokens the ring turns accent.
-const kContextWarnTokens = 100000;
+/// The window a cat's ring uses: its reported `context_window`, or the default when unknown (0).
+int effectiveContextWindow(int reported) => reported > 0 ? reported : kContextWindowTokens;
+
+/// Above half the window the ring turns accent.
+int contextWarnTokens(int window) => effectiveContextWindow(window) ~/ 2;
 
 /// Share of the context window in use, 0..1.
-double contextFraction(int tokens) => (tokens / kContextWindowTokens).clamp(0.0, 1.0).toDouble();
+double contextFraction(int tokens, [int window = 0]) => (tokens / effectiveContextWindow(window)).clamp(0.0, 1.0).toDouble();
 
 /// Compact token count: 512, 112k, 1.2M.
 String formatTokens(int n) {
@@ -31,12 +34,13 @@ String formatTokens(int n) {
 /// AI credits of a Copilot turn to two decimals: 2.17.
 String formatCredits(double n) => n.toStringAsFixed(2);
 
-/// Tooltip of a status dot, e.g. "Working · 112k context · tasks running". Unknown context (0) is left out.
-String statusDotTooltip({required String status, int contextTokens = 0, int tasksRunning = 0}) {
+/// Tooltip of a status dot, e.g. "Working · 112k / 200k context · tasks running". Unknown context (0) is left out; an unknown window shows only the tokens.
+String statusDotTooltip({required String status, int contextTokens = 0, int contextWindow = 0, int tasksRunning = 0}) {
   final word = status.isEmpty ? '' : '${status[0].toUpperCase()}${status.substring(1)}';
+  final context = contextWindow > 0 ? '${formatTokens(contextTokens)} / ${formatTokens(contextWindow)} context' : '${formatTokens(contextTokens)} context';
   final parts = [
     if (word.isNotEmpty) word,
-    if (contextTokens > 0) '${formatTokens(contextTokens)} context',
+    if (contextTokens > 0) context,
     if (tasksRunning > 0) 'tasks running',
   ];
   return parts.join(' · ');
@@ -81,7 +85,9 @@ class StatusDot extends StatefulWidget {
   final int tasksRunning;
   /// The cat's last-call context size in tokens; a ring fills with it. 0 = unknown: no ring.
   final int contextTokens;
-  const StatusDot(this.status, {super.key, this.tasksRunning = 0, this.contextTokens = 0});
+  /// The model's context window in tokens; 0 = unknown (the ring then uses the default window).
+  final int contextWindow;
+  const StatusDot(this.status, {super.key, this.tasksRunning = 0, this.contextTokens = 0, this.contextWindow = 0});
   @override
   State<StatusDot> createState() => _StatusDotState();
 }
@@ -110,13 +116,13 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
               CustomPaint(
                 key: const ValueKey('context-ring'),
                 size: const Size.square(14),
-                painter: ContextRingPainter(contextFraction(tokens), tokens > kContextWarnTokens ? C.accent : C.dim),
+                painter: ContextRingPainter(contextFraction(tokens, widget.contextWindow), tokens > contextWarnTokens(widget.contextWindow) ? C.accent : C.dim),
               ),
               animated,
             ]),
           )
         : animated;
-    final tip = statusDotTooltip(status: widget.status, contextTokens: tokens, tasksRunning: widget.tasksRunning);
+    final tip = statusDotTooltip(status: widget.status, contextTokens: tokens, contextWindow: widget.contextWindow, tasksRunning: widget.tasksRunning);
     return tip.isEmpty ? child : Tooltip(message: tip, waitDuration: const Duration(milliseconds: 600), child: child);
   }
 }
