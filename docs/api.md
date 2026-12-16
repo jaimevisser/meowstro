@@ -21,9 +21,10 @@ Agent    {id, name, kind: "agent|purrvisor", avatar_seed, project_id, project_id
           account_id, account_label, status: "idle|working|waiting|done|failed", status_text, branch, worktree_path,
           context, settings: {}, changes: {files, added, removed}, tasks_running, supports_images: bool (the account's provider can take images in chat), created_at,
           context_tokens: int (total input tokens of the LAST model call of the current session = how full the context is; 0 = unknown / no turn yet / after `/new` or an account switch; a turn that reports no context keeps the previous value; a finished `/compact` sets the post-compact size when the provider reports it (Claude: `compact_boundary` `post_tokens`), otherwise the previous value stays),
-          tokens_total: int (input+output+cache tokens of all recorded turns, last 90 days; 0 = none/unknown)}
+          tokens_total: int (input+output+cache tokens of all recorded turns, last 90 days; 0 = none/unknown),
+          credits_total?: float (AI credits of all recorded turns, last 90 days; only Copilot reports them; omitted when no turn reported credits)}
 Message  {id, session_id, agent_id, seq, role: "user|assistant|tool_call|tool_result|system|usage",
-          content: [{type: "text", text} | {type: "usage", input, output, cache_read, cache_write, context, model} | {type: "tool_use", name, input} | {type: "tool_result", text} | {type: "image", attachment_id}], created_at,
+          content: [{type: "text", text} | {type: "usage", input, output, cache_read, cache_write, context, model, credits?: float} | {type: "tool_use", name, input} | {type: "tool_result", text} | {type: "image", attachment_id}], created_at,
           from?: CatRef   // only when another cat sent it (not the user); resolved at read time, also for ended cats}
 CatRef   {id, name, avatar_seed, kind: "agent|purrvisor"}
 CatMessage {id, from: CatRef, to: CatRef, kind: "prompt|answer|question|report|review|note|flag", text (markdown), reply_to ("" if none),

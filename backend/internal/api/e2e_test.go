@@ -3055,6 +3055,55 @@ func TestContextTokens(t *testing.T) {
 	}
 }
 
+func TestCopilotCredits(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "cred"}, &proj)
+	var ag store.Agent
+	// cumulative 2.5 credits after the first turn
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID, "task": "say one\ncredits 2500000000"}, &ag)
+	get := func() store.Agent {
+		var a store.Agent
+		e.must("GET", "/agents/"+ag.ID, nil, &a)
+		return a
+	}
+	eventually(t, "first credits", func() bool { c := get().CreditsTotal; return c != nil && *c == 2.5 })
+	usage := func() []string {
+		var ms []store.Message
+		e.must("GET", "/agents/"+ag.ID+"/messages", nil, &ms)
+		var out []string
+		for _, m := range ms {
+			if m.Role == "usage" {
+				out = append(out, string(m.Content))
+			}
+		}
+		return out
+	}
+	if u := usage(); len(u) != 1 || !strings.Contains(u[0], `"credits":2.5`) {
+		t.Fatalf("usage %v", u)
+	}
+	// a later turn reports the cumulative 3.0: this turn used 0.5
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say two\ncredits 3000000000"}, nil)
+	eventually(t, "delta", func() bool { c := get().CreditsTotal; return c != nil && *c == 3.0 })
+	if u := usage(); len(u) != 2 || !strings.Contains(u[1], `"credits":0.5`) {
+		t.Fatalf("usage %v", u)
+	}
+	// not complete = unknown: no credits on the turn, total unchanged
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say three\ncredits 3500000000 partial"}, nil)
+	eventually(t, "partial turn", func() bool { return len(usage()) == 3 })
+	if u := usage(); strings.Contains(u[2], "credits") || *get().CreditsTotal != 3.0 {
+		t.Fatalf("partial must be unknown: %v", u)
+	}
+	// the next complete figure covers the unknown turn too
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say four\ncredits 4000000000"}, nil)
+	eventually(t, "recovered", func() bool { return len(usage()) == 4 })
+	if u := usage(); !strings.Contains(u[3], `"credits":1`) || *get().CreditsTotal != 4.0 {
+		t.Fatalf("usage %v", u)
+	}
+}
+
 func TestAttributionEmail(t *testing.T) {
 	e := newEnv(t)
 	var a struct{ Email, Default string }

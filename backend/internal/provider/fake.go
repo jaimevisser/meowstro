@@ -20,6 +20,7 @@ import (
 //	compacted <n>                  -> report the context size after a compaction (Claude's compact_boundary)
 //	sleep <ms>                     -> wait
 //	usage <in> <out> <cr> <cw>     -> report one model call's token usage
+//	credits <cumulative nano AIU> [partial] -> report Copilot-style cumulative credits (partial = status not complete)
 //
 // Any other prompt is echoed ("You said: ...").
 type Fake struct{}
@@ -54,6 +55,12 @@ func (Fake) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 			fmt.Sscan(strings.TrimPrefix(line, "usage "), &t.Input, &t.Output, &t.CacheRead, &t.CacheWrite)
 			usageCalls++
 			emit(Event{Kind: EvTokens, MsgID: fmt.Sprint("fake-call-", usageCalls), Model: "fake-model", Tokens: &t})
+		case strings.HasPrefix(line, "credits "):
+			handled = true
+			var n int64
+			var partial string
+			fmt.Sscan(strings.TrimPrefix(line, "credits "), &n, &partial)
+			emit(Event{Kind: EvCredits, NanoAiu: n, CreditsOK: partial != "partial"})
 		case strings.HasPrefix(line, "compacted "):
 			handled = true
 			var n int64

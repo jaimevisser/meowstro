@@ -6,14 +6,21 @@ import "context"
 type TurnUsage struct {
 	AgentID, SessionID, Model            string
 	Input, Output, CacheRead, CacheWrite int64
+	Credits                              *float64 // AI credits of the turn; nil = not reported / unknown
+	CreditsNano                          int64    // with Credits != nil: the session's new cumulative baseline
 }
 
 // RecordTurnUsage stores one turn_usage row and sets the session's context size (the last call's total input).
 // A turn that reports no context (0, e.g. Claude's /compact) keeps the size the session already had.
 func (db *DB) RecordTurnUsage(ctx context.Context, u TurnUsage, contextTokens int64) error {
-	if _, err := db.ExecContext(ctx, `INSERT INTO turn_usage(id,agent_id,session_id,ts,input,output,cache_read,cache_write,model) VALUES(?,?,?,?,?,?,?,?,?)`,
-		NewID(), u.AgentID, u.SessionID, Now(), u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Model); err != nil {
+	if _, err := db.ExecContext(ctx, `INSERT INTO turn_usage(id,agent_id,session_id,ts,input,output,cache_read,cache_write,model,credits) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		NewID(), u.AgentID, u.SessionID, Now(), u.Input, u.Output, u.CacheRead, u.CacheWrite, u.Model, u.Credits); err != nil {
 		return err
+	}
+	if u.Credits != nil {
+		if _, err := db.ExecContext(ctx, `UPDATE session SET credits_nano=? WHERE id=?`, u.CreditsNano, u.SessionID); err != nil {
+			return err
+		}
 	}
 	if contextTokens <= 0 {
 		return nil

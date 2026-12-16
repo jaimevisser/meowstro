@@ -640,13 +640,15 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 			m.RecordUsage(bg, a.AccountID, ev.CostUSD)
 		case provider.EvTokens:
 			tu.add(ev)
+		case provider.EvCredits:
+			tu.creditsSeen, tu.creditsOK, tu.nano = true, ev.CreditsOK, ev.NanoAiu
 		case provider.EvCompacted:
 			compacted = ev.ContextTokens
 		case provider.EvDone:
 			final, isErr = ev.Text, ev.IsError
 		}
 	})
-	m.recordTurnTokens(bg, a, sess.ID, tu)
+	m.recordTurnTokens(bg, a, sess, tu)
 	if compacted > 0 && err == nil && !isErr && ctx.Err() == nil {
 		m.setContextAfterCompact(bg, a, sess.ID, compacted)
 	}
@@ -924,6 +926,10 @@ type turnTokens struct {
 	calls map[string]*provider.Tokens
 	model string
 	final *provider.Tokens
+
+	creditsSeen bool  // the provider reported credits this turn
+	creditsOK   bool  // ... and says they are complete
+	nano        int64 // cumulative nano AI credits of the provider session
 }
 
 func newTurnTokens() *turnTokens { return &turnTokens{calls: map[string]*provider.Tokens{}} }
@@ -947,7 +953,8 @@ func (t *turnTokens) add(ev provider.Event) {
 
 // recordTurnTokens stores the turn's totals and the last call's input as the context size; nothing reported = nothing
 // stored. agent.updated goes out only when the context size changed.
-func (m *Manager) recordTurnTokens(ctx context.Context, a store.Agent, sessionID string, t *turnTokens) {
+func (m *Manager) recordTurnTokens(ctx context.Context, a store.Agent, sess store.Session, t *turnTokens) {
+	sessionID := sess.ID
 	var sum, last provider.Tokens
 	switch {
 	case len(t.order) > 0:
@@ -961,6 +968,8 @@ func (m *Manager) recordTurnTokens(ctx context.Context, a store.Agent, sessionID
 		last = *t.calls[t.order[len(t.order)-1]]
 	case t.final != nil:
 		sum, last = *t.final, *t.final
+	case t.creditsSeen:
+		// credits only (Copilot reports no per-turn tokens)
 	default:
 		return
 	}
@@ -969,12 +978,27 @@ func (m *Manager) recordTurnTokens(ctx context.Context, a store.Agent, sessionID
 		return
 	}
 	u := store.TurnUsage{AgentID: a.ID, SessionID: sessionID, Model: t.model, Input: sum.Input, Output: sum.Output, CacheRead: sum.CacheRead, CacheWrite: sum.CacheWrite}
+	if t.creditsSeen && t.creditsOK {
+		// totalNanoAiu is cumulative for the provider session: this turn's share is the delta to the last seen value
+		// (a lower value means the session restarted, so the whole figure is this turn's). Not "complete" = unknown:
+		// no credits and the baseline stays, so the next complete figure covers this turn as well.
+		d := t.nano - sess.CreditsNano
+		if d < 0 {
+			d = t.nano
+		}
+		c := float64(d) / 1e9
+		u.Credits, u.CreditsNano = &c, t.nano
+	}
 	if err := m.DB.RecordTurnUsage(ctx, u, last.Context()); err != nil {
 		slog.Warn("record turn usage", "agent", a.ID, "err", err)
 		return
 	}
-	m.addMessage(ctx, a, "usage", []map[string]any{{"type": "usage", "input": sum.Input, "output": sum.Output, "cache_read": sum.CacheRead,
-		"cache_write": sum.CacheWrite, "context": last.Context(), "model": t.model}})
+	um := map[string]any{"type": "usage", "input": sum.Input, "output": sum.Output, "cache_read": sum.CacheRead,
+		"cache_write": sum.CacheWrite, "context": last.Context(), "model": t.model}
+	if u.Credits != nil {
+		um["credits"] = *u.Credits
+	}
+	m.addMessage(ctx, a, "usage", []map[string]any{um})
 	if ctx := last.Context(); ctx > 0 && cur.ContextTokens != ctx {
 		m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"context_tokens": ctx})
 	}

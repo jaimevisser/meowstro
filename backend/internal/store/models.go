@@ -115,8 +115,9 @@ type Agent struct {
 	Epoch          int             `json:"epoch"`
 	CreatedAt      int64           `json:"created_at"`
 	EndedAt        int64           `json:"ended_at,omitempty"`
-	ContextTokens  int64           `json:"context_tokens"` // last call's total input of the current session; 0 unknown
-	TokensTotal    int64           `json:"tokens_total"`   // in+out+cache of the recorded turns (90 days)
+	ContextTokens  int64           `json:"context_tokens"`          // last call's total input of the current session; 0 unknown
+	TokensTotal    int64           `json:"tokens_total"`            // in+out+cache of the recorded turns (90 days)
+	CreditsTotal   *float64        `json:"credits_total,omitempty"` // AI credits of the recorded turns (90 days); omitted when no turn reported credits
 }
 
 type Worktree struct {
@@ -135,7 +136,8 @@ type Session struct {
 	AgentID           string
 	ProviderSessionID string
 	StartedAt         int64
-	RecapPending      bool // started by an account switch: the first turn gets a recap of the earlier transcript
+	CreditsNano       int64 // Copilot: last cumulative totalNanoAiu seen in this session
+	RecapPending      bool  // started by an account switch: the first turn gets a recap of the earlier transcript
 }
 
 type Message struct {
