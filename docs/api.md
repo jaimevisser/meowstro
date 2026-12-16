@@ -99,6 +99,7 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 | `GET /attachments/{id}`, `POST /attachments` (raw body + `Content-Type`) | image bytes |
 | `GET /search?q=` | `[{kind, ref_id, title, snippet}]` |
 | `GET /commands?agent=` | `[Command]` for the composer autocomplete |
+| `GET /stats/tools?days=` | tool-use stats for the Settings "Tool use" table. `days` default 30, 1..365 (else `400`). → `{days, tools: [{name, calls, cats, avg_result_chars, max_result_chars, last_used}], never_called: [name]}`. `name` drops the `mcp__meowstro__` prefix (Meowstro tools count once; provider tools such as `Bash` keep theirs); `calls` = tool_call messages in the window; `cats` = distinct agents that called it; result sizes are the char length of the paired result's text (a call's result is the first `tool_result` after it in the same session; no result counts 0); `last_used` unix ms; `tools` sorted by `calls` desc. `never_called` = the Meowstro tools the MCP server advertises (Purrvisor and kitten profiles; hidden aliases excluded) that were not called in the window, sorted by name. Cached 60 s per `days` |
 
 ## Streams
 

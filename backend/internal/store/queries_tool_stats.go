@@ -1,0 +1,52 @@
+package store
+
+import "context"
+
+// ToolStat is one tool's use in a time window. Names are normalised: the MCP prefix
+// `mcp__meowstro__` is stripped, so Meowstro tools count once however the provider names them.
+type ToolStat struct {
+	Name           string `json:"name"`
+	Calls          int    `json:"calls"`
+	Cats           int    `json:"cats"`
+	AvgResultChars int    `json:"avg_result_chars"`
+	MaxResultChars int    `json:"max_result_chars"`
+	LastUsed       int64  `json:"last_used"`
+}
+
+// ToolStats aggregates tool_call messages created at or after since (unix ms). Each call is paired with
+// the first tool_result after it in the same session (the stored blocks carry no tool id); calls without
+// one count as 0 chars. Rides on the message(role, created_at) index.
+func (db *DB) ToolStats(ctx context.Context, since int64) ([]ToolStat, error) {
+	rows, err := db.QueryContext(ctx, `
+		WITH calls AS (
+			SELECT m.session_id, m.seq, m.created_at, s.agent_id,
+			       CASE WHEN substr(json_extract(m.content,'$[0].name'),1,15) = 'mcp__meowstro__'
+			            THEN substr(json_extract(m.content,'$[0].name'),16)
+			            ELSE json_extract(m.content,'$[0].name') END AS name
+			FROM message m JOIN session s ON s.id = m.session_id
+			WHERE m.role = 'tool_call' AND m.created_at >= ?
+		), paired AS (
+			SELECT c.*, (SELECT length(json_extract(r.content,'$[0].text')) FROM message r
+			             WHERE r.session_id = c.session_id AND r.seq > c.seq AND r.role = 'tool_result'
+			             ORDER BY r.seq LIMIT 1) AS rlen
+			FROM calls c
+			WHERE c.name IS NOT NULL AND c.name <> ''
+		)
+		SELECT name, COUNT(*), COUNT(DISTINCT agent_id),
+		       COALESCE(CAST(ROUND(AVG(COALESCE(rlen,0))) AS INTEGER), 0),
+		       COALESCE(MAX(rlen), 0), MAX(created_at)
+		FROM paired GROUP BY name ORDER BY COUNT(*) DESC, name`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ToolStat{}
+	for rows.Next() {
+		var t ToolStat
+		if err := rows.Scan(&t.Name, &t.Calls, &t.Cats, &t.AvgResultChars, &t.MaxResultChars, &t.LastUsed); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
