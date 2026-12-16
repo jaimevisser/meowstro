@@ -12,8 +12,9 @@ class _FakeApi extends ApiClient {
   final patches = <(String, Json)>[];
   _FakeApi() : super('http://127.0.0.1:1', 'x');
   @override
-  Future<ToolStats> toolStats({int days = 30, String? agentId, String? kind}) async {
+  Future<ToolStats> toolStats({int days = 30, String? agentId, String? kind, String sort = ''}) async {
     agentIds.add(agentId);
+
     return const ToolStats(
       days: 30,
       tools: [

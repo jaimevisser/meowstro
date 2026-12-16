@@ -108,8 +108,9 @@ class ApiClient {
   /// Saves the text (max 32 KB; the server answers 400 when it is longer) and returns the stored text.
   Future<String> setGeneralContext(String text) async => (_m(await _req('PUT', '/settings/general-context', body: {'text': text}))['text'] ?? '').toString();
   Future<List<Usage>> usage() async => _l(await _req('GET', '/usage'), Usage.fromJson);
-  Future<ToolStats> toolStats({int days = 30, String? agentId, String? kind}) async =>
-      ToolStats.fromJson(_m(await _req('GET', '/stats/tools', query: {'days': days, 'agent': ?agentId, 'kind': ?kind})));
+  /// [sort] is `calls`, `result_bytes` or `input_bytes` (empty = the server's default, by calls).
+  Future<ToolStats> toolStats({int days = 30, String? agentId, String? kind, String sort = ''}) async =>
+      ToolStats.fromJson(_m(await _req('GET', '/stats/tools', query: {'days': days, 'agent': ?agentId, 'kind': ?kind, if (sort.isNotEmpty) 'sort': sort})));
 
   // --- projects
   Future<List<Project>> projects() async => _l(await _req('GET', '/projects'), Project.fromJson);

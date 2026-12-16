@@ -9,9 +9,9 @@ import 'connection.dart';
 
 final projectsProvider = FutureProvider<List<Project>>((ref) => ref.watch(apiProvider).projects());
 /// Tool stats for a window of days; [agent] narrows to one cat and [kind] to 'purrvisor' or 'kitten' (empty = no filter).
-final toolStatsProvider = FutureProvider.family<ToolStats, ({int days, String agent, String kind})>((ref, q) => ref
+final toolStatsProvider = FutureProvider.family<ToolStats, ({int days, String agent, String kind, String sort})>((ref, q) => ref
     .watch(apiProvider)
-    .toolStats(days: q.days, agentId: q.agent.isEmpty ? null : q.agent, kind: q.kind.isEmpty ? null : q.kind));
+    .toolStats(days: q.days, agentId: q.agent.isEmpty ? null : q.agent, kind: q.kind.isEmpty ? null : q.kind, sort: q.sort));
 final agentsProvider = FutureProvider<List<Agent>>((ref) => ref.watch(apiProvider).agents());
 final feedProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).feed());
 final boopsProvider = FutureProvider<List<Boop>>((ref) => ref.watch(apiProvider).boops());
