@@ -18,9 +18,18 @@ type toolStatsResponse struct {
 	Days          int        `json:"days"`
 	Kind          string     `json:"kind,omitempty"`
 	Agent         string     `json:"agent,omitempty"`
+	Sort          string     `json:"sort,omitempty"`
 	Tools         []statTool `json:"tools"`
+	Totals        toolTotals `json:"totals"`
 	NeverCalled   []string   `json:"never_called"`
 	EnabledUnused *[]string  `json:"enabled_unused,omitempty"`
+}
+
+// toolTotals sums the listed tools.
+type toolTotals struct {
+	Calls       int   `json:"calls"`
+	InputBytes  int64 `json:"input_bytes"`
+	ResultBytes int64 `json:"result_bytes"`
 }
 
 // statTool is a store.ToolStat, plus whether the filtered cat has the toy on (only known with agent=).
@@ -32,6 +41,7 @@ type statTool struct {
 type toolStatsKey struct {
 	days        int
 	kind, agent string
+	sort        string
 }
 
 // toolStatsCache keeps one answer per filter set for toolStatsTTL.
@@ -86,7 +96,15 @@ func (s *Server) statsRoutes(p string) {
 		default:
 			return fmt.Errorf("%w: kind must be purrvisor or kitten", core.ErrBadRequest)
 		}
-		key := toolStatsKey{days: days, kind: q.Get("kind"), agent: q.Get("agent")}
+		sortBy := "calls"
+		switch q.Get("sort") {
+		case "", "calls":
+		case "result_bytes", "input_bytes":
+			sortBy = q.Get("sort")
+		default:
+			return fmt.Errorf("%w: sort must be calls, result_bytes or input_bytes", core.ErrBadRequest)
+		}
+		key := toolStatsKey{days: days, kind: q.Get("kind"), agent: q.Get("agent"), sort: q.Get("sort")}
 		if out, ok := s.toolStats.get(key); ok {
 			return writeJSON(w, out)
 		}
@@ -107,7 +125,7 @@ func (s *Server) statsRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		out := toolStatsResponse{Days: days, Kind: key.kind, Agent: key.agent, Tools: []statTool{}, NeverCalled: []string{}}
+		out := toolStatsResponse{Days: days, Kind: key.kind, Agent: key.agent, Sort: key.sort, Tools: []statTool{}, NeverCalled: []string{}}
 
 		// provider tool name -> native toy id, e.g. "Bash" -> "builtin_shell"
 		nativeByID := map[string]core.NativeToy{}
@@ -137,7 +155,11 @@ func (s *Server) statsRoutes(p string) {
 				}
 			}
 			out.Tools = append(out.Tools, st)
+			out.Totals.Calls += t.Calls
+			out.Totals.InputBytes += t.TotalInputBytes
+			out.Totals.ResultBytes += t.TotalResultBytes
 		}
+		sortTools(out.Tools, sortBy)
 
 		seen := map[string]bool{}
 		kinds := []string{"agent", "purrvisor"}
@@ -170,6 +192,25 @@ func (s *Server) statsRoutes(p string) {
 		}
 		s.toolStats.put(key, out)
 		return writeJSON(w, out)
+	})
+}
+
+// sortTools ranks tools by calls, or by total result or input bytes; ties go by name.
+func sortTools(tools []statTool, by string) {
+	value := func(t statTool) int64 {
+		switch by {
+		case "result_bytes":
+			return t.TotalResultBytes
+		case "input_bytes":
+			return t.TotalInputBytes
+		}
+		return int64(t.Calls)
+	}
+	sort.SliceStable(tools, func(i, j int) bool {
+		if vi, vj := value(tools[i]), value(tools[j]); vi != vj {
+			return vi > vj
+		}
+		return tools[i].Name < tools[j].Name
 	})
 }
 
