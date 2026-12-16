@@ -110,6 +110,23 @@ class SelectionNotifier extends Notifier<Selection> {
 
 final selectionProvider = NotifierProvider<SelectionNotifier, Selection>(SelectionNotifier.new);
 
+/// Drops a removed project from the app: the project and cat lists refetch, and if the project was open the
+/// selection moves to another project (the first left) or to the empty state.
+void forgetProject(WidgetRef ref, String id) {
+  final sel = ref.read(selectionProvider);
+  final remaining = (ref.read(projectsProvider).value ?? const <Project>[]).where((p) => p.id != id);
+  ref.invalidate(projectsProvider);
+  ref.invalidate(agentsProvider);
+  final inProject = sel.view == AppView.project || sel.view == AppView.projectFiles || sel.view == AppView.projectGit || sel.view == AppView.projectSettings;
+  if (sel.id != id || !inProject) return;
+  final nav = ref.read(selectionProvider.notifier);
+  if (remaining.isEmpty) {
+    nav.go(AppView.empty);
+  } else {
+    nav.go(AppView.project, id: remaining.first.id);
+  }
+}
+
 /// Agent id whose diff the right pane should show, or null (pane hidden).
 final rightPaneAgentProvider = Provider<String?>((ref) {
   final sel = ref.watch(selectionProvider);

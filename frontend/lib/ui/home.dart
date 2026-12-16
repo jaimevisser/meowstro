@@ -64,6 +64,10 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       ref.invalidate(agentsProvider);
       ref.invalidate(accountsProvider);
       ref.invalidate(projectsProvider);
+    } else if (t == 'project.deleted') {
+      // removed here or by another client: an open project leaves the view and the lists refetch
+      final id = e.payload['id']?.toString() ?? e.projectId;
+      if (id.isNotEmpty) forgetProject(ref, id);
     } else if (t == 'usage.updated' || t == 'account.updated') {
       ref.invalidate(usageProvider);
       if (t == 'account.updated') ref.invalidate(accountsProvider);
