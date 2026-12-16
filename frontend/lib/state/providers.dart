@@ -8,6 +8,10 @@ import '../models/models.dart';
 import 'connection.dart';
 
 final projectsProvider = FutureProvider<List<Project>>((ref) => ref.watch(apiProvider).projects());
+/// Tool stats for a window of days; [agent] narrows to one cat and [kind] to 'purrvisor' or 'kitten' (empty = no filter).
+final toolStatsProvider = FutureProvider.family<ToolStats, ({int days, String agent, String kind})>((ref, q) => ref
+    .watch(apiProvider)
+    .toolStats(days: q.days, agentId: q.agent.isEmpty ? null : q.agent, kind: q.kind.isEmpty ? null : q.kind));
 final agentsProvider = FutureProvider<List<Agent>>((ref) => ref.watch(apiProvider).agents());
 final feedProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).feed());
 final boopsProvider = FutureProvider<List<Boop>>((ref) => ref.watch(apiProvider).boops());
@@ -352,7 +356,7 @@ final draftsProvider = NotifierProvider<DraftsNotifier, Map<String, String>>(Dra
 /// Events of the live connection; a provider of its own so tests can feed it.
 final eventStreamProvider = Provider<Stream<ApiEvent>>((ref) => ref.watch(eventBusProvider).stream);
 
-enum AgentTab { chat, messages, tasks, settings }
+enum AgentTab { chat, messages, tasks, stats, settings }
 
 /// The selected tab of each cat screen, remembered while the app runs.
 class AgentTabsNotifier extends Notifier<Map<String, AgentTab>> {
