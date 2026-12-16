@@ -40,7 +40,16 @@ Git object stores (`repos/*.git`, worktrees), account home directories (provider
 
 Token accounting per turn, no content: `id` (ULID), `agent_id` (FK, cascades), `session_id`, `ts` (unix ms), `input`, `output`, `cache_read`, `cache_write`, `model`; index `(agent_id, ts)`. One row per turn, summed over the turn's model calls; providers that report no usage write nothing. Each recorded turn also appends a transcript `message` with role `usage` (one block `{type:"usage", input, output, cache_read, cache_write, context, model}`, `context` = the context size after the turn), published as `message.created`; none when the provider reported nothing. Role `usage` is display-only: never sent to providers, not indexed for search, not part of recaps, `/pin` or cat-to-cat delivery. Rows older than 90 days are pruned at startup and daily. `session.context_tokens` (same migration, `0010_turn_usage`) holds the last model call's total input (input+cache_read+cache_write) of that session; a new session starts at 0. A turn that reports no context (0, e.g. Claude's `/compact`) leaves the session's value unchanged. `agent.context_tokens` in the API is the latest session's value, `tokens_total` the sum over `turn_usage`.
 
-## Migrations
+## Project deletion
+
+`DELETE /projects/{id}` (api.md) runs `store.DB.DeleteProject` in one transaction. Every table with a `project_id` column is cleaned, except `event`, which keeps `project_id` as an audit reference. A store test checks that no such table keeps a row for the project and that `PRAGMA foreign_key_check` is clean afterwards.
+
+- Removed: `canvas_item`, `canvas_edge`, `worktree` rows (after the tasks that reference them), `project_replica`, `agent_project` rows, the `search_index` entry, the `project` row.
+- Cats working in the project (`agent.project_id`): their `task` rows, `session` and `message` rows (transcripts), `cat_message` rows to or from them, `cat_pair`, `boop` rows; their open `feed_item`s are dismissed. The agent rows stay (archived, `ended_at` set by the core), with `project_id` set to NULL. `turn_usage` stays (token accounting, no content).
+- Cats that only have the project in `agent_project` just lose it.
+- Not removed: `attachment` (blobs are shared by sha256), `event` rows.
+- Folders on this node (core, outside the DB): `repos/<project>.git`, `work/<project>/` and `scratch/terminal-<project>`, plus each working cat's `scratch/<agent>`. Only paths strictly inside those roots are removed.
+
 
 Numbered `NNNN_name.sql`, applied in order inside a transaction, tracked via `PRAGMA user_version`. Never edit an applied migration.
 

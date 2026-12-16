@@ -57,6 +57,13 @@ func (s *Server) projectRoutes(p string) {
 		s.M.Bus.Publish("project.updated", "", pr.ID, pr)
 		return writeJSON(w, pr)
 	})
+	s.handle("DELETE "+p+"/projects/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.M.DeleteProject(r.Context(), r.PathValue("id")); err != nil {
+			return err
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	})
 	s.handle("POST "+p+"/projects/{id}/sync", func(w http.ResponseWriter, r *http.Request) error {
 		if err := s.M.SyncProject(r.Context(), r.PathValue("id")); err != nil {
 			return err

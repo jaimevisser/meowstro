@@ -2460,6 +2460,64 @@ func TestTranscriptPaging(t *testing.T) {
 	}
 }
 
+func TestDeleteProject(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake · test"}, &acc)
+	var gone, keep store.Project
+	e.must("POST", "/projects", map[string]any{"name": "gone"}, &gone)
+	e.must("POST", "/projects", map[string]any{"name": "keep"}, &keep)
+	var kit, pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": gone.ID, "account_id": acc.ID}, &kit)
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{gone.ID, keep.ID}, "account_id": acc.ID}, &pv)
+	var item store.CanvasItem
+	e.must("POST", "/projects/"+gone.ID+"/canvas/items", map[string]any{"type": "note", "w": 10, "h": 10}, &item)
+	repo := filepath.Join(e.m.Cfg.DataDir, "repos", gone.ID+".git")
+	work := filepath.Join(e.m.Cfg.DataDir, "work", gone.ID)
+	if kit.WorktreePath == "" || !exists(kit.WorktreePath) || !exists(repo) {
+		t.Fatalf("setup: worktree %q repo %q", kit.WorktreePath, repo)
+	}
+
+	if code := e.do("DELETE", "/projects/"+gone.ID, nil, nil); code != http.StatusNoContent {
+		t.Fatalf("delete: got %d", code)
+	}
+	if code := e.do("GET", "/projects/"+gone.ID, nil, nil); code != http.StatusNotFound {
+		t.Fatalf("deleted project still readable: %d", code)
+	}
+	if code := e.do("DELETE", "/projects/"+gone.ID, nil, nil); code != http.StatusNotFound {
+		t.Fatalf("second delete: got %d", code)
+	}
+	if code := e.do("DELETE", "/projects/nope", nil, nil); code != http.StatusNotFound {
+		t.Fatalf("unknown id: got %d", code)
+	}
+	if code := e.do("GET", "/projects/"+keep.ID, nil, nil); code != http.StatusOK {
+		t.Fatalf("other project: got %d", code)
+	}
+
+	if k, err := e.m.DB.GetAgent(ctx, kit.ID); err != nil || k.ProjectID != "" || k.EndedAt == 0 {
+		t.Fatalf("kitten should be archived without a project: %+v %v", k, err)
+	}
+	if p, err := e.m.DB.GetAgent(ctx, pv.ID); err != nil || p.EndedAt != 0 || len(p.ProjectIDs) != 1 || p.ProjectIDs[0] != keep.ID {
+		t.Fatalf("purrvisor should keep running with only the other project: %+v %v", p, err)
+	}
+	for _, path := range []string{kit.WorktreePath, repo, work} {
+		if exists(path) {
+			t.Errorf("%s still on disk", path)
+		}
+	}
+	var published int
+	e.m.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM event WHERE type='project.deleted' AND project_id=?`, gone.ID).Scan(&published)
+	if published != 1 {
+		t.Errorf("project.deleted events: %d", published)
+	}
+}
+
+func exists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
 func TestMergeApprovalReleasesMerge(t *testing.T) {
 	e := newEnv(t)
 	var acc store.Account
