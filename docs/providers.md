@@ -83,6 +83,14 @@ Each agent conversation is one Copilot session: the first turn generates a UUID,
 
 **Isolation**: every Copilot turn runs with `COPILOT_HOME=<account home>/.copilot` (set by `AccountEnv`, the same dir the login uses), so sessions, config and login state are per account. Before this, all Copilot accounts shared `~/.copilot` at run time. Sessions created before the change live in the shared `~/.copilot` and will not resume: the next turn passes the old id, the CLI finds no session under the account's `COPILOT_HOME` and, per `copilot --help` ("set the UUID for a new session"), creates a new session with that id. The Meowstro transcript is kept, but Copilot's side history starts empty and nothing errors. (Checked against the help text only, not by a live turn.) Copilot's agentic memory belongs to the GitHub account, so `COPILOT_HOME` does not isolate it (`copilot help config`); `GET /agents/{id}/context` therefore reports no provider memory for Copilot.
 
+### Copilot AI credits
+
+Copilot reports no per-turn token numbers, but it reports AI credits (what VS Code shows). Every turn runs with `--usage-output-file <temp file>`; the file's `totalNanoAiu` (nano credits, credits = `totalNanoAiu / 1e9`) and `aiCreditsStatus` are read after the process exits (plain-text output is unchanged, `--output-format json` is not needed). The file also has `totalPremiumRequestCost`, per-model `modelMetrics` (token counts) and `lastCallInputTokens`; these are not stored yet.
+
+**Verified (CLI 1.0.128, real runs)**: `totalNanoAiu` is **cumulative for the Copilot session**, not per process: three resumed runs with one `--session-id` reported `requests.count` 1, 2 and `totalNanoAiu` 2168640000 then 2465650000 (token counts also summed). So the turn's credits are the delta to the previous run's value, kept in `session.credits_nano`; a lower value than the baseline (session recreated) counts as a fresh session (delta = the whole value). An account switch or `/new` makes a new Meowstro session with baseline 0. A cancelled or failed turn writes no file; its credits land in the next turn's delta.
+
+`aiCreditsStatus` other than `"complete"` (only `complete` was seen live) means the figure may be partial: the turn gets no `credits` (unknown, not 0) and the baseline is left unchanged, so the next complete figure covers that turn too. Credits are stored in `turn_usage.credits` and exposed as `credits` on the `usage` message and `credits_total` on the agent ([api.md](api.md)).
+
 ## Google Antigravity (`agy`)
 
 Provider id `agy` (label "Google Antigravity"), protocol `agy-cli`, command `agy`. Works with a free personal Google account; Google allows agy inside other tools.

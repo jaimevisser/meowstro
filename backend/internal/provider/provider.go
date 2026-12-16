@@ -16,6 +16,7 @@ const (
 	EvToolResult = "tool_result" // Text
 	EvUsage      = "usage"       // CostUSD, tokens
 	EvTokens     = "tokens"      // Tokens: one model call's usage (MsgID dedups repeats); Final = whole-turn totals
+	EvCredits    = "credits"     // NanoAiu: the session's cumulative AI credits (Copilot), CreditsOK false = unknown
 	EvCompacted  = "compacted"   // ContextTokens: the context size after a compaction (system compact_boundary)
 	EvDone       = "done"        // turn finished; Text = final result, IsError
 )
@@ -34,6 +35,9 @@ type Event struct {
 	MsgID     string // EvTokens: provider message id (one API call can span several stream lines)
 	Final     bool   // EvTokens: totals for the whole turn (fallback when no per-call events came)
 	Model     string // EvTokens
+
+	NanoAiu   int64 // EvCredits: cumulative nano AI credits of the provider session after this run
+	CreditsOK bool  // EvCredits: the provider says the figure is complete
 
 	ContextTokens int64 // EvCompacted: tokens in the context after the compaction
 }
@@ -60,6 +64,7 @@ type Spec struct {
 	AddDirs           []string // extra directories the agent may access (e.g. an attached project worktree)
 	Images            []Image  // images sent with this turn's prompt (only for adapters with SupportsImages)
 
+	usageFile  string   // Copilot: --usage-output-file path
 	imageFiles []string // Copilot: temp files holding Images, passed as --attachment
 }
 

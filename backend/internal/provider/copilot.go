@@ -48,6 +48,9 @@ func (Copilot) Args(spec Spec) []string {
 	if spec.Effort != "" {
 		args = append(args, "--reasoning-effort", spec.Effort)
 	}
+	if spec.usageFile != "" {
+		args = append(args, "--usage-output-file", spec.usageFile)
+	}
 	for _, f := range spec.imageFiles {
 		args = append(args, "--attachment", f)
 	}
@@ -99,6 +102,10 @@ func (c Copilot) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 		defer cleanup()
 		spec.imageFiles = paths
 	}
+	if d, err := os.MkdirTemp("", "meowstro-usage-"); err == nil {
+		defer os.RemoveAll(d)
+		spec.usageFile = filepath.Join(d, "usage.json")
+	}
 	cmd := exec.CommandContext(ctx, name, c.Args(spec)...)
 	cmd.Dir = spec.Cwd
 	cmd.Env = spec.Env
@@ -125,8 +132,29 @@ func (c Copilot) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	if t := strings.TrimSpace(out.String()); t != "" {
 		emit(Event{Kind: EvText, Text: t})
 	}
+	if spec.usageFile != "" {
+		if b, err := os.ReadFile(spec.usageFile); err == nil {
+			if nano, ok, found := ParseCopilotUsage(b); found {
+				emit(Event{Kind: EvCredits, NanoAiu: nano, CreditsOK: ok})
+			}
+		}
+	}
 	emit(Event{Kind: EvDone})
 	return nil
+}
+
+// ParseCopilotUsage reads the file written by `copilot --usage-output-file`. totalNanoAiu is cumulative for the
+// Copilot session (a resumed run adds to the earlier runs'), in nano AI credits (credits = nano/1e9). ok is false when
+// aiCreditsStatus is not "complete" (the figure may be partial); found is false when the file has no credits at all.
+func ParseCopilotUsage(b []byte) (nano int64, ok, found bool) {
+	var u struct {
+		TotalNanoAiu   *float64 `json:"totalNanoAiu"`
+		AICreditStatus string   `json:"aiCreditsStatus"`
+	}
+	if json.Unmarshal(b, &u) != nil || u.TotalNanoAiu == nil {
+		return 0, false, false
+	}
+	return int64(*u.TotalNanoAiu), u.AICreditStatus == "complete", true
 }
 
 func newUUID() string {
