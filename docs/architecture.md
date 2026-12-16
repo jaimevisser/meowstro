@@ -80,9 +80,11 @@ Each session's instructions are composed in layers (later layers can refine, not
 
 1. **Meowstro base prompt**: how to use the MCP tools, don't block on long commands (use tasks), ask via the feed, report done.
 2. **Purrvisor role** (`agent.context`, edited in the Purrvisor's settings): its purpose and general role, like an AGENTS.md.
-3. **Project context** (`project.context`, edited in the project's settings) for every project the agent works on.
-4. **Repo files**: the repository's own `AGENTS.md` / `CLAUDE.md`, loaded natively by the provider from the worktree.
-5. **Task**: the spawn prompt.
+3. **General instructions** (user-editable, node-wide, `GET/PUT /settings/general-context`): omitted when empty.
+4. **Agent role** (`agent.context`) and the attached-project note for projectless cats.
+5. **Project context** (`project.context`, edited in the project's settings) for every project the agent works on.
+6. **Repo files**: the repository's own `AGENTS.md` / `CLAUDE.md`, loaded natively by the provider from the worktree.
+7. **Task**: the spawn prompt.
 
 `/context` shows the composed result ([slash-commands.md](slash-commands.md)). Settings that are not prose (limits, permissions, defaults) live in `agent.settings` / `project.settings` JSON.
 

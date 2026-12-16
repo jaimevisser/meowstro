@@ -3071,3 +3071,72 @@ func TestAttributionEmail(t *testing.T) {
 		t.Fatalf("reset: %+v", a)
 	}
 }
+
+func TestGeneralContext(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "gc"}, &proj)
+	e.must("PATCH", "/projects/"+proj.ID, map[string]any{"context": "PROJ RULES"}, nil)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID, "context": "ROLE TEXT"}, &pv)
+
+	var g struct{ Text string }
+	e.must("GET", "/settings/general-context", nil, &g)
+	if g.Text != "" {
+		t.Fatalf("unset: %q", g.Text)
+	}
+	layerIDs := func() []string {
+		var v core.ContextView
+		e.must("GET", "/agents/"+pv.ID+"/context", nil, &v)
+		var ids []string
+		for _, l := range v.Layers {
+			ids = append(ids, l.ID)
+		}
+		return ids
+	}
+	want := func(ids ...string) string { return strings.Join(ids, ",") }
+	if got := want(layerIDs()...); got != want("base", "purrvisor", "role", "project:"+proj.ID) {
+		t.Fatalf("no general layer when unset: %s", got)
+	}
+
+	e.must("PUT", "/settings/general-context", map[string]string{"text": " \n\t"}, &g)
+	if g.Text != "" || len(layerIDs()) != 4 {
+		t.Fatalf("whitespace-only must clear: %q %v", g.Text, layerIDs())
+	}
+
+	big := strings.Repeat("x", 32<<10+1)
+	if status := e.do("PUT", "/settings/general-context", map[string]string{"text": big}, nil); status != http.StatusBadRequest {
+		t.Fatalf("oversize: status %d", status)
+	}
+	if status := e.do("PUT", "/settings/general-context", map[string]string{"text": strings.Repeat("x", 32<<10)}, nil); status != http.StatusOK {
+		t.Fatalf("32KB: status %d", status)
+	}
+	e.must("PUT", "/settings/general-context", map[string]string{"text": "BE TERSE"}, &g)
+	e.must("GET", "/settings/general-context", nil, &g)
+	if g.Text != "BE TERSE" {
+		t.Fatalf("get: %q", g.Text)
+	}
+	if got := want(layerIDs()...); got != want("base", "purrvisor", "general", "role", "project:"+proj.ID) {
+		t.Fatalf("layer order %s", got)
+	}
+	var v core.ContextView
+	e.must("GET", "/agents/"+pv.ID+"/context", nil, &v)
+	if l := v.Layers[2]; l.Text != "# General instructions\nBE TERSE" || l.Kind != "node" || l.Source != "meowstro" {
+		t.Fatalf("general layer %+v", l)
+	}
+	a, err := e.m.DB.GetAgent(ctx, pv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if composed := e.m.ComposeContext(ctx, a); !strings.Contains(composed, "BE TERSE") || strings.Index(composed, "BE TERSE") > strings.Index(composed, "ROLE TEXT") {
+		t.Fatalf("composed context misses or misorders the general layer: %q", composed)
+	}
+
+	e.must("PUT", "/settings/general-context", map[string]string{"text": ""}, &g)
+	if len(layerIDs()) != 4 {
+		t.Fatalf("cleared layer still present: %v", layerIDs())
+	}
+}

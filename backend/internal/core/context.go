@@ -56,8 +56,9 @@ func (m *Manager) ComposeContext(ctx context.Context, a store.Agent) string {
 	return strings.Join(parts, "\n\n")
 }
 
-// nodeLayers are the layers Meowstro writes itself: base prompt, Purrvisor role, the agent's role, the attached
-// project note and one per project context (the repo's own AGENTS.md is loaded by the provider from the worktree).
+// nodeLayers are the layers Meowstro writes itself: base prompt, Purrvisor role, the General instructions, the
+// agent's role, the attached project note and one per project context (the repo's own AGENTS.md is loaded by the
+// provider from the worktree).
 func (m *Manager) nodeLayers(ctx context.Context, a store.Agent) []ContextLayer {
 	delivery := m.contextDelivery(ctx, a)
 	layer := func(id, title, source, text string) ContextLayer {
@@ -66,6 +67,9 @@ func (m *Manager) nodeLayers(ctx context.Context, a store.Agent) []ContextLayer 
 	layers := []ContextLayer{layer("base", "Base instructions", "meowstro", baseContext)}
 	if a.Kind == "purrvisor" {
 		layers = append(layers, layer("purrvisor", "Purrvisor role", "meowstro", purrvisorContext))
+	}
+	if g := m.GeneralContext(ctx); strings.TrimSpace(g) != "" {
+		layers = append(layers, layer("general", "General instructions", "meowstro", "# General instructions\n"+g))
 	}
 	if strings.TrimSpace(a.Context) != "" {
 		layers = append(layers, layer("role", "Role and context for "+a.Name, "agent:"+a.ID, "# Role and context for "+a.Name+"\n"+a.Context))
