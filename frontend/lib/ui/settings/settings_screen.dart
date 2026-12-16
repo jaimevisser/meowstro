@@ -41,7 +41,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         child: Column(children: [
           Align(
             alignment: Alignment.centerLeft,
-            child: TabBar(controller: _tabs, onTap: (i) => ref.read(settingsTabProvider.notifier).set(i), isScrollable: true, tabAlignment: TabAlignment.start, indicatorColor: C.accent, tabs: [Tab(text: 'Accounts'), Tab(text: 'Toybox'), Tab(text: 'Cat Trees'), Tab(text: 'Storage'), Tab(text: 'Connection'), Tab(text: 'UI'), Tab(text: 'Tool use')]),
+            child: TabBar(controller: _tabs, onTap: (i) => ref.read(settingsTabProvider.notifier).set(i), isScrollable: true, tabAlignment: TabAlignment.start, indicatorColor: C.accent, tabs: [Tab(text: 'Accounts'), Tab(text: 'Toybox'), Tab(text: 'Cat Trees'), Tab(text: 'Storage'), Tab(text: 'Connection'), Tab(text: 'UI'), Tab(text: 'Toy use')]),
           ),
           Expanded(child: TabBarView(controller: _tabs, children: [const _AccountsTab(), const ToyboxTab(), const _NodesTab(), const _StorageTab(), const _ConnectionTab(), const _UiTab(), const ToolUseTab()])),
         ]),

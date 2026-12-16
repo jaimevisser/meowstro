@@ -35,7 +35,7 @@ class _CatStatsTabState extends ConsumerState<CatStatsTab> {
           final window = s.days > 0 ? s.days : days;
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (s.tools.isEmpty)
-              Text('${a.name} made no tool calls in the last $window days.', style: const TextStyle(color: C.dim))
+              Text('${a.name} made no toy calls in the last $window days.', style: const TextStyle(color: C.dim))
             else
               ToolTable(s.tools),
             const SizedBox(height: 22),

@@ -43,7 +43,7 @@ class _ToolUseTabState extends ConsumerState<ToolUseTab> {
           final window = s.days > 0 ? s.days : days;
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (s.tools.isEmpty)
-              Text('No tool calls in the last $window days.', style: const TextStyle(color: C.dim))
+              Text('No toy calls in the last $window days.', style: const TextStyle(color: C.dim))
             else
               ToolTable(s.tools),
             if (s.neverCalled.isNotEmpty) ...[

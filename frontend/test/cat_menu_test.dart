@@ -46,11 +46,11 @@ void main() {
     expect(find.text('Clear context'), findsOneWidget);
     expect(find.text('Compact context'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('Remove'), findsOneWidget);
+    expect(find.text('Retire'), findsOneWidget);
     expect(find.byIcon(Icons.cleaning_services_outlined), findsOneWidget);
     expect(find.byIcon(Icons.compress), findsOneWidget);
     expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+    expect(find.byIcon(Icons.logout), findsOneWidget);
   });
 
   testWidgets('Clear and Compact send /new and /compact to the cat', (t) async {
@@ -76,9 +76,9 @@ void main() {
     expect(api.sent, isEmpty);
   });
 
-  testWidgets('Remove asks for confirmation first', (t) async {
+  testWidgets('Retire asks for confirmation first', (t) async {
     await _pumpMenu(t, _cat(), _FakeApi());
-    await t.tap(find.text('Remove'));
+    await t.tap(find.text('Retire'));
     await t.pumpAndSettle();
     expect(find.text('Retire Biscuit?'), findsOneWidget);
   });

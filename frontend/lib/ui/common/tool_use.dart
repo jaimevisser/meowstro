@@ -55,12 +55,12 @@ class ToolTable extends StatelessWidget {
     final sorted = sortedByCalls(tools);
     Widget num(String t, {TextStyle? style}) => Align(alignment: Alignment.centerRight, child: Text(t, style: style ?? const TextStyle(fontSize: 12.5)));
     Widget cell(Widget w) => Padding(padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 8), child: w);
-    Widget headCell(String t) => cell(Align(alignment: t == 'Tool' ? Alignment.centerLeft : Alignment.centerRight, child: Text(t, style: head)));
+    Widget headCell(String t) => cell(Align(alignment: t == 'Toy' ? Alignment.centerLeft : Alignment.centerRight, child: Text(t, style: head)));
     return Table(
       columnWidths: const {0: FlexColumnWidth(3), 1: IntrinsicColumnWidth(), 2: IntrinsicColumnWidth(), 3: IntrinsicColumnWidth(), 4: IntrinsicColumnWidth()},
       border: const TableBorder(horizontalInside: BorderSide(color: C.line)),
       children: [
-        TableRow(children: [for (final h in const ['Tool', 'Calls', 'Cats', 'Avg result', 'Last used']) headCell(h)]),
+        TableRow(children: [for (final h in const ['Toy', 'Calls', 'Cats', 'Avg result', 'Last used']) headCell(h)]),
         for (final t in sorted)
           TableRow(key: ValueKey('tool-${t.name}'), children: [
             cell(_name(t)),

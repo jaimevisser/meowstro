@@ -28,7 +28,7 @@ List<PopupMenuEntry<CatAction>> catMenuItems(Agent a) {
     item(CatAction.compact, Icons.compress, 'Compact context', enabled: !busy),
     const PopupMenuDivider(),
     item(CatAction.settings, Icons.settings_outlined, 'Settings'),
-    item(CatAction.remove, Icons.delete_outline, 'Remove', color: C.bad),
+    item(CatAction.remove, Icons.logout, 'Retire', color: C.bad),
   ];
 }
 
