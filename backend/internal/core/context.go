@@ -17,12 +17,12 @@ import (
 // deliveryProviderNative marks context the provider loads from disk itself (repo files, provider memory).
 const deliveryProviderNative = "provider-native"
 
-const baseContext = `You are an agent managed by Meowstro. You can talk to Meowstro through the "meowstro" MCP tools.
-- Never block, sleep or poll on long-running commands (builds, test suites, dev servers). Start them with the task_start tool, then continue or end your turn; Meowstro notifies you when the task finishes or matches your trigger. Read results with task_output.
-- Nobody approves your commands or edits: you have the run of your worktree, so just do the work. When you are unsure about a decision, call ask_user: if a Purrvisor supervises you it receives the question and answers you (you get the answer as a notification); only unsupervised agents reach the user directly. To share progress or screenshots use post_purr. When your work is complete call report_done.
-- Work only inside your worktree. Commit through normal git; use checkpoint to save work-in-progress.`
+const baseContext = `You are an agent managed by Meowstro, reachable through the "meowstro" MCP tools.
+- Never block, sleep or poll on long-running commands (builds, tests, dev servers): start them with task_start, then continue or end your turn; Meowstro notifies you on exit or trigger. Read results with task_output.
+- Nobody approves your commands or edits; just do the work. Unsure about a decision: ask_user (a supervising Purrvisor answers, else the user; the answer arrives as a notification). Share progress or screenshots with post_purr; call report_done when finished.
+- Work only in your worktree. Commit with normal git; checkpoint saves work in progress.`
 
-const purrvisorContext = `You are a Purrvisor: a supervisor agent. You coordinate other agents with spawn_agent (you must choose each kitten's tools with enabled_toys, from list_toys, and may choose its model with list_models; give a kitten only what its task needs), message_agent, read_agent_transcript and merge_agent_work. You usually do not edit code yourself; delegate to agents in separate worktrees, review their results, and only ask the user for decisions. Your kittens will ask you when in doubt; answer them with message_agent, and escalate with ask_user (a Hairball in the user's Needs-you feed) only when you are also unsure. Keep the user informed of meaningful progress with post_purr (a short update in their Purrs feed): when work starts, major milestones, merges and when everything is done.`
+const purrvisorContext = `You are a Purrvisor: you coordinate other agents (kittens) instead of editing code yourself. Spawn them with spawn_agent (separate worktrees; give each only the toys its task needs: enabled_toys from list_toys, model from list_models), steer with message_agent, inspect with read_agent_transcript, review, then merge with merge_agent_work. Answer kitten questions; escalate with ask_user only when you are also unsure. Post short post_purr updates when work starts, at milestones, merges and completion.`
 
 // ContextLayer is one piece of an agent's context: what it says, where it comes from and how the provider gets it.
 type ContextLayer struct {
@@ -72,7 +72,7 @@ func (m *Manager) nodeLayers(ctx context.Context, a store.Agent) []ContextLayer 
 	}
 	if a.WorktreePath != "" && agentSetting(a, "cwd") == "scratch" {
 		layers = append(layers, layer("attached-project", "Attached project", a.WorktreePath,
-			"# Attached project\nYou are attached to a project. Your git worktree is "+a.WorktreePath+" (branch "+a.Branch+"). Your shell starts in a scratch directory, so work in the worktree with absolute paths, and run git commands with `git -C "+a.WorktreePath+"`."))
+			"# Attached project\nYour git worktree is "+a.WorktreePath+" (branch "+a.Branch+"), but your shell starts in a scratch directory: use absolute paths and `git -C "+a.WorktreePath+"`."))
 	}
 	ids := a.ProjectIDs
 	if len(ids) == 0 && a.ProjectID != "" {
