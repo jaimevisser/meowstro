@@ -38,6 +38,7 @@ type Event struct {
 
 	NanoAiu   int64 // EvCredits: cumulative nano AI credits of the provider session after this run
 	CreditsOK bool  // EvCredits: the provider says the figure is complete
+	CallInput int64 // EvCredits: total input tokens of the last model call (Copilot lastCallInputTokens), 0 = unknown
 
 	ContextTokens int64 // EvCompacted: tokens in the context after the compaction
 }

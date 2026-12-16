@@ -641,7 +641,7 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 		case provider.EvTokens:
 			tu.add(ev)
 		case provider.EvCredits:
-			tu.creditsSeen, tu.creditsOK, tu.nano = true, ev.CreditsOK, ev.NanoAiu
+			tu.creditsSeen, tu.creditsOK, tu.nano, tu.callInput = true, ev.CreditsOK, ev.NanoAiu, ev.CallInput
 		case provider.EvCompacted:
 			compacted = ev.ContextTokens
 		case provider.EvDone:
@@ -930,6 +930,7 @@ type turnTokens struct {
 	creditsSeen bool  // the provider reported credits this turn
 	creditsOK   bool  // ... and says they are complete
 	nano        int64 // cumulative nano AI credits of the provider session
+	callInput   int64 // total input of the last model call (Copilot), 0 = unknown
 }
 
 func newTurnTokens() *turnTokens { return &turnTokens{calls: map[string]*provider.Tokens{}} }
@@ -969,7 +970,8 @@ func (m *Manager) recordTurnTokens(ctx context.Context, a store.Agent, sess stor
 	case t.final != nil:
 		sum, last = *t.final, *t.final
 	case t.creditsSeen:
-		// credits only (Copilot reports no per-turn tokens)
+		// credits only (Copilot reports no per-turn tokens, only the last call's input = the context size)
+		last = provider.Tokens{Input: t.callInput}
 	default:
 		return
 	}
