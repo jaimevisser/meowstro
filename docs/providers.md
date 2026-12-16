@@ -81,6 +81,8 @@ The model list is account specific and changes often, so the node does not hard-
 
 Each agent conversation is one Copilot session: the first turn generates a UUID, sends the system context once and starts the CLI with `--session-id <uuid>` (stored as the agent's provider session id once the turn succeeds); every later turn passes the same `--session-id`, which makes the CLI resume that session, so only the new message is sent and the history stays on Copilot's side (long contexts are the expensive part). Verified against Copilot CLI 1.0.124: a fact given in turn one is recalled in turn two, while a call without the id knows nothing.
 
+**Isolation**: every Copilot turn runs with `COPILOT_HOME=<account home>/.copilot` (set by `AccountEnv`, the same dir the login uses), so sessions, config and login state are per account. Before this, all Copilot accounts shared `~/.copilot` at run time. Sessions created before the change live in the shared `~/.copilot` and will not resume: the next turn passes the old id, the CLI finds no session under the account's `COPILOT_HOME` and, per `copilot --help` ("set the UUID for a new session"), creates a new session with that id. The Meowstro transcript is kept, but Copilot's side history starts empty and nothing errors. (Checked against the help text only, not by a live turn.) Copilot's agentic memory belongs to the GitHub account, so `COPILOT_HOME` does not isolate it (`copilot help config`); `GET /agents/{id}/context` therefore reports no provider memory for Copilot.
+
 ## Google Antigravity (`agy`)
 
 Provider id `agy` (label "Google Antigravity"), protocol `agy-cli`, command `agy`. Works with a free personal Google account; Google allows agy inside other tools.

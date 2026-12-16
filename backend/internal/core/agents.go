@@ -262,12 +262,19 @@ func (m *Manager) makeWorktree(ctx context.Context, a store.Agent, s SpawnSpec) 
 }
 
 func (m *Manager) agentCwd(a store.Agent) string {
+	dir := m.agentCwdPath(a)
+	if a.WorktreePath == "" || agentSetting(a, "cwd") == "scratch" {
+		os.MkdirAll(dir, 0o755)
+	}
+	return dir
+}
+
+// agentCwdPath is the directory a cat's provider runs in, without creating it.
+func (m *Manager) agentCwdPath(a store.Agent) string {
 	if a.WorktreePath != "" && agentSetting(a, "cwd") != "scratch" {
 		return a.WorktreePath
 	}
-	dir := filepath.Join(m.Cfg.DataDir, "scratch", a.ID)
-	os.MkdirAll(dir, 0o755)
-	return dir
+	return filepath.Join(m.Cfg.DataDir, "scratch", a.ID)
 }
 
 // resolveInside joins rel to root and refuses to escape it.
