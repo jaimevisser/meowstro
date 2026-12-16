@@ -132,6 +132,7 @@ class ApiClient {
 
   Future<Project> project(String id) async => Project.fromJson(_m(await _req('GET', '/projects/$id')));
   Future<void> patchProject(String id, Json body) => _req('PATCH', '/projects/$id', body: body);
+  Future<void> deleteProject(String id) => _req('DELETE', '/projects/$id');
   Future<List<GithubRepo>> githubRepos(String q) async => _l(await _req('GET', '/github/repos', query: {'q': q}), GithubRepo.fromJson);
 
   // --- canvas

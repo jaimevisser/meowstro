@@ -265,6 +265,22 @@ function catMenu(id,x,y){
   m.style.left=x+'px';m.style.top=y+'px';m.style.display='block';
   m.querySelectorAll('[data-cm]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();m.style.display='none';if(e.dataset.cm==='settings'){S.sel=id;S.ctab[id]='settings';S.right=null;renderAll()}else if(e.dataset.cm==='remove'){confirm(`Retire ${a.name}?`)}});
 }
+function projectMenu(id,x,y){
+  const p=projects.find(o=>o.id===id);if(!p)return;
+  const item=(icon,label,act,cls='')=>`<div class="mi ${cls}" data-pm="${act}"><span>${icon}</span>${label}</div>`;
+  let m=document.getElementById('ctxmenu');if(!m){m=document.createElement('div');m.id='ctxmenu';document.body.appendChild(m)}
+  m.innerHTML=item('⚙','Settings','settings')+item('🗑','Remove','remove','bad');
+  m.style.left=x+'px';m.style.top=y+'px';m.style.display='block';
+  m.querySelectorAll('[data-pm]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();m.style.display='none';if(e.dataset.pm==='settings'){S.sel=id;S.ctab[id]='set';S.right=null;renderAll()}else if(e.dataset.pm==='remove'){confirm(`Remove ${p.name}? This removes its cats, canvas, tasks and the local copy of the repository. The GitHub repository is not touched.`)}});
+}
+function projectMenu(id,x,y){
+  const p=projects.find(o=>o.id===id);if(!p)return;
+  const item=(icon,label,act,cls='')=>`<div class="mi ${cls}" data-pm="${act}"><span>${icon}</span>${label}</div>`;
+  let m=document.getElementById('ctxmenu');if(!m){m=document.createElement('div');m.id='ctxmenu';document.body.appendChild(m)}
+  m.innerHTML=item('⚙','Settings','settings')+item('🗑','Remove','remove','bad');
+  m.style.left=x+'px';m.style.top=y+'px';m.style.display='block';
+  m.querySelectorAll('[data-pm]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();m.style.display='none';if(e.dataset.pm==='settings'){S.sel=id;S.ctab[id]='set';S.right=null;renderAll()}else if(e.dataset.pm==='remove'){confirm(`Remove ${p.name}? This removes its cats, canvas, tasks and the local copy of the repository. The GitHub repository is not touched.`)}});
+}
 function renderLeft(){
   const f=catFilter(), keepF=l=>f?l.filter(x=>f.ids.has(x.id)):l, fp=f&&f.purrs!==false?f:null, keepP=l=>fp?l.filter(x=>fp.ids.has(x.id)):l;
   $('left').innerHTML=`<div class="lefttop"><button class="gear ${S.sel==='settings'?'on':''}" id="gear" title="Settings">⚙</button><b>Meowstro</b></div><div class="scroll">
@@ -273,7 +289,7 @@ function renderLeft(){
   <div class="row ${S.sel==='purrs'?'sel':''}" data-go="purrs"><span class="folder">💗</span><div class="t"><div>Purrs</div><div class="sub">${purrs.filter(x=>x.unread).length?purrs.filter(x=>x.unread).length+' new':'Progress updates'}</div></div>${purrs.some(x=>x.unread)?`<b class="badge">${purrs.filter(x=>x.unread).length}</b>`:''}</div>
   <div class="row ${S.sel==='boops'?'sel':''}" data-go="boops"><span class="folder">🐾</span><div class="t"><div>Boops</div><div class="sub">${S.boops.filter(x=>x.on).length} active</div></div></div>
   ${sechead('projects','Projects','<button class="plus" data-go="new:project" title="Add project">＋</button>')}
-  <div ${hid('projects')}>${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div></div>`).join('')}</div>
+  <div ${hid('projects')}>${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}" data-pid="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div></div>`).join('')}</div>
   ${sechead('purrvisors','Purrvisors','<button class="plus" data-go="new:purrvisor" title="New Purrvisor">＋</button>',filtIcon(fp))}
   <div ${hid('purrvisors')}>${keepP(purrvisors).map(p=>rowCat(p)).join('')}</div>
   ${sechead('kittens','Kittens','<button class="plus" data-go="new:agent" title="Spawn kitten">＋</button>',filtIcon(f))}
@@ -283,6 +299,7 @@ function renderLeft(){
   document.querySelectorAll('#left [data-id]').forEach(e=>e.onclick=()=>select(e.dataset.id));
   document.querySelectorAll('[data-go]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();S.sel=e.dataset.go;S.right=null;renderAll()});
   document.querySelectorAll('#left [data-cat]').forEach(e=>e.oncontextmenu=ev=>{ev.preventDefault();catMenu(e.dataset.cat,ev.clientX,ev.clientY)});
+  document.querySelectorAll('#left [data-pid]').forEach(e=>e.oncontextmenu=ev=>{ev.preventDefault();projectMenu(e.dataset.pid,ev.clientX,ev.clientY)});
   document.addEventListener('click',()=>{const m=document.getElementById('ctxmenu');if(m)m.style.display='none'},{once:true});
   document.querySelectorAll('#left [data-sec]').forEach(e=>e.onclick=()=>{const k=e.dataset.sec,c=S.ui.collapsed;S.ui.collapsed=c.includes(k)?c.filter(x=>x!==k):[...c,k];saveUi();renderAll()});
 }

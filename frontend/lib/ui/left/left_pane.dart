@@ -10,6 +10,7 @@ import '../common/cat_painter.dart';
 import '../common/widgets.dart';
 import '../center/project_shell.dart';
 import 'cat_menu.dart';
+import 'project_menu.dart';
 import '../theme.dart';
 
 final searchFocusProvider = Provider<FocusNode>((ref) {
@@ -132,6 +133,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       sub: '${p.upstreamKind == 'github' ? 'github' : p.upstreamKind == 'none' ? 'mesh (no upstream)' : p.upstreamKind} · ${p.agentCount} agent${p.agentCount == 1 ? '' : 's'}',
                       selected: isProjectView(sel.view) && sel.id == p.id,
                       onTap: () => nav.go(AppView.project, id: p.id),
+                      onMenu: (at) => showProjectMenu(context, ref, p, at),
                     ),
                   _SectionHeader('Purrvisors', section: sectionPurrvisors, collapsed: collapsed.contains(sectionPurrvisors), onToggle: toggle, filterTooltip: purrFilter?.label, trailing: TinyIcon(Icons.add, 'New Purrvisor', () => nav.go(AppView.newPurrvisor))),
                   for (final a in collapsed.contains(sectionPurrvisors) ? const <Agent>[] : purrsShown)
