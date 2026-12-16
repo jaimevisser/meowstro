@@ -84,6 +84,30 @@ void main() {
     expect(find.byKey(const ValueKey('stop-cat')), findsNothing);
   });
 
+  testWidgets('the bar buttons sit inside the chat bar; bar height and send inset do not change with the stop button', (t) async {
+    final (_, _, st) = await pump(t);
+    Rect bar() => t.getRect(find.byKey(const ValueKey('composer-input')));
+    Rect stop() => t.getRect(find.byKey(const ValueKey('stop-cat')));
+    Rect send() => t.getRect(find.byTooltip('Send'));
+    bool inside(Rect outer, Rect r) => outer.contains(r.topLeft) && outer.contains(r.bottomRight);
+
+    final workingBar = bar();
+    expect(inside(workingBar, stop()), isTrue);
+    expect(inside(workingBar, send()), isTrue);
+    expect(stop().size, const Size(30, 30));
+    expect(send().size, const Size(30, 30));
+    expect(stop().center.dy, closeTo(workingBar.center.dy, 0.5));
+    expect(send().center.dy, closeTo(workingBar.center.dy, 0.5));
+    final workingInset = workingBar.right - send().right;
+
+    st.value = 'idle';
+    await t.pump(const Duration(seconds: 1));
+    final idleBar = bar();
+    expect(idleBar.height, workingBar.height);
+    expect(idleBar.right - send().right, workingInset);
+    expect(inside(idleBar, send()), isTrue);
+  });
+
   testWidgets('idle: no Stop button', (t) async {
     await pump(t, status: 'idle');
     expect(find.byKey(const ValueKey('stop-cat')), findsNothing);

@@ -22,6 +22,10 @@ final clipboardImageProvider = Provider<Future<Uint8List?> Function()>((ref) => 
 /// Opens the file dialog for images. A seam for tests.
 final pickImagesProvider = Provider<Future<List<XFile>> Function()>((ref) => () => openFiles(acceptedTypeGroups: [_imageTypes]));
 
+/// The bar's buttons (attach, stop, send) are all 30 px, so the bar's height does not change when the stop button appears.
+/// A plain IconButton keeps a 48 px tap target from the theme, which would overflow the bar.
+Widget _barButton(Widget button) => SizedBox.square(dimension: 30, child: button);
+
 const _imageTypes = XTypeGroup(label: 'images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'], uniformTypeIdentifiers: ['public.image']);
 
 class Composer extends ConsumerStatefulWidget {
@@ -319,9 +323,9 @@ class _ComposerState extends ConsumerState<Composer> {
           key: const ValueKey('composer-input'), // keyed so the popup appearing above never rebuilds (and unfocuses) the field
           decoration: BoxDecoration(color: C.panel2, border: Border.all(color: shell ? C.ok : C.line), borderRadius: BorderRadius.circular(12)),
           padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             if (canImages)
-              IconButton(key: const ValueKey('attach-image'), icon: const Icon(Icons.attach_file, size: 18), color: C.dim, tooltip: 'Attach images', onPressed: _attach),
+              _barButton(IconButton(key: const ValueKey('attach-image'), icon: const Icon(Icons.attach_file, size: 18), color: C.dim, tooltip: 'Attach images', padding: EdgeInsets.zero, onPressed: _attach)),
             Expanded(
               child: Focus(
                 onKeyEvent: _onKey,
@@ -347,19 +351,21 @@ class _ComposerState extends ConsumerState<Composer> {
               ),
             ),
             if (_working)
-              IconButton.filled(
+              _barButton(IconButton.filled(
                 key: const ValueKey('stop-cat'),
                 tooltip: 'Stop (Esc)',
                 icon: const Icon(Icons.stop, size: 18),
                 style: IconButton.styleFrom(backgroundColor: C.bad, foregroundColor: Colors.black, disabledBackgroundColor: C.panel2, disabledForegroundColor: C.dim),
+                padding: EdgeInsets.zero,
                 onPressed: _stopping ? null : _stop,
-              ),
-            IconButton(
+              )),
+            _barButton(IconButton(
               icon: _sending ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.arrow_upward, size: 18),
               color: C.accent,
+              padding: EdgeInsets.zero,
               onPressed: canSend && !_sending ? _send : null,
               tooltip: 'Send',
-            ),
+            )),
           ]),
         ),
       ]),
