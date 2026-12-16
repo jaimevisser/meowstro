@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jaimevisser/meowstro/backend/internal/api"
 	"github.com/jaimevisser/meowstro/backend/internal/auth"
@@ -2511,6 +2512,179 @@ func TestDeleteProject(t *testing.T) {
 	if published != 1 {
 		t.Errorf("project.deleted events: %d", published)
 	}
+}
+
+func TestAgentContextLayers(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	claude, err := e.m.NewAccount(ctx, store.Account{Provider: "claude", Label: "Claude test"}, "test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	copilot, err := e.m.NewAccount(ctx, store.Account{Provider: "copilot", Label: "Copilot test"}, "test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "ctx"}, &proj)
+	e.must("PATCH", "/projects/"+proj.ID, map[string]any{"context": "PROJECT RULES"}, nil)
+
+	var kit, cop store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": claude.ID, "context": "ROLE TEXT"}, &kit)
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": copilot.ID}, &cop)
+	if kit.WorktreePath == "" {
+		t.Fatal("setup: no worktree")
+	}
+	big := strings.Repeat("é", 40000) // 80000 bytes: over the 64KB cap
+	must := func(p, s string) {
+		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(filepath.Join(kit.WorktreePath, "AGENTS.md"), big)
+	secret := filepath.Join(t.TempDir(), "secret")
+	must(secret, "TOKEN=hunter2")
+	if err := os.Symlink(secret, filepath.Join(kit.WorktreePath, "CLAUDE.md")); err != nil {
+		t.Fatal(err)
+	}
+	// the claude process runs in the worktree, so its memory dir is keyed on that path
+	home, err := e.m.AccountHome(ctx, claude.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	memDir := filepath.Join(home, ".claude", "projects", strings.NewReplacer("/", "-", ".", "-").Replace(kit.WorktreePath), "memory")
+	if err := os.MkdirAll(memDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	must(filepath.Join(memDir, "notes.md"), "a note")
+	must(filepath.Join(memDir, "MEMORY.md"), "the index")
+	copHome, _ := e.m.AccountHome(ctx, copilot.ID)
+	copMem := filepath.Join(copHome, ".claude", "projects", strings.NewReplacer("/", "-", ".", "-").Replace(cop.WorktreePath), "memory")
+	os.MkdirAll(copMem, 0o755)
+	must(filepath.Join(copMem, "MEMORY.md"), "not for copilot")
+
+	var v core.ContextView
+	e.must("GET", "/agents/"+kit.ID+"/context", nil, &v)
+	byID := map[string]core.ContextLayer{}
+	var ids []string
+	total := 0
+	for _, l := range v.Layers {
+		byID[l.ID] = l
+		ids = append(ids, l.ID)
+		total += l.Bytes
+	}
+	if v.TotalBytes != total || v.EstTokens != total/4 {
+		t.Fatalf("totals %d/%d for %d bytes", v.TotalBytes, v.EstTokens, total)
+	}
+	if want := []string{"base", "role", "project:" + proj.ID, "repo_file:AGENTS.md", "provider_memory:MEMORY.md", "provider_memory:notes.md"}; strings.Join(ids, ",") != strings.Join(want, ",") {
+		t.Fatalf("layers %v, want %v", ids, want)
+	}
+	if base := byID["base"]; base.Kind != "node" || base.Delivery != "every turn" || !strings.HasPrefix(base.Text, "You are an agent managed by Meowstro") {
+		t.Fatalf("base layer %+v", base)
+	}
+	if r := byID["role"]; !strings.Contains(r.Text, "ROLE TEXT") || r.Delivery != "every turn" {
+		t.Fatalf("role layer %+v", r)
+	}
+	if p := byID["project:"+proj.ID]; p.Text != "# Project context: ctx\nPROJECT RULES" {
+		t.Fatalf("project layer %q", p.Text)
+	}
+	agents := byID["repo_file:AGENTS.md"]
+	if !agents.Truncated || agents.Bytes != len(big) || len(agents.Text) > 64<<10 || !utf8.ValidString(agents.Text) || agents.Delivery != "provider-native" || agents.Kind != "repo_file" {
+		t.Fatalf("AGENTS.md layer: truncated %v bytes %d text %d", agents.Truncated, agents.Bytes, len(agents.Text))
+	}
+	if mem := byID["provider_memory:MEMORY.md"]; mem.Text != "the index" || mem.Kind != "provider_memory" || mem.Truncated {
+		t.Fatalf("memory layer %+v", mem)
+	}
+	if _, ok := byID["repo_file:CLAUDE.md"]; ok {
+		t.Fatal("a symlink that leaves the worktree must not be read")
+	}
+	if strings.Contains(string(mustJSON(t, v)), "hunter2") {
+		t.Fatal("secret file leaked into the context view")
+	}
+
+	var cv core.ContextView
+	e.must("GET", "/agents/"+cop.ID+"/context", nil, &cv)
+	if cv.Layers[0].Delivery != "first message" {
+		t.Fatalf("copilot delivery %q", cv.Layers[0].Delivery)
+	}
+	for _, l := range cv.Layers {
+		if l.Kind == "provider_memory" {
+			t.Fatalf("copilot has no memory layers, got %+v", l)
+		}
+	}
+	if code := e.do("GET", "/agents/nope/context", nil, nil); code != http.StatusNotFound {
+		t.Fatalf("unknown agent: got %d", code)
+	}
+}
+
+func TestAgentContextRepoFilesPerProtocol(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	agy, err := e.m.NewAccount(ctx, store.Account{Provider: "agy", Label: "agy test"}, "test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cop, err := e.m.NewAccount(ctx, store.Account{Provider: "copilot", Label: "Copilot files test"}, "test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "files"}, &proj)
+	var ag, cp store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": agy.ID}, &ag)
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": cop.ID}, &cp)
+	write := func(root, rel, s string) {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	home, _ := e.m.AccountHome(ctx, agy.ID)
+	write(home, ".gemini/GEMINI.md", "GLOBAL")
+	write(ag.WorktreePath, "AGENTS.md", "AGENTS")
+	write(ag.WorktreePath, "GEMINI.md", "GEMINI")
+	write(ag.WorktreePath, "CLAUDE.md", "CLAUDE")
+	write(ag.WorktreePath, ".agents/rules/always.md", "---\ntrigger: always_on\n---\nRULE A")
+	write(ag.WorktreePath, ".agents/rules/manual.md", "---\ntrigger: manual\n---\nRULE M")
+	write(ag.WorktreePath, ".agents/mcp_config.json", "{}")
+	write(cp.WorktreePath, "AGENTS.md", "AGENTS")
+	write(cp.WorktreePath, "CLAUDE.md", "CLAUDE")
+	write(cp.WorktreePath, ".github/copilot-instructions.md", "COPILOT")
+	write(cp.WorktreePath, ".github/instructions/go.instructions.md", "GO")
+	write(cp.WorktreePath, "GEMINI.md", "not for copilot")
+
+	ids := func(id string) []string {
+		var v core.ContextView
+		e.must("GET", "/agents/"+id+"/context", nil, &v)
+		var out []string
+		for _, l := range v.Layers {
+			if l.Kind == "repo_file" {
+				out = append(out, l.ID)
+				if l.Delivery != "provider-native" {
+					t.Fatalf("%s delivery %q", l.ID, l.Delivery)
+				}
+			}
+		}
+		return out
+	}
+	if got, want := ids(ag.ID), "repo_file:global:GEMINI.md,repo_file:AGENTS.md,repo_file:GEMINI.md,repo_file:.agents/rules/always.md"; strings.Join(got, ",") != want {
+		t.Fatalf("agy repo files %v, want %s", got, want)
+	}
+	if got, want := ids(cp.ID), "repo_file:AGENTS.md,repo_file:CLAUDE.md,repo_file:.github/copilot-instructions.md,repo_file:.github/instructions/go.instructions.md"; strings.Join(got, ",") != want {
+		t.Fatalf("copilot repo files %v, want %s", got, want)
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 func exists(p string) bool {

@@ -266,6 +266,13 @@ func (s *Server) agentRoutes(p string) {
 	})
 
 	// tasks
+	s.handle("GET "+p+"/agents/{id}/context", func(w http.ResponseWriter, r *http.Request) error {
+		v, err := s.M.AgentContext(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, v)
+	})
 	s.handle("GET "+p+"/agents/{id}/tasks", func(w http.ResponseWriter, r *http.Request) error {
 		ts, err := s.M.DB.ListTasks(r.Context(), r.PathValue("id"))
 		if err != nil {

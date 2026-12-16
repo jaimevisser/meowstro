@@ -2,10 +2,20 @@ package core
 
 import (
 	"context"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/jaimevisser/meowstro/backend/internal/provider"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
+
+// deliveryProviderNative marks context the provider loads from disk itself (repo files, provider memory).
+const deliveryProviderNative = "provider-native"
 
 const baseContext = `You are an agent managed by Meowstro. You can talk to Meowstro through the "meowstro" MCP tools.
 - Never block, sleep or poll on long-running commands (builds, test suites, dev servers). Start them with the task_start tool, then continue or end your turn; Meowstro notifies you when the task finishes or matches your trigger. Read results with task_output.
@@ -14,19 +24,55 @@ const baseContext = `You are an agent managed by Meowstro. You can talk to Meows
 
 const purrvisorContext = `You are a Purrvisor: a supervisor agent. You coordinate other agents with spawn_agent (you must choose each kitten's tools with enabled_toys, from list_toys, and may choose its model with list_models; give a kitten only what its task needs), message_agent, read_agent_transcript and merge_agent_work. You usually do not edit code yourself; delegate to agents in separate worktrees, review their results, and only ask the user for decisions. Your kittens will ask you when in doubt; answer them with message_agent, and escalate with ask_user (a Hairball in the user's Needs-you feed) only when you are also unsure. Keep the user informed of meaningful progress with post_purr (a short update in their Purrs feed): when work starts, major milestones, merges and when everything is done.`
 
-// ComposeContext builds the layered instructions for a session:
-// base prompt, Purrvisor role, project contexts (the repo's own AGENTS.md is loaded by the provider from the worktree).
+// ContextLayer is one piece of an agent's context: what it says, where it comes from and how the provider gets it.
+type ContextLayer struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Kind      string `json:"kind"` // node | repo_file | provider_memory
+	Source    string `json:"source"`
+	Delivery  string `json:"delivery"`
+	Text      string `json:"text"`
+	Bytes     int    `json:"bytes"`
+	Truncated bool   `json:"truncated"`
+}
+
+// ContextView is the response of GET /agents/{id}/context.
+type ContextView struct {
+	Layers     []ContextLayer `json:"layers"`
+	TotalBytes int            `json:"total_bytes"`
+	EstTokens  int            `json:"est_tokens"`
+}
+
+// maxFileLayerBytes caps the text of repo files and provider memory files shown in a ContextView.
+const maxFileLayerBytes = 64 << 10
+
+// ComposeContext builds the system context sent to a session: the node layers joined in order.
 func (m *Manager) ComposeContext(ctx context.Context, a store.Agent) string {
-	var parts []string
-	parts = append(parts, baseContext)
+	layers := m.nodeLayers(ctx, a)
+	parts := make([]string, 0, len(layers))
+	for _, l := range layers {
+		parts = append(parts, l.Text)
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// nodeLayers are the layers Meowstro writes itself: base prompt, Purrvisor role, the agent's role, the attached
+// project note and one per project context (the repo's own AGENTS.md is loaded by the provider from the worktree).
+func (m *Manager) nodeLayers(ctx context.Context, a store.Agent) []ContextLayer {
+	delivery := m.contextDelivery(ctx, a)
+	layer := func(id, title, source, text string) ContextLayer {
+		return ContextLayer{ID: id, Title: title, Kind: "node", Source: source, Delivery: delivery, Text: text, Bytes: len(text)}
+	}
+	layers := []ContextLayer{layer("base", "Base instructions", "meowstro", baseContext)}
 	if a.Kind == "purrvisor" {
-		parts = append(parts, purrvisorContext)
+		layers = append(layers, layer("purrvisor", "Purrvisor role", "meowstro", purrvisorContext))
 	}
 	if strings.TrimSpace(a.Context) != "" {
-		parts = append(parts, "# Role and context for "+a.Name+"\n"+a.Context)
+		layers = append(layers, layer("role", "Role and context for "+a.Name, "agent:"+a.ID, "# Role and context for "+a.Name+"\n"+a.Context))
 	}
 	if a.WorktreePath != "" && agentSetting(a, "cwd") == "scratch" {
-		parts = append(parts, "# Attached project\nYou are attached to a project. Your git worktree is "+a.WorktreePath+" (branch "+a.Branch+"). Your shell starts in a scratch directory, so work in the worktree with absolute paths, and run git commands with `git -C "+a.WorktreePath+"`.")
+		layers = append(layers, layer("attached-project", "Attached project", a.WorktreePath,
+			"# Attached project\nYou are attached to a project. Your git worktree is "+a.WorktreePath+" (branch "+a.Branch+"). Your shell starts in a scratch directory, so work in the worktree with absolute paths, and run git commands with `git -C "+a.WorktreePath+"`."))
 	}
 	ids := a.ProjectIDs
 	if len(ids) == 0 && a.ProjectID != "" {
@@ -34,8 +80,198 @@ func (m *Manager) ComposeContext(ctx context.Context, a store.Agent) string {
 	}
 	for _, id := range ids {
 		if p, err := m.DB.GetProject(ctx, id); err == nil && strings.TrimSpace(p.Context) != "" {
-			parts = append(parts, "# Project context: "+p.Name+"\n"+p.Context)
+			layers = append(layers, layer("project:"+id, "Project context: "+p.Name, "project:"+id, "# Project context: "+p.Name+"\n"+p.Context))
 		}
 	}
-	return strings.Join(parts, "\n\n")
+	return layers
+}
+
+// contextDelivery is how the agent's provider receives the system context (see provider.ContextDelivery).
+func (m *Manager) contextDelivery(ctx context.Context, a store.Agent) string {
+	acc, err := m.DB.GetAccount(ctx, a.AccountID)
+	if err != nil {
+		return provider.DeliveryNone
+	}
+	return provider.ContextDelivery(acc.Protocol)
+}
+
+// AgentContext returns the full context view of an agent: node layers, repo files in its cwd and provider memory.
+// It only reads files; nothing is created.
+func (m *Manager) AgentContext(ctx context.Context, agentID string) (ContextView, error) {
+	a, err := m.DB.GetAgent(ctx, agentID)
+	if err != nil {
+		return ContextView{}, err
+	}
+	layers := m.nodeLayers(ctx, a)
+	cwd := m.agentCwdPath(a)
+	if acc, err := m.DB.GetAccount(ctx, a.AccountID); err == nil {
+		if home, err := m.AccountHome(ctx, a.AccountID); err == nil {
+			layers = append(layers, repoFileLayers(acc.Protocol, home, cwd)...)
+			if dir := providerMemoryDir(acc.Protocol, home, cwd); dir != "" {
+				layers = append(layers, readMemoryLayers(dir)...)
+			}
+		}
+	}
+	v := ContextView{Layers: layers}
+	for _, l := range layers {
+		v.TotalBytes += l.Bytes
+	}
+	v.EstTokens = v.TotalBytes / 4
+	return v, nil
+}
+
+// providerMemoryDir is where a provider keeps its own memory for a cwd, "" when Meowstro does not know it.
+// Claude: <CLAUDE_CONFIG_DIR>/projects/<cwd with / and . replaced by ->/memory. Copilot and agy have no known
+// memory location yet; add a case here when one is known.
+func providerMemoryDir(protocol, home, cwd string) string {
+	switch protocol {
+	case "claude-headless":
+		return filepath.Join(home, ".claude", "projects", strings.NewReplacer("/", "-", ".", "-").Replace(cwd), "memory")
+	}
+	return ""
+}
+
+// repoFileLayers returns the instruction files a provider loads itself for a cat working in cwd, in load order.
+// Each protocol reads its own set; the lists are verified against the CLIs (agy 1.5.31, copilot 1.0.x).
+func repoFileLayers(protocol, home, cwd string) []ContextLayer {
+	var out []ContextLayer
+	add := func(root, name, id string) {
+		if l, ok := readFileLayer(root, name, "repo_file", id); ok {
+			out = append(out, l)
+		}
+	}
+	switch protocol {
+	case "claude-headless":
+		add(cwd, "AGENTS.md", "AGENTS.md")
+		add(cwd, "CLAUDE.md", "CLAUDE.md")
+	case "copilot-cli":
+		add(cwd, "AGENTS.md", "AGENTS.md")
+		add(cwd, "CLAUDE.md", "CLAUDE.md")
+		add(cwd, ".github/copilot-instructions.md", ".github/copilot-instructions.md")
+		for _, n := range dirFiles(filepath.Join(cwd, ".github", "instructions"), ".instructions.md") {
+			name := ".github/instructions/" + n
+			add(cwd, name, name)
+		}
+	case "agy-cli":
+		// agy ignores CLAUDE.md and reads GEMINI.md and always-on rules from the account's global folder and from
+		// every folder from the git root down to cwd (general first)
+		add(filepath.Join(home, ".gemini"), "GEMINI.md", "global:GEMINI.md")
+		dirs := dirsToGitRoot(cwd)
+		for _, dir := range dirs {
+			rel, _ := filepath.Rel(dirs[0], dir)
+			id := func(name string) string { return path.Join(filepath.ToSlash(rel), name) }
+			add(dir, "AGENTS.md", id("AGENTS.md"))
+			add(dir, "GEMINI.md", id("GEMINI.md"))
+			for _, n := range dirFiles(filepath.Join(dir, ".agents", "rules"), ".md") {
+				name := ".agents/rules/" + n
+				if l, ok := readFileLayer(dir, name, "repo_file", id(name)); ok && alwaysOn(l.Text) {
+					out = append(out, l)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// dirsToGitRoot returns cwd and its ancestors up to the nearest folder with a .git entry, outermost first.
+// Without one, only cwd.
+func dirsToGitRoot(cwd string) []string {
+	var chain []string
+	for dir := filepath.Clean(cwd); ; dir = filepath.Dir(dir) {
+		chain = append([]string{dir}, chain...)
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return chain
+		}
+		if filepath.Dir(dir) == dir {
+			return []string{filepath.Clean(cwd)}
+		}
+	}
+}
+
+// alwaysOn reports whether a rule file's front matter sets trigger: always_on.
+func alwaysOn(text string) bool {
+	if !strings.HasPrefix(text, "---") {
+		return false
+	}
+	for _, line := range strings.Split(text, "\n")[1:] {
+		line = strings.TrimSpace(line)
+		if line == "---" {
+			break
+		}
+		if v, ok := strings.CutPrefix(line, "trigger:"); ok && strings.TrimSpace(v) == "always_on" {
+			return true
+		}
+	}
+	return false
+}
+
+// dirFiles returns the sorted names of the non-directory entries of dir that end in suffix.
+func dirFiles(dir, suffix string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), suffix) {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// readMemoryLayers returns MEMORY.md first, then the other markdown files of a provider memory directory.
+func readMemoryLayers(dir string) []ContextLayer {
+	names := dirFiles(dir, ".md")
+	sort.SliceStable(names, func(i, j int) bool { return names[i] == "MEMORY.md" && names[j] != "MEMORY.md" })
+	var out []ContextLayer
+	for _, n := range names {
+		if l, ok := readFileLayer(dir, n, "provider_memory", n); ok {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// readFileLayer reads root/name as a context layer. The file must be a regular file whose symlinks resolve
+// inside root: an agent can write symlinks in its worktree and memory, so they are never followed out.
+func readFileLayer(root, name, kind, id string) (ContextLayer, bool) {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return ContextLayer{}, false
+	}
+	resolved, err := filepath.EvalSymlinks(filepath.Join(realRoot, name))
+	if err != nil {
+		return ContextLayer{}, false
+	}
+	if rel, err := filepath.Rel(realRoot, resolved); err != nil || rel != name {
+		return ContextLayer{}, false
+	}
+	fi, err := os.Stat(resolved)
+	if err != nil || !fi.Mode().IsRegular() {
+		return ContextLayer{}, false
+	}
+	f, err := os.Open(resolved)
+	if err != nil {
+		return ContextLayer{}, false
+	}
+	defer f.Close()
+	buf, err := io.ReadAll(io.LimitReader(f, maxFileLayerBytes))
+	if err != nil {
+		return ContextLayer{}, false
+	}
+	truncated := fi.Size() > maxFileLayerBytes
+	if truncated {
+		// drop an incomplete rune at the cut so the text stays valid UTF-8
+		for i := len(buf) - 1; i >= 0 && i >= len(buf)-utf8.UTFMax; i-- {
+			if utf8.RuneStart(buf[i]) {
+				if !utf8.FullRune(buf[i:]) {
+					buf = buf[:i]
+				}
+				break
+			}
+		}
+	}
+	return ContextLayer{ID: kind + ":" + id, Title: name, Kind: kind, Source: resolved, Delivery: deliveryProviderNative, Text: string(buf), Bytes: int(fi.Size()), Truncated: truncated}, true
 }
