@@ -946,7 +946,7 @@ func (m *Manager) recordTurnTokens(ctx context.Context, a store.Agent, sessionID
 	}
 	m.addMessage(ctx, a, "usage", []map[string]any{{"type": "usage", "input": sum.Input, "output": sum.Output, "cache_read": sum.CacheRead,
 		"cache_write": sum.CacheWrite, "context": last.Context(), "model": t.model}})
-	if cur.ContextTokens != last.Context() {
-		m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"context_tokens": last.Context()})
+	if ctx := last.Context(); ctx > 0 && cur.ContextTokens != ctx {
+		m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"context_tokens": ctx})
 	}
 }

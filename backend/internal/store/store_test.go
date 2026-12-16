@@ -310,6 +310,27 @@ func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
 	}
 }
 
+// A turn without a context size (a compact reports none) keeps the session's known context instead of zeroing it.
+func TestTurnUsageKeepsContextWhenUnknown(t *testing.T) {
+	db, n, acc, _ := setup(t)
+	ctx := context.Background()
+	a, err := db.CreateAgent(ctx, Agent{Name: "c", Kind: "agent", NodeID: n.ID, AccountID: acc.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := db.CreateSession(ctx, a.ID)
+	if err := db.RecordTurnUsage(ctx, TurnUsage{AgentID: a.ID, SessionID: s.ID, Input: 5}, 90000); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RecordTurnUsage(ctx, TurnUsage{AgentID: a.ID, SessionID: s.ID}, 0); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := db.GetAgent(ctx, a.ID)
+	if got.ContextTokens != 90000 || got.TokensTotal != 5 {
+		t.Fatalf("context must survive a 0 turn, usage still recorded: %+v", got)
+	}
+}
+
 func TestTurnUsagePrune(t *testing.T) {
 	db, n, acc, _ := setup(t)
 	ctx := context.Background()
