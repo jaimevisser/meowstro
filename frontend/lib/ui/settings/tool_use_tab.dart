@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../state/connection.dart';
 import '../../state/providers.dart';
+import '../common/widgets.dart';
 import '../common/tool_use.dart';
 import '../theme.dart';
 
@@ -49,12 +51,50 @@ class _ToolUseTabState extends ConsumerState<ToolUseTab> {
               Text('Never called in $window days', style: const TextStyle(color: C.dim, fontSize: 12)),
               const SizedBox(height: 6),
               Wrap(spacing: 6, runSpacing: 6, children: [
-                for (final n in s.neverCalled) ToolChip(n, key: ValueKey('never-$n')),
+                for (final n in s.neverCalled)
+                  ToolChip(
+                    n,
+                    key: ValueKey('never-$n'),
+                    trailing: _canDisable(n)
+                        ? InkWell(
+                            key: ValueKey('disable-$n'),
+                            onTap: () => _disable(n),
+                            child: Tooltip(message: 'Turn off by default for $_scope', child: const Icon(Icons.block, size: 13, color: C.dim)),
+                          )
+                        : null,
+                  ),
               ]),
             ],
           ]);
         },
       ),
     ]);
+  }
+
+  /// Toybox kinds the selected filter covers ('agent' = kittens).
+  List<String> get _kinds => switch (kind) { 'purrvisor' => ['purrvisor'], 'kitten' => ['agent'], _ => ['purrvisor', 'agent'] };
+  String get _scope => switch (kind) { 'purrvisor' => 'Purrvisors', 'kitten' => 'kittens', _ => 'Purrvisors and kittens' };
+
+  bool _canDisable(String name) {
+    final cat = ref.watch(toysProvider).value;
+    if (cat == null) return false;
+    // Only while it is still on for at least one covered kind.
+    return _kinds.any((k) => cat.forKind(k).any((t) => t.name == name && !t.locked) && !(cat.disabled[k] ?? <String>{}).contains(name));
+  }
+
+  /// Adds [name] to the default disabled toys of every kind the filter covers.
+  Future<void> _disable(String name) async {
+    final api = ref.read(apiProvider);
+    final ok = await guarded(context, () async {
+      final cat = await ref.read(toysProvider.future);
+      for (final k in _kinds) {
+        if (!cat.forKind(k).any((t) => t.name == name && !t.locked)) continue;
+        await api.setToyDefaults(k, ({...?cat.disabled[k], name}).toList()..sort());
+      }
+    }, ok: '$name is off by default for $_scope');
+    if (ok) {
+      ref.invalidate(toysProvider);
+      ref.invalidate(toolStatsProvider);
+    }
   }
 }
