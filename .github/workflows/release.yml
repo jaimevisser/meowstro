@@ -1,11 +1,11 @@
 name: Release
-# Every push to main that touches the product builds and publishes version YYYY.MM.N
-# (N counts up within the month), like SentryManager: macOS app, node binaries, Docker image,
-# a GitHub release and the Homebrew cask.
+# Actions run ONLY for the `release` branch (the macOS build is expensive): a push to `release` builds and
+# publishes version YYYY.MM.N (N counts up within the month): macOS app, node binaries, Docker image,
+# a GitHub release and the Homebrew cask. To release: `git push origin main:release` (fast-forward).
+# No other workflow has a push or pull_request trigger, so nothing else runs automatically.
 on:
   push:
-    branches: [main]
-    paths: ["backend/**", "frontend/**", "ci/**", "deploy/**", ".github/workflows/**"]
+    branches: [release]
   workflow_dispatch:
 
 concurrency:
@@ -73,7 +73,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
-        with: { ref: main }
+        with: { ref: release }
       - uses: actions/download-artifact@v8
         with: { path: dist, pattern: "{Meowstro-macos,node-binaries}", merge-multiple: true }
       - name: Create release
@@ -87,6 +87,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Casks/meowstro.rb
           git commit -m "chore(cask): meowstro ${VERSION} [skip ci]"
+          # The cask lives on main (that is what Homebrew reads); main has no push trigger, so this starts nothing.
           for _ in 1 2 3; do
             if git pull --rebase origin main && git push origin HEAD:main; then exit 0; fi
             sleep 5

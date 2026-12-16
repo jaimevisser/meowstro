@@ -4,7 +4,7 @@
 
 An agent orchestration tool. Run coding agents (Claude, and anything that speaks ACP) across your machines, each in its own git worktree, supervised by **Purrvisors** that can spawn and manage other agents. Every project gets an infinite canvas; everything that needs *you* lands in one feed.
 
-> Status: **working, used daily.** The Go node (store, git worktrees, Claude / Copilot / scripted providers, background tasks, MCP server, HTTP/WS API, boops, cat-to-cat messaging) and the Flutter macOS app run together and are developed by Meowstro's own cats. Node mesh sync/failover is designed but not implemented. GitHub Actions is currently off, so checks run locally before each push. See [docs/features.md](docs/features.md) for exactly what is done and verified.
+> Status: **working, used daily.** The Go node (store, git worktrees, Claude / Copilot / scripted providers, background tasks, MCP server, HTTP/WS API, boops, cat-to-cat messaging) and the Flutter macOS app run together and are developed by Meowstro's own cats. Node mesh sync/failover is designed but not implemented. Checks run locally before each push to `main`; GitHub Actions only runs for the `release` branch. See [docs/features.md](docs/features.md) for exactly what is done and verified.
 
 ## Highlights
 
@@ -19,7 +19,7 @@ An agent orchestration tool. Run coding agents (Claude, and anything that speaks
 
 ## Install (Homebrew)
 
-Every push to `main` that touches the product publishes a release numbered `YYYY.MM.N` (N counts up within the month): the macOS app, standalone node binaries, the Docker image and an updated cask.
+Pushing to the `release` branch (`git push origin main:release`) publishes a release numbered `YYYY.MM.N` (N counts up within the month); no other branch or pull request triggers GitHub Actions, to keep macOS runner costs low: the macOS app, standalone node binaries, the Docker image and an updated cask.
 
 ```sh
 # while the repo is private the cask uses your `gh auth login` token (or HOMEBREW_GITHUB_API_TOKEN)
@@ -48,7 +48,7 @@ cd frontend && flutter run -d macos                # reads the local token autom
 
 Try it without an LLM: add an account with provider `fake` in Settings, create an empty project, spawn an agent and send `tool task_start {"command":"echo hi"}`. The `fake` provider executes scripted directives (`say`, `tool <name> <json>`, `sleep`).
 
-CI (GitHub Actions): `release.yml` computes the version and calls `macos.yml` and `docker.yml`, builds node binaries, creates the release and commits `Casks/meowstro.rb` (`ci/update-cask.sh`); `ci.yml` (Go + Flutter checks); `docker.yml` (multi-arch image to `ghcr.io/<owner>/meowstro-node`; build-only on PRs); `macos.yml` (builds the all-in-one `Meowstro.app` with the node embedded as a menu-bar helper, DMG + zip; optional Developer ID signing and notarization via secrets `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`).
+CI (GitHub Actions): `release.yml` (only on the `release` branch) computes the version and calls `macos.yml` and `docker.yml`, builds node binaries, creates the release and commits `Casks/meowstro.rb` (`ci/update-cask.sh`); `ci.yml` (Go + Flutter checks); `docker.yml` (multi-arch image to `ghcr.io/<owner>/meowstro-node`; build-only on PRs); `macos.yml` (builds the all-in-one `Meowstro.app` with the node embedded as a menu-bar helper, DMG + zip; optional Developer ID signing and notarization via secrets `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`).
 
 ## Where data lives
 

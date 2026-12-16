@@ -1,8 +1,6 @@
 name: macOS app
-# Build check on pull requests; reusable build called by release.yml.
+# Reusable build called by release.yml (release branch only); no pull_request trigger (macOS minutes are expensive).
 on:
-  pull_request:
-    paths: ["backend/**", "frontend/**", "ci/**", ".github/workflows/macos.yml"]
   workflow_dispatch:
   workflow_call:
     inputs:

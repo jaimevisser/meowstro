@@ -1,8 +1,8 @@
 name: CI
-# Pull requests run this directly; pushes to main run it from release.yml, in parallel with the builds, where it
-# gates publishing (so there is no separate push trigger here).
+# Called by release.yml (on the release branch), in parallel with the builds, where it gates publishing.
+# Not triggered by pushes or pull requests; run it by hand from the Actions tab if needed.
 on:
-  pull_request:
+  workflow_dispatch:
   workflow_call:
 
 jobs:

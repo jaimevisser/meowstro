@@ -1,8 +1,6 @@
 name: Docker node image
-# Build check on pull requests; reusable build+push called by release.yml.
+# Reusable build+push called by release.yml (release branch only); no pull_request trigger (cost).
 on:
-  pull_request:
-    paths: ["backend/**", ".github/workflows/docker.yml"]
   workflow_dispatch:
   workflow_call:
     inputs:
