@@ -273,6 +273,7 @@ func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
 		`INSERT INTO wakeup(id,agent_id,at,note,done) VALUES('W3','` + ag.ID + `',2000,'already fired',1)`,
 		`DROP TABLE turn_usage`, // 0010 ran at Open and runs again
 		`ALTER TABLE session DROP COLUMN context_tokens`,
+		`DROP INDEX message_role_created`, // 0011 ran at Open and runs again
 		`PRAGMA user_version = 8`,
 	} {
 		if _, err := db.Exec(q); err != nil {

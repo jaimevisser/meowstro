@@ -255,6 +255,31 @@ func (s *Server) toolsFor(ctx context.Context, a store.Agent) []Tool {
 	return out
 }
 
+// OfferableToys are the toy names an agent of this kind may be given: its Meowstro tools (not aliases or
+// internal ones; local_llm only on a node with a local model) and the provider's native toys.
+func (s *Server) OfferableToys(ctx context.Context, kind string) []string {
+	hasLocal := s.M.HasLocalModel(ctx)
+	out := []string{}
+	for _, t := range s.Tools(kind) {
+		if t.Hidden || t.Name == "approve" || (t.Name == "local_llm" && !hasLocal) {
+			continue
+		}
+		out = append(out, t.Name)
+	}
+	return append(out, core.NativeToyIDs()...)
+}
+
+// ToyState maps each offerable toy of an agent to whether it is on for that agent (see core.DisabledToys).
+func (s *Server) ToyState(ctx context.Context, a store.Agent) map[string]bool {
+	names := s.OfferableToys(ctx, a.Kind)
+	off := s.M.DisabledToys(ctx, a, names)
+	out := make(map[string]bool, len(names))
+	for _, n := range names {
+		out[n] = !off[n]
+	}
+	return out
+}
+
 // Toy describes one tool for the Toybox settings.
 type Toy struct {
 	Name          string `json:"name"`

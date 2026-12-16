@@ -26,6 +26,8 @@ type Server struct {
 	Auth *auth.Authenticator
 	MCP  *mcp.Server
 	mux  *http.ServeMux
+
+	toolStats toolStatsCache
 }
 
 // New builds the server and its routes.
@@ -134,6 +136,7 @@ func (s *Server) routes() {
 	s.boopRoutes(p)
 	s.toyRoutes(p)
 	s.feedRoutes(p)
+	s.statsRoutes(p)
 
 	// websockets
 	s.handle("GET /ws/events", s.wsEvents)

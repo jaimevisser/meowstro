@@ -49,3 +49,8 @@ Numbered `NNNN_name.sql`, applied in order inside a transaction, tracked via `PR
 Automation that activates (pokes) an agent. `id`, `name`, `agent_id` (FK, cascades), `source` (`schedule` or `node_start`), `config` (JSON, source-specific; `{}` for `node_start`, whose `next_fire_at` stays 0 and which fires once per node start), `prompt`, `enabled`, `next_fire_at`, `last_fired_at`, `fire_count`, `last_error`, `created_at`. Added in migration `0003_boop`.
 
 Wake-ups are one-time boops: migration 0009 converted pending `wakeup` rows into once-boops (name "Wake-up", prompt = the note) and dropped the `wakeup` table. A one-time boop (schedule `kind: once`) is deleted after it fired successfully (a failed one stays with `last_error`); a manual fire does not delete it.
+
+## Tool-use stats
+
+No new table. `GET /stats/tools` (api.md) aggregates `message` rows with `role = 'tool_call'` (tool name in `content[0].name`, `mcp__meowstro__` prefix stripped) joined to `session` for the agent. Each call is paired with the first `tool_result` after it in the same session: the stored blocks carry no tool id, and `message.seq` is per agent, not per session. Migration `0011_tool_stats_index` adds `message(role, created_at)` so the time window is a range scan. Stored results are truncated at 8000 chars when written, so the reported result sizes are capped there too.
+
