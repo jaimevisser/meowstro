@@ -235,8 +235,8 @@ function usageHTML(){
   return `<div class="usage"><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill ok">macbook (local)</span><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill ok">lab-box · docker: isolated</span><span data-tree title="Open Cat Trees settings" style="cursor:pointer" class="pill off">nas · offline</span></div><h5><span>Litter box</span><span>⚙</span></h5>${usage.filter(u=>!u.hide).map(u=>`<div class="u"><span class="n">${accTag(u.acct)}</span><div class="ul">${lab(u.a)}${lab(u.b)}</div><div class="ub">${bar(u.a)}${bar(u.b)}</div></div>`).join('')}</div></div>`;
 }
 /* ---------- state ---------- */
-const S={sel:null,right:null,view:'chat',ctab:{},ui:{hideCat:localStorage.getItem('ui_hide_cat_messages')==='true',filterCats:localStorage.getItem('ui_filter_cats_by_selection')==='true',collapsed:JSON.parse(localStorage.getItem('ui_collapsed_sections')||'[]')}};
-const saveUi=()=>{localStorage.setItem('ui_hide_cat_messages',S.ui.hideCat);localStorage.setItem('ui_filter_cats_by_selection',S.ui.filterCats);localStorage.setItem('ui_collapsed_sections',JSON.stringify(S.ui.collapsed))};
+const S={sel:null,right:null,view:'chat',ctab:{},ui:{hideCat:localStorage.getItem('ui_hide_cat_messages')==='true',filterCats:localStorage.getItem('ui_filter_cats_by_selection')==='true',notifyPurrs:localStorage.getItem('ui_notify_purrs')==='true',notifyHairballs:localStorage.getItem('ui_notify_hairballs')==='true',collapsed:JSON.parse(localStorage.getItem('ui_collapsed_sections')||'[]')}};
+const saveUi=()=>{localStorage.setItem('ui_hide_cat_messages',S.ui.hideCat);localStorage.setItem('ui_filter_cats_by_selection',S.ui.filterCats);localStorage.setItem('ui_notify_purrs',S.ui.notifyPurrs);localStorage.setItem('ui_notify_hairballs',S.ui.notifyHairballs);localStorage.setItem('ui_collapsed_sections',JSON.stringify(S.ui.collapsed))};
 /* left pane: "Filter cats by selection" (docs/ui/storyboard.md) and collapsible sections */
 function catFilter(){
   const sid=(S.sel||'').replace(/^set:/,'');
@@ -281,6 +281,15 @@ function projectMenu(id,x,y){
   m.style.left=x+'px';m.style.top=y+'px';m.style.display='block';
   m.querySelectorAll('[data-pm]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();m.style.display='none';if(e.dataset.pm==='settings'){S.sel=id;S.ctab[id]='set';S.right=null;renderAll()}else if(e.dataset.pm==='remove'){confirm(`Remove ${p.name}? This removes its cats, canvas, tasks and the local copy of the repository. The GitHub repository is not touched.`)}});
 }
+function feedMenu(id,x,y,isPurrs){
+  const f=(isPurrs?purrs:feed).find(o=>o.id===id);if(!f)return;
+  const kind=isPurrs?'purrs':'hairballs', on=isPurrs?S.ui.notifyPurrs:S.ui.notifyHairballs;
+  const item=(icon,label,act,dis=false)=>`<div class="mi ${dis?'dis':''}" ${dis?'':`data-fm="${act}"`}><span>${icon}</span>${label}</div>`;
+  let m=document.getElementById('ctxmenu');if(!m){m=document.createElement('div');m.id='ctxmenu';document.body.appendChild(m)}
+  m.innerHTML=(isPurrs?item('✓','Mark as read','read',!f.unread)+'<div class="mdiv"></div>':'')+item(on?'🔕':'🔔',on?`Don't notify on ${kind}`:`Notify on ${kind}`,'notify');
+  m.style.left=x+'px';m.style.top=y+'px';m.style.display='block';
+  m.querySelectorAll('[data-fm]').forEach(e=>e.onclick=ev=>{ev.stopPropagation();m.style.display='none';if(e.dataset.fm==='read'){f.unread=false;renderAll()}else{if(isPurrs)S.ui.notifyPurrs=!on;else S.ui.notifyHairballs=!on;saveUi();renderAll()}});
+}
 function renderLeft(){
   const f=catFilter(), keepF=l=>f?l.filter(x=>f.ids.has(x.id)):l, fp=f&&f.purrs!==false?f:null, keepP=l=>fp?l.filter(x=>fp.ids.has(x.id)):l;
   $('left').innerHTML=`<div class="lefttop"><button class="gear ${S.sel==='settings'?'on':''}" id="gear" title="Settings">⚙</button><b>Meowstro</b></div><div class="scroll">
@@ -324,7 +333,7 @@ function boopsPageHTML(){
    <div class="meta" style="margin-top:6px">${b.msg}</div></div>`;
   return `<div class="tabs"><span class="title">Boops</span><span class="actions"><button class="primary" data-bedit="new">＋ New boop</button></span></div><div class="chat">${boopFormHTML()}${S.boops.map(c).join('')||'<div class="empty">No boops yet.</div>'}</div>`}
 function feedPageHTML(isPurrs){
-  const card=f=>`<div class="fcard">${cat(f.from,26)}<div style="flex:1"><div><b>${f.title}</b> <span class="sub">${(purrvisors.concat(agents).find(a=>a.id===f.from)||{}).name||''}${f.when?' · '+f.when:''}</span></div>${f.body?`<div style="margin-top:6px">${f.body}</div>`:''}${f.opts?`<div class="askbar">${f.opts.map((o,i)=>`<button class="${i?'':'primary'}">${o}</button>`).join('')}${f.diff?'<button>View diff</button>':''}<button>Dismiss</button></div>`:''}${f.reply?`<div class="askbar"><input placeholder="Type an answer…" style="flex:1"><button class="primary">Send</button><button>Dismiss</button></div>`:''}</div>${f.unread?'<span class="status working"></span>':''}</div>`;
+  const card=f=>`<div class="fcard" data-fid="${f.id}" data-purr="${isPurrs?1:0}">${cat(f.from,26)}<div style="flex:1"><div><b>${f.title}</b> <span class="sub">${(purrvisors.concat(agents).find(a=>a.id===f.from)||{}).name||''}${f.when?' · '+f.when:''}</span></div>${f.body?`<div style="margin-top:6px">${f.body}</div>`:''}${f.opts?`<div class="askbar">${f.opts.map((o,i)=>`<button class="${i?'':'primary'}">${o}</button>`).join('')}${f.diff?'<button>View diff</button>':''}<button>Dismiss</button></div>`:''}${f.reply?`<div class="askbar"><input placeholder="Type an answer…" style="flex:1"><button class="primary">Send</button><button>Dismiss</button></div>`:''}</div>${f.unread?'<span class="status working"></span>':''}</div>`;
   return `<div class="tabs"><span class="title">${isPurrs?'Purrs':'Hairballs'}</span>${isPurrs?'<span class="actions"><button data-markall>Mark all read</button></span>':''}</div><div class="chat">${(isPurrs?purrs:feed).map(card).join('')}</div>`}
 
 function chatHTML(o){
@@ -463,7 +472,9 @@ function settingsHTML(){
   <div class="scard"><table style="width:100%;border-collapse:collapse"><tr><th></th><th style="width:90px">Purrvisor</th><th style="width:90px">Kitten</th></tr>${toyRows}</table></div>`;
   const uiTab=`<div class="sh">UI</div><div class="meta">Remembered on this device. Off by default.</div>
   <div class="scard form"><label><input type="checkbox" id="ui-hide" ${S.ui.hideCat?'checked':''}> Hide cat-to-cat messages in the chat</label><div class="meta">The chat tab shows only your messages and the cat's own. Cat-to-cat messages stay on the Messages tab.</div>
-    <label style="margin-top:10px"><input type="checkbox" id="ui-filter" ${S.ui.filterCats?'checked':''}> Filter cats by selection</label><div class="meta">The Purrvisors and Kittens lists show only the cats of the selected project, or of the selected cat's Purrvisor (for a kitten: its parent and siblings). A filter icon in the header says what the filter is.</div></div>`;
+    <label style="margin-top:10px"><input type="checkbox" id="ui-filter" ${S.ui.filterCats?'checked':''}> Filter cats by selection</label><div class="meta">The Purrvisors and Kittens lists show only the cats of the selected project, or of the selected cat's Purrvisor (for a kitten: its parent and siblings). A filter icon in the header says what the filter is.</div>
+    <label style="margin-top:10px"><input type="checkbox" id="ui-np" ${S.ui.notifyPurrs?'checked':''}> Notify on new purrs</label><div class="meta">Show a system notification when a purr arrives. Clicking it opens the purr.</div>
+    <label style="margin-top:10px"><input type="checkbox" id="ui-nh" ${S.ui.notifyHairballs?'checked':''}> Notify on new hairballs</label><div class="meta">Show a system notification when a hairball arrives (a question, an approval or a diff). Clicking it opens the hairball.</div></div>`;
   const toolRow=(n,c,k,avg,last)=>`<tr><td><code><span class="meta">${n.slice(0,14)}</span>${n.slice(14)}</code></td><td style="text-align:right">${c}</td><td style="text-align:right">${k}</td><td style="text-align:right">${avg}</td><td style="text-align:right" class="meta">${last}</td></tr>`;
   const toolUse=`<div class="sh">Tool use</div><div class="meta">How the cats use the Meowstro tools over the window.</div>
   <div style="display:flex;gap:6px;margin:10px 0"><span class="meta" style="align-self:center">Window</span><span class="chip">7 days</span><span class="chip on">30 days</span><span class="chip">90 days</span></div>
@@ -602,6 +613,7 @@ function renderAll(){
   document.querySelectorAll('#center [data-ctab]').forEach(e=>e.onclick=()=>{S.ctab[S.sel]=e.dataset.ctab;renderAll()});
   document.querySelectorAll('#center [data-open]').forEach(e=>e.onclick=()=>select(e.dataset.open));
   const ma=document.querySelector('#center [data-markall]');if(ma)ma.onclick=()=>{purrs.forEach(x=>x.unread=false);renderAll()};
+  document.querySelectorAll('#center [data-fid]').forEach(e=>e.oncontextmenu=ev=>{ev.preventDefault();feedMenu(e.dataset.fid,ev.clientX,ev.clientY,e.dataset.purr==='1')});
   const r=$('right');r.classList.toggle('hidden',S.right!=='diff');r.innerHTML=S.right==='diff'?diffHTML():'';
   const rr=$('reroll');if(rr)rr.onclick=()=>{S.seed=(S.seed||1)+1;renderAll()};
   wireComposer();
@@ -609,6 +621,8 @@ function renderAll(){
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;renderAll()});
   const uh=$('ui-hide');if(uh)uh.onchange=()=>{S.ui.hideCat=uh.checked;saveUi()};
   const uf=$('ui-filter');if(uf)uf.onchange=()=>{S.ui.filterCats=uf.checked;saveUi();renderAll()};
+  const np=$('ui-np');if(np)np.onchange=()=>{S.ui.notifyPurrs=np.checked;saveUi()};
+  const nh=$('ui-nh');if(nh)nh.onchange=()=>{S.ui.notifyHairballs=nh.checked;saveUi()};
   document.querySelectorAll('[data-toggle]').forEach(e=>e.onclick=()=>{S.open[e.dataset.toggle]=!S.open[e.dataset.toggle];renderAll()});
   document.querySelectorAll('[data-wopen]').forEach(e=>e.onclick=()=>{S.wiz={step:1,p:0};renderAll()});
   document.querySelectorAll('[data-wclose]').forEach(e=>e.onclick=()=>{S.wiz=null;renderAll()});
