@@ -148,6 +148,7 @@ class ApiClient {
       _l(await _req('GET', '/agents', query: {'kind': ?kind, 'project_id': ?projectId}), Agent.fromJson);
   Future<Agent> spawnAgent(Json body) async => Agent.fromJson(_m(await _req('POST', '/agents', body: body)));
   Future<Agent> agent(String id) async => Agent.fromJson(_m(await _req('GET', '/agents/$id')));
+  Future<AgentContext> agentContext(String id) async => AgentContext.fromJson(_m(await _req('GET', '/agents/$id/context')));
   Future<String> suggestName() async => (_m(await _req('GET', '/agents/suggest-name'))['name'] ?? '').toString();
   Future<Agent> setAgentProject(String id, String projectId) async => Agent.fromJson(_m(await _req('POST', '/agents/$id/project', body: {'project_id': projectId})));
   Future<void> setProviderDefaults(String provider, String kind, Json d) => _req('PUT', '/providers/$provider/defaults', body: {'kind': kind, ...d});

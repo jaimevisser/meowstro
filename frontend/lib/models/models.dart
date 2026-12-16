@@ -782,3 +782,33 @@ class ToolStats {
         enabledUnused: _strs(j['enabled_unused']),
       );
 }
+
+/// One piece of a cat's context, in the order the provider receives it (`GET /agents/{id}/context`).
+class ContextLayer {
+  final String id, title, kind, source, delivery, text;
+  final int bytes;
+  final bool truncated;
+  const ContextLayer({required this.id, required this.title, this.kind = 'node', this.source = '', this.delivery = '', this.text = '', this.bytes = 0, this.truncated = false});
+  factory ContextLayer.fromJson(Json j) => ContextLayer(
+        id: _s(j['id']),
+        title: _s(j['title']),
+        kind: _s(j['kind'], 'node'),
+        source: _s(j['source']),
+        delivery: _s(j['delivery']),
+        text: _s(j['text']),
+        bytes: _i(j['bytes']),
+        truncated: j['truncated'] == true,
+      );
+}
+
+/// What feeds a cat's context: the layers, their total size and the estimated token count.
+class AgentContext {
+  final List<ContextLayer> layers;
+  final int totalBytes, estTokens;
+  const AgentContext({this.layers = const [], this.totalBytes = 0, this.estTokens = 0});
+  factory AgentContext.fromJson(Json j) => AgentContext(
+        layers: _list(j['layers'], ContextLayer.fromJson),
+        totalBytes: _i(j['total_bytes']),
+        estTokens: _i(j['est_tokens']),
+      );
+}

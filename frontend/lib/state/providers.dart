@@ -28,6 +28,8 @@ final accountsProvider = FutureProvider<List<Account>>((ref) => ref.watch(apiPro
 final commandsProvider = FutureProvider.autoDispose.family<List<Command>, String>((ref, agentId) => ref.watch(apiProvider).commands(agent: agentId));
 final changesProvider = FutureProvider.autoDispose.family<List<FileChange>, String>((ref, id) => ref.watch(apiProvider).changes(id));
 final tasksProvider = FutureProvider.autoDispose.family<List<TaskInfo>, String>((ref, id) => ref.watch(apiProvider).tasks(id));
+/// Loaded when the Context tab opens (autoDispose: leaving the tab drops it); Refresh invalidates it.
+final agentContextProvider = FutureProvider.autoDispose.family<AgentContext, String>((ref, id) => ref.watch(apiProvider).agentContext(id));
 final attachmentProvider = FutureProvider.autoDispose.family<Uint8List, String>((ref, id) => ref.watch(apiProvider).attachment(id));
 
 class DiffQuery {
@@ -396,7 +398,7 @@ final draftsProvider = NotifierProvider<DraftsNotifier, Map<String, String>>(Dra
 /// Events of the live connection; a provider of its own so tests can feed it.
 final eventStreamProvider = Provider<Stream<ApiEvent>>((ref) => ref.watch(eventBusProvider).stream);
 
-enum AgentTab { chat, messages, tasks, stats, settings }
+enum AgentTab { chat, messages, tasks, stats, context, settings }
 
 /// The selected tab of each cat screen, remembered while the app runs.
 class AgentTabsNotifier extends Notifier<Map<String, AgentTab>> {
