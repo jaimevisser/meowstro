@@ -187,7 +187,9 @@ class Agent {
   final int contextTokens;
   /// AI credits of the cat's recorded turns (last 90 days; Copilot only); null when no turn reported credits.
   final double? creditsTotal;
-  const Agent({required this.id, required this.name, this.kind = 'agent', String? avatarSeed, this.projectId = '', this.projectIds = const [], this.parentId = '', this.parentName = '', this.supportsImages = true, this.nodeId = '', this.nodeName = '', this.accountId = '', this.accountLabel = '', this.status = 'idle', this.statusText = '', this.branch = '', this.worktreePath = '', this.context = '', this.settings = const {}, this.changes = const Changes(), this.tasksRunning = 0, this.createdAt = 0, this.contextTokens = 0, this.creditsTotal})
+  /// The model's context window in tokens; 0 = unknown (clients assume [kContextWindowTokens]).
+  final int contextWindow;
+  const Agent({required this.id, required this.name, this.kind = 'agent', String? avatarSeed, this.projectId = '', this.projectIds = const [], this.parentId = '', this.parentName = '', this.supportsImages = true, this.nodeId = '', this.nodeName = '', this.accountId = '', this.accountLabel = '', this.status = 'idle', this.statusText = '', this.branch = '', this.worktreePath = '', this.context = '', this.settings = const {}, this.changes = const Changes(), this.tasksRunning = 0, this.createdAt = 0, this.contextTokens = 0, this.creditsTotal, this.contextWindow = 0})
       : avatarSeed = avatarSeed ?? id;
   bool get isPurrvisor => kind == 'purrvisor';
   /// Started without a project: works in a scratch dir and can attach to any project later.
@@ -223,6 +225,7 @@ class Agent {
         createdAt: _i(j['created_at']),
         contextTokens: _i(j['context_tokens']),
         creditsTotal: j['credits_total'] is num ? (j['credits_total'] as num).toDouble() : null,
+        contextWindow: _i(j['context_window']),
       );
 }
 

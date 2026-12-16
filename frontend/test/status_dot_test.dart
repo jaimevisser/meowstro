@@ -63,6 +63,18 @@ void main() {
     expect(t.widget<Tooltip>(find.byType(Tooltip)).message, 'Working · 112k context · tasks running');
   });
 
+  testWidgets('a cat with a 872k window: the ring fills against it, warns only past half of it, and the tooltip shows it', (t) async {
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: StatusDot('idle', contextTokens: 300000, contextWindow: 872000)))));
+    final painter = t.widget<CustomPaint>(find.byKey(const ValueKey('context-ring'))).painter! as ContextRingPainter;
+    expect(painter.color, C.dim);
+    expect(painter.fraction, closeTo(300000 / 872000, 1e-9));
+    expect(t.widget<Tooltip>(find.byType(Tooltip)).message, 'Idle · 300k / 872k context');
+
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: StatusDot('idle', contextTokens: 450000, contextWindow: 872000)))));
+    final warm = t.widget<CustomPaint>(find.byKey(const ValueKey('context-ring'))).painter! as ContextRingPainter;
+    expect(warm.color, C.accent);
+  });
+
   test('contextFraction is the share of the 200k window, clamped to 0..1', () {
     expect(contextFraction(0), 0);
     expect(contextFraction(50000), 0.25);
@@ -85,5 +97,19 @@ void main() {
   test('Agent.fromJson reads context_tokens and defaults to 0 when missing', () {
     expect(Agent.fromJson({'id': 'a', 'name': 'x', 'context_tokens': 112000}).contextTokens, 112000);
     expect(Agent.fromJson({'id': 'a', 'name': 'x'}).contextTokens, 0);
+  });
+
+  test('a reported context window replaces the 200k default for the fraction, the warn line and the tooltip', () {
+    expect(contextFraction(50000, 100000), 0.5);
+    expect(contextFraction(50000), 0.25);
+    expect(contextWarnTokens(0), 100000);
+    expect(contextWarnTokens(872000), 436000);
+    expect(statusDotTooltip(status: 'idle', contextTokens: 26000, contextWindow: 200000), 'Idle · 26k / 200k context');
+    expect(statusDotTooltip(status: 'idle', contextTokens: 26000), 'Idle · 26k context');
+  });
+
+  test('Agent.fromJson reads context_window and defaults to 0 (unknown)', () {
+    expect(Agent.fromJson({'id': 'a', 'name': 'x', 'context_window': 872000}).contextWindow, 872000);
+    expect(Agent.fromJson({'id': 'a', 'name': 'x'}).contextWindow, 0);
   });
 }
