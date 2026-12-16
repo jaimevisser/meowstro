@@ -11,9 +11,10 @@ import '../settings/purrvisor_form.dart';
 import '../theme.dart';
 import 'cat_stats_tab.dart';
 import 'chat_view.dart';
+import 'context_tab.dart';
 import 'task_view.dart';
 
-/// A cat's screen: the header, then the tabs Chat, Messages (cat-to-cat traffic), Tasks (background tasks) and Settings.
+/// A cat's screen: the header, then the tabs Chat, Messages (cat-to-cat traffic), Tasks (background tasks), Stats, Context and Settings.
 /// The tab is remembered per cat while the app runs; the cat's ⚙ opens Settings.
 class AgentShell extends ConsumerWidget {
   final String agentId;
@@ -36,6 +37,7 @@ class AgentShell extends ConsumerWidget {
           ShellTab(icon: Icons.forum_outlined, label: 'Messages', selected: tab == AgentTab.messages, onTap: () => tabs.set(agentId, AgentTab.messages)),
           ShellTab(icon: Icons.terminal, label: 'Tasks', badge: agent.tasksRunning, selected: tab == AgentTab.tasks, onTap: () => tabs.set(agentId, AgentTab.tasks)),
           ShellTab(icon: Icons.bar_chart_outlined, label: 'Stats', selected: tab == AgentTab.stats, onTap: () => tabs.set(agentId, AgentTab.stats)),
+          ShellTab(icon: Icons.layers_outlined, label: 'Context', selected: tab == AgentTab.context, onTap: () => tabs.set(agentId, AgentTab.context)),
           ShellTab(icon: Icons.settings_outlined, label: 'Settings', selected: tab == AgentTab.settings, onTap: () => tabs.set(agentId, AgentTab.settings)),
         ]),
       ),
@@ -44,6 +46,7 @@ class AgentShell extends ConsumerWidget {
           AgentTab.messages => MessagesTab(agent, key: ValueKey('messages-$agentId')),
           AgentTab.tasks => TasksTab(agent, key: ValueKey('tasks-$agentId')),
           AgentTab.stats => CatStatsTab(agent, key: ValueKey('stats-$agentId')),
+          AgentTab.context => ContextTab(agent, key: ValueKey('context-$agentId')),
           AgentTab.settings => PurrvisorFormScreen(agentId: agentId, embedded: true, key: ValueKey('settings-$agentId')),
           AgentTab.chat => ChatView(agentId, showHeader: false, key: ValueKey('chat-body-$agentId')),
         },
