@@ -587,6 +587,7 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 	if sess.RecapPending { // the first turn after an account switch: the new provider session has no memory
 		prompt = m.recap(bg, a.ID, sess.ID) + prompt
 	}
+	m.ensureAttribution(bg, a)                // every turn: covers existing worktrees and a changed email
 	ea := m.withDefaults(bg, a, acc.Provider) // explicit settings win over provider defaults
 	spec := provider.Spec{Command: resolveCommand(acc.Command), Cwd: m.agentCwd(a), Env: env, Prompt: prompt, Images: images, ProviderSessionID: sess.ProviderSessionID,
 		SystemPrompt: m.ComposeContext(bg, a), MCPURL: m.mcpURL(agentID), PermissionMode: m.permissionMode(bg, a), Model: effectiveModel(ea)}

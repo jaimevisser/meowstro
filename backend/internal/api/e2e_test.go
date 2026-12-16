@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/gitx"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -187,6 +188,10 @@ func TestAgentTaskFeedFlow(t *testing.T) {
 		return a.Status == "idle"
 	})
 
+	// the first turn installed the attribution hook in the worktree
+	if out, err := gitx.Run(context.Background(), ag.WorktreePath, "config", "--get", "core.hooksPath"); err != nil || !strings.HasSuffix(out, "meowstro-hooks") {
+		t.Fatalf("attribution hook not wired: %q %v", out, err)
+	}
 	// worktree changes -> diff -> merge
 	os.WriteFile(filepath.Join(ag.WorktreePath, "hello.txt"), []byte("hi\nthere\n"), 0o644)
 	var ch struct{ Files []struct{ Path string } }
@@ -2806,5 +2811,22 @@ func TestContextTokens(t *testing.T) {
 	eventually(t, "reset", func() bool { return get().ContextTokens == 0 })
 	if a := get(); a.TokensTotal != 3045 {
 		t.Fatalf("tokens_total after /new %d", a.TokensTotal)
+	}
+}
+
+func TestAttributionEmail(t *testing.T) {
+	e := newEnv(t)
+	var a struct{ Email, Default string }
+	e.must("GET", "/attribution", nil, &a)
+	if a.Email != "noreply@meowstro.app" || a.Default != a.Email {
+		t.Fatalf("default: %+v", a)
+	}
+	e.must("PUT", "/attribution", map[string]string{"email": "1+meowstro[bot]@users.noreply.github.com"}, &a)
+	if a.Email != "1+meowstro[bot]@users.noreply.github.com" {
+		t.Fatalf("set: %+v", a)
+	}
+	e.must("PUT", "/attribution", map[string]string{"email": ""}, &a)
+	if a.Email != a.Default {
+		t.Fatalf("reset: %+v", a)
 	}
 }
