@@ -541,8 +541,6 @@ func (m *Manager) loginCopilot(ctx context.Context, l *Login) error {
 	if err != nil {
 		return err
 	}
-	home, _ := m.AccountHome(ctx, l.AccountID)
-	env = append(env, "COPILOT_HOME="+filepath.Join(home, ".copilot"))
 	exit, err := m.runLoginPTY(ctx, l, env, func(all string) {
 		code := ExtractDeviceCode(all)
 		u := ExtractURL(all, func(u string) bool { return strings.Contains(u, "github.com") })

@@ -380,7 +380,8 @@ func (m *Manager) AccountEnv(ctx context.Context, accountID string, withSecrets 
 	for _, kv := range os.Environ() {
 		// never leak other accounts' tokens or node settings into agent processes
 		if strings.HasPrefix(kv, "PATH=") || strings.HasPrefix(kv, "MEOWSTRO_") || strings.HasPrefix(kv, "CLAUDE_CODE_OAUTH_TOKEN=") || strings.HasPrefix(kv, "HOME=") ||
-			strings.HasPrefix(kv, "XDG_") || strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") || strings.HasPrefix(kv, "CODEX_HOME=") {
+			strings.HasPrefix(kv, "XDG_") || strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") || strings.HasPrefix(kv, "CODEX_HOME=") ||
+			strings.HasPrefix(kv, "COPILOT_HOME=") {
 			continue
 		}
 		env = append(env, kv)
@@ -395,6 +396,10 @@ func (m *Manager) AccountEnv(ctx context.Context, accountID string, withSecrets 
 	}
 	env = append(env, "PATH="+CLIPath(), "HOME="+cliHome, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_DATA_HOME="+filepath.Join(home, ".local", "share"),
 		"CLAUDE_CONFIG_DIR="+filepath.Join(home, ".claude"), "CODEX_HOME="+filepath.Join(home, ".codex"))
+	if acc.Provider == "copilot" {
+		// Copilot keeps sessions, config and login state under COPILOT_HOME; without it every account shares ~/.copilot.
+		env = append(env, "COPILOT_HOME="+filepath.Join(home, ".copilot"))
+	}
 	if acc.Provider == "agy" {
 		// agy stores its OAuth token in the OS keyring by default; under the account's fake HOME macOS then offers to
 		// "reset" a missing login keychain. This switch (found in the binary, see docs/providers.md) forces the
