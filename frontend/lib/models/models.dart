@@ -748,3 +748,31 @@ class ProjectSearchResult {
           if (e is Map) ProjectHit('${e['path'] ?? ''}', line: (e['line'] as num?)?.toInt() ?? 0, text: '${e['text'] ?? ''}')
       ], j['truncated'] == true);
 }
+
+/// How often one MCP tool was called in the window of `GET /stats/tools`.
+class ToolStat {
+  final String name;
+  final int calls, cats, avgResultChars, maxResultChars, lastUsed;
+  const ToolStat({required this.name, this.calls = 0, this.cats = 0, this.avgResultChars = 0, this.maxResultChars = 0, this.lastUsed = 0});
+  factory ToolStat.fromJson(Json j) => ToolStat(
+        name: _s(j['name']),
+        calls: _i(j['calls']),
+        cats: _i(j['cats']),
+        avgResultChars: _i(j['avg_result_chars']),
+        maxResultChars: _i(j['max_result_chars']),
+        lastUsed: _i(j['last_used']),
+      );
+}
+
+/// Tool use over the last `days` days: the tools that were called, and the ones never called.
+class ToolStats {
+  final int days;
+  final List<ToolStat> tools;
+  final List<String> neverCalled;
+  const ToolStats({this.days = 0, this.tools = const [], this.neverCalled = const []});
+  factory ToolStats.fromJson(Json j) => ToolStats(
+        days: _i(j['days']),
+        tools: _list(j['tools'], ToolStat.fromJson),
+        neverCalled: _strs(j['never_called']),
+      );
+}

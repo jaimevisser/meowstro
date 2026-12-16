@@ -76,6 +76,8 @@ The composer takes images three ways: **paste** (Cmd+V with an image on the clip
 ### 0. Settings (⚙)
 Accounts and Nodes tabs as described above; this is also where first-run "Add provider account" and "Pair another node" lead.
 
+**Tool use** (last tab): how the cats use the Meowstro MCP tools, from `GET /stats/tools?days=N`. A window selector (7 · 30 · 90 days, 30 by default) sits above a terse table sorted by calls: tool (the shared `mcp__meowstro__` prefix is dimmed), calls, cats (how many cats called it), average result size (`850`, `2.4k`, `12k` characters) and last used (relative). Below it, *Never called in N days* lists the tools that were not called in the window as small chips. No charts.
+
 ### 1. First run
 Empty left pane except buttons: "Add provider account", "Add project", "Pair another node". Center shows 🐈 empty state with a 3-step checklist (account → project → first Purrvisor).
 

@@ -104,6 +104,7 @@ class ApiClient {
   Future<ToyCatalog> toys() async => ToyCatalog.fromJson(_m(await _req('GET', '/toys')));
   Future<void> setToyDefaults(String kind, List<String> disabled) => _req('PUT', '/toys/defaults', body: {'kind': kind, 'disabled': disabled});
   Future<List<Usage>> usage() async => _l(await _req('GET', '/usage'), Usage.fromJson);
+  Future<ToolStats> toolStats({int days = 30}) async => ToolStats.fromJson(_m(await _req('GET', '/stats/tools', query: {'days': days})));
 
   // --- projects
   Future<List<Project>> projects() async => _l(await _req('GET', '/projects'), Project.fromJson);

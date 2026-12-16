@@ -8,6 +8,7 @@ import '../models/models.dart';
 import 'connection.dart';
 
 final projectsProvider = FutureProvider<List<Project>>((ref) => ref.watch(apiProvider).projects());
+final toolStatsProvider = FutureProvider.family<ToolStats, int>((ref, days) => ref.watch(apiProvider).toolStats(days: days));
 final agentsProvider = FutureProvider<List<Agent>>((ref) => ref.watch(apiProvider).agents());
 final feedProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).feed());
 final boopsProvider = FutureProvider<List<Boop>>((ref) => ref.watch(apiProvider).boops());
