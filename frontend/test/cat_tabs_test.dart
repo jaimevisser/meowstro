@@ -71,25 +71,20 @@ void main() {
     expect(find.byKey(const ValueKey('tab-badge')), findsNothing);
   });
 
-  testWidgets('the Tasks tab opens at the newest task and stays pinned while at the bottom', (t) async {
-    List<TaskInfo> many(int n) => [for (var i = 0; i < n; i++) TaskInfo(id: 't$i', agentId: 'k1', name: 'task $i', command: 'cmd $i', state: 'exited', exitCode: 0)];
-    await _pumpCat(t, tasks: many(30));
+  testWidgets('the Tasks tab lists the newest task on top', (t) async {
+    await _pumpCat(t); // the API order is oldest first: tests (t1), then lint (t2)
     await t.tap(find.text('Tasks'));
     await t.pump(const Duration(milliseconds: 300));
-    final list = find.descendant(of: find.byKey(const ValueKey('tasks-k1')), matching: find.byType(ListView));
-    ScrollPosition pos() => t.state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable))).position;
-    expect(pos().maxScrollExtent, greaterThan(0));
-    expect(pos().pixels, pos().maxScrollExtent);
+    double top(String id) => t.getTopLeft(find.byKey(ValueKey('task-$id'))).dy;
+    expect(top('t2'), lessThan(top('t1')), reason: 'the most recent task is first');
 
-    ProviderScope.containerOf(t.element(list)).read(_taskSrc.notifier).state = many(31);
+    ProviderScope.containerOf(t.element(find.byKey(const ValueKey('tasks-k1')))).read(_taskSrc.notifier).state = const [
+      TaskInfo(id: 't1', agentId: 'k1', name: 'tests', command: 'go test ./...', state: 'running'),
+      TaskInfo(id: 't2', agentId: 'k1', name: 'lint', command: 'golangci-lint run', state: 'exited', exitCode: 0),
+      TaskInfo(id: 't3', agentId: 'k1', name: 'build', command: 'make', state: 'running'),
+    ];
     await t.pump(const Duration(milliseconds: 300));
-    expect(pos().pixels, pos().maxScrollExtent, reason: 'a new task keeps the list at the bottom');
-
-    pos().jumpTo(0);
-    await t.pump(const Duration(milliseconds: 300));
-    ProviderScope.containerOf(t.element(list)).read(_taskSrc.notifier).state = many(32);
-    await t.pump(const Duration(milliseconds: 300));
-    expect(pos().pixels, 0, reason: 'a user scrolled up is not pulled down');
+    expect(top('t3'), lessThan(top('t2')), reason: 'a new task shows up on top');
   });
 
   testWidgets('the settings tab of a Purrvisor has no Parent row', (t) async {

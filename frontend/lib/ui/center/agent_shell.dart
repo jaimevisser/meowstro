@@ -62,31 +62,6 @@ class TasksTab extends ConsumerStatefulWidget {
 
 class _TasksTabState extends ConsumerState<TasksTab> {
   String? _open;
-  final _scroll = ScrollController();
-  // Whether the user is at the bottom: new tasks scroll the list down only while this holds.
-  bool _atBottom = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(() {
-      final p = _scroll.position;
-      _atBottom = p.pixels >= p.maxScrollExtent - 8;
-    });
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  void _toBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_atBottom && _scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final tasks = ref.watch(tasksProvider(widget.agent.id)).value ?? const <TaskInfo>[];
@@ -98,10 +73,10 @@ class _TasksTabState extends ConsumerState<TasksTab> {
         ),
       );
     }
-    _toBottom();
-    return ListView(controller: _scroll, padding: const EdgeInsets.all(16), children: [
+    // newest first: the latest task is on top, so a new one needs no scrolling
+    return ListView(padding: const EdgeInsets.all(16), children: [
       Center(
-        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: Column(children: [for (final t in tasks) _taskCard(t)])),
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760), child: Column(children: [for (final t in tasks.reversed) _taskCard(t)])),
       ),
     ]);
   }
