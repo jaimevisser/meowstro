@@ -13,18 +13,34 @@ type ToolStat struct {
 	LastUsed       int64  `json:"last_used"`
 }
 
+// ToolStatsFilter narrows ToolStats: AgentID limits to one cat, Kind ("agent" or "purrvisor") to one kind; empty = all.
+type ToolStatsFilter struct {
+	AgentID string
+	Kind    string
+}
+
 // ToolStats aggregates tool_call messages created at or after since (unix ms). Each call is paired with
 // the first tool_result after it in the same session (the stored blocks carry no tool id); calls without
 // one count as 0 chars. Rides on the message(role, created_at) index.
-func (db *DB) ToolStats(ctx context.Context, since int64) ([]ToolStat, error) {
+func (db *DB) ToolStats(ctx context.Context, since int64, f ToolStatsFilter) ([]ToolStat, error) {
+	where := ""
+	args := []any{since}
+	if f.AgentID != "" {
+		where += " AND s.agent_id = ?"
+		args = append(args, f.AgentID)
+	}
+	if f.Kind != "" {
+		where += " AND a.kind = ?"
+		args = append(args, f.Kind)
+	}
 	rows, err := db.QueryContext(ctx, `
 		WITH calls AS (
 			SELECT m.session_id, m.seq, m.created_at, s.agent_id,
 			       CASE WHEN substr(json_extract(m.content,'$[0].name'),1,15) = 'mcp__meowstro__'
 			            THEN substr(json_extract(m.content,'$[0].name'),16)
 			            ELSE json_extract(m.content,'$[0].name') END AS name
-			FROM message m JOIN session s ON s.id = m.session_id
-			WHERE m.role = 'tool_call' AND m.created_at >= ?
+			FROM message m JOIN session s ON s.id = m.session_id JOIN agent a ON a.id = s.agent_id
+			WHERE m.role = 'tool_call' AND m.created_at >= ?`+where+`
 		), paired AS (
 			SELECT c.*, (SELECT length(json_extract(r.content,'$[0].text')) FROM message r
 			             WHERE r.session_id = c.session_id AND r.seq > c.seq AND r.role = 'tool_result'
@@ -35,7 +51,7 @@ func (db *DB) ToolStats(ctx context.Context, since int64) ([]ToolStat, error) {
 		SELECT name, COUNT(*), COUNT(DISTINCT agent_id),
 		       COALESCE(CAST(ROUND(AVG(COALESCE(rlen,0))) AS INTEGER), 0),
 		       COALESCE(MAX(rlen), 0), MAX(created_at)
-		FROM paired GROUP BY name ORDER BY COUNT(*) DESC, name`, since)
+		FROM paired GROUP BY name ORDER BY COUNT(*) DESC, name`, args...)
 	if err != nil {
 		return nil, err
 	}

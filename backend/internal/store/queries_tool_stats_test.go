@@ -43,7 +43,7 @@ func TestToolStatsWindowAndPairing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := db.ToolStats(ctx, Now()-30*24*3600*1000)
+	got, err := db.ToolStats(ctx, Now()-30*24*3600*1000, ToolStatsFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
