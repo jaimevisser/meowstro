@@ -386,18 +386,27 @@ class _SystemEventBlockState extends State<SystemEventBlock> {
   }
 }
 
-/// Tokens of a finished cat turn: a small dim line under the reply, no box or avatar.
+/// What a finished cat turn used: AI credits for Copilot (`credits` present), otherwise tokens. A turn that reports neither (a Copilot turn whose figure is unknown) shows nothing, not 0 tokens.
 class UsageLine extends StatelessWidget {
   final TurnUsage usage;
   const UsageLine(this.usage, {super.key});
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(left: 44, bottom: 6),
-        child: Tooltip(
-          message: 'in ${formatTokens(usage.input)} · out ${formatTokens(usage.output)} · cache read ${formatTokens(usage.cacheRead)} · cache write ${formatTokens(usage.cacheWrite)} · context ${formatTokens(usage.context)}',
-          child: Text('${formatTokens(usage.billed)} tk', key: const ValueKey('turn-usage'), style: const TextStyle(color: C.dim, fontSize: 11)),
-        ),
-      );
+  Widget build(BuildContext context) {
+    final u = usage;
+    final credits = u.credits;
+    if (credits == null && !u.hasTokens) return const SizedBox.shrink();
+    final label = credits != null ? '${formatCredits(credits)} credits' : '${formatTokens(u.billed)} tk';
+    final tip = credits != null
+        ? 'AI credits of this turn'
+        : 'in ${formatTokens(u.input)} · out ${formatTokens(u.output)} · cache read ${formatTokens(u.cacheRead)} · cache write ${formatTokens(u.cacheWrite)} · context ${formatTokens(u.context)}';
+    return Padding(
+      padding: const EdgeInsets.only(left: 44, bottom: 6),
+      child: Tooltip(
+        message: tip,
+        child: Text(label, key: const ValueKey('turn-usage'), style: const TextStyle(color: C.dim, fontSize: 11)),
+      ),
+    );
+  }
 }
 
 class AttachmentImage extends ConsumerWidget {

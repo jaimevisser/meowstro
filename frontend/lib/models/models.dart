@@ -185,7 +185,9 @@ class Agent {
   final int tasksRunning, createdAt;
   /// Tokens of the cat's last model call (its context size); 0 = unknown.
   final int contextTokens;
-  const Agent({required this.id, required this.name, this.kind = 'agent', String? avatarSeed, this.projectId = '', this.projectIds = const [], this.parentId = '', this.parentName = '', this.supportsImages = true, this.nodeId = '', this.nodeName = '', this.accountId = '', this.accountLabel = '', this.status = 'idle', this.statusText = '', this.branch = '', this.worktreePath = '', this.context = '', this.settings = const {}, this.changes = const Changes(), this.tasksRunning = 0, this.createdAt = 0, this.contextTokens = 0})
+  /// AI credits of the cat's recorded turns (last 90 days; Copilot only); null when no turn reported credits.
+  final double? creditsTotal;
+  const Agent({required this.id, required this.name, this.kind = 'agent', String? avatarSeed, this.projectId = '', this.projectIds = const [], this.parentId = '', this.parentName = '', this.supportsImages = true, this.nodeId = '', this.nodeName = '', this.accountId = '', this.accountLabel = '', this.status = 'idle', this.statusText = '', this.branch = '', this.worktreePath = '', this.context = '', this.settings = const {}, this.changes = const Changes(), this.tasksRunning = 0, this.createdAt = 0, this.contextTokens = 0, this.creditsTotal})
       : avatarSeed = avatarSeed ?? id;
   bool get isPurrvisor => kind == 'purrvisor';
   /// Started without a project: works in a scratch dir and can attach to any project later.
@@ -220,6 +222,7 @@ class Agent {
         tasksRunning: _i(j['tasks_running']),
         createdAt: _i(j['created_at']),
         contextTokens: _i(j['context_tokens']),
+        creditsTotal: j['credits_total'] is num ? (j['credits_total'] as num).toDouble() : null,
       );
 }
 
@@ -302,13 +305,17 @@ class Message {
       );
 }
 
-/// Token use of one cat turn (the `usage` block of a `usage` transcript row).
+/// Token use of one cat turn (the `usage` block of a `usage` transcript row). Copilot turns carry [credits] instead of tokens.
 class TurnUsage {
   final int input, output, cacheRead, cacheWrite, context;
   final String model;
-  const TurnUsage({this.input = 0, this.output = 0, this.cacheRead = 0, this.cacheWrite = 0, this.context = 0, this.model = ''});
+  /// AI credits of the turn (Copilot); null for other providers and when Copilot's figure is unknown.
+  final double? credits;
+  const TurnUsage({this.input = 0, this.output = 0, this.cacheRead = 0, this.cacheWrite = 0, this.context = 0, this.model = '', this.credits});
   /// Tokens the turn is charged for: input, cache writes and output (cache reads are left out).
   int get billed => input + cacheWrite + output;
+  /// Whether any token count was reported.
+  bool get hasTokens => input + output + cacheRead + cacheWrite > 0;
   /// The usage block in a row's content, or null when there is none.
   static TurnUsage? fromContent(dynamic content) {
     if (content is! List) return null;
@@ -321,6 +328,7 @@ class TurnUsage {
           cacheWrite: _i(b['cache_write']),
           context: _i(b['context']),
           model: _s(b['model']),
+          credits: b['credits'] is num ? (b['credits'] as num).toDouble() : null,
         );
       }
     }

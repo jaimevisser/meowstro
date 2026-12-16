@@ -55,4 +55,30 @@ void main() {
     expect(api.patches.single.$1, 'k1');
     expect(api.patches.single.$2['settings'], {'disabled_toys': ['canvas_add']});
   });
+
+  testWidgets('a Copilot cat shows its credits of the last 90 days; other cats show none', (t) async {
+    final api = _FakeApi();
+    t.view.physicalSize = const Size(900, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        apiProvider.overrideWithValue(api),
+        toysProvider.overrideWith((_) async => const ToyCatalog([], {})),
+      ],
+      child: const MaterialApp(home: Scaffold(body: CatStatsTab(Agent(id: 'k1', name: 'Biscuit', creditsTotal: 12.4)))),
+    ));
+    await t.pumpAndSettle();
+    expect(find.text('12.40 AI credits in the last 90 days'), findsOneWidget);
+
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        apiProvider.overrideWithValue(api),
+        toysProvider.overrideWith((_) async => const ToyCatalog([], {})),
+      ],
+      child: const MaterialApp(home: Scaffold(body: CatStatsTab(Agent(id: 'k1', name: 'Biscuit')))),
+    ));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('cat-credits')), findsNothing);
+  });
 }

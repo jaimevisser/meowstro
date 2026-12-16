@@ -25,24 +25,33 @@ String _oneDecimal(double v) {
   return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
 }
 
-/// Sort keys of the Tool use table, as the server takes them in `sort=`.
-const toolSorts = {'calls': 'Calls', 'result_bytes': 'Result size', 'input_bytes': 'Input size'};
+/// Columns of the Tool use table. Clicking a header sorts by it.
+enum ToolColumn { name, calls, cats, resultTotal, resultAvg, resultMax, inputTotal, inputAvg, inputMax, lastUsed }
 
-/// Most first by [sort] (`calls`, `result_bytes` or `input_bytes`); equal values sort by name.
-List<ToolStat> sortedTools(List<ToolStat> tools, String sort) {
-  int key(ToolStat t) => switch (sort) {
-        'result_bytes' => t.totalResultBytes,
-        'input_bytes' => t.totalInputBytes,
-        _ => t.calls,
-      };
+/// The default sort: most called first.
+const defaultToolColumn = ToolColumn.calls;
+
+num _sortValue(ToolColumn c, ToolStat t) => switch (c) {
+      ToolColumn.calls => t.calls,
+      ToolColumn.cats => t.cats,
+      ToolColumn.resultTotal => t.totalResultBytes,
+      ToolColumn.resultAvg => t.avgResultBytes,
+      ToolColumn.resultMax => t.maxResultBytes,
+      ToolColumn.inputTotal => t.totalInputBytes,
+      ToolColumn.inputAvg => t.avgInputBytes,
+      ToolColumn.inputMax => t.maxInputBytes,
+      ToolColumn.lastUsed => t.lastUsed,
+      ToolColumn.name => 0,
+    };
+
+/// Sorted by [column], descending (largest first) by default; equal values sort by name.
+List<ToolStat> sortedTools(List<ToolStat> tools, ToolColumn column, {bool descending = true}) {
   return [...tools]..sort((a, b) {
-      final c = key(b).compareTo(key(a));
-      return c != 0 ? c : a.name.compareTo(b.name);
+      final c = column == ToolColumn.name ? a.name.compareTo(b.name) : _sortValue(column, a).compareTo(_sortValue(column, b));
+      final r = descending ? -c : c;
+      return r != 0 ? r : a.name.compareTo(b.name);
     });
 }
-
-/// Most called first; equal counts sort by name.
-List<ToolStat> sortedByCalls(List<ToolStat> tools) => sortedTools(tools, 'calls');
 
 /// Choice chips for the window in days.
 class ToolWindowPicker extends StatelessWidget {
@@ -74,30 +83,48 @@ class ToolTotalsLine extends StatelessWidget {
 }
 
 class _Col {
+  final ToolColumn id;
   final String head;
   final String Function(ToolStat t) text;
   /// Only shown when the table has room for it.
   final bool wide, dim;
-  const _Col(this.head, this.text, {this.wide = false, this.dim = false});
+  const _Col(this.id, this.head, this.text, {this.wide = false, this.dim = false});
 }
 
-/// Tools by [sort]: name (the shared prefix dimmed), calls, cats, result and input sizes (total, average, max) and last used.
-/// Narrow tables drop the less useful columns (cats, max input, last used). A tool that is off for the cat (`enabled == false`) is dimmed.
-class ToolTable extends StatelessWidget {
+/// Tools by calls to start with: name (the shared prefix dimmed), calls, cats, result and input sizes (total, average, max) and last used.
+/// Click a header to sort by it; click again to flip. Narrow tables drop the less useful columns (cats, max input, last used).
+/// A tool that is off for the cat (`enabled == false`) is dimmed.
+class ToolTable extends StatefulWidget {
   final List<ToolStat> tools;
-  final String sort;
-  const ToolTable(this.tools, {super.key, this.sort = 'calls'});
+  const ToolTable(this.tools, {super.key});
+
+  @override
+  State<ToolTable> createState() => _ToolTableState();
+}
+
+class _ToolTableState extends State<ToolTable> {
+  ToolColumn column = defaultToolColumn;
+  bool descending = true;
+
+  void _sortBy(ToolColumn c) => setState(() {
+        if (c == column) {
+          descending = !descending;
+        } else {
+          column = c;
+          descending = c != ToolColumn.name;
+        }
+      });
 
   static const _columns = [
-    _Col('Calls', _calls),
-    _Col('Cats', _cats, wide: true),
-    _Col('Result', _resultTotal),
-    _Col('Avg result', _resultAvg),
-    _Col('Max result', _resultMax),
-    _Col('Input', _inputTotal),
-    _Col('Avg input', _inputAvg),
-    _Col('Max input', _inputMax, wide: true),
-    _Col('Last used', _lastUsed, wide: true, dim: true),
+    _Col(ToolColumn.calls, 'Calls', _calls),
+    _Col(ToolColumn.cats, 'Cats', _cats, wide: true),
+    _Col(ToolColumn.resultTotal, 'Result', _resultTotal),
+    _Col(ToolColumn.resultAvg, 'Avg result', _resultAvg),
+    _Col(ToolColumn.resultMax, 'Max result', _resultMax),
+    _Col(ToolColumn.inputTotal, 'Input', _inputTotal),
+    _Col(ToolColumn.inputAvg, 'Avg input', _inputAvg),
+    _Col(ToolColumn.inputMax, 'Max input', _inputMax, wide: true),
+    _Col(ToolColumn.lastUsed, 'Last used', _lastUsed, wide: true, dim: true),
   ];
   static String _calls(ToolStat t) => '${t.calls}';
   static String _cats(ToolStat t) => '${t.cats}';
@@ -112,29 +139,57 @@ class ToolTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const head = TextStyle(color: C.dim, fontSize: 11);
-    final sorted = sortedTools(tools, sort);
     Widget cell(Widget w) => Padding(padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 8), child: w);
     Widget num(String t, {bool dim = false}) => Align(
           alignment: Alignment.centerRight,
           child: Text(t, style: TextStyle(fontSize: 12.5, color: dim ? C.dim : null)),
         );
     return LayoutBuilder(builder: (context, constraints) {
-      final wide = constraints.maxWidth >= 820;
+      final wide = constraints.maxWidth >= 900;
       final cols = [for (final c in _columns) if (wide || !c.wide) c];
-      return Table(
-        columnWidths: {0: const FlexColumnWidth(3), for (var i = 1; i <= cols.length; i++) i: const IntrinsicColumnWidth()},
-        border: const TableBorder(horizontalInside: BorderSide(color: C.line)),
-        children: [
-          TableRow(children: [
-            cell(const Align(alignment: Alignment.centerLeft, child: Text('Toy', style: head))),
-            for (final c in cols) cell(Align(alignment: Alignment.centerRight, child: Text(c.head, style: head))),
-          ]),
-          for (final t in sorted)
-            TableRow(key: ValueKey('tool-${t.name}'), children: [
-              cell(_name(t)),
-              for (final c in cols) cell(num(c.text(t), dim: c.dim)),
+      // a column hidden by the width cannot stay the sort: fall back to the default
+      var key = column;
+      var desc = descending;
+      if (key != ToolColumn.name && !cols.any((c) => c.id == key)) {
+        key = defaultToolColumn;
+        desc = true;
+      }
+      final sorted = sortedTools(widget.tools, key, descending: desc);
+      Widget header(ToolColumn id, String label, {bool left = false}) {
+        final active = id == key;
+        return cell(GestureDetector(
+          key: ValueKey('sort-${id.name}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _sortBy(id),
+          child: Align(
+            alignment: left ? Alignment.centerLeft : Alignment.centerRight,
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: label, style: active ? head.copyWith(color: C.text, fontWeight: FontWeight.w600) : head),
+                if (active) TextSpan(text: desc ? ' ▼' : ' ▲', style: const TextStyle(color: C.accent, fontSize: 9)),
+              ]),
+            ),
+          ),
+        ));
+      }
+
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Table(
+          columnWidths: {0: const FixedColumnWidth(200), for (var i = 1; i <= cols.length; i++) i: const IntrinsicColumnWidth()},
+          border: const TableBorder(horizontalInside: BorderSide(color: C.line)),
+          children: [
+            TableRow(children: [
+              header(ToolColumn.name, 'Toy', left: true),
+              for (final c in cols) header(c.id, c.head),
             ]),
-        ],
+            for (final t in sorted)
+              TableRow(key: ValueKey('tool-${t.name}'), children: [
+                cell(_name(t)),
+                for (final c in cols) cell(num(c.text(t), dim: c.dim)),
+              ]),
+          ],
+        ),
       );
     });
   }

@@ -28,6 +28,9 @@ String formatTokens(int n) {
   return '$n';
 }
 
+/// AI credits of a Copilot turn to two decimals: 2.17.
+String formatCredits(double n) => n.toStringAsFixed(2);
+
 /// Tooltip of a status dot, e.g. "Working · 112k context · tasks running". Unknown context (0) is left out.
 String statusDotTooltip({required String status, int contextTokens = 0, int tasksRunning = 0}) {
   final word = status.isEmpty ? '' : '${status[0].toUpperCase()}${status.substring(1)}';
