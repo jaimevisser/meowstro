@@ -474,12 +474,13 @@ func (m *Manager) enqueueWith(agentID, prompt string, images []string) {
 	start := !r.running
 	r.running = true
 	r.mu.Unlock()
-	if start {
+	if start && m.startTurnLoop() {
 		go m.loop(agentID, r)
 	}
 }
 
 func (m *Manager) loop(agentID string, r *runner) {
+	defer m.turns.Done()
 	for {
 		r.mu.Lock()
 		if len(r.queue) == 0 {

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -71,6 +72,8 @@ type Manager struct {
 
 	usageState
 	mu       sync.Mutex
+	turns    sync.WaitGroup // one per running agent turn loop (see loop); Close waits for them
+	closed   bool           // guarded by mu: no turn loop starts after Close begins
 	runners  map[string]*runner
 	tokens   map[string]string // mcp token -> agent id
 	agentTok map[string]string // agent id -> mcp token
@@ -153,12 +156,15 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 }
 
 // Close stops background work and kills task terminals.
+// Close cancels every turn and waits (up to a few seconds) for the turn loops to unwind, so their temp files and
+// hooks are not still writing while a caller removes the data dir.
 func (m *Manager) Close() {
 	m.cancel()
 	if m.Local != nil {
 		m.Local.Shutdown()
 	}
 	m.mu.Lock()
+	m.closed = true
 	for _, p := range m.ptys {
 		p.Kill()
 	}
@@ -170,6 +176,24 @@ func (m *Manager) Close() {
 		r.mu.Unlock()
 	}
 	m.mu.Unlock()
+	done := make(chan struct{})
+	go func() { m.turns.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		slog.Warn("close: turns still unwinding")
+	}
+}
+
+// startTurnLoop reports whether a new turn loop may run; it registers the loop with turns when it may.
+func (m *Manager) startTurnLoop() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return false
+	}
+	m.turns.Add(1)
+	return true
 }
 
 func (m *Manager) upsertSelf() error {
