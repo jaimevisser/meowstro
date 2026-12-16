@@ -24,7 +24,7 @@ class _CatStatsTabState extends ConsumerState<CatStatsTab> {
   @override
   Widget build(BuildContext context) {
     final a = widget.agent;
-    final stats = ref.watch(toolStatsProvider((days: days, agent: a.id, kind: '')));
+    final stats = ref.watch(toolStatsProvider((days: days, agent: a.id, kind: '', sort: '')));
     return ListView(padding: const EdgeInsets.all(20), children: [
       ToolWindowPicker(days: days, onChanged: (d) => setState(() => days = d)),
       const SizedBox(height: 16),

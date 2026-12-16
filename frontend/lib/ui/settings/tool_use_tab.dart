@@ -18,10 +18,11 @@ class ToolUseTab extends ConsumerStatefulWidget {
 class _ToolUseTabState extends ConsumerState<ToolUseTab> {
   int days = 30;
   String kind = ''; // '' = all cats, else 'purrvisor' or 'kitten'
+  String sort = 'calls';
 
   @override
   Widget build(BuildContext context) {
-    final stats = ref.watch(toolStatsProvider((days: days, agent: '', kind: kind)));
+    final stats = ref.watch(toolStatsProvider((days: days, agent: '', kind: kind, sort: sort)));
     return ListView(padding: const EdgeInsets.all(20), children: [
       Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, runSpacing: 10, children: [
         SegmentedButton<String>(
@@ -35,6 +36,16 @@ class _ToolUseTabState extends ConsumerState<ToolUseTab> {
         ),
         ToolWindowPicker(days: days, onChanged: (d) => setState(() => days = d)),
       ]),
+      const SizedBox(height: 10),
+      Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 10, runSpacing: 8, children: [
+        const Text('Sort by', style: TextStyle(color: C.dim, fontSize: 12)),
+        SegmentedButton<String>(
+          key: const ValueKey('tool-sort'),
+          segments: [for (final e in toolSorts.entries) ButtonSegment(value: e.key, label: Text(e.value))],
+          selected: {sort},
+          onSelectionChanged: (s) => setState(() => sort = s.first),
+        ),
+      ]),
       const SizedBox(height: 16),
       stats.when(
         loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
@@ -44,8 +55,11 @@ class _ToolUseTabState extends ConsumerState<ToolUseTab> {
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (s.tools.isEmpty)
               Text('No toy calls in the last $window days.', style: const TextStyle(color: C.dim))
-            else
-              ToolTable(s.tools),
+            else ...[
+              ToolTotalsLine(s.totals),
+              const SizedBox(height: 8),
+              ToolTable(s.tools, sort: sort),
+            ],
             if (s.neverCalled.isNotEmpty) ...[
               const SizedBox(height: 22),
               Text('Never called in $window days', style: const TextStyle(color: C.dim, fontSize: 12)),
