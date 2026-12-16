@@ -3102,6 +3102,17 @@ func TestCopilotCredits(t *testing.T) {
 	if u := usage(); !strings.Contains(u[3], `"credits":1`) || *get().CreditsTotal != 4.0 {
 		t.Fatalf("usage %v", u)
 	}
+	// Copilot's lastCallInputTokens feeds the context ring; a turn without it keeps the previous value
+	if get().ContextTokens != 0 {
+		t.Fatalf("context before: %d", get().ContextTokens)
+	}
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say five\ncredits 4500000000 ok 24978"}, nil)
+	eventually(t, "context from lastCallInputTokens", func() bool { return get().ContextTokens == 24978 })
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say six\ncredits 5000000000"}, nil)
+	eventually(t, "sixth turn", func() bool { return len(usage()) == 6 })
+	if get().ContextTokens != 24978 {
+		t.Fatalf("context must stay: %d", get().ContextTokens)
+	}
 }
 
 func TestAttributionEmail(t *testing.T) {

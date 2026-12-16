@@ -135,7 +135,7 @@ func (c Copilot) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	if spec.usageFile != "" {
 		if b, err := os.ReadFile(spec.usageFile); err == nil {
 			if nano, ok, found := ParseCopilotUsage(b); found {
-				emit(Event{Kind: EvCredits, NanoAiu: nano, CreditsOK: ok})
+				emit(Event{Kind: EvCredits, NanoAiu: nano, CreditsOK: ok, CallInput: ParseCopilotContext(b)})
 			}
 		}
 	}
@@ -155,6 +155,18 @@ func ParseCopilotUsage(b []byte) (nano int64, ok, found bool) {
 		return 0, false, false
 	}
 	return int64(*u.TotalNanoAiu), u.AICreditStatus == "complete", true
+}
+
+// ParseCopilotContext returns lastCallInputTokens of the usage file: the total input of the last model call, cache
+// reads included (verified: it equals tokenDetails input + cache_read), i.e. how full the context is. 0 = not reported.
+func ParseCopilotContext(b []byte) int64 {
+	var u struct {
+		Last *float64 `json:"lastCallInputTokens"`
+	}
+	if json.Unmarshal(b, &u) != nil || u.Last == nil || *u.Last < 0 {
+		return 0
+	}
+	return int64(*u.Last)
 }
 
 func newUUID() string {

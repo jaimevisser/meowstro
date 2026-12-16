@@ -20,7 +20,7 @@ Project  {id, name, upstream_kind: "none|github", upstream_url, default_branch, 
 Agent    {id, name, kind: "agent|purrvisor", avatar_seed, project_id, project_ids: [], parent_id, parent_name ("" if none; resolves archived/ended parents), node_id, node_name,
           account_id, account_label, status: "idle|working|waiting|done|failed", status_text, branch, worktree_path,
           context, settings: {}, changes: {files, added, removed}, tasks_running, supports_images: bool (the account's provider can take images in chat), created_at,
-          context_tokens: int (total input tokens of the LAST model call of the current session = how full the context is; 0 = unknown / no turn yet / after `/new` or an account switch; a turn that reports no context keeps the previous value; a finished `/compact` sets the post-compact size when the provider reports it (Claude: `compact_boundary` `post_tokens`), otherwise the previous value stays),
+          context_tokens: int (total input tokens of the LAST model call of the current session = how full the context is; 0 = unknown / no turn yet / after `/new` or an account switch; a turn that reports no context keeps the previous value (Copilot: `lastCallInputTokens` of its usage file); a finished `/compact` sets the post-compact size when the provider reports it (Claude: `compact_boundary` `post_tokens`), otherwise the previous value stays),
           tokens_total: int (input+output+cache tokens of all recorded turns, last 90 days; 0 = none/unknown),
           credits_total?: float (AI credits of all recorded turns, last 90 days; only Copilot reports them; omitted when no turn reported credits)}
 Message  {id, session_id, agent_id, seq, role: "user|assistant|tool_call|tool_result|system|usage",

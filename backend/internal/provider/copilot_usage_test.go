@@ -19,3 +19,14 @@ func TestParseCopilotUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestParseCopilotContext(t *testing.T) {
+	if n := ParseCopilotContext([]byte(`{"lastCallInputTokens": 24978, "lastCallOutputTokens": 6}`)); n != 24978 {
+		t.Fatalf("got %d", n)
+	}
+	for _, bad := range []string{`{}`, `nope`, `{"lastCallInputTokens": -1}`} {
+		if n := ParseCopilotContext([]byte(bad)); n != 0 {
+			t.Fatalf("%s: got %d", bad, n)
+		}
+	}
+}

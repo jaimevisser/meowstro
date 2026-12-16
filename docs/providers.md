@@ -85,7 +85,7 @@ Each agent conversation is one Copilot session: the first turn generates a UUID,
 
 ### Copilot AI credits
 
-Copilot reports no per-turn token numbers, but it reports AI credits (what VS Code shows). Every turn runs with `--usage-output-file <temp file>`; the file's `totalNanoAiu` (nano credits, credits = `totalNanoAiu / 1e9`) and `aiCreditsStatus` are read after the process exits (plain-text output is unchanged, `--output-format json` is not needed). The file also has `totalPremiumRequestCost`, per-model `modelMetrics` (token counts) and `lastCallInputTokens`; these are not stored yet.
+Copilot reports no per-turn token numbers, but it reports AI credits (what VS Code shows). Every turn runs with `--usage-output-file <temp file>`; the file's `totalNanoAiu` (nano credits, credits = `totalNanoAiu / 1e9`) and `aiCreditsStatus` are read after the process exits (plain-text output is unchanged, `--output-format json` is not needed). The file also has `totalPremiumRequestCost`, per-model `modelMetrics` (token counts) and `lastCallInputTokens`; only the last one is used (see below), the rest is not stored.
 
 **Verified (CLI 1.0.128, real runs)**: `totalNanoAiu` is **cumulative for the Copilot session**, not per process: three resumed runs with one `--session-id` reported `requests.count` 1, 2 and `totalNanoAiu` 2168640000 then 2465650000 (token counts also summed). So the turn's credits are the delta to the previous run's value, kept in `session.credits_nano`; a lower value than the baseline (session recreated) counts as a fresh session (delta = the whole value). An account switch or `/new` makes a new Meowstro session with baseline 0. A cancelled or failed turn writes no file; its credits land in the next turn's delta.
 
@@ -141,3 +141,7 @@ Mapping (`ParseAgyUsage` in `internal/core/agyusage.go`): each `groups[].buckets
 The output format of signed-out or other error replies is not captured yet, so those reasons come from the status text only.
 
 Later: `agy acp` (ACP over stdio) once the headless mode is proven.
+
+### Copilot context size
+
+The context ring reads the agent's `context_tokens` ([api.md](api.md)) and the frontend divides it by a fixed 200k window (`kContextWindowTokens`), for every provider. Copilot feeds the same field from `lastCallInputTokens` of the usage file, read after each turn. **Verified (CLI 1.0.128, real run)**: it is the total input of the last call, cache reads included (24978 = `tokenDetails` input 19346 + cache_read 5632), so it is stored as is and not added to cache reads again. A turn whose file has no such field keeps the previous value. The file reports no context window size, and neither does the node look one up: the 200k constant is a frontend default, so for models with another limit the ring is approximate. If exact rings are wanted later, the fallback is a per-model window table (the model list from `--acp` has no limit field; `copilot --context default|long_context` selects a tier). Per-turn token numbers are still not derived (the turn's `input`/`output` stay 0).

@@ -59,8 +59,9 @@ func (Fake) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 			handled = true
 			var n int64
 			var partial string
-			fmt.Sscan(strings.TrimPrefix(line, "credits "), &n, &partial)
-			emit(Event{Kind: EvCredits, NanoAiu: n, CreditsOK: partial != "partial"})
+			var ctxIn int64
+			fmt.Sscan(strings.TrimPrefix(line, "credits "), &n, &partial, &ctxIn) // "credits <nano> [partial|ok] [<last call input>]"
+			emit(Event{Kind: EvCredits, NanoAiu: n, CreditsOK: partial != "partial", CallInput: ctxIn})
 		case strings.HasPrefix(line, "compacted "):
 			handled = true
 			var n int64
