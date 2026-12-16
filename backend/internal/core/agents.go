@@ -873,7 +873,7 @@ func (m *Manager) MergeAgent(ctx context.Context, agentID string) (bool, error) 
 			repo = r.RepoPath
 		}
 	}
-	if err := gitx.Merge(ctx, repo, proj.DefaultBranch, wt.Branch); err != nil {
+	if err := gitx.Merge(ctx, repo, proj.DefaultBranch, wt.Branch, m.AttributionEmail(ctx)); err != nil {
 		return false, err
 	}
 	m.mu.Lock()

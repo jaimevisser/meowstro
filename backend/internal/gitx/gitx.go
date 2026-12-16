@@ -13,12 +13,34 @@ import (
 	"strings"
 )
 
-// Run executes git in dir and returns trimmed stdout.
+// committing lists the git commands that create commits or tags and therefore need an identity.
+var committing = map[string]bool{"commit": true, "commit-tree": true, "merge": true, "tag": true, "cherry-pick": true,
+	"revert": true, "rebase": true, "am": true, "stash": true, "pull": true, "notes": true}
+
+// HasIdentity reports whether git resolves both user.name and user.email in dir (repo, global or system config).
+func HasIdentity(ctx context.Context, dir string) bool {
+	for _, k := range []string{"user.name", "user.email"} {
+		cmd := exec.CommandContext(ctx, "git", "config", "--get", k)
+		cmd.Dir = dir
+		out, err := cmd.Output()
+		if err != nil || strings.TrimSpace(string(out)) == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// Run executes git in dir and returns trimmed stdout. Commands that create commits use the identity git is
+// configured with (the user's, so GitHub maps them to the account); only when none resolves is the fallback
+// identity "Meowstro <meowstro@localhost>" forced, so nothing fails on a machine without git config.
 func Run(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME=Meowstro", "GIT_AUTHOR_EMAIL=meowstro@localhost",
-		"GIT_COMMITTER_NAME=Meowstro", "GIT_COMMITTER_EMAIL=meowstro@localhost")
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if len(args) > 0 && committing[args[0]] && !HasIdentity(ctx, dir) {
+		cmd.Env = append(cmd.Env, "GIT_AUTHOR_NAME=Meowstro", "GIT_AUTHOR_EMAIL=meowstro@localhost",
+			"GIT_COMMITTER_NAME=Meowstro", "GIT_COMMITTER_EMAIL=meowstro@localhost")
+	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
@@ -218,8 +240,11 @@ func Commit(ctx context.Context, wt, msg string) (bool, error) {
 	return err == nil, err
 }
 
-// Merge merges branch into target inside the bare repo using a temporary worktree.
-func Merge(ctx context.Context, repo, target, branch string) error {
+// Merge merges branch into target inside the bare repo using a temporary worktree. The merge commit is authored
+// by the configured git identity (the user); then it also carries a "Co-Authored-By: Meowstro (Meowstro)
+// <trailerEmail>" trailer (default email when empty) so it stays clear that Meowstro made it. Without a configured
+// identity the commit is authored by Meowstro itself and needs no trailer.
+func Merge(ctx context.Context, repo, target, branch, trailerEmail string) error {
 	tmp, err := os.MkdirTemp("", "meowstro-merge-")
 	if err != nil {
 		return err
@@ -230,7 +255,11 @@ func Merge(ctx context.Context, repo, target, branch string) error {
 		return err
 	}
 	defer RemoveWorktree(context.Background(), repo, wt)
-	if _, err := Run(ctx, wt, "merge", "--no-ff", "-m", "Merge "+branch, branch); err != nil {
+	msg := "Merge " + branch
+	if HasIdentity(ctx, wt) {
+		msg += "\n\n" + AttributionTrailer("Meowstro", trailerEmail)
+	}
+	if _, err := Run(ctx, wt, "merge", "--no-ff", "-m", msg, branch); err != nil {
 		Run(ctx, wt, "merge", "--abort")
 		return fmt.Errorf("merge conflict or failure: %w", err)
 	}
