@@ -17,6 +17,7 @@ import (
 //	say <text>                     -> assistant text
 //	tool <name> <json args>        -> calls the agent's MCP tool and reports the result
 //	bash <command>                 -> runs like the built-in shell tool (use `+"`bash <cmd>`"+`; output is the echoed command)
+//	compacted <n>                  -> report the context size after a compaction (Claude's compact_boundary)
 //	sleep <ms>                     -> wait
 //	usage <in> <out> <cr> <cw>     -> report one model call's token usage
 //
@@ -53,6 +54,11 @@ func (Fake) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 			fmt.Sscan(strings.TrimPrefix(line, "usage "), &t.Input, &t.Output, &t.CacheRead, &t.CacheWrite)
 			usageCalls++
 			emit(Event{Kind: EvTokens, MsgID: fmt.Sprint("fake-call-", usageCalls), Model: "fake-model", Tokens: &t})
+		case strings.HasPrefix(line, "compacted "):
+			handled = true
+			var n int64
+			fmt.Sscan(strings.TrimPrefix(line, "compacted "), &n)
+			emit(Event{Kind: EvCompacted, ContextTokens: n})
 		case strings.HasPrefix(line, "sleep "):
 			handled = true
 			var ms int

@@ -30,3 +30,9 @@ func (db *DB) PruneTurnUsage(ctx context.Context, before int64) (int64, error) {
 	}
 	return r.RowsAffected()
 }
+
+// SetSessionContext sets a session's context size.
+func (db *DB) SetSessionContext(ctx context.Context, sessionID string, contextTokens int64) error {
+	_, err := db.ExecContext(ctx, `UPDATE session SET context_tokens=? WHERE id=?`, contextTokens, sessionID)
+	return err
+}

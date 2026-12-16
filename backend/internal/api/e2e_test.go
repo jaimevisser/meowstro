@@ -2806,6 +2806,15 @@ func TestContextTokens(t *testing.T) {
 	if n := strings.Count(e.transcript(ag.ID), `"usage"`); n > 1 {
 		t.Fatalf("quiet turn added a usage message: %d", n)
 	}
+	// /compact: the provider reports the post-compact size; the ring follows without a new turn (a compact that reports
+	// none keeps the old value, see store tests)
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "/compact"}, nil)
+	eventually(t, "compact turn", func() bool { return e.status(ag.ID) == "idle" && strings.Contains(e.transcript(ag.ID), "/compact") })
+	if a := get(); a.ContextTokens != 2004 {
+		t.Fatalf("compact without a reported size must keep the context: %d", a.ContextTokens)
+	}
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "/compact\ncompacted 8988"}, nil)
+	eventually(t, "post-compact size", func() bool { return get().ContextTokens == 8988 })
 	// /new starts a fresh session: unknown again
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "/new"}, nil)
 	eventually(t, "reset", func() bool { return get().ContextTokens == 0 })

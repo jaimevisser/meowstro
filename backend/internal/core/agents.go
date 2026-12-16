@@ -607,6 +607,7 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 	var final string
 	var isErr bool
 	tu := newTurnTokens()
+	var compacted int64 // context size after a compaction, when the provider reports it
 	err = ad.Run(ctx, spec, func(ev provider.Event) {
 		switch ev.Kind {
 		case provider.EvSession:
@@ -631,11 +632,16 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 			m.RecordUsage(bg, a.AccountID, ev.CostUSD)
 		case provider.EvTokens:
 			tu.add(ev)
+		case provider.EvCompacted:
+			compacted = ev.ContextTokens
 		case provider.EvDone:
 			final, isErr = ev.Text, ev.IsError
 		}
 	})
 	m.recordTurnTokens(bg, a, sess.ID, tu)
+	if compacted > 0 && err == nil && !isErr && ctx.Err() == nil {
+		m.setContextAfterCompact(bg, a, sess.ID, compacted)
+	}
 	switch {
 	case ctx.Err() != nil:
 		m.SystemNote(bg, a, "Turn cancelled.")
@@ -655,6 +661,20 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 		}
 		m.setStatus(a, st, "")
 	}
+}
+
+// setContextAfterCompact stores the post-compact context size (the turn itself reports none) and tells clients, so the
+// context ring drops without waiting for the next turn.
+func (m *Manager) setContextAfterCompact(ctx context.Context, a store.Agent, sessionID string, tokens int64) {
+	cur, err := m.DB.GetAgent(ctx, a.ID)
+	if err != nil || cur.ContextTokens == tokens {
+		return
+	}
+	if err := m.DB.SetSessionContext(ctx, sessionID, tokens); err != nil {
+		slog.Warn("set context after compact", "agent", a.ID, "err", err)
+		return
+	}
+	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"context_tokens": tokens})
 }
 
 func orObj(b json.RawMessage) []byte {
