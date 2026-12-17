@@ -66,6 +66,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 ### Purrvisors
 - [~] Purrvisor settings: role/purpose context (AGENTS.md-like) with templates, project access, account, host node, limits and permissions (M4)
 - [x] Purrvisor agent kind with multi-project access (M4)
+- [x] Purrvisors have a primary project (first of their projects, at least one required) and an automatic worktree on it that is their cwd: small edits and commits happen there, it is never auto-merged or deleted. Changing the primary moves the cat on its next turn and keeps the old worktree and its memory. Untried against a real `claude --resume` after the move
 - [x] Orchestration MCP tools: spawn_agent, message_agent, read_agent_transcript, merge_agent_work, list_nodes/accounts (M4)
 - [x] Purrvisors pick each kitten's tools (`enabled_toys`, required allow-list, limited to what the Toybox offers kittens) and model/effort/context size at spawn; `list_toys`/`list_models`; `whoami` reports the model
 - [x] Spawn limits (depth, children, budget) (M4)
