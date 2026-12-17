@@ -14,6 +14,22 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
+    // Dock icon bounce for new hairballs (lib/state/dock_attention.dart). A critical request keeps bouncing until the app is activated.
+    let dockChannel = FlutterMethodChannel(name: "meowstro/dock", binaryMessenger: flutterViewController.engine.binaryMessenger)
+    dockChannel.setMethodCallHandler { call, result in
+      switch call.method {
+      case "isActive":
+        result(NSApp.isActive)
+      case "requestAttention":
+        if !NSApp.isActive {
+          NSApp.requestUserAttention(.criticalRequest)
+        }
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+
     super.awakeFromNib()
   }
 }

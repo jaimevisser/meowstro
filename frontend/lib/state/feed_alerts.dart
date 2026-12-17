@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/models.dart';
+import 'dock_attention.dart';
 import 'providers.dart';
 import 'system_notifier.dart';
 import 'ui_prefs.dart';
@@ -31,10 +32,11 @@ void openFeedPayload(Ref ref, String payload) {
 /// "New" means created after this watcher started (so replayed history stays quiet) and not seen before (so a
 /// replay after a reconnect does not repeat it).
 class FeedAlerts {
-  FeedAlerts(this._ref, this._sys, this._since);
+  FeedAlerts(this._ref, this._sys, this._since, this._dock);
   final Ref _ref;
   final SystemNotifier _sys;
   final int _since;
+  final DockAttention _dock;
   final _seen = <String>{};
 
   void onEvent(ApiEvent e) {
@@ -43,6 +45,9 @@ class FeedAlerts {
     if (f.id.isEmpty || e.at < _since || !_seen.add(f.id)) return;
     final purr = f.kind == 'purr';
     if (!purr && !isHairballKind(f.kind)) return;
+    if (!purr && _ref.read(bounceDockProvider)) {
+      unawaited(bounceForHairball(_dock));
+    }
     final on = _ref.read(purr ? notifyPurrsProvider : notifyHairballsProvider);
     if (!on) return;
     final firstLine = f.body
@@ -69,7 +74,12 @@ class FeedAlerts {
 /// Starts the feed alerts (once, kept alive). Clicking a notification opens its entry.
 final feedAlertsProvider = Provider<FeedAlerts>((ref) {
   final sys = ref.watch(systemNotifierProvider);
-  final alerts = FeedAlerts(ref, sys, DateTime.now().millisecondsSinceEpoch);
+  final alerts = FeedAlerts(
+    ref,
+    sys,
+    DateTime.now().millisecondsSinceEpoch,
+    ref.watch(dockAttentionProvider),
+  );
   unawaited(sys.init(onTap: (p) => openFeedPayload(ref, p)));
   final sub = ref.watch(eventStreamProvider).listen(alerts.onEvent);
   ref.onDispose(sub.cancel);

@@ -59,6 +59,7 @@ class _UiTab extends ConsumerWidget {
     final filterCats = ref.watch(filterCatsProvider);
     final notifyPurrs = ref.watch(notifyPurrsProvider);
     final notifyHairballs = ref.watch(notifyHairballsProvider);
+    final bounceDock = ref.watch(bounceDockProvider);
     return ListView(padding: const EdgeInsets.all(16), children: [
       const Text('UI', style: TextStyle(fontWeight: FontWeight.w600)),
       const SizedBox(height: 8),
@@ -92,6 +93,14 @@ class _UiTab extends ConsumerWidget {
         onChanged: (v) => ref.read(notifyHairballsProvider.notifier).set(v),
         title: const Text('Notify on new hairballs'),
         subtitle: const Text('Show a system notification when a hairball arrives (a question, an approval or a diff). Clicking it opens the hairball.', style: TextStyle(color: C.dim, fontSize: 12)),
+        contentPadding: EdgeInsets.zero,
+      ),
+      SwitchListTile(
+        key: const ValueKey('ui-bounce-dock'),
+        value: bounceDock,
+        onChanged: (v) => ref.read(bounceDockProvider.notifier).set(v),
+        title: const Text('Bounce the Dock icon for new hairballs'),
+        subtitle: const Text('When Meowstro is in the background and a hairball needs you, the Dock icon bounces until you open the app.', style: TextStyle(color: C.dim, fontSize: 12)),
         contentPadding: EdgeInsets.zero,
       ),
     ]);
