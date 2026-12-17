@@ -12,12 +12,12 @@ import 'package:meowstro/state/ui_prefs.dart';
 import 'package:meowstro/ui/common/cat_painter.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
-import 'package:meowstro/ui/center/account_switch.dart';
-import 'package:meowstro/ui/center/agent_toys.dart';
-import 'package:meowstro/ui/center/composer.dart';
-import 'package:meowstro/ui/center/working_indicator.dart';
+import 'package:meowstro/ui/center/chat/account_switch.dart';
+import 'package:meowstro/ui/center/agent/agent_toys.dart';
+import 'package:meowstro/ui/center/chat/composer.dart';
+import 'package:meowstro/ui/center/chat/working_indicator.dart';
 import 'package:meowstro/ui/right/diff_pane.dart' show nothingToReview, nothingToReviewText;
-import 'package:meowstro/ui/center/feed_menu.dart';
+import 'package:meowstro/ui/center/feed/feed_menu.dart';
 
 class ChatView extends ConsumerStatefulWidget {
   final String agentId;

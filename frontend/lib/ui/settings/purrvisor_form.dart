@@ -9,7 +9,7 @@ import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/cat_painter.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
-import 'package:meowstro/ui/center/agent_toys.dart';
+import 'package:meowstro/ui/center/agent/agent_toys.dart';
 import 'package:meowstro/ui/settings/form_helpers.dart';
 
 class PurrvisorFormScreen extends ConsumerStatefulWidget {

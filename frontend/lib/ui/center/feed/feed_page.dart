@@ -10,8 +10,8 @@ import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
-import 'package:meowstro/ui/center/chat_view.dart';
-import 'package:meowstro/ui/center/feed_menu.dart';
+import 'package:meowstro/ui/center/chat/chat_view.dart';
+import 'package:meowstro/ui/center/feed/feed_menu.dart';
 
 /// Main-pane feed: Hairballs (things that need the user) or Purrs (progress updates from Purrvisors).
 class FeedPage extends ConsumerWidget {

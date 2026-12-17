@@ -10,8 +10,8 @@ import 'package:meowstro/state/feed_alerts.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/system_notifier.dart';
 import 'package:meowstro/state/ui_prefs.dart';
-import 'package:meowstro/ui/center/feed_menu.dart';
-import 'package:meowstro/ui/center/feed_page.dart';
+import 'package:meowstro/ui/center/feed/feed_menu.dart';
+import 'package:meowstro/ui/center/feed/feed_page.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

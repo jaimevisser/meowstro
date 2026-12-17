@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/ui/theme.dart';
-import 'package:meowstro/ui/center/chat_view.dart' show AttachmentImage;
-import 'package:meowstro/ui/center/task_view.dart';
+import 'package:meowstro/ui/center/chat/chat_view.dart' show AttachmentImage;
+import 'package:meowstro/ui/center/tasks/task_view.dart';
 
 const canvasTypeMeta = {
   'note': (Icons.sticky_note_2_outlined, 'Note'),

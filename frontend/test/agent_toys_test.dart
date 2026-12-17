@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meowstro/models/models.dart';
-import 'package:meowstro/ui/center/agent_toys.dart';
+import 'package:meowstro/ui/center/agent/agent_toys.dart';
 
 void main() {
   final cat = ToyCatalog(const [

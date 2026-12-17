@@ -8,8 +8,8 @@ import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/center/agent_shell.dart';
-import 'package:meowstro/ui/center/cat_phrases.dart';
-import 'package:meowstro/ui/center/chat_view.dart';
+import 'package:meowstro/ui/center/chat/cat_phrases.dart';
+import 'package:meowstro/ui/center/chat/chat_view.dart';
 
 const boss = CatRef(id: 'pv', name: 'Boss', kind: 'purrvisor');
 const kit = CatRef(id: 'k', name: 'Kit');

@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:meowstro/ui/center/task_view.dart';
+import 'package:meowstro/ui/center/tasks/task_view.dart';
 import 'package:xterm/xterm.dart';
 
 void main() {

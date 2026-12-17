@@ -7,9 +7,9 @@ import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
-import 'package:meowstro/ui/center/canvas_card.dart';
-import 'package:meowstro/ui/center/canvas_paint.dart';
-import 'package:meowstro/ui/center/canvas_view.dart';
+import 'package:meowstro/ui/center/canvas/canvas_card.dart';
+import 'package:meowstro/ui/center/canvas/canvas_paint.dart';
+import 'package:meowstro/ui/center/canvas/canvas_view.dart';
 import 'package:meowstro/ui/settings/purrvisor_form.dart';
 
 class _Cv extends CanvasNotifier {

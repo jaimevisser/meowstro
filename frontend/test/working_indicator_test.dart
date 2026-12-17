@@ -2,8 +2,8 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:meowstro/ui/center/cat_phrases.dart';
-import 'package:meowstro/ui/center/working_indicator.dart';
+import 'package:meowstro/ui/center/chat/cat_phrases.dart';
+import 'package:meowstro/ui/center/chat/working_indicator.dart';
 
 String _shown(WidgetTester t) => t.widgetList<Text>(find.descendant(of: find.byType(AnimatedSwitcher), matching: find.byType(Text))).last.data!;
 

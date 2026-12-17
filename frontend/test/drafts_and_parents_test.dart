@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/providers.dart';
-import 'package:meowstro/ui/center/chat_view.dart';
+import 'package:meowstro/ui/center/chat/chat_view.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 
 class _Msgs extends MessagesNotifier {

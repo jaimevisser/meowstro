@@ -5,7 +5,7 @@ import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
-import 'package:meowstro/ui/center/account_switch.dart';
+import 'package:meowstro/ui/center/chat/account_switch.dart';
 
 const personal = Account(id: 'a1', provider: 'claude', protocol: 'agent', label: 'Personal', nodes: [AccountNode('n1', 'Mac', 'ready')]);
 const work = Account(id: 'a2', provider: 'claude', protocol: 'agent', label: 'Work', nodes: [AccountNode('n1', 'Mac', 'ready')]);

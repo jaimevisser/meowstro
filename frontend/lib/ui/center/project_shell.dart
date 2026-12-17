@@ -5,9 +5,9 @@ import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/project_settings.dart';
 import 'package:meowstro/ui/theme.dart';
-import 'package:meowstro/ui/center/canvas_view.dart';
-import 'package:meowstro/ui/center/files_tab.dart';
-import 'package:meowstro/ui/center/git_tab.dart';
+import 'package:meowstro/ui/center/canvas/canvas_view.dart';
+import 'package:meowstro/ui/center/files/files_tab.dart';
+import 'package:meowstro/ui/center/git/git_tab.dart';
 
 /// The views that belong to one project; they share the tab bar of [ProjectShell].
 bool isProjectView(AppView v) => const {AppView.project, AppView.projectFiles, AppView.projectGit, AppView.projectSettings}.contains(v);

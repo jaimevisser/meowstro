@@ -10,8 +10,8 @@ import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/attachments.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
-import 'package:meowstro/ui/center/chat_view.dart';
-import 'package:meowstro/ui/center/composer.dart';
+import 'package:meowstro/ui/center/chat/chat_view.dart';
+import 'package:meowstro/ui/center/chat/composer.dart';
 
 /// A real 1x1 png (decodes), padded so it is a sensible size.
 final png = Uint8List.fromList(base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='));

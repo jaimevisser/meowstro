@@ -5,7 +5,7 @@ import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
-import 'package:meowstro/ui/center/context_tab.dart';
+import 'package:meowstro/ui/center/context/context_tab.dart';
 
 class _FakeApi extends ApiClient {
   int loads = 0;

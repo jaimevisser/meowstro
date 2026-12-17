@@ -9,10 +9,10 @@ import 'package:meowstro/ui/common/markdown_text.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/purrvisor_form.dart';
 import 'package:meowstro/ui/theme.dart';
-import 'package:meowstro/ui/center/cat_stats_tab.dart';
-import 'package:meowstro/ui/center/chat_view.dart';
-import 'package:meowstro/ui/center/context_tab.dart';
-import 'package:meowstro/ui/center/task_view.dart';
+import 'package:meowstro/ui/center/agent/cat_stats_tab.dart';
+import 'package:meowstro/ui/center/chat/chat_view.dart';
+import 'package:meowstro/ui/center/context/context_tab.dart';
+import 'package:meowstro/ui/center/tasks/task_view.dart';
 
 /// A cat's screen: the header, then the tabs Chat, Messages (cat-to-cat traffic), Tasks (background tasks), Stats, Context and Settings.
 /// The tab is remembered per cat while the app runs; the cat's ⚙ opens Settings.

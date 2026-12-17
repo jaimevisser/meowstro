@@ -5,7 +5,7 @@ import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
-import 'package:meowstro/ui/center/boops_page.dart';
+import 'package:meowstro/ui/center/boops/boops_page.dart';
 
 class _Api extends ApiClient {
   _Api() : super('http://127.0.0.1:1', 'x');

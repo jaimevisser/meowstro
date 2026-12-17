@@ -7,7 +7,7 @@ import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
-import 'package:meowstro/ui/center/chat_view.dart';
+import 'package:meowstro/ui/center/chat/chat_view.dart';
 
 /// Serves a transcript of [total] messages ('row 1' .. 'row N') with the backend's paging rules.
 class PagedApi extends ApiClient {

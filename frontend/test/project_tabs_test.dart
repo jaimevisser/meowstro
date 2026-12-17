@@ -6,9 +6,9 @@ import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
-import 'package:meowstro/ui/center/composer.dart';
-import 'package:meowstro/ui/center/files_tab.dart';
-import 'package:meowstro/ui/center/git_tab.dart';
+import 'package:meowstro/ui/center/chat/composer.dart';
+import 'package:meowstro/ui/center/files/files_tab.dart';
+import 'package:meowstro/ui/center/git/git_tab.dart';
 
 final calls = <String>[];
 

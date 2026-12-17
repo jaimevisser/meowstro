@@ -5,7 +5,7 @@ import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
-import 'package:meowstro/ui/center/cat_stats_tab.dart';
+import 'package:meowstro/ui/center/agent/cat_stats_tab.dart';
 
 class _FakeApi extends ApiClient {
   final agentIds = <String?>[];

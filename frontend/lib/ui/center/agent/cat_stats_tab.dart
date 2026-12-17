@@ -7,7 +7,7 @@ import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/tool_use.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
-import 'package:meowstro/ui/center/agent_toys.dart';
+import 'package:meowstro/ui/center/agent/agent_toys.dart';
 
 /// A cat's own tool use over a window: the same table as Settings, the toys it has enabled but did not call,
 /// and a way to turn one of them off for this cat.
