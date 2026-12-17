@@ -21,6 +21,6 @@ Decided: Mac app embeds the node as a background login-item process ([architectu
 
 ## Implementation status (see [features.md](features.md) for detail)
 
-- **Done in code:** M1 skeleton, most of M2 (worktrees, accounts, Claude headless adapter, chat, diff, tasks, MCP), the Purrvisor tools of M4 (without ACP), canvas API, usage tracking, Docker image, macOS packaging pipeline, Copilot provider, boops (schedule and node start; wake-ups are one-time boops), cat-to-cat messaging, account homes inside the data folder.
+- **Done in code:** M1 skeleton, most of M2 (worktrees, accounts, Claude headless adapter, chat, diff, tasks, MCP), the Purrvisor tools of M4 (without ACP), canvas API, usage tracking, Docker image, macOS packaging pipeline, Copilot provider, boops (schedule and node start; wake-ups are one-time boops), cat-to-cat messaging, account homes inside the data folder, user MCP servers (Playwright verified), project activity dot, one-call app shutdown (untested for real).
 - **Not started:** node mesh beyond peer registration and health polling (oplog sync, offload, mesh git remotes, node keys, failover), ACP adapter, per-agent isolated Docker, preview URLs, CLI shim.
 - **Deviations from the design:** the local listener is loopback TCP with a token file instead of a Unix socket; agent turns spawn one provider process per turn (session resumed by id) instead of a long-lived process; unknown slash commands are forwarded to the provider.
