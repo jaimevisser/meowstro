@@ -3675,3 +3675,28 @@ func TestGitCredentials(t *testing.T) {
 		t.Fatalf("delete twice %d", c)
 	}
 }
+
+func TestWhoamiSlim(t *testing.T) {
+	c := newCats(t, "Ann")
+	pv := c.pv.ID
+	unesc := func(s string) string { return strings.NewReplacer(`\"`, `"`, `\n`, "\n").Replace(s) }
+	tr0 := len(c.transcript(pv))
+	c.must("POST", "/agents/"+pv+"/messages", map[string]string{"text": "tool whoami {}"}, nil)
+	eventually(t, "slim whoami", func() bool { return strings.Contains(c.transcript(pv), "can_add_projects") })
+	slim := unesc(c.transcript(pv))[tr0:]
+	t.Logf("slim whoami transcript bytes: %d", len(c.transcript(pv))-tr0)
+	for _, want := range []string{`"limits"`, `"max_children":6`, `"permissions"`, `"context_tokens"`, `"capabilities"`, `"children"`} {
+		if !strings.Contains(slim, want) {
+			t.Fatalf("slim whoami lacks %s:\n%s", want, slim)
+		}
+	}
+	for _, no := range []string{"avatar_seed", `"epoch"`, "created_at", `"max_depth":1,"max_children`, "account_label", `"context":"`, "worktree_path", "tokens_total"} {
+		if strings.Contains(slim, no) {
+			t.Fatalf("slim whoami should omit %s:\n%s", no, slim)
+		}
+	}
+	tr1 := len(c.transcript(pv))
+	c.must("POST", "/agents/"+pv+"/messages", map[string]string{"text": `tool whoami {"include":["all","context"]}`}, nil)
+	eventually(t, "full whoami", func() bool { return strings.Contains(c.transcript(pv), "avatar_seed") })
+	t.Logf("full whoami transcript bytes: %d", len(c.transcript(pv))-tr1)
+}

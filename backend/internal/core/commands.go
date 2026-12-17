@@ -488,6 +488,9 @@ func (m *Manager) limits(a store.Agent) (int, int) {
 	return s.MaxChildren, s.MaxDepth
 }
 
+// Limits is the effective max_children and max_depth of a Purrvisor, as SpawnChild enforces them.
+func (m *Manager) Limits(a store.Agent) (int, int) { return m.limits(a) }
+
 // SpawnChild spawns an agent on behalf of a parent, enforcing its limits.
 func (m *Manager) SpawnChild(ctx context.Context, parent store.Agent, s SpawnSpec) (store.Agent, error) {
 	maxC, maxD := m.limits(parent)

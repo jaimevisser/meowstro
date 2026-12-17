@@ -50,6 +50,7 @@ Message (transcript) gets optional  from: CatRef
 - **`send_message(to, text, kind?, reply_to?)`**: `to` is a cat's name or id. `kind` is `note` (default, FYI/question between peers) or `answer` (with `reply_to`); `prompt` is only accepted when `to` is one of the caller's own children (that is what `message_agent` already does, which stays). The recipient sees "Message from X: …" attributed to the sender, like phase 1. Refused with a clear error when the recipient has ended, is the caller, or is out of reach.
 - **`find_cats(project?, name?)`**: read-only directory of live cats on the node: `id, name, kind, status, status_text, parent {id,name}, projects [names], branch, files_changed, relation, can_message`. `relation` is how the cat relates to the caller: `parent | child | sibling | same_project | other`. `can_message` applies the reach rules below, so a cat can see whom it may write to. `list_agents` stays as is (existing allow-lists name it).
 - **`whoami`** gains `relations: {parent, children: [..], siblings: [..], projects: [{id,name}]}`.
+  (Since the slim `whoami`, `relations` is only in `include: ["all"]`; the default output has `parent`, `children`, `siblings` and `projects` at the top level, empty ones omitted. See mcp-tools.md.)
 - New toys `send_message` and `find_cats` are added to the Toybox (on by default for both kinds). Existing kittens with an explicit `enabled_toys` allow-list do not get them until their list is edited.
 
 ### Reach rules (one function, e.g. `canMessage(from, to)`)

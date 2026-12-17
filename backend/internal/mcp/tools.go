@@ -30,7 +30,7 @@ const noArgs = `{"type":"object","properties":{}}`
 func allTools() []Tool {
 	return append([]Tool{
 		// ---- context and status ----
-		{Name: "whoami", Description: "Your identity, model, project, worktree, node capabilities and relations.", Schema: noArgs, Run: toolWhoami},
+		{Name: "whoami", Description: "Your id, context size, capabilities, permissions, limits, model. include: context or all.", Schema: `{"type":"object","properties":{"include":{"type":"array","items":{"type":"string"}}}}`, Run: toolWhoami},
 		{Name: "set_status", Description: "Set your status line in the UI.", Schema: `{"type":"object","properties":{"text":{"type":"string"},"state":{"type":"string","enum":["working","waiting","blocked"]}},"required":["text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Text, State string }
 			if err := c.Bind(&a); err != nil {
@@ -735,13 +735,68 @@ func child(ctx context.Context, c *Call, ref string) (store.Agent, error) {
 }
 
 func toolWhoami(ctx context.Context, c *Call) (any, error) {
-	a := c.M.AgentView(ctx, c.Agent)
-	mc, md := 0, 0
-	if a.Kind == "purrvisor" {
-		mc, md = 4, 1
+	var in struct {
+		Include []string `json:"include"`
 	}
-	return map[string]any{"agent": a, "model": c.M.AgentModel(ctx, c.Agent), "node": c.M.Cfg.NodeName, "capabilities": c.M.Caps, "max_children": mc, "max_depth": md,
-		"relations": catRelations(ctx, c)}, nil
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	want := map[string]bool{}
+	for _, x := range in.Include {
+		want[x] = true
+	}
+	a := c.M.AgentView(ctx, c.Agent)
+	model := c.M.AgentModel(ctx, c.Agent)
+	if want["all"] {
+		mc, md := c.M.Limits(a)
+		if a.Kind != "purrvisor" {
+			mc, md = 0, 0
+		}
+		return map[string]any{"agent": a, "model": model, "node": c.M.Cfg.NodeName, "capabilities": c.M.Caps, "max_children": mc, "max_depth": md,
+			"relations": catRelations(ctx, c)}, nil
+	}
+	rel := catRelations(ctx, c)
+	purr := a.Kind == "purrvisor"
+	var set struct {
+		CanMerge bool  `json:"can_merge"`
+		CanSpawn *bool `json:"can_spawn"`
+	}
+	json.Unmarshal(a.Settings, &set)
+	caps := map[string]any{"git": c.M.Caps.Git, "gh": c.M.Caps.GH, "browser": c.M.Caps.Browser, "in_container": c.M.Caps.InContainer}
+	if c.M.Caps.InContainer {
+		caps["docker"] = c.M.Caps.Docker
+	}
+	m := map[string]any{"id": a.ID, "name": a.Name, "kind": a.Kind, "context_tokens": a.ContextTokens, "capabilities": caps,
+		"permissions": map[string]bool{"can_merge": purr && set.CanMerge, "can_spawn": purr && (set.CanSpawn == nil || *set.CanSpawn), "can_message": true, "can_add_projects": purr},
+		"projects":    rel["projects"], "model": map[string]string{"provider": model.Provider, "model": model.Model, "effort": model.Effort}}
+	window := a.ContextWindow
+	if window == 0 && (strings.EqualFold(model.ContextSize, "1m") || strings.Contains(strings.ToLower(model.Model), "1m")) {
+		window = 1_000_000
+	}
+	if window > 0 {
+		m["context_window"] = window
+	}
+	if purr {
+		mc, md := c.M.Limits(a)
+		m["limits"] = map[string]int{"max_children": mc, "max_depth": md}
+	} else {
+		m["branch"], m["worktree_path"] = a.Branch, a.WorktreePath
+		if a.Changes.Files > 0 {
+			m["changes"] = a.Changes
+		}
+	}
+	if a.ParentID != "" {
+		m["parent"] = rel["parent"]
+	}
+	for _, k := range []string{"children", "siblings"} {
+		if l, _ := rel[k].([]catBrief); len(l) > 0 {
+			m[k] = l
+		}
+	}
+	if want["context"] {
+		m["context"] = a.Context
+	}
+	return m, nil
 }
 
 func toolReportDone(ctx context.Context, c *Call) (any, error) {
