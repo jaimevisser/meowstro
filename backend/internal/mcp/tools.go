@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	pathpkg "path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -246,7 +247,7 @@ func allTools() []Tool {
 			ok, err := c.M.CommitAgent(ctx, c.Agent.ID, ifEmpty(a.Message, "", "WIP checkpoint"))
 			return map[string]bool{"committed": ok}, err
 		}},
-		{Name: "get_diff", Description: "Unified diff and changed files of a worktree against its base.", Schema: `{"type":"object","properties":{"agent_id":{"type":"string","description":"Purrvisors: a child agent"},"path":{"type":"string","description":"A file or directory."},"stat":{"type":"boolean","description":"Only changed files with +/- counts, no patch."}}}`, Run: toolGetDiff},
+		{Name: "get_diff", Description: "Worktree diff vs base: the patch if small, else stat + hint. path: one file/dir; patch: all (20 KB cap); stat: files only.", Schema: `{"type":"object","properties":{"agent_id":{"type":"string","description":"Purrvisors: a child agent"},"path":{"type":"string","description":"A file or directory."},"stat":{"type":"boolean","description":"Files with +/- counts only."},"patch":{"type":"boolean","description":"Whole patch."},"exclude":{"type":"array","items":{"type":"string"}}}}`, Run: toolGetDiff},
 		{Name: "sync_upstream", Description: "Fetch the project's upstream into this node's replica.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			return "synced", c.M.SyncProject(ctx, c.Agent.ProjectID)
 		}},
@@ -1047,11 +1048,49 @@ type statRow struct {
 	Removed int    `json:"removed"`
 }
 
+// diffSmall is the size under which get_diff returns the whole patch unasked; diffPatchCap bounds an explicit
+// `patch: true`, diffPathCap a `path` request.
+const (
+	diffSmall    = 3 * 1024
+	diffPatchCap = 20 * 1024
+	diffPathCap  = 60 * 1024
+)
+
+func excluded(p string, globs []string) bool {
+	for _, g := range globs {
+		if pathMatch(p, g) {
+			return true
+		}
+		if ok, _ := pathpkg.Match(g, p); ok {
+			return true
+		}
+		if ok, _ := pathpkg.Match(g, pathpkg.Base(p)); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// capDiff cuts a patch at max bytes on a line boundary and says how many lines are left.
+func capDiff(d string, max int) string {
+	if len(d) <= max {
+		return d
+	}
+	cut := strings.LastIndex(d[:max], "\n")
+	if cut < 0 {
+		cut = max
+	}
+	left := strings.Count(d[cut:], "\n") - 1 // d[cut] ends the last kept line
+	return d[:cut] + fmt.Sprintf("\n…(cut, %d more lines; use path for one file's patch)", left)
+}
+
 func toolGetDiff(ctx context.Context, c *Call) (any, error) {
 	var a struct {
 		AgentID string `json:"agent_id"`
 		Path    string
 		Stat    bool
+		Patch   bool
+		Exclude []string
 	}
 	if err := c.Bind(&a); err != nil {
 		return nil, err
@@ -1070,30 +1109,38 @@ func toolGetDiff(ctx context.Context, c *Call) (any, error) {
 	}
 	files := []gitx.File{}
 	var paths []string
+	rows := []statRow{}
+	lines := 0
 	for _, f := range all {
-		if pathMatch(f.Path, a.Path) {
+		if pathMatch(f.Path, a.Path) && !excluded(f.Path, a.Exclude) {
 			files = append(files, f)
 			paths = append(paths, f.Path)
+			rows = append(rows, statRow{f.Path, f.Added, f.Removed})
+			lines += f.Added + f.Removed
 		}
 	}
 	if a.Stat {
-		rows := make([]statRow, 0, len(files))
-		for _, f := range files {
-			rows = append(rows, statRow{f.Path, f.Added, f.Removed})
-		}
 		return map[string]any{"files": rows}, nil
+	}
+	if len(files) == 0 {
+		return "no changes" + map[bool]string{true: " matching the filter", false: ""}[a.Path != "" || len(a.Exclude) > 0], nil
 	}
 	d, err := c.M.AgentDiff(ctx, target.ID, "")
 	if err != nil {
 		return nil, err
 	}
-	if a.Path != "" {
+	if len(files) != len(all) {
 		d = keepDiffFiles(d, paths)
 	}
-	if len(d) > 60000 {
-		d = d[:60000] + "\n…(truncated)"
+	switch {
+	case a.Patch:
+		return capDiff(d, diffPatchCap), nil
+	case a.Path != "":
+		return capDiff(d, diffPathCap), nil
+	case len(d) <= diffSmall:
+		return d, nil
 	}
-	return map[string]any{"files": files, "diff": d}, nil
+	return map[string]any{"files": rows, "hint": fmt.Sprintf("%d lines changed in %d files; pass `path` for one file's patch or `patch: true` for the whole patch", lines, len(files))}, nil
 }
 
 // supervisor returns the live Purrvisor that spawned the calling agent, if any. A supervised kitten reports,

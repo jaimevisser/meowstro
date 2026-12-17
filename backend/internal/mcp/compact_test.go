@@ -11,7 +11,7 @@ import (
 // The tool list is part of every cat's permanent context; this guards its size.
 func TestToolListSize(t *testing.T) {
 	s := &Server{tools: allTools()}
-	budgets := map[string]int{"purrvisor": 13900, "agent": 10200}
+	budgets := map[string]int{"purrvisor": 14100, "agent": 10400}
 	for kind := range budgets {
 		b, err := json.Marshal(map[string]any{"tools": toolEntries(s.Tools(kind))})
 		if err != nil {
@@ -131,5 +131,21 @@ func TestAgentRowOmitsEmptyFields(t *testing.T) {
 	b, _ := json.Marshal(agentRow{ID: "a1", Name: "Kid", Kind: "agent", Status: "idle"})
 	if s := string(b); strings.Contains(s, "Branch") || strings.Contains(s, "Files") || strings.Contains(s, "StatusText") {
 		t.Fatalf("empty fields should be omitted: %s", s)
+	}
+}
+
+func TestCapDiffAndExcluded(t *testing.T) {
+	d := strings.Repeat("+line\n", 100)
+	if got := capDiff(d, len(d)); got != d {
+		t.Fatal("under the cap must be untouched")
+	}
+	got := capDiff(d, 60)
+	if !strings.HasPrefix(got, strings.Repeat("+line\n", 9)+"+line\n…") || !strings.Contains(got, "more lines; use path") || !strings.Contains(got, "(cut, 90 more") {
+		t.Fatalf("cap: %q", got)
+	}
+	for p, want := range map[string]bool{"go.sum": true, "a/b/x.lock": true, "docs/a.md": true, "src/a.go": false} {
+		if excluded(p, []string{"go.sum", "*.lock", "docs"}) != want {
+			t.Errorf("excluded(%q) != %v", p, want)
+		}
 	}
 }

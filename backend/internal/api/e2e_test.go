@@ -1539,21 +1539,35 @@ func TestPurrvisorCompactToolOutputs(t *testing.T) {
 	if len(stat.Files) != 1 || stat.Files[0].Path != "dir/a.txt" || stat.Files[0].Added != 1 {
 		t.Fatalf("stat: %+v", stat)
 	}
-	var dir struct {
-		Files []json.RawMessage `json:"files"`
-		Diff  string            `json:"diff"`
+	// small patch: returned as plain text, with or without path
+	for _, args := range []string{`"path":"dir"`, `"patch":true`, `"exclude":["*.md"]`} {
+		if out := call(`tool get_diff {"agent_id":"` + kid.ID + `",` + args + `}`); !strings.Contains(out, "+hi") || strings.HasPrefix(out, "{") {
+			t.Fatalf("get_diff %s: %q", args, out)
+		}
 	}
-	json.Unmarshal([]byte(call(`tool get_diff {"agent_id":"`+kid.ID+`","path":"dir"}`)), &dir)
-	if len(dir.Files) != 1 || !strings.Contains(dir.Diff, "+hi") {
-		t.Fatalf("directory filter: %+v", dir)
+	if out := call(`tool get_diff {"agent_id":"` + kid.ID + `","path":"other"}`); !strings.Contains(out, "no changes") {
+		t.Fatalf("filter matching nothing: %q", out)
 	}
-	var none struct {
-		Files []json.RawMessage `json:"files"`
-		Diff  string            `json:"diff"`
+	if out := call(`tool get_diff {"agent_id":"` + kid.ID + `","exclude":["dir"]}`); !strings.Contains(out, "no changes") {
+		t.Fatalf("excluded everything: %q", out)
 	}
-	json.Unmarshal([]byte(call(`tool get_diff {"agent_id":"`+kid.ID+`","path":"other"}`)), &none)
-	if len(none.Files) != 0 || none.Diff != "" {
-		t.Fatalf("filter matching nothing: %+v", none)
+	// big patch: stat and a hint by default; the whole patch with patch:true, capped; one file with path
+	big := strings.Repeat("line of text to fill the patch\n", 1000)
+	os.WriteFile(filepath.Join(kidNow.WorktreePath, "big.txt"), []byte(big), 0o644)
+	eventually(t, "big seen", func() bool { e.must("GET", "/agents/"+kid.ID, nil, &kidNow); return kidNow.Changes.Files == 2 })
+	var hint struct {
+		Files []struct{ Path string } `json:"files"`
+		Hint  string                  `json:"hint"`
+	}
+	json.Unmarshal([]byte(call(`tool get_diff {"agent_id":"`+kid.ID+`"}`)), &hint)
+	if len(hint.Files) != 2 || !strings.Contains(hint.Hint, "1001 lines changed in 2 files") {
+		t.Fatalf("big diff default: %+v", hint)
+	}
+	if out := call(`tool get_diff {"agent_id":"` + kid.ID + `","patch":true}`); !strings.Contains(out, "+line of text") || strings.HasPrefix(out, "{") { // the harness clips results to 8 KB
+		t.Fatalf("patch cap: %d bytes", len(out))
+	}
+	if out := call(`tool get_diff {"agent_id":"` + kid.ID + `","path":"dir/a.txt"}`); !strings.Contains(out, "+hi") || strings.Contains(out, "big.txt") {
+		t.Fatalf("path on a big diff: %q", out)
 	}
 
 	var page []struct {
