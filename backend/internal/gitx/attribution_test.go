@@ -133,3 +133,57 @@ func TestAttributionEnvOutsideWorktree(t *testing.T) {
 		t.Fatalf("config env not appended: %v", env)
 	}
 }
+
+// A cat that exports its own GIT_CONFIG_* (replacing the injected core.hooksPath) still gets the trailer
+// through the git wrapper on PATH, and the repo's own commit-msg hook still runs.
+func TestAttributionSurvivesConfigOverride(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	hooks := filepath.Join(dir, "hooks")
+	env, err := AttributionEnv(hooks, "Whiskers", "bot@example.com", []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the cat replaces the config env wholesale
+	var cat []string
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "GIT_CONFIG_") {
+			cat = append(cat, kv)
+		}
+	}
+	cat = append(cat, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.bareRepository", "GIT_CONFIG_VALUE_0=all",
+		"GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@a", "GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@a")
+	wrapper := filepath.Join(WrapperDir(hooks), "git")
+	repo := filepath.Join(dir, "r")
+	os.Mkdir(repo, 0o755)
+	git := func(args ...string) string {
+		cmd := exec.Command(wrapper, args...)
+		cmd.Dir = repo
+		cmd.Env = cat
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	git("init", "-q")
+	os.WriteFile(filepath.Join(repo, ".git", "hooks", "commit-msg"), []byte("#!/bin/sh\necho repo-hook >> \"$1\"\nexit 0\n"), 0o755)
+	os.WriteFile(filepath.Join(repo, "f"), []byte("x"), 0o644)
+	git("add", "-A")
+	git("commit", "-q", "-m", "feat: x")
+	msg := git("log", "-1", "--format=%B")
+	if !strings.Contains(msg, "repo-hook") || strings.Count(msg, "Co-Authored-By: Whiskers (Meowstro) <bot@example.com>") != 1 {
+		t.Fatalf("trailer or repo hook lost after config override:\n%s", msg)
+	}
+	var p string
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			p = v
+		}
+	}
+	if !strings.HasPrefix(p, WrapperDir(hooks)+string(os.PathListSeparator)) {
+		t.Fatalf("wrapper not first on PATH: %s", p)
+	}
+}

@@ -74,6 +74,48 @@ func writeHook(dir string) error {
 	return nil
 }
 
+// gitWrapper is installed as <binDir>/git and put first on the cat's PATH. It re-adds core.hooksPath
+// (from $MEOWSTRO_HOOKS) after whatever GIT_CONFIG_* the cat exported itself, so a cat replacing
+// GIT_CONFIG_COUNT/KEY_0 cannot drop the attribution hook. The hook sets MEOWSTRO_HOOK_CHAIN before it
+// calls git, so the wrapper stays out of the way there (the hook reads the repo's own hooksPath).
+const gitWrapper = `#!/bin/sh
+# Installed by Meowstro: keeps the commit attribution hook active whatever GIT_CONFIG_* the caller set.
+self=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)
+rest=""
+oldifs=$IFS; IFS=:
+for p in $PATH; do
+  [ -n "$p" ] || continue
+  [ "$(cd "$p" 2>/dev/null && pwd -P)" = "$self" ] || rest="${rest:+$rest:}$p"
+done
+IFS=$oldifs
+real=$(PATH=$rest command -v git) || { echo "git: not found" >&2; exit 127; }
+if [ -n "$MEOWSTRO_HOOKS" ] && [ -z "$MEOWSTRO_HOOK_CHAIN" ]; then
+  n=${GIT_CONFIG_COUNT:-0}
+  case $n in ''|*[!0-9]*) n=0;; esac
+  eval "export GIT_CONFIG_KEY_$n=core.hooksPath GIT_CONFIG_VALUE_$n=\"\$MEOWSTRO_HOOKS\""
+  export GIT_CONFIG_COUNT=$((n+1))
+fi
+exec "$real" "$@"
+`
+
+// WrapperDir is the directory (next to hooksDir) holding the git wrapper.
+func WrapperDir(hooksDir string) string { return hooksDir + "-bin" }
+
+func writeWrapper(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	p := filepath.Join(dir, "git")
+	if old, err := os.ReadFile(p); err != nil || string(old) != gitWrapper {
+		tmp := p + ".tmp"
+		if err := os.WriteFile(tmp, []byte(gitWrapper), 0o755); err != nil {
+			return err
+		}
+		return os.Rename(tmp, p)
+	}
+	return nil
+}
+
 // AttributionEnv returns env extended so any git commit made by the process gets the cat's trailer, in any
 // repo: core.hooksPath=hooksDir via GIT_CONFIG_COUNT/KEY_n/VALUE_n (appended to existing entries) and
 // MEOWSTRO_TRAILER. The hook in hooksDir is (re)written; on error env is returned unchanged.
@@ -81,14 +123,26 @@ func AttributionEnv(hooksDir, name, email string, env []string) ([]string, error
 	if err := writeHook(hooksDir); err != nil {
 		return env, err
 	}
+	bin := WrapperDir(hooksDir)
+	if err := writeWrapper(bin); err != nil {
+		return env, err
+	}
 	out := AppendConfig(env, [2]string{"core.hooksPath", hooksDir})
 	var kept []string
+	path := os.Getenv("PATH")
 	for _, kv := range out {
-		if !strings.HasPrefix(kv, "MEOWSTRO_TRAILER=") {
+		switch {
+		case strings.HasPrefix(kv, "MEOWSTRO_TRAILER="), strings.HasPrefix(kv, "MEOWSTRO_HOOKS="):
+		case strings.HasPrefix(kv, "PATH="):
+			path = strings.TrimPrefix(kv, "PATH=")
+		default:
 			kept = append(kept, kv)
 		}
 	}
-	return append(kept, "MEOWSTRO_TRAILER="+AttributionTrailer(name, email)), nil
+	if path != "" {
+		bin += string(os.PathListSeparator) + path
+	}
+	return append(kept, "PATH="+bin, "MEOWSTRO_HOOKS="+hooksDir, "MEOWSTRO_TRAILER="+AttributionTrailer(name, email)), nil
 }
 
 // AppendConfig adds git config pairs to env through GIT_CONFIG_COUNT/KEY_n/VALUE_n, after any entries already there.
