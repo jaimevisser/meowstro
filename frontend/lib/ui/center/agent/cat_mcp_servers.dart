@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/actions.dart';
+import 'package:meowstro/state/mcp_server_logic.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/mcp_server_picker.dart';
@@ -30,7 +31,10 @@ class CatMcpServersChip extends ConsumerWidget {
       child: InkWell(
         key: const ValueKey('cat-mcp-chip'),
         borderRadius: BorderRadius.circular(12),
-        onTap: () => showDialog(context: context, builder: (_) => _CatMcpDialog(a)),
+        onTap: () {
+          ref.invalidate(mcpServersProvider);
+          showDialog(context: context, builder: (_) => _CatMcpDialog(a));
+        },
         child: Pill('MCP: $label', icon: Icons.extension_outlined),
       ),
     );
@@ -59,13 +63,16 @@ class _CatMcpDialogState extends ConsumerState<_CatMcpDialog> {
 
   Future<void> _save() async {
     final nav = Navigator.of(context);
-    await guarded(context, () => patchCatSettings(ref, widget.a.id, {'mcp_servers': inherit ? null : (picked.toList()..sort())}), ok: 'Applies from the next message');
+    final registry = ref.read(mcpServersProvider).value;
+    final names = registry == null ? picked : registeredNames(picked, registry);
+    await guarded(context, () => patchCatSettings(ref, widget.a.id, {'mcp_servers': inherit ? null : (names.toList()..sort())}), ok: 'Applies from the next message');
     if (mounted) nav.pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final servers = ref.watch(mcpServersProvider).value ?? const <McpServer>[];
+    final registry = ref.watch(mcpServersProvider);
+    final servers = registry.value ?? const <McpServer>[];
     final projects = ref.watch(projectsProvider).value ?? const <Project>[];
     final fallback = _projectDefault(projects).toList()..sort();
     return AlertDialog(
@@ -85,7 +92,16 @@ class _CatMcpDialogState extends ConsumerState<_CatMcpDialog> {
                 value: inherit,
                 onChanged: (v) => setState(() => inherit = v),
               ),
-              if (!inherit) ...[const SizedBox(height: 6), McpServerPicker(servers: servers, selected: picked, onChanged: (s) => setState(() => picked = s))],
+              if (!inherit) ...[
+                const SizedBox(height: 6),
+                if (!registry.hasValue && !registry.hasError)
+                  const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                  )
+                else
+                  McpServerPicker(servers: servers, selected: picked, onChanged: (s) => setState(() => picked = s)),
+              ],
               const SizedBox(height: 8),
               const Text('Their tools appear in the chat as mcp__<server>__<tool>. Applies from the next message.', style: TextStyle(color: C.dim, fontSize: 11.5)),
             ],

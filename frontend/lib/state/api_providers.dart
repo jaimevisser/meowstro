@@ -15,8 +15,8 @@ final agentsProvider = FutureProvider<List<Agent>>((ref) => ref.watch(apiProvide
 final feedProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).feed());
 final boopsProvider = FutureProvider<List<Boop>>((ref) => ref.watch(apiProvider).boops());
 final toysProvider = FutureProvider<ToyCatalog>((ref) => ref.watch(apiProvider).toys());
-/// The node's registry of user-defined MCP servers (Settings → MCP servers, the cat and project pickers).
-final mcpServersProvider = FutureProvider<List<McpServer>>((ref) => ref.watch(apiProvider).mcpServers());
+/// The node's registry of user-defined MCP servers. autoDispose: each time a screen that lists them opens, it fetches afresh.
+final mcpServersProvider = FutureProvider.autoDispose<List<McpServer>>((ref) => ref.watch(apiProvider).mcpServers());
 final purrsProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).purrs());
 
 final usageProvider = FutureProvider<List<Usage>>((ref) => ref.watch(apiProvider).usage());
@@ -49,3 +49,5 @@ final gitRefsProvider = FutureProvider.autoDispose.family<GitRefs, String>((ref,
 
 /// Events of the live connection; a provider of its own so tests can feed it.
 final eventStreamProvider = Provider<Stream<ApiEvent>>((ref) => ref.watch(eventBusProvider).stream);
+/// Connection up (true) or down (false) changes of the live connection; tests feed it.
+final wsStatusProvider = Provider<Stream<bool>>((ref) => ref.watch(eventBusProvider).statusStream);

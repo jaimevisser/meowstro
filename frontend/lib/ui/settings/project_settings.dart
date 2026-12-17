@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/mcp_server_logic.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
@@ -40,6 +41,21 @@ class _ProjectSettingsState extends ConsumerState<ProjectSettingsScreen> {
     approvePr = s['approval_before_pr'] != false;
     docker = s['docker_allowed'] == true;
     mcp = jStrs(s['mcp_servers']).toSet();
+  }
+
+  /// The picked MCP servers that the registry still has (all of them while the registry is not loaded).
+  List<String> get _registeredMcp {
+    final registry = ref.read(mcpServersProvider).value;
+    return (registry == null ? mcp : registeredNames(mcp, registry)).toList()..sort();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // the registry may have changed outside the UI (REST) since it was last read
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.invalidate(mcpServersProvider);
+    });
   }
 
   @override
@@ -103,7 +119,7 @@ class _ProjectSettingsState extends ConsumerState<ProjectSettingsScreen> {
                               'auto_checkpoint': autoCheckpoint,
                               'approval_before_pr': approvePr,
                               'docker_allowed': docker,
-                              'mcp_servers': mcp.toList()..sort(),
+                              'mcp_servers': _registeredMcp,
                             },
                           }), ok: 'Saved');
                       if (ok) ref.invalidate(projectsProvider);

@@ -104,3 +104,9 @@ class McpServerDraft {
     return {'type': 'http', 'command': '', 'args': <String>[], 'env': <String, String>{}, 'url': url.trim(), 'headers': map(headers), 'description': description.trim()};
   }
 }
+
+/// The picked names the registry still has. A name deleted elsewhere is dropped before a save, since the API refuses unknown names.
+Set<String> registeredNames(Set<String> picked, List<McpServer> registry) => {
+  for (final s in registry)
+    if (picked.contains(s.name)) s.name,
+};

@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:meowstro/models/models.dart';
-import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/feed_alerts.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/center/project_shell.dart';
@@ -33,14 +32,23 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
   void initState() {
     super.initState();
     ref.read(feedAlertsProvider);
-    ref.read(eventBusProvider).stream.listen(_on);
-    ref.read(eventBusProvider).statusStream.listen((up) {
+    ref.read(eventStreamProvider).listen(_on);
+    ref.read(wsStatusProvider).listen((up) {
       if (up) _refreshAll();
     });
+    _lifecycle = AppLifecycleListener(onResume: () => ref.invalidate(mcpServersProvider));
+  }
+
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   void _refreshAll() {
-    for (final p in [projectsProvider, agentsProvider, feedProvider, purrsProvider, boopsProvider, usageProvider, nodesProvider]) {
+    for (final p in [projectsProvider, agentsProvider, feedProvider, purrsProvider, boopsProvider, usageProvider, nodesProvider, mcpServersProvider]) {
       ref.invalidate(p);
     }
   }

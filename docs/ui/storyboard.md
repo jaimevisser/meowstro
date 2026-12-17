@@ -156,6 +156,7 @@ Title-bar badges open a popover: status, capabilities (docker mode, accounts), r
 - **Editing** loads the real secret values with `?reveal=true`. If that fails, the form says so and saving sends the masked `********` values, which keep the stored ones.
 - **Per cat**: the Settings tab of a cat (and of a Purrvisor) has an *MCP servers* chip. It shows `inherits project default` when the cat has no list of its own, else its servers. The dialog has an *Inherit project default* switch and, when off, checkboxes over the registry; saving `[]` means none and inherit sends `null`.
 - **Per project**: Project settings has an *MCP servers* checklist (the default for its cats, unless a cat has its own list).
+- **Fresh data**: the registry is refetched when the MCP tab, the cat dialog or project settings open, on reconnect and on app resume. Saving drops names the registry no longer has, since the API refuses unknown names.
 
 ## Responsive / later platforms
 
