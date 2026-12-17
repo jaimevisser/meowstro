@@ -3443,3 +3443,36 @@ func TestShutdownAppTool(t *testing.T) {
 		t.Fatalf("order %s %s", a, b)
 	}
 }
+
+func TestMcpServersChangedEvents(t *testing.T) {
+	e := newEnv(t)
+	evs, unsub := e.m.Bus.Subscribe()
+	defer unsub()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	e.must("PUT", "/mcp-servers/web", map[string]any{"type": "http", "url": "https://h/mcp"}, nil)
+	var a store.Agent
+	e.must("POST", "/agents", map[string]any{"name": "A", "account_id": acc.ID, "settings": map[string]any{"mcp_servers": []string{"web"}}}, &a)
+	want := func(typ string, check func(store.Event) bool) {
+		t.Helper()
+		deadline := time.After(10 * time.Second)
+		for {
+			select {
+			case ev := <-evs:
+				if ev.Type == typ && check(ev) {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("no %s event", typ)
+			}
+		}
+	}
+	want("mcp_servers.changed", func(ev store.Event) bool {
+		return strings.Contains(string(ev.Payload), `"name":"web"`) && !strings.Contains(string(ev.Payload), "deleted")
+	})
+	if c := e.do("DELETE", "/mcp-servers/web", nil, nil); c != 204 {
+		t.Fatalf("delete %d", c)
+	}
+	want("agent.updated", func(ev store.Event) bool { return ev.AgentID == a.ID && !strings.Contains(string(ev.Payload), "web") })
+	want("mcp_servers.changed", func(ev store.Event) bool { return strings.Contains(string(ev.Payload), `"deleted":true`) })
+}

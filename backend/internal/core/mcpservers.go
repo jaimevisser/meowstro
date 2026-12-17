@@ -120,6 +120,7 @@ func (m *Manager) PutMcpServer(ctx context.Context, s store.McpServer) (McpServe
 	if err := m.DB.PutMcpServer(ctx, s); err != nil {
 		return McpServerView{}, err
 	}
+	m.Bus.Publish("mcp_servers.changed", "", "", map[string]any{"name": s.Name})
 	return m.GetMcpServer(ctx, s.Name, false)
 }
 
@@ -154,15 +155,24 @@ func (m *Manager) DeleteMcpServer(ctx context.Context, name string) error {
 	agents, _ := m.DB.ListAgents(ctx, "", "", true)
 	for _, a := range agents {
 		if b, ok := strip(a.Settings); ok {
-			_ = m.DB.UpdateAgent(ctx, a.ID, nil, nil, nil, b)
+			if m.DB.UpdateAgent(ctx, a.ID, nil, nil, nil, b) == nil {
+				if na, err := m.DB.GetAgent(ctx, a.ID); err == nil {
+					m.Bus.Publish("agent.updated", na.ID, na.ProjectID, na)
+				}
+			}
 		}
 	}
 	projects, _ := m.DB.ListProjects(ctx)
 	for _, p := range projects {
 		if b, ok := strip(p.Settings); ok {
-			_ = m.DB.UpdateProject(ctx, p.ID, nil, nil, nil, b)
+			if m.DB.UpdateProject(ctx, p.ID, nil, nil, nil, b) == nil {
+				if np, err := m.DB.GetProject(ctx, p.ID); err == nil {
+					m.Bus.Publish("project.updated", "", np.ID, np)
+				}
+			}
 		}
 	}
+	m.Bus.Publish("mcp_servers.changed", "", "", map[string]any{"name": name, "deleted": true})
 	return nil
 }
 
