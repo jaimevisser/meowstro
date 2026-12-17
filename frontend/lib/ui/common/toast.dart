@@ -1,0 +1,22 @@
+
+import 'package:material_ui/material_ui.dart';
+
+import 'package:meowstro/ui/theme.dart';
+
+void toast(BuildContext context, String msg, {bool error = false}) {
+  ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(msg, style: const TextStyle(color: C.text)), backgroundColor: error ? C.bad : C.panel2, behavior: SnackBarBehavior.floating, width: 420));
+}
+
+/// Runs an async action, toasting errors. Returns true on success.
+Future<bool> guarded(BuildContext context, Future<void> Function() f, {String? ok}) async {
+  try {
+    await f();
+    if (ok != null && context.mounted) toast(context, ok);
+    return true;
+  } catch (e) {
+    if (context.mounted) toast(context, '$e', error: true);
+    return false;
+  }
+}
