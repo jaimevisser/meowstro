@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
@@ -135,14 +136,54 @@ func (m *Manager) AgentContext(ctx context.Context, agentID string) (ContextView
 }
 
 // providerMemoryDir is where a provider keeps its own memory for a cwd, "" when Meowstro does not know it.
-// Claude: <CLAUDE_CONFIG_DIR>/projects/<cwd with / and . replaced by ->/memory. Copilot and agy have no known
-// memory location yet; add a case here when one is known.
+// Claude: <CLAUDE_CONFIG_DIR>/projects/<key>/memory, where key is the folder with / and . replaced by -. Sessions are
+// keyed by the cwd, but memory by the git common root when the cwd is in a git worktree (for our worktrees the bare
+// repo, repos/<project>.git), so every cat in a project's worktrees shares one memory folder. Copilot and agy have no
+// known memory location yet; add a case here when one is known.
 func providerMemoryDir(protocol, home, cwd string) string {
 	switch protocol {
 	case "claude-headless":
-		return filepath.Join(home, ".claude", "projects", strings.NewReplacer("/", "-", ".", "-").Replace(cwd), "memory")
+		return filepath.Join(claudeProjectsDir(home), claudeKey(gitCommonRoot(cwd)), "memory")
 	}
 	return ""
+}
+
+// providerSessionDir is the provider's per-cwd folder (Claude: the session transcripts), "" when unknown.
+func providerSessionDir(protocol, home, cwd string) string {
+	if protocol == "claude-headless" {
+		return filepath.Join(claudeProjectsDir(home), claudeKey(cwd))
+	}
+	return ""
+}
+
+func claudeProjectsDir(home string) string { return filepath.Join(home, ".claude", "projects") }
+
+func claudeKey(path string) string { return strings.NewReplacer("/", "-", ".", "-").Replace(path) }
+
+// gitCommonRoot is the git common dir of cwd as Claude keys memory on it (absolute: the bare repo of a worktree, the
+// .git folder's parent of a plain checkout), or cwd itself when it is not in a git repository.
+func gitCommonRoot(cwd string) string {
+	if _, err := os.Stat(cwd); err != nil {
+		return cwd
+	}
+	cmd := exec.Command("git", "-C", cwd, "rev-parse", "--git-common-dir")
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+	out, err := cmd.Output()
+	if err != nil {
+		return cwd
+	}
+	dir := strings.TrimSpace(string(out))
+	if dir == "" {
+		return cwd
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(cwd, dir)
+	}
+	dir = filepath.Clean(dir)
+	if filepath.Base(dir) == ".git" {
+		return filepath.Dir(dir)
+	}
+	return dir
 }
 
 // repoFileLayers returns the instruction files a provider loads itself for a cat working in cwd, in load order.

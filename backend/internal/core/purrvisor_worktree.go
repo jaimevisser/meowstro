@@ -85,21 +85,21 @@ func (m *Manager) moveProviderDir(ctx context.Context, a store.Agent, oldCwd, ne
 	if err != nil {
 		return
 	}
-	src, dst := providerCwdDir(acc.Protocol, home, oldCwd), providerCwdDir(acc.Protocol, home, newCwd)
-	if src == "" || dst == "" || src == dst {
-		return
+	// Memory is keyed by the git root, sessions by the cwd. A scratch folder (no git repo) keys memory on itself, so its
+	// memory is merged into the project's shared folder; a worktree of another project keeps its own project's memory.
+	if gitCommonRoot(oldCwd) == oldCwd {
+		if src, dst := providerMemoryDir(acc.Protocol, home, oldCwd), providerMemoryDir(acc.Protocol, home, newCwd); src != "" && src != dst {
+			if err := mergeMoveDir(src, dst); err != nil {
+				slog.Warn("move provider memory", "agent", a.ID, "from", src, "to", dst, "err", err)
+			}
+		}
 	}
-	if err := mergeMoveDir(src, dst); err != nil {
-		slog.Warn("move provider folder", "agent", a.ID, "from", src, "to", dst, "err", err)
+	// sessions follow the cwd
+	if src, dst := providerSessionDir(acc.Protocol, home, oldCwd), providerSessionDir(acc.Protocol, home, newCwd); src != "" && src != dst {
+		if err := mergeMoveDir(src, dst); err != nil {
+			slog.Warn("move provider sessions", "agent", a.ID, "from", src, "to", dst, "err", err)
+		}
 	}
-}
-
-// providerCwdDir is the folder a provider keeps per working directory ("" when unknown).
-func providerCwdDir(protocol, home, cwd string) string {
-	if d := providerMemoryDir(protocol, home, cwd); d != "" {
-		return filepath.Dir(d)
-	}
-	return ""
 }
 
 // mergeMoveDir moves every file of src into dst (mv -n semantics: an existing destination file is kept and the

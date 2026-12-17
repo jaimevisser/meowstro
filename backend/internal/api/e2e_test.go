@@ -2616,7 +2616,15 @@ func TestAgentContextLayers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	memDir := filepath.Join(home, ".claude", "projects", strings.NewReplacer("/", "-", ".", "-").Replace(kit.WorktreePath), "memory")
+	// ... but Claude keys memory of a worktree on the repo's git common dir (shared by all cats of the project)
+	gitRoot := func(wt string) string {
+		out, err := exec.Command("git", "-C", wt, "rev-parse", "--git-common-dir").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	memDir := filepath.Join(home, ".claude", "projects", strings.NewReplacer("/", "-", ".", "-").Replace(gitRoot(kit.WorktreePath)), "memory")
 	if err := os.MkdirAll(memDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -3786,8 +3794,16 @@ func TestPurrvisorPrimaryProject(t *testing.T) {
 	}
 	// commits in the worktree carry the attribution trailer once a turn has run
 	home, _ := e.m.AccountHome(ctx, claude.ID)
-	keyDir := func(cwd string) string {
-		return filepath.Join(home, ".claude", "projects", strings.NewReplacer("/", "-", ".", "-").Replace(cwd))
+	key := func(p string) string {
+		return filepath.Join(home, ".claude", "projects", strings.NewReplacer("/", "-", ".", "-").Replace(p))
+	}
+	keyDir := func(cwd string) string { return key(cwd) } // sessions: by cwd
+	memOf := func(wt string) string {                     // memory: by the git common dir of the worktree
+		out, err := exec.Command("git", "-C", wt, "rev-parse", "--git-common-dir").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(key(strings.TrimSpace(string(out))), "memory")
 	}
 	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "hello"}, nil)
 	eventually(t, "trailer on a commit in the worktree", func() bool {
@@ -3801,10 +3817,12 @@ func TestPurrvisorPrimaryProject(t *testing.T) {
 	})
 
 	// reordering moves the cat on its next turn; memory and sessions follow it; the old worktree stays
-	if err := os.MkdirAll(filepath.Join(keyDir(wtA), "memory"), 0o755); err != nil {
+	if err := os.MkdirAll(keyDir(wtA), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(filepath.Join(keyDir(wtA), "memory", "MEMORY.md"), []byte("cleo remembers"), 0o644)
+	os.WriteFile(filepath.Join(keyDir(wtA), "session.jsonl"), []byte("cleo session"), 0o644)
+	os.MkdirAll(memOf(wtA), 0o755)
+	os.WriteFile(filepath.Join(memOf(wtA), "MEMORY.md"), []byte("alpha memory"), 0o644)
 	e.must("PATCH", "/agents/"+pv.ID, map[string]any{"project_ids": []string{b.ID, a.ID}}, &pv)
 	wtB := filepath.Join(data, "work", "beta", "cleo")
 	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "again"}, nil)
@@ -3812,10 +3830,17 @@ func TestPurrvisorPrimaryProject(t *testing.T) {
 	if !exists(wtA) || !exists(wtB) {
 		t.Fatal("both worktrees must stay on disk")
 	}
-	eventually(t, "memory moved with the cat", func() bool { // the worktree row appears just before the folder move
-		got, err := os.ReadFile(filepath.Join(keyDir(wtB), "memory", "MEMORY.md"))
-		return err == nil && string(got) == "cleo remembers"
+	eventually(t, "session moved with the cat", func() bool { // the worktree row appears just before the folder move
+		got, err := os.ReadFile(filepath.Join(keyDir(wtB), "session.jsonl"))
+		return err == nil && string(got) == "cleo session"
 	})
+	// memory belongs to the project's git root: alpha's stays with alpha and is not copied into beta
+	if got, _ := os.ReadFile(filepath.Join(memOf(wtA), "MEMORY.md")); string(got) != "alpha memory" {
+		t.Fatalf("alpha memory: %q", got)
+	}
+	if exists(filepath.Join(memOf(wtB), "MEMORY.md")) {
+		t.Fatal("alpha's memory leaked into beta")
+	}
 	// moving back reuses the first worktree
 	e.must("PATCH", "/agents/"+pv.ID, map[string]any{"project_ids": []string{a.ID, b.ID}}, &pv)
 	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "back"}, nil)
@@ -3830,7 +3855,7 @@ func TestPurrvisorPrimaryProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	scratch := filepath.Join(data, "scratch", "_no-project", "gandalf")
-	os.MkdirAll(filepath.Join(keyDir(scratch), "memory"), 0o755)
+	os.MkdirAll(filepath.Join(keyDir(scratch), "memory"), 0o755) // scratch folder: memory keyed on itself
 	os.WriteFile(filepath.Join(keyDir(scratch), "memory", "MEMORY.md"), []byte("old memory"), 0o644)
 	e.must("POST", "/agents/"+legacy.ID+"/messages", map[string]string{"text": "still here"}, nil) // no project: nothing moves
 	e.must("PATCH", "/agents/"+legacy.ID, map[string]any{"project_ids": []string{b.ID}}, nil)
@@ -3842,7 +3867,7 @@ func TestPurrvisorPrimaryProject(t *testing.T) {
 		return g.WorktreePath == wtG
 	})
 	eventually(t, "legacy memory moved", func() bool {
-		got, err := os.ReadFile(filepath.Join(keyDir(wtG), "memory", "MEMORY.md"))
+		got, err := os.ReadFile(filepath.Join(memOf(wtG), "MEMORY.md"))
 		return err == nil && string(got) == "old memory"
 	})
 }
