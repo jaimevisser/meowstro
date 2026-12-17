@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/cat_filter.dart';
+import 'package:meowstro/state/project_activity.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/ui_prefs.dart';
 import 'package:meowstro/ui/center/project_shell.dart';
@@ -135,6 +136,8 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       leading: const Icon(Icons.folder_outlined, size: 20, color: C.dim),
                       title: p.name,
                       sub: '${p.upstreamKind == 'github' ? 'github' : p.upstreamKind == 'none' ? 'mesh (no upstream)' : p.upstreamKind} · ${p.agentCount} agent${p.agentCount == 1 ? '' : 's'}',
+                      status: projectActivity(p.id, agents).dotStatus,
+                      tasksRunning: projectActivity(p.id, agents).showsTasks ? 1 : 0,
                       selected: isProjectView(sel.view) && sel.id == p.id,
                       onTap: () => nav.go(AppView.project, id: p.id),
                       onMenu: (at) => showProjectMenu(context, ref, p, at),
