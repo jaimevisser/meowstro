@@ -3,8 +3,8 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../theme.dart';
-import 'cat_phrases.dart';
+import 'package:meowstro/ui/theme.dart';
+import 'package:meowstro/ui/center/cat_phrases.dart';
 
 /// The index of the next phrase: random, but never the one shown before.
 int nextCatPhraseIndex(int prev, int length, Random rng) {

@@ -1,4 +1,4 @@
-import '../models/models.dart';
+import 'package:meowstro/models/models.dart';
 
 /// UI step derived from a [Login]. Pure logic so it is testable without widgets.
 enum WizardStep { starting, openUrl, deviceCode, pasteCode, install, verifying, done, failed, cancelled }

@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../models/models.dart';
-import 'dock_attention.dart';
-import 'providers.dart';
-import 'system_notifier.dart';
-import 'ui_prefs.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/dock_attention.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/system_notifier.dart';
+import 'package:meowstro/state/ui_prefs.dart';
 
 /// Hairballs are the feed kinds that need the user; purrs are progress updates.
 bool isHairballKind(String kind) =>

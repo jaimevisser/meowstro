@@ -5,12 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/models.dart';
-import '../../state/providers.dart';
-import '../common/widgets.dart';
-import '../theme.dart';
-import 'canvas_card.dart';
-import 'canvas_paint.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/theme.dart';
+import 'package:meowstro/ui/center/canvas_card.dart';
+import 'package:meowstro/ui/center/canvas_paint.dart';
 
 
 const _worldSize = 100000.0;

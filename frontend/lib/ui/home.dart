@@ -2,23 +2,23 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../models/models.dart';
-import '../state/connection.dart';
-import '../state/feed_alerts.dart';
-import '../state/providers.dart';
-import 'center/project_shell.dart';
-import 'center/agent_shell.dart';
-import 'center/boops_page.dart';
-import 'center/feed_page.dart';
-import 'common/cat_painter.dart';
-import 'common/split_pane.dart';
-import 'left/left_pane.dart';
-import 'right/diff_pane.dart';
-import 'settings/add_project.dart';
-import 'settings/purrvisor_form.dart';
-import 'settings/spawn_screen.dart';
-import 'settings/settings_screen.dart';
-import 'theme.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/feed_alerts.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/center/project_shell.dart';
+import 'package:meowstro/ui/center/agent_shell.dart';
+import 'package:meowstro/ui/center/boops_page.dart';
+import 'package:meowstro/ui/center/feed_page.dart';
+import 'package:meowstro/ui/common/cat_painter.dart';
+import 'package:meowstro/ui/common/split_pane.dart';
+import 'package:meowstro/ui/left/left_pane.dart';
+import 'package:meowstro/ui/right/diff_pane.dart';
+import 'package:meowstro/ui/settings/add_project.dart';
+import 'package:meowstro/ui/settings/purrvisor_form.dart';
+import 'package:meowstro/ui/settings/spawn_screen.dart';
+import 'package:meowstro/ui/settings/settings_screen.dart';
+import 'package:meowstro/ui/theme.dart';
 
 /// Invalidates cached data when WS events arrive.
 class LiveSync extends ConsumerStatefulWidget {

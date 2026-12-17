@@ -7,14 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pasteboard/pasteboard.dart';
 
-import '../../api/api_client.dart';
-import '../../models/models.dart';
-import '../../state/attachments.dart';
-import '../../state/composer_logic.dart';
-import '../../state/connection.dart';
-import '../../state/providers.dart';
-import '../common/widgets.dart';
-import '../theme.dart';
+import 'package:meowstro/api/api_client.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/attachments.dart';
+import 'package:meowstro/state/composer_logic.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/theme.dart';
 
 /// Reads the clipboard's image (png) or null. A seam: tests replace it, so they need no platform channel.
 final clipboardImageProvider = Provider<Future<Uint8List?> Function()>((ref) => () => Pasteboard.image);

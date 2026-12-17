@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/models.dart';
-import '../../state/connection.dart';
-import '../../state/providers.dart';
-import '../common/widgets.dart';
-import '../settings/toys.dart';
-import '../theme.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/settings/toys.dart';
+import 'package:meowstro/ui/theme.dart';
 
 /// The toys that are off for [a]: the complement of its `enabled_toys` allow-list (set by a Purrvisor at spawn),
 /// else its own `disabled_toys`, else the Toybox defaults for its kind.

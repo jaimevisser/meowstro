@@ -3,21 +3,21 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../common/agent_cat.dart';
-import '../common/markdown_text.dart';
-import '../../models/models.dart';
-import '../../state/connection.dart';
-import '../../state/providers.dart';
-import '../../state/ui_prefs.dart';
-import '../common/cat_painter.dart';
-import '../common/widgets.dart';
-import '../theme.dart';
-import 'account_switch.dart';
-import 'agent_toys.dart';
-import 'composer.dart';
-import 'working_indicator.dart';
-import '../right/diff_pane.dart' show nothingToReview, nothingToReviewText;
-import 'feed_menu.dart';
+import 'package:meowstro/ui/common/agent_cat.dart';
+import 'package:meowstro/ui/common/markdown_text.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/ui_prefs.dart';
+import 'package:meowstro/ui/common/cat_painter.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/theme.dart';
+import 'package:meowstro/ui/center/account_switch.dart';
+import 'package:meowstro/ui/center/agent_toys.dart';
+import 'package:meowstro/ui/center/composer.dart';
+import 'package:meowstro/ui/center/working_indicator.dart';
+import 'package:meowstro/ui/right/diff_pane.dart' show nothingToReview, nothingToReviewText;
+import 'package:meowstro/ui/center/feed_menu.dart';
 
 class ChatView extends ConsumerStatefulWidget {
   final String agentId;

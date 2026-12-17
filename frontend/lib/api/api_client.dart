@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
-import '../models/models.dart';
+import 'package:meowstro/models/models.dart';
 
 class ApiException implements Exception {
   final int? status;

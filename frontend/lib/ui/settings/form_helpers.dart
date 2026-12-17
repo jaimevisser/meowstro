@@ -3,11 +3,11 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/models.dart';
-import '../../state/providers.dart';
-import '../common/widgets.dart';
-import '../theme.dart';
-import 'toys.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/theme.dart';
+import 'package:meowstro/ui/settings/toys.dart';
 
 String newCatSeed() => 'cat-${Random().nextInt(1 << 30).toRadixString(36)}';
 

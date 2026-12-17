@@ -3,7 +3,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../theme.dart';
+import 'package:meowstro/ui/theme.dart';
 
 /// Opens a markdown link externally; only web and mail links, never file: or custom schemes.
 Future<void> openMarkdownLink(String? href) async {

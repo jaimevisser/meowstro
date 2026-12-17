@@ -1,5 +1,5 @@
-import '../models/models.dart';
-import 'providers.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/providers.dart';
 
 /// The cats the left pane keeps when "Filter cats by selection" is on.
 class CatFilter {

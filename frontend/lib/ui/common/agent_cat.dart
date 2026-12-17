@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../state/providers.dart';
-import 'cat_painter.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/common/cat_painter.dart';
 
 /// A cat avatar for a feed item or boop, which only know the agent's id and seed: looks up whether that agent is a
 /// Purrvisor (bow tie) in the agent list.

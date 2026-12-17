@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../models/models.dart';
-import 'widgets.dart';
-import '../theme.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/theme.dart';
 
 const _meowPrefix = 'mcp__meowstro__';
 

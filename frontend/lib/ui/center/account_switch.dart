@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../api/api_client.dart';
-import '../../models/models.dart';
-import '../../state/connection.dart';
-import '../../state/providers.dart';
-import '../common/widgets.dart';
-import '../theme.dart';
+import 'package:meowstro/api/api_client.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/theme.dart';
 
 /// How long a switch waits for a working cat to stop after "Stop and switch" (the same patience as the Stop button).
 const switchStopPatience = Duration(seconds: 8);

@@ -4,8 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../models/models.dart';
-import 'connection.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/connection.dart';
 
 final projectsProvider = FutureProvider<List<Project>>((ref) => ref.watch(apiProvider).projects());
 /// Tool stats for a window of days; [agent] narrows to one cat and [kind] to 'purrvisor' or 'kitten' (empty = no filter).

@@ -5,9 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-import '../../models/models.dart';
-import '../../state/providers.dart';
-import '../theme.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/theme.dart';
 
 /// The context window the status ring is measured against when the cat does not report its own.
 const kContextWindowTokens = 200000;

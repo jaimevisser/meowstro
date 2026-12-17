@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../models/models.dart';
-import 'system_notifier.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/system_notifier.dart';
 
 // UI preferences, remembered across restarts in SharedPreferences (like the last view in providers.dart).
 // Each one is read once at start; until that read finishes the default is shown, and a change made before it

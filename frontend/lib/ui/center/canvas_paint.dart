@@ -2,8 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../models/models.dart';
-import '../theme.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/ui/theme.dart';
 
 const canvasOff = 50000.0; // world origin offset inside the large hit-test box
 

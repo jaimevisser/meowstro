@@ -1,18 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../models/models.dart';
-import '../../state/connection.dart';
-import '../../state/providers.dart';
-import '../common/cat_painter.dart';
-import '../common/markdown_text.dart';
-import '../common/widgets.dart';
-import '../settings/purrvisor_form.dart';
-import '../theme.dart';
-import 'cat_stats_tab.dart';
-import 'chat_view.dart';
-import 'context_tab.dart';
-import 'task_view.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/common/cat_painter.dart';
+import 'package:meowstro/ui/common/markdown_text.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/settings/purrvisor_form.dart';
+import 'package:meowstro/ui/theme.dart';
+import 'package:meowstro/ui/center/cat_stats_tab.dart';
+import 'package:meowstro/ui/center/chat_view.dart';
+import 'package:meowstro/ui/center/context_tab.dart';
+import 'package:meowstro/ui/center/task_view.dart';
 
 /// A cat's screen: the header, then the tabs Chat, Messages (cat-to-cat traffic), Tasks (background tasks), Stats, Context and Settings.
 /// The tab is remembered per cat while the app runs; the cat's ⚙ opens Settings.

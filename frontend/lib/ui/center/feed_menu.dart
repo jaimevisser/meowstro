@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/models.dart';
-import '../../state/providers.dart';
-import '../../state/ui_prefs.dart';
-import '../common/widgets.dart';
-import '../theme.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/ui_prefs.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/theme.dart';
 
 /// Actions of a purr's or hairball's menu (right-click or long-press in the feed).
 enum FeedAction { markRead, notify }

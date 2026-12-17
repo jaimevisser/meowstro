@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../state/connection.dart';
-import 'common/widgets.dart';
-import 'theme.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/theme.dart';
 
 class ConnectScreen extends ConsumerStatefulWidget {
   final Object? error;

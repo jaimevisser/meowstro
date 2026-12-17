@@ -2,17 +2,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'toys.dart';
+import 'package:meowstro/ui/settings/toys.dart';
 
-import '../../state/connection.dart';
-import '../../models/models.dart';
-import '../../state/providers.dart';
-import '../../state/ui_prefs.dart';
-import '../common/widgets.dart';
-import '../theme.dart';
-import 'general_instructions.dart';
-import 'local_model.dart';
-import 'login_wizard.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/ui_prefs.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/theme.dart';
+import 'package:meowstro/ui/settings/general_instructions.dart';
+import 'package:meowstro/ui/settings/local_model.dart';
+import 'package:meowstro/ui/settings/login_wizard.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});

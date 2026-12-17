@@ -7,14 +7,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-import '../../api/api_client.dart';
-import '../../models/models.dart';
-import '../../state/connection.dart';
-import '../../state/login_wizard.dart';
-import '../../state/providers.dart';
-import '../common/widgets.dart';
-import '../theme.dart';
-import 'local_model.dart';
+import 'package:meowstro/api/api_client.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/login_wizard.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/theme.dart';
+import 'package:meowstro/ui/settings/local_model.dart';
 
 final providersCatalogProvider = FutureProvider.autoDispose<List<ProviderInfo>>((ref) => ref.watch(apiProvider).providers());
 

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme.dart';
+import 'package:meowstro/ui/theme.dart';
 
 /// Three-pane layout: fixed-ish left, flexible center, optional right, with drag handles.
 class SplitPane extends StatefulWidget {

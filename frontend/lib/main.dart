@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'app.dart';
+import 'package:meowstro/app.dart';
 
 /// Decoded images the engine keeps around (thumbnails and anything shown recently).
 /// The default is far larger; a chat full of screenshots would otherwise keep them all.

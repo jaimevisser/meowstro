@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../state/connection.dart';
-import '../../state/providers.dart';
-import '../common/widgets.dart';
-import '../common/tool_use.dart';
-import '../theme.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/common/tool_use.dart';
+import 'package:meowstro/ui/theme.dart';
 
 /// Tool use, shown in Settings → Toybox: the tools by calls over a window, for all cats or only the Purrvisors or the kittens
 /// (to fine-tune their default toys), and the tools never called in it.

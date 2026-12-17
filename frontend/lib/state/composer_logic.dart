@@ -1,4 +1,4 @@
-import '../models/models.dart';
+import 'package:meowstro/models/models.dart';
 
 /// Fallback list (docs/slash-commands.md) used when GET /commands fails.
 const fallbackCommands = <Command>[

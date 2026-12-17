@@ -8,10 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:xterm/xterm.dart';
 
-import '../../models/models.dart';
-import '../../state/connection.dart';
-import '../common/widgets.dart';
-import '../theme.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/theme.dart';
 
 /// Polls GET /tasks/{id}/output?since= and renders plain text (xterm is a later upgrade).
 class TaskOutputView extends ConsumerStatefulWidget {

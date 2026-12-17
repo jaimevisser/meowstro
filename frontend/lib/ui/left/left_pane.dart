@@ -1,17 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/models.dart';
-import '../../state/cat_filter.dart';
-import '../../state/connection.dart';
-import '../../state/providers.dart';
-import '../../state/ui_prefs.dart';
-import '../common/cat_painter.dart';
-import '../common/widgets.dart';
-import '../center/project_shell.dart';
-import 'cat_menu.dart';
-import 'project_menu.dart';
-import '../theme.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/cat_filter.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/ui_prefs.dart';
+import 'package:meowstro/ui/common/cat_painter.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/center/project_shell.dart';
+import 'package:meowstro/ui/left/cat_menu.dart';
+import 'package:meowstro/ui/left/project_menu.dart';
+import 'package:meowstro/ui/theme.dart';
 
 final searchFocusProvider = Provider<FocusNode>((ref) {
   final n = FocusNode();
