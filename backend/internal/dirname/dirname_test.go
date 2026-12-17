@@ -8,21 +8,22 @@ import (
 
 func TestSafe(t *testing.T) {
 	for in, want := range map[string]string{
-		"My App":            "My-App",
-		"Mr. Mittens":       "Mr.-Mittens",
-		"  a   b  ":         "a-b",
-		"a/b\\c:d*e":        "abcde",
-		"../../etc":         "etc",
-		"..":                "unnamed",
-		".":                 "unnamed",
-		"":                  "unnamed",
-		"🐱🐱":                "unnamed",
-		"café":              "caf",
-		"x--y - z":          "x-y-z",
-		".hidden":           "hidden",
-		"Dr. Zoomies":       "Dr.-Zoomies",
-		"Jean-Claw Van D":   "Jean-Claw-Van-D",
-		"snake_case v1.2.3": "snake_case-v1.2.3",
+		"My App":                 "my-app",
+		"Mr. Mittens":            "mr.-mittens",
+		"  a   b  ":              "a-b",
+		"a/b\\c:d*e":             "abcde",
+		"../../etc":              "etc",
+		"..":                     "unnamed",
+		".":                      "unnamed",
+		"":                       "unnamed",
+		"🐱🐱":                     "unnamed",
+		"café":                   "caf",
+		"Gandalf the Grey Tabby": "gandalf-the-grey-tabby",
+		"x--y - z":               "x-y-z",
+		".hidden":                "hidden",
+		"Dr. Zoomies":            "dr.-zoomies",
+		"Jean-Claw Van D":        "jean-claw-van-d",
+		"snake_case v1.2.3":      "snake_case-v1.2.3",
 	} {
 		if got := Safe(in, ""); got != want {
 			t.Errorf("Safe(%q) = %q, want %q", in, got, want)
@@ -53,6 +54,19 @@ func TestClaimCollisions(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "app.git"), []byte("x"), 0o644)
 	p, err := Claim(root, "app", ".git")
 	if err != nil || filepath.Base(p) != "app-2.git" {
+		t.Fatalf("%q %v", p, err)
+	}
+}
+
+func TestClaimCaseInsensitive(t *testing.T) {
+	root := t.TempDir()
+	os.Mkdir(filepath.Join(root, "Foo"), 0o755) // made by hand, with capitals
+	p, err := Claim(root, "foo", "")
+	if err != nil || filepath.Base(p) != "foo-2" {
+		t.Fatalf("%q %v", p, err)
+	}
+	p, err = Claim(root, "FOO", "")
+	if err != nil || filepath.Base(p) != "FOO-3" {
 		t.Fatalf("%q %v", p, err)
 	}
 }

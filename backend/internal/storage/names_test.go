@@ -58,8 +58,8 @@ func TestMigrateNames(t *testing.T) {
 		}
 	}
 	// a name is already taken: the migration must pick the next free one and never overwrite
-	os.MkdirAll(filepath.Join(data, "repos", "My-App.git"), 0o755)
-	os.WriteFile(filepath.Join(data, "repos", "My-App.git", "keep"), []byte("x"), 0o644)
+	os.MkdirAll(filepath.Join(data, "repos", "my-app.git"), 0o755)
+	os.WriteFile(filepath.Join(data, "repos", "my-app.git", "keep"), []byte("x"), 0o644)
 
 	rep, err := MigrateNames(data, db.DB)
 	if err != nil {
@@ -68,10 +68,10 @@ func TestMigrateNames(t *testing.T) {
 	if rep.Repos != 1 || rep.Worktrees != 2 || rep.Scratch != 1 {
 		t.Fatalf("report %+v", rep)
 	}
-	nrepo := filepath.Join(data, "repos", "My-App-2.git")
-	nwt1, nwt2 := filepath.Join(data, "work", "My-App-2", "Kit"), filepath.Join(data, "work", "My-App-2", "Kit-2")
-	nscratch := filepath.Join(data, "scratch", "_no-project", "Whiskers")
-	for _, p := range []string{nrepo, nwt1, nwt2, filepath.Join(nscratch, "drop.txt"), filepath.Join(data, "repos", "My-App.git", "keep"), filepath.Join(data, "meowstro.db.pre-names")} {
+	nrepo := filepath.Join(data, "repos", "my-app-2.git")
+	nwt1, nwt2 := filepath.Join(data, "work", "my-app-2", "kit"), filepath.Join(data, "work", "my-app-2", "kit-2")
+	nscratch := filepath.Join(data, "scratch", "_no-project", "whiskers")
+	for _, p := range []string{nrepo, nwt1, nwt2, filepath.Join(nscratch, "drop.txt"), filepath.Join(data, "repos", "my-app.git", "keep"), filepath.Join(data, "meowstro.db.pre-names")} {
 		if !exists(p) {
 			t.Errorf("missing %s", p)
 		}
@@ -87,7 +87,7 @@ func TestMigrateNames(t *testing.T) {
 	db.QueryRow(`SELECT path FROM worktree WHERE id='w2'`).Scan(&p2)
 	db.QueryRow(`SELECT repo_path FROM project_replica`).Scan(&r)
 	db.QueryRow(`SELECT settings FROM agent WHERE id='A3'`).Scan(&set)
-	if p1 != nwt1 || p2 != nwt2 || r != nrepo || !strings.Contains(set, `"scratch_dir":"_no-project/Whiskers"`) {
+	if p1 != nwt1 || p2 != nwt2 || r != nrepo || !strings.Contains(set, `"scratch_dir":"_no-project/whiskers"`) {
 		t.Fatalf("db: %q %q %q %q", p1, p2, r, set)
 	}
 	for _, w := range []string{nwt1, nwt2} {

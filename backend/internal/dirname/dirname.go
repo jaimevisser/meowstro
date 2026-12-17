@@ -10,14 +10,14 @@ import (
 )
 
 var (
-	unsafeRe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+	unsafeRe = regexp.MustCompile(`[^a-z0-9._-]+`)
 	dashesRe = regexp.MustCompile(`-{2,}`)
 )
 
-// Safe keeps case and readability: spaces become "-", anything outside [A-Za-z0-9._-] is dropped, repeated "-" collapse,
+// Safe lowercases (easier in a terminal): spaces become "-", anything outside [a-z0-9._-] is dropped, repeated "-" collapse,
 // and the result is never empty, "." or ".." (fallback is fallback, or "unnamed").
 func Safe(name, fallback string) string {
-	s := strings.Join(strings.Fields(name), "-")
+	s := strings.Join(strings.Fields(strings.ToLower(name)), "-")
 	s = unsafeRe.ReplaceAllString(s, "")
 	s = dashesRe.ReplaceAllString(s, "-")
 	s = strings.Trim(s, "-.")
@@ -33,16 +33,25 @@ func Safe(name, fallback string) string {
 	return s
 }
 
-// Claim creates parent/<name><suffix> and returns its path. When that exists it tries <name>-2<suffix>, -3, ...:
+// Claim creates parent/<name><suffix> and returns its path. When that exists (in any letter case) it tries <name>-2<suffix>, -3, ...:
 // deterministic, and os.Mkdir makes the claim atomic so two callers never share a folder. Nothing existing is touched.
 func Claim(parent, name, suffix string) (string, error) {
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return "", err
 	}
+	taken := map[string]bool{} // compared case-insensitively: the default macOS filesystem is
+	if ents, err := os.ReadDir(parent); err == nil {
+		for _, e := range ents {
+			taken[strings.ToLower(e.Name())] = true
+		}
+	}
 	for i := 1; i < 10000; i++ {
 		n := name
 		if i > 1 {
 			n = fmt.Sprintf("%s-%d", name, i)
+		}
+		if taken[strings.ToLower(n+suffix)] {
+			continue
 		}
 		p := filepath.Join(parent, n+suffix)
 		err := os.Mkdir(p, 0o755)

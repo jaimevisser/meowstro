@@ -2488,7 +2488,7 @@ func TestDeleteProject(t *testing.T) {
 	e.must("POST", "/projects/"+gone.ID+"/canvas/items", map[string]any{"type": "note", "w": 10, "h": 10}, &item)
 	repo := filepath.Join(e.m.Cfg.DataDir, "repos", "gone.git")
 	work := filepath.Join(e.m.Cfg.DataDir, "work", "gone")
-	if kit.WorktreePath != filepath.Join(work, kit.Name) {
+	if kit.WorktreePath != filepath.Join(work, core.DirName(kit.Name)) {
 		t.Fatalf("worktree %q, want work/gone/%s (names, not ids)", kit.WorktreePath, kit.Name)
 	}
 	if kit.WorktreePath == "" || !exists(kit.WorktreePath) || !exists(repo) {
@@ -3230,22 +3230,22 @@ func TestDataFolderNames(t *testing.T) {
 	data := e.m.Cfg.DataDir
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "My Acct"}, &acc)
-	if home, err := e.m.AccountHome(context.Background(), acc.ID); err != nil || home != filepath.Join(data, "accounts", "fake-My-Acct", "home") {
+	if home, err := e.m.AccountHome(context.Background(), acc.ID); err != nil || home != filepath.Join(data, "accounts", "fake-my-acct", "home") {
 		t.Fatalf("account home %q %v", home, err)
 	}
 	var p store.Project
 	e.must("POST", "/projects", map[string]any{"name": "My App/x"}, &p)
-	if !exists(filepath.Join(data, "repos", "My-Appx.git")) {
+	if !exists(filepath.Join(data, "repos", "my-appx.git")) {
 		t.Fatalf("repo folder missing: %+v", p.Replicas)
 	}
 	var a, b, pv store.Agent
 	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Mr. Mittens", "project_id": p.ID, "account_id": acc.ID}, &a)
 	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Mr. Mittens", "project_id": p.ID, "account_id": acc.ID}, &b)
-	if a.WorktreePath != filepath.Join(data, "work", "My-Appx", "Mr.-Mittens") || b.WorktreePath != filepath.Join(data, "work", "My-Appx", "Mr.-Mittens-2") {
+	if a.WorktreePath != filepath.Join(data, "work", "my-appx", "mr.-mittens") || b.WorktreePath != filepath.Join(data, "work", "my-appx", "mr.-mittens-2") {
 		t.Fatalf("worktrees %q %q", a.WorktreePath, b.WorktreePath)
 	}
 	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "account_id": acc.ID}, &pv)
-	if !exists(filepath.Join(data, "scratch", "_no-project", "Whiskers")) {
+	if !exists(filepath.Join(data, "scratch", "_no-project", "whiskers")) {
 		t.Fatal("purrvisor scratch folder missing")
 	}
 	// renaming a cat does not move its folder
