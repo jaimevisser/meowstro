@@ -76,6 +76,8 @@ A Purrvisor is an agent of kind `purrvisor` with access to several projects (`ag
 
 ### Agent context
 
+(The `base` layer ends with a short "Reaching the user" rule: ask through `ask_user`, post purrs at start, milestones, merges and completion, check both before ending a turn.)
+
 Each session's instructions are composed in layers (later layers can refine, not override, earlier safety rules):
 
 1. **Meowstro base prompt**: how to use the MCP tools, don't block on long commands (use tasks), ask via the feed, report done.
