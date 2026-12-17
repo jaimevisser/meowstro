@@ -1,0 +1,49 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/connection.dart';
+
+final projectsProvider = FutureProvider<List<Project>>((ref) => ref.watch(apiProvider).projects());
+/// Tool stats for a window of days; [agent] narrows to one cat and [kind] to 'purrvisor' or 'kitten' (empty = no filter).
+final toolStatsProvider = FutureProvider.family<ToolStats, ({int days, String agent, String kind, String sort})>((ref, q) => ref
+    .watch(apiProvider)
+    .toolStats(days: q.days, agentId: q.agent.isEmpty ? null : q.agent, kind: q.kind.isEmpty ? null : q.kind, sort: q.sort));
+final agentsProvider = FutureProvider<List<Agent>>((ref) => ref.watch(apiProvider).agents());
+final feedProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).feed());
+final boopsProvider = FutureProvider<List<Boop>>((ref) => ref.watch(apiProvider).boops());
+final toysProvider = FutureProvider<ToyCatalog>((ref) => ref.watch(apiProvider).toys());
+final purrsProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).purrs());
+
+final usageProvider = FutureProvider<List<Usage>>((ref) => ref.watch(apiProvider).usage());
+final providerInfosProvider = FutureProvider<List<ProviderInfo>>((ref) => ref.watch(apiProvider).providers());
+/// This node's pairing key info `{enabled, key}`.
+final pairingProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) => ref.watch(apiProvider).pairing());
+/// The node's general instructions text (saved value; reloads when the settings are opened again).
+final generalContextProvider = FutureProvider.autoDispose<String>((ref) => ref.watch(apiProvider).generalContext());
+final nodesProvider = FutureProvider<List<MNode>>((ref) => ref.watch(apiProvider).nodes());
+final accountsProvider = FutureProvider<List<Account>>((ref) => ref.watch(apiProvider).accounts());
+final commandsProvider = FutureProvider.autoDispose.family<List<Command>, String>((ref, agentId) => ref.watch(apiProvider).commands(agent: agentId));
+final changesProvider = FutureProvider.autoDispose.family<List<FileChange>, String>((ref, id) => ref.watch(apiProvider).changes(id));
+final tasksProvider = FutureProvider.autoDispose.family<List<TaskInfo>, String>((ref, id) => ref.watch(apiProvider).tasks(id));
+/// Loaded when the Context tab opens (autoDispose: leaving the tab drops it); Refresh invalidates it.
+final agentContextProvider = FutureProvider.autoDispose.family<AgentContext, String>((ref, id) => ref.watch(apiProvider).agentContext(id));
+final attachmentProvider = FutureProvider.autoDispose.family<Uint8List, String>((ref, id) => ref.watch(apiProvider).attachment(id));
+
+class DiffQuery {
+  final String agentId, path;
+  const DiffQuery(this.agentId, this.path);
+  @override
+  bool operator ==(Object other) => other is DiffQuery && other.agentId == agentId && other.path == path;
+  @override
+  int get hashCode => Object.hash(agentId, path);
+}
+
+final diffProvider = FutureProvider.autoDispose.family<String, DiffQuery>((ref, q) => ref.watch(apiProvider).diff(q.agentId, path: q.path));
+
+final gitRefsProvider = FutureProvider.autoDispose.family<GitRefs, String>((ref, id) => ref.watch(apiProvider).gitRefs(id));
+
+/// Events of the live connection; a provider of its own so tests can feed it.
+final eventStreamProvider = Provider<Stream<ApiEvent>>((ref) => ref.watch(eventBusProvider).stream);

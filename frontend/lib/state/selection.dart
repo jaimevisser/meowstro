@@ -1,0 +1,112 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/api_providers.dart';
+
+// ---- selection ---------------------------------------------------------
+
+enum AppView { empty, hairballs, purrs, boops, project, projectFiles, projectGit, agent, settings, projectSettings, newPurrvisor, addProject, spawn }
+
+class Selection {
+  final AppView view;
+  final String id; // project / agent id
+  final String feedId; // feed item that triggered the selection (for diff)
+  final String diffPath;
+  final bool forceDiff; // e.g. /diff typed in the composer
+  const Selection(this.view, {this.id = '', this.feedId = '', this.diffPath = '', this.forceDiff = false});
+}
+
+/// Views that are remembered across restarts; forms and one-off screens (new Purrvisor, add project, spawn) are not.
+const _restorable = {AppView.hairballs, AppView.purrs, AppView.boops, AppView.project, AppView.projectFiles, AppView.projectGit, AppView.agent, AppView.settings, AppView.projectSettings};
+const _lastViewKey = 'last_view', _lastIdKey = 'last_id';
+
+class SelectionNotifier extends Notifier<Selection> {
+  bool _navigated = false;
+
+  @override
+  Selection build() {
+    listenSelf((_, next) {
+      if (_restorable.contains(next.view)) _save(next);
+    });
+    _restore();
+    return const Selection(AppView.empty);
+  }
+
+  Future<void> _save(Selection s) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_lastViewKey, s.view.name);
+    await prefs.setString(_lastIdKey, s.id);
+  }
+
+  /// Reopens where the user left off, once the first-run steps (account, project, Purrvisor) are done and the remembered
+  /// project/agent still exists. Never overrides a choice the user has already made.
+  Future<void> _restore() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final view = AppView.values.where((v) => v.name == prefs.getString(_lastViewKey)).firstOrNull;
+      final id = prefs.getString(_lastIdKey) ?? '';
+      if (view == null || !_restorable.contains(view)) return;
+      final accounts = await ref.read(accountsProvider.future);
+      final projects = await ref.read(projectsProvider.future);
+      final agents = await ref.read(agentsProvider.future);
+      if (accounts.isEmpty || projects.isEmpty || !agents.any((a) => a.isPurrvisor)) return;
+      final exists = switch (view) {
+        AppView.project || AppView.projectFiles || AppView.projectGit || AppView.projectSettings => projects.any((p) => p.id == id),
+        AppView.agent => agents.any((a) => a.id == id),
+        _ => true,
+      };
+      if (!exists || _navigated || !ref.mounted) return;
+      state = Selection(view, id: id);
+    } catch (_) {
+      // Remembering the last view is a convenience; the empty state is the fallback.
+    }
+  }
+
+  void go(AppView v, {String id = '', String feedId = '', String diffPath = '', bool forceDiff = false}) {
+    _navigated = true;
+    state = Selection(v, id: id, feedId: feedId, diffPath: diffPath, forceDiff: forceDiff);
+  }
+
+  void setDiffPath(String p) => state = Selection(state.view, id: state.id, feedId: state.feedId, diffPath: p, forceDiff: state.forceDiff);
+}
+
+final selectionProvider = NotifierProvider<SelectionNotifier, Selection>(SelectionNotifier.new);
+
+/// Drops a removed project from the app: the project and cat lists refetch, and if the project was open the
+/// selection moves to another project (the first left) or to the empty state.
+void forgetProject(WidgetRef ref, String id) {
+  final sel = ref.read(selectionProvider);
+  final remaining = (ref.read(projectsProvider).value ?? const <Project>[]).where((p) => p.id != id);
+  ref.invalidate(projectsProvider);
+  ref.invalidate(agentsProvider);
+  final inProject = sel.view == AppView.project || sel.view == AppView.projectFiles || sel.view == AppView.projectGit || sel.view == AppView.projectSettings;
+  if (sel.id != id || !inProject) return;
+  final nav = ref.read(selectionProvider.notifier);
+  if (remaining.isEmpty) {
+    nav.go(AppView.empty);
+  } else {
+    nav.go(AppView.project, id: remaining.first.id);
+  }
+}
+
+/// Agent id whose diff the right pane should show, or null (pane hidden).
+final rightPaneAgentProvider = Provider<String?>((ref) {
+  final sel = ref.watch(selectionProvider);
+  final agents = ref.watch(agentsProvider).value ?? const <Agent>[];
+  final feed = ref.watch(feedProvider).value ?? const <FeedItem>[];
+  if (sel.feedId.isNotEmpty) {
+    for (final f in feed) {
+      if (f.id == sel.feedId && f.diffRef.isNotEmpty) return f.agentId;
+    }
+  }
+  if (sel.view == AppView.agent && sel.forceDiff) return sel.id;
+  if (sel.view == AppView.agent) {
+    for (final a in agents) {
+      if (a.id == sel.id && a.changes.files > 0) return a.id;
+    }
+  }
+  return null;
+});
