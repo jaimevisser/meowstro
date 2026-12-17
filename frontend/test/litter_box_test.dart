@@ -5,7 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
-import 'package:meowstro/ui/left/left_pane.dart';
+import 'package:meowstro/ui/left/usage_pace.dart';
+import 'package:meowstro/ui/left/usage_widget.dart';
 import 'package:meowstro/ui/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
