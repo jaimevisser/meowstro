@@ -59,22 +59,7 @@ void main() {
       events.close();
       status.close();
     });
-    await t.pumpWidget(ProviderScope(
-      overrides: [
-        apiProvider.overrideWithValue(api),
-        eventStreamProvider.overrideWithValue(events.stream),
-        wsStatusProvider.overrideWithValue(status.stream),
-      ],
-      child: MaterialApp(
-        home: LiveSync(
-          child: Consumer(builder: (ctx, ref, _) {
-            final n = ref.watch(mcpServersProvider).value?.length ?? -1;
-            return Text('servers $n');
-          }),
-        ),
-      ),
-    ));
-    await t.pumpAndSettle();
+    await _pumpLiveSync(t, api, events.stream, status.stream);
     expect(find.text('servers 1'), findsOneWidget);
     final readsBefore = api.reads;
 
@@ -84,4 +69,46 @@ void main() {
     expect(api.reads, greaterThan(readsBefore));
     expect(find.text('servers 2'), findsOneWidget);
   });
+
+  testWidgets('an mcp_servers.changed event refetches the registry', (t) async {
+    final api = _Registry([_playwright]);
+    final events = StreamController<ApiEvent>.broadcast();
+    final status = StreamController<bool>.broadcast();
+    addTearDown(() {
+      events.close();
+      status.close();
+    });
+    await _pumpLiveSync(t, api, events.stream, status.stream);
+    expect(find.text('servers 1'), findsOneWidget);
+
+    api.servers = [_playwright, _extra];
+    events.add(const ApiEvent(id: '1', type: 'mcp_servers.changed', payload: {'name': 'extra'}));
+    await t.pumpAndSettle();
+    expect(find.text('servers 2'), findsOneWidget);
+
+    api.servers = [_playwright];
+    events.add(const ApiEvent(id: '2', type: 'mcp_servers.changed', payload: {'name': 'extra', 'deleted': true}));
+    await t.pumpAndSettle();
+    expect(find.text('servers 1'), findsOneWidget);
+  });
+}
+
+/// Pumps [LiveSync] over a fake registry and live streams; the child shows how many servers it sees.
+Future<void> _pumpLiveSync(WidgetTester t, _Registry api, Stream<ApiEvent> events, Stream<bool> status) async {
+  await t.pumpWidget(ProviderScope(
+    overrides: [
+      apiProvider.overrideWithValue(api),
+      eventStreamProvider.overrideWithValue(events),
+      wsStatusProvider.overrideWithValue(status),
+    ],
+    child: MaterialApp(
+      home: LiveSync(
+        child: Consumer(builder: (ctx, ref, _) {
+          final n = ref.watch(mcpServersProvider).value?.length ?? -1;
+          return Text('servers $n');
+        }),
+      ),
+    ),
+  ));
+  await t.pumpAndSettle();
 }

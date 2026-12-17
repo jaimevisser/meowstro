@@ -74,6 +74,11 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       ref.invalidate(agentsProvider);
       ref.invalidate(accountsProvider);
       ref.invalidate(projectsProvider);
+    } else if (t == 'mcp_servers.changed') {
+      // a registry server was added, edited or deleted (from any client); a delete also updates the cats and projects that had it
+      ref.invalidate(mcpServersProvider);
+      ref.invalidate(agentsProvider);
+      ref.invalidate(projectsProvider);
     } else if (t == 'project.deleted') {
       // removed here or by another client: an open project leaves the view and the lists refetch
       final id = e.payload['id']?.toString() ?? e.projectId;
