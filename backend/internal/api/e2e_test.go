@@ -3476,3 +3476,48 @@ func TestMcpServersChangedEvents(t *testing.T) {
 	want("agent.updated", func(ev store.Event) bool { return ev.AgentID == a.ID && !strings.Contains(string(ev.Payload), "web") })
 	want("mcp_servers.changed", func(ev store.Event) bool { return strings.Contains(string(ev.Payload), `"deleted":true`) })
 }
+
+func TestMcpServersMultiProjectUnion(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	for _, n := range []string{"playwright", "web", "other"} {
+		e.must("PUT", "/mcp-servers/"+n, map[string]any{"type": "http", "url": "https://h/" + n}, nil)
+	}
+	var p1, p2 store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &p1)
+	e.must("POST", "/projects", map[string]any{"name": "p2"}, &p2)
+	e.must("PATCH", "/projects/"+p1.ID, map[string]any{"settings": map[string]any{"mcp_servers": []string{"playwright"}}}, nil)
+	e.must("PATCH", "/projects/"+p2.ID, map[string]any{"settings": map[string]any{"mcp_servers": []string{"playwright", "web"}}}, nil)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Muffin", "project_ids": []string{p1.ID, p2.ID}, "account_id": acc.ID}, &pv)
+	used := func(n string) float64 {
+		var v map[string]any
+		e.must("GET", "/mcp-servers/"+n, nil, &v)
+		return v["used_by"].(float64)
+	}
+	if used("playwright") != 1 || used("web") != 1 || used("other") != 0 {
+		t.Fatalf("union not inherited: playwright=%v web=%v other=%v", used("playwright"), used("web"), used("other"))
+	}
+	if names := e.m.AgentMcpNames(context.Background(), mustAgent(t, e, pv.ID)); strings.Join(names, ",") != "playwright,web" {
+		t.Fatalf("names %v", names)
+	}
+	// the cat's own list wins, even when empty
+	e.must("PATCH", "/agents/"+pv.ID, map[string]any{"settings": map[string]any{"mcp_servers": []string{}}}, nil)
+	if used("playwright") != 0 || used("web") != 0 {
+		t.Fatal("own empty list must beat the projects")
+	}
+	e.must("PATCH", "/agents/"+pv.ID, map[string]any{"settings": map[string]any{"mcp_servers": []string{"other"}}}, nil)
+	if used("other") != 1 || used("playwright") != 0 {
+		t.Fatal("own list must beat the projects")
+	}
+}
+
+func mustAgent(t *testing.T, e *env, id string) store.Agent {
+	t.Helper()
+	a, err := e.m.DB.GetAgent(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}

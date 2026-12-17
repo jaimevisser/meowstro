@@ -201,17 +201,36 @@ func (m *Manager) mcpUsage(ctx context.Context) map[string]int {
 	return used
 }
 
-// AgentMcpNames is the agent's effective list: its own settings.mcp_servers (even empty), else its project's.
+// AgentMcpNames is the agent's effective list: its own settings.mcp_servers (even empty), else the union (in order,
+// without duplicates) of its projects' lists: a.ProjectID and every id in a.ProjectIDs (a Purrvisor has several).
 func (m *Manager) AgentMcpNames(ctx context.Context, a store.Agent) []string {
 	if n := mcpNames(a.Settings); n != nil {
 		return n
 	}
+	var out []string
+	seen := map[string]bool{}
+	pids := append([]string{}, a.ProjectIDs...)
 	if a.ProjectID != "" {
-		if p, err := m.DB.GetProject(ctx, a.ProjectID); err == nil {
-			return mcpNames(p.Settings)
+		pids = append(pids, a.ProjectID)
+	}
+	done := map[string]bool{}
+	for _, pid := range pids {
+		if done[pid] {
+			continue
+		}
+		done[pid] = true
+		p, err := m.DB.GetProject(ctx, pid)
+		if err != nil {
+			continue
+		}
+		for _, n := range mcpNames(p.Settings) {
+			if !seen[n] {
+				seen[n] = true
+				out = append(out, n)
+			}
 		}
 	}
-	return nil
+	return out
 }
 
 // ValidateMcpSettings rejects a settings object whose mcp_servers names are not in the registry.
