@@ -4,6 +4,9 @@
 #   scripts/install-mac.sh [--no-open] [--version X]
 # Needs: go, flutter, full Xcode (flutter's macOS build), CocoaPods. `brew install go cocoapods flutter`;
 # Xcode comes from the App Store (`brew install mas && mas install 497799835`).
+# After relaunching it verifies that both the node and the UI process really started after the script began (a cat
+# sandbox cannot always kill the old ones): it retries the kill once, then exits non-zero with a FAILED message and
+# manual steps. Tests for that check: scripts/install-mac.test.sh.
 set -euo pipefail
 
 # --- restart verification (functions are exercised by scripts/install-mac.test.sh) ---

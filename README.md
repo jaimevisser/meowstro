@@ -62,7 +62,7 @@ backend/            Go node (API, orchestrator, git, providers, SQLite store)
 frontend/           Flutter app (macOS first; web/Android targets compile)
 deploy/             docker-compose example
 ci/                 packaging scripts (macOS app assembly)
-scripts/            install-mac.sh (build, install and restart the local app)
+scripts/            install-mac.sh (build, install and restart the local app; exits non-zero if the old node/UI survived)
 docs/
   architecture.md   components, node mesh, git, docker, providers
   features.md       planned features with status checkboxes
