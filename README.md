@@ -52,7 +52,7 @@ CI (GitHub Actions): `release.yml` (only on the `release` branch) computes the v
 
 ## Where data lives
 
-By default in `~/Library/Application Support/Meowstro` (macOS) or `~/.local/share/meowstro`: `meowstro.db`, `repos/` (bare clones), `work/` (agent worktrees), `scratch/`, `accounts/` (provider account homes, with their logins and cat memory). Settings → Storage moves all of it to a folder of your choice such as `~/meowstro`; the local token and the pointer to the chosen folder (`storage.json`) stay in the default folder. Browser-login credentials live in the macOS keychain keyed by the account home path, so after moving accounts you log in again in Settings → Accounts. `--data` / `MEOWSTRO_DATA` pins the location (Docker uses `/data`).
+By default in `~/Library/Application Support/Meowstro` (macOS) or `~/.local/share/meowstro`: `meowstro.db`, `repos/<project>.git` (bare clones), `work/<project>/<cat>/` (agent worktrees), `scratch/<project>/<cat>/` (cats without a worktree), `accounts/` (provider account homes, with their logins and cat memory; new ones are `<provider>-<label>`). Folder names are the lowercase names you see in the app, fixed when the project or cat is created (renaming later does not move the folder). Settings → Storage moves all of it to a folder of your choice such as `~/meowstro`; the local token and the pointer to the chosen folder (`storage.json`) stay in the default folder. Browser-login credentials live in the macOS keychain keyed by the account home path, so after moving accounts you log in again in Settings → Accounts. `--data` / `MEOWSTRO_DATA` pins the location (Docker uses `/data`).
 
 ## Repo layout
 
