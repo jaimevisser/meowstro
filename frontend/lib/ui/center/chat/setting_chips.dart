@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/models/models.dart';
-import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/actions.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 
@@ -20,8 +20,7 @@ class SettingChips extends ConsumerWidget {
       tooltip: tip,
       initialValue: current,
       onSelected: (v) async {
-        await guarded(context, () => ref.read(apiProvider).patchAgent(a.id, {'settings': {key: v.isEmpty ? null : v}}), ok: 'Applies from the next message');
-        ref.invalidate(agentsProvider);
+        await guarded(context, () => patchCatSettings(ref, a.id, {key: v.isEmpty ? null : v}), ok: 'Applies from the next message');
       },
       itemBuilder: (_) => [for (final o in options) PopupMenuItem(value: o.id, child: Text(o.name))],
       child: chip,

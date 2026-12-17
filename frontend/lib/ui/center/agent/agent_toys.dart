@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:meowstro/models/models.dart';
-import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/actions.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/toys.dart';
@@ -89,8 +89,7 @@ class _AgentToysDialogState extends ConsumerState<_AgentToysDialog> {
               ? null
               : () async {
                   final nav = Navigator.of(context);
-                  await guarded(context, () => ref.read(apiProvider).patchAgent(a.id, {'settings': toySettingsPatch(a, widget.cat, disabled)}), ok: 'Applies from the next message');
-                  ref.invalidate(agentsProvider);
+                  await guarded(context, () => patchCatSettings(ref, a.id, toySettingsPatch(a, widget.cat, disabled)), ok: 'Applies from the next message');
                   nav.pop();
                 },
           child: const Text('Save'),
