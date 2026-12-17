@@ -68,11 +68,12 @@ func (m *Manager) removeProjectFolders(ctx context.Context, p store.Project, wor
 	repos := filepath.Join(data, "repos")
 	work := filepath.Join(data, "work")
 	scratch := filepath.Join(data, "scratch")
-	repo := filepath.Join(repos, p.ID+".git")
-	repoPaths := []string{repo}
+	var repoPaths []string
+	pd := ""
 	for _, r := range p.Replicas {
-		if r.NodeID == m.NodeID && r.RepoPath != "" && r.RepoPath != repo {
+		if r.NodeID == m.NodeID && r.RepoPath != "" {
 			repoPaths = append(repoPaths, r.RepoPath)
+			pd = projectDirOf(r.RepoPath)
 		}
 	}
 	for _, w := range worktrees {
@@ -91,16 +92,10 @@ func (m *Manager) removeProjectFolders(ctx context.Context, p store.Project, wor
 			slog.Warn("project delete: worktree dir", "project", p.ID, "err", err)
 		}
 	}
-	for _, cid := range working {
-		if ownedIDRe.MatchString(cid) {
-			if err := removeOwned(scratch, filepath.Join(scratch, cid)); err != nil {
-				slog.Warn("project delete: scratch dir", "agent", cid, "err", err)
-			}
-		}
-	}
-	targets := []struct{ root, path string }{
-		{work, filepath.Join(work, p.ID)},
-		{scratch, filepath.Join(scratch, "terminal-"+p.ID)},
+	// the project's folders: work/<project> and scratch/<project> (cat scratch folders and canvas terminals)
+	var targets []struct{ root, path string }
+	if pd != "" && pd != NoProjectDir {
+		targets = append(targets, struct{ root, path string }{work, filepath.Join(work, pd)}, struct{ root, path string }{scratch, filepath.Join(scratch, pd)})
 	}
 	for _, rp := range repoPaths {
 		targets = append(targets, struct{ root, path string }{repos, rp})

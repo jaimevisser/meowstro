@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/jaimevisser/meowstro/backend/internal/dirname"
 	"regexp"
 	"strings"
 	"time"
@@ -43,3 +44,6 @@ var catNames = []string{"Biscuit", "Pixel", "Tofu", "Mochi", "Whiskers", "Pickle
 	"Admiral Fluffington", "Sherlock Bones", "Toe Beans", "Professor Whiskerton", "Meowdonna", "Cleocatra", "Hairy Pawter",
 	"Chairman Meow", "Kitty Purry", "Lil Bub-Tail", "Count Catula", "Spaghetti", "Dr. Zoomies", "Captain Fluff", "Sir Naps-a-lot",
 	"Taco", "Gizmo", "Bagel", "Biscotti", "Pawblo Picasso", "Jean-Claw Van Damme", "Furrari", "Beanie", "Gandalf the Grey Tabby"}
+
+// DirName is the folder name for a project or cat name (see dirname.Safe).
+func DirName(name string) string { return dirname.Safe(name, "") }

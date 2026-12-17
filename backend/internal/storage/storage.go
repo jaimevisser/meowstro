@@ -268,7 +268,7 @@ func fixPaths(from, to string) error {
 // repairGit relinks every active worktree with its bare repo (git worktree repair fixes both directions).
 func repairGit(db *sql.DB) {
 	// git worktrees: the bare repos moved, so link both directions again
-	rows, err := db.Query(`SELECT r.repo_path, w.path FROM worktree w JOIN project_replica r ON r.project_id=w.project_id WHERE w.state='active'`)
+	rows, err := db.Query(`SELECT r.repo_path, w.path FROM worktree w JOIN project_replica r ON r.project_id=w.project_id `)
 	if err != nil {
 		return
 	}
@@ -281,6 +281,16 @@ func repairGit(db *sql.DB) {
 	}
 	rows.Close()
 	for repo, wts := range byRepo {
+		var live []string
+		for _, w := range wts {
+			if exists(w) {
+				live = append(live, w)
+			}
+		}
+		if len(live) == 0 || !exists(repo) {
+			continue
+		}
+		wts = live
 		args := append([]string{"-C", repo, "worktree", "repair"}, wts...)
 		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
 			slog.Warn("git worktree repair failed", "repo", repo, "err", err, "out", strings.TrimSpace(string(out)))
@@ -307,7 +317,9 @@ func renameClaudeSessions(db *sql.DB, from, to string) error {
 			continue
 		}
 		for _, e := range ents {
-			if strings.HasPrefix(e.Name(), oldEnc+"-") {
+			if e.Name() == oldEnc && !exists(filepath.Join(dir, newEnc)) {
+				_ = os.Rename(filepath.Join(dir, e.Name()), filepath.Join(dir, newEnc))
+			} else if strings.HasPrefix(e.Name(), oldEnc+"-") {
 				_ = os.Rename(filepath.Join(dir, e.Name()), filepath.Join(dir, newEnc+strings.TrimPrefix(e.Name(), oldEnc)))
 			}
 		}

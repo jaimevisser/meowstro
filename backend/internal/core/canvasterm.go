@@ -30,7 +30,8 @@ func (m *Manager) EnsureCanvasTerminal(ctx context.Context, itemID string) (stri
 		slog.Debug("canvas terminal: attach to running shell", "item", it.ID, "pty", staleID)
 		return staleID, nil
 	}
-	cwd := filepath.Join(m.Cfg.DataDir, "work", it.ProjectID)
+	pd := m.projectDir(ctx, it.ProjectID)
+	cwd := filepath.Join(m.Cfg.DataDir, "work", pd)
 	var env []string
 	aid, _ := data["agent_id"].(string)
 	if tid, _ := data["task_id"].(string); aid == "" && tid != "" {
@@ -48,7 +49,7 @@ func (m *Manager) EnsureCanvasTerminal(ctx context.Context, itemID string) (stri
 		}
 	}
 	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
-		cwd = filepath.Join(m.Cfg.DataDir, "scratch", "terminal-"+it.ProjectID)
+		cwd = filepath.Join(m.Cfg.DataDir, "scratch", pd, "terminal-"+DirName(it.ID[max(0, len(it.ID)-6):]))
 		if err := os.MkdirAll(cwd, 0o755); err != nil {
 			return "", err
 		}

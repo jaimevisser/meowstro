@@ -192,6 +192,12 @@ func serve(o options, started func(addr string)) error {
 	} else if len(labels) > 0 {
 		slog.Warn("account homes moved to the data folder: these browser-login accounts must log in again (the keychain credential is tied to the old folder path)", "accounts", labels)
 	}
+	// id-named repos/work/scratch folders of the old layout get the names the user sees (idempotent, before any cat starts)
+	if rep, err := storage.MigrateNames(o.data, db.DB); err != nil {
+		slog.Warn("could not rename data folders to project/cat names", "err", err)
+	} else if rep.Repos+rep.Worktrees+rep.Scratch > 0 {
+		slog.Info("data folders renamed to project/cat names", "repos", rep.Repos, "worktrees", rep.Worktrees, "scratch", rep.Scratch)
+	}
 	bus := events.New(db)
 
 	_, port, err := net.SplitHostPort(o.listen)

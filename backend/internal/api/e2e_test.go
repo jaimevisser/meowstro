@@ -688,13 +688,15 @@ func TestBoops(t *testing.T) {
 	events, unsub := e.m.Bus.Subscribe()
 	defer unsub()
 	e.must("DELETE", "/boops/"+b.ID, nil, nil)
-	select {
-	case ev := <-events:
-		if ev.Type != "boop.deleted" {
-			t.Fatalf("delete published %q", ev.Type)
+	// the cat's own turn events may interleave: wait for the boop.deleted one
+	deadline := time.After(5 * time.Second)
+	for got := false; !got; {
+		select {
+		case ev := <-events:
+			got = ev.Type == "boop.deleted"
+		case <-deadline:
+			t.Fatal("no boop.deleted event")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("no boop.deleted event")
 	}
 	var list []store.Boop
 	e.must("GET", "/boops", nil, &list)
@@ -859,7 +861,7 @@ func TestProjectBrowse(t *testing.T) {
 	e.must("POST", "/projects", map[string]any{"name": "browse"}, &proj)
 
 	// put some history into the replica through a scratch clone
-	repo := filepath.Join(e.m.Cfg.DataDir, "repos", proj.ID+".git")
+	repo := filepath.Join(e.m.Cfg.DataDir, "repos", "browse.git")
 	work := filepath.Join(t.TempDir(), "w")
 	git := func(dir string, args ...string) {
 		t.Helper()
@@ -2484,8 +2486,11 @@ func TestDeleteProject(t *testing.T) {
 	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{gone.ID, keep.ID}, "account_id": acc.ID}, &pv)
 	var item store.CanvasItem
 	e.must("POST", "/projects/"+gone.ID+"/canvas/items", map[string]any{"type": "note", "w": 10, "h": 10}, &item)
-	repo := filepath.Join(e.m.Cfg.DataDir, "repos", gone.ID+".git")
-	work := filepath.Join(e.m.Cfg.DataDir, "work", gone.ID)
+	repo := filepath.Join(e.m.Cfg.DataDir, "repos", "gone.git")
+	work := filepath.Join(e.m.Cfg.DataDir, "work", "gone")
+	if kit.WorktreePath != filepath.Join(work, kit.Name) {
+		t.Fatalf("worktree %q, want work/gone/%s (names, not ids)", kit.WorktreePath, kit.Name)
+	}
 	if kit.WorktreePath == "" || !exists(kit.WorktreePath) || !exists(repo) {
 		t.Fatalf("setup: worktree %q repo %q", kit.WorktreePath, repo)
 	}
@@ -3216,5 +3221,36 @@ func TestGeneralContext(t *testing.T) {
 	e.must("PUT", "/settings/general-context", map[string]string{"text": ""}, &g)
 	if len(layerIDs()) != 4 {
 		t.Fatalf("cleared layer still present: %v", layerIDs())
+	}
+}
+
+// New projects and cats get folders named after what the UI shows; a taken name gets -2.
+func TestDataFolderNames(t *testing.T) {
+	e := newEnv(t)
+	data := e.m.Cfg.DataDir
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "My Acct"}, &acc)
+	if home, err := e.m.AccountHome(context.Background(), acc.ID); err != nil || home != filepath.Join(data, "accounts", "fake-My-Acct", "home") {
+		t.Fatalf("account home %q %v", home, err)
+	}
+	var p store.Project
+	e.must("POST", "/projects", map[string]any{"name": "My App/x"}, &p)
+	if !exists(filepath.Join(data, "repos", "My-Appx.git")) {
+		t.Fatalf("repo folder missing: %+v", p.Replicas)
+	}
+	var a, b, pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Mr. Mittens", "project_id": p.ID, "account_id": acc.ID}, &a)
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Mr. Mittens", "project_id": p.ID, "account_id": acc.ID}, &b)
+	if a.WorktreePath != filepath.Join(data, "work", "My-Appx", "Mr.-Mittens") || b.WorktreePath != filepath.Join(data, "work", "My-Appx", "Mr.-Mittens-2") {
+		t.Fatalf("worktrees %q %q", a.WorktreePath, b.WorktreePath)
+	}
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "account_id": acc.ID}, &pv)
+	if !exists(filepath.Join(data, "scratch", "_no-project", "Whiskers")) {
+		t.Fatal("purrvisor scratch folder missing")
+	}
+	// renaming a cat does not move its folder
+	e.must("PATCH", "/agents/"+a.ID, map[string]any{"name": "Other"}, nil)
+	if !exists(a.WorktreePath) {
+		t.Fatal("folder must stay after a rename")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/dirname"
 	"log/slog"
 	mrand "math/rand/v2"
 	"mime"
@@ -117,6 +118,9 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 		ParentID: s.ParentID, NodeID: m.NodeID, AccountID: s.AccountID, Context: s.Context, Settings: s.Settings})
 	if err != nil {
 		return a, err
+	}
+	if s.Kind != "agent" || s.ProjectID == "" {
+		a = m.ensureScratch(a)
 	}
 	if s.Kind == "agent" && s.ProjectID != "" {
 		if err := m.makeWorktree(ctx, a, s); err != nil {
@@ -239,13 +243,18 @@ func (m *Manager) makeWorktree(ctx context.Context, a store.Agent, s SpawnSpec) 
 		branch = prefix + Slug(a.Name, 20) + "-" + a.ID[len(a.ID)-6:]
 		branch = strings.ToLower(branch)
 	}
-	path := filepath.Join(m.Cfg.DataDir, "work", a.ProjectID, a.ID)
+	pd := projectDirOf(repo)
+	path, err := dirname.Claim(filepath.Join(m.Cfg.DataDir, "work", pd), DirName(a.Name), "")
+	if err != nil {
+		return err
+	}
 	base := proj.DefaultBranch
 	if base == "" {
 		base = gitx.DefaultBranch(ctx, repo)
 	}
 	sha, err := gitx.AddWorktree(ctx, repo, path, branch, base)
 	if err != nil {
+		os.Remove(path) // the claimed (still empty) folder
 		return err
 	}
 	_, err = m.DB.CreateWorktree(ctx, store.Worktree{ProjectID: a.ProjectID, AgentID: a.ID, NodeID: m.NodeID, Path: path, Branch: branch, BaseRef: sha})
@@ -262,6 +271,9 @@ func (m *Manager) makeWorktree(ctx context.Context, a store.Agent, s SpawnSpec) 
 }
 
 func (m *Manager) agentCwd(a store.Agent) string {
+	if a.WorktreePath == "" || agentSetting(a, "cwd") == "scratch" {
+		a = m.ensureScratch(a)
+	}
 	dir := m.agentCwdPath(a)
 	if a.WorktreePath == "" || agentSetting(a, "cwd") == "scratch" {
 		os.MkdirAll(dir, 0o755)
@@ -274,8 +286,53 @@ func (m *Manager) agentCwdPath(a store.Agent) string {
 	if a.WorktreePath != "" && agentSetting(a, "cwd") != "scratch" {
 		return a.WorktreePath
 	}
-	return filepath.Join(m.Cfg.DataDir, "scratch", a.ID)
+	if rel := agentSetting(a, "scratch_dir"); rel != "" {
+		return filepath.Join(m.Cfg.DataDir, "scratch", filepath.FromSlash(rel))
+	}
+	return filepath.Join(m.Cfg.DataDir, "scratch", a.ID) // not named yet (see ensureScratch)
 }
+
+// ensureScratch gives a cat without a worktree its scratch folder scratch/<project>/<cat> (scratch/_no-project/<cat> without
+// a project), claimed once and stored in the agent's settings as scratch_dir, so the name survives renames.
+func (m *Manager) ensureScratch(a store.Agent) store.Agent {
+	if agentSetting(a, "scratch_dir") != "" {
+		return a
+	}
+	if _, err := os.Stat(filepath.Join(m.Cfg.DataDir, "scratch", a.ID)); err == nil {
+		return a // legacy folder, moved by the startup migration
+	}
+	pd := NoProjectDir
+	if a.ProjectID != "" {
+		if p, err := m.DB.GetProject(m.ctx, a.ProjectID); err == nil {
+			for _, r := range p.Replicas {
+				if r.NodeID == m.NodeID && r.RepoPath != "" {
+					pd = projectDirOf(r.RepoPath)
+				}
+			}
+		}
+	}
+	dir, err := dirname.Claim(filepath.Join(m.Cfg.DataDir, "scratch", pd), DirName(a.Name), "")
+	if err != nil {
+		slog.Warn("scratch folder", "agent", a.ID, "err", err)
+		return a
+	}
+	set := map[string]any{}
+	_ = json.Unmarshal(a.Settings, &set)
+	set["scratch_dir"] = pd + "/" + filepath.Base(dir)
+	raw, _ := json.Marshal(set)
+	if err := m.DB.UpdateAgent(m.ctx, a.ID, nil, nil, nil, raw); err != nil {
+		slog.Warn("scratch folder: save", "agent", a.ID, "err", err)
+		return a
+	}
+	a.Settings = raw
+	return a
+}
+
+// NoProjectDir is the scratch parent of cats that have no project (purrvisors, project-less cats).
+const NoProjectDir = "_no-project"
+
+// projectDirOf is the project's folder name, taken from its stored repo path (<name>.git): the same name is used under work/ and scratch/.
+func projectDirOf(repoPath string) string { return strings.TrimSuffix(filepath.Base(repoPath), ".git") }
 
 // resolveInside joins rel to root and refuses to escape it.
 func resolveInside(root, rel string) string {

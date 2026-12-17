@@ -14,8 +14,8 @@ type RepairReport struct {
 }
 
 // Repair fixes a data directory that was moved or restored by hand (copy, rsync, Docker volume remount, backup restore).
-// Repos and worktrees live at <data>/repos/<project>.git and <data>/work/<project>/<agent>, so any stored path that
-// points elsewhere is rewritten when the expected location exists. Git's worktree links are then repaired in both
+// Repos and worktrees live at <data>/repos/<project>.git and <data>/work/<project>/<cat> (the names stored in the paths),
+// so any stored path that points elsewhere is rewritten when the expected location exists. Git's worktree links are then repaired in both
 // directions and Claude's per-directory session folders follow the move. It is idempotent and cheap, so serve runs it at
 // every start, and it never touches a path whose expected location is missing.
 func Repair(data string) (RepairReport, error) {
@@ -68,7 +68,7 @@ func Repair(data string) (RepairReport, error) {
 		return rep, err
 	}
 	for _, r := range repos {
-		rel := filepath.Join("repos", r.id1+".git")
+		rel := filepath.Join("repos", filepath.Base(r.stored)) // the stored name is the source of truth, not the id
 		if stale(r.stored, filepath.Join(data, rel), rel) {
 			if _, err := db.Exec(`UPDATE project_replica SET repo_path=? WHERE project_id=? AND node_id=?`, filepath.Join(data, rel), r.id1, node); err != nil {
 				return rep, err
@@ -76,13 +76,13 @@ func Repair(data string) (RepairReport, error) {
 			rep.Repos++
 		}
 	}
-	// id1 is the worktree id; the path is derived from project and agent
-	wts, err := load(`SELECT id, project_id || '/' || COALESCE(agent_id,''), path FROM worktree WHERE node_id=? AND agent_id IS NOT NULL`)
+	// id1 is the worktree id; the folder is work/<project>/<cat> (names, or ids in a layout that was not migrated yet)
+	wts, err := load(`SELECT id, '', path FROM worktree WHERE node_id=? AND agent_id IS NOT NULL`)
 	if err != nil {
 		return rep, err
 	}
 	for _, w := range wts {
-		rel := filepath.Join("work", filepath.FromSlash(w.id2))
+		rel := filepath.Join("work", filepath.Base(filepath.Dir(w.stored)), filepath.Base(w.stored))
 		if stale(w.stored, filepath.Join(data, rel), rel) {
 			if _, err := db.Exec(`UPDATE worktree SET path=? WHERE id=?`, filepath.Join(data, rel), w.id1); err != nil {
 				return rep, err

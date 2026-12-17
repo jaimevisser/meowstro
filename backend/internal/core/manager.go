@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/dirname"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -352,7 +353,12 @@ func (m *Manager) NewAccount(ctx context.Context, a store.Account, token string)
 	if err != nil {
 		return a, err
 	}
-	home := filepath.Join(m.Cfg.AccountsRoot(), a.ID, "home")
+	// accounts/<provider>-<label>/home; existing accounts keep their folder (a login's keychain credential is tied to the path)
+	accDir, err := dirname.Claim(m.Cfg.AccountsRoot(), dirname.Safe(a.Provider+"-"+a.Label, "account"), "")
+	if err != nil {
+		return a, err
+	}
+	home := filepath.Join(accDir, "home")
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return a, err
 	}

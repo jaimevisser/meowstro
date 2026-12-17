@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"github.com/jaimevisser/meowstro/backend/internal/dirname"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -97,7 +98,12 @@ func (m *Manager) CreateProject(ctx context.Context, name, kind, url string) (st
 		}
 		return p, err
 	}
-	repo := filepath.Join(m.Cfg.DataDir, "repos", p.ID+".git")
+	// The folder is named after the project and fixed from here on: renaming the project later never moves it.
+	repo, err := dirname.Claim(filepath.Join(m.Cfg.DataDir, "repos"), DirName(p.Name), ".git")
+	if err != nil {
+		m.DB.Exec(`DELETE FROM project WHERE id=?`, p.ID)
+		return p, err
+	}
 	if kind == "none" {
 		err = gitx.InitBare(ctx, repo, "main")
 	} else {
@@ -117,6 +123,20 @@ func (m *Manager) CreateProject(ctx context.Context, name, kind, url string) (st
 	m.DB.Index(ctx, "project", p.ID, p.Name, p.UpstreamURL)
 	m.Bus.Publish("project.created", "", p.ID, p)
 	return p, nil
+}
+
+// projectDir is the folder name of a project on this node (its repo is repos/<name>.git), NoProjectDir without a replica.
+func (m *Manager) projectDir(ctx context.Context, projectID string) string {
+	if projectID != "" {
+		if p, err := m.DB.GetProject(ctx, projectID); err == nil {
+			for _, r := range p.Replicas {
+				if r.NodeID == m.NodeID && r.RepoPath != "" {
+					return projectDirOf(r.RepoPath)
+				}
+			}
+		}
+	}
+	return NoProjectDir
 }
 
 // OpenPR pushes the agent's branch and opens a GitHub PR with gh.

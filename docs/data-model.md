@@ -2,6 +2,12 @@
 
 Source of truth: [`backend/internal/store/migrations/0001_init.sql`](../backend/internal/store/migrations/0001_init.sql). Validated with `sqlite3`.
 
+## Data folder names
+
+Folders carry the names the user sees, not ids: `repos/<project>.git`, `work/<project>/<cat>/` (worktrees), `scratch/<project>/<cat>/` (`scratch/_no-project/<cat>/` for cats without a project, e.g. Purrvisors; canvas terminals use `scratch/<project>/terminal-<n>`), and new accounts get `accounts/<provider>-<label>/home` (existing account homes are never renamed: a browser login's keychain credential is tied to the home path). A name is the display name with spaces turned into `-` and everything outside `[A-Za-z0-9._-]` dropped (`dirname.Safe`); a taken name gets `-2`, `-3`, ... (`dirname.Claim`, atomic `mkdir`). The folder is chosen once at creation and is the source of truth afterwards: it is stored in `worktree.path`, `project_replica.repo_path` and, for cats without a worktree, in the agent setting `scratch_dir` (relative to `scratch/`, e.g. `_no-project/Whiskers`). Renaming a project or cat does not move its folder. A project's folder name (the `<project>` part of its `repos/<project>.git`) is reused under `work/` and `scratch/`.
+
+`storage.MigrateNames` runs at every start (after the path repair, before any cat starts) and moves folders still at the old id-named locations (`repos/<project-id>.git`, `work/<project-id>/<agent-id>`, `scratch/<agent-id>`) to the new names: it updates the stored paths, runs `git worktree repair` both ways and renames Claude's per-cwd session folders (`<home>/.claude/projects/<mangled cwd>`) so resumed cats keep their history (Copilot and agy sessions are keyed by session id, not cwd). It is idempotent, never overwrites or deletes anything (emptied id folders are removed), and first writes `meowstro.db.pre-names` (`VACUUM INTO`) when there is something to move.
+
 ## Principles
 
 - One SQLite file per node, WAL, foreign keys on. Copying the file (plus the `repos/` folder if you want history without upstream) moves a node.
@@ -32,7 +38,7 @@ agent.parent_id → agent (Purrvisor spawn tree)
 
 ## Not in SQLite
 
-Worktrees and repos are stored as absolute paths in the DB and git links them to each other by absolute path too. They are expected at `<data>/repos/<project>.git` and `<data>/work/<project>/<agent>`; `storage.Repair` (run at every `serve` start, or `meowstro repair`) re-points any stored path that differs when the expected location exists, then runs `git worktree repair`. Account homes live in the state dir and are not repaired.
+Worktrees and repos are stored as absolute paths in the DB and git links them to each other by absolute path too. They live at `<data>/repos/<project>.git` and `<data>/work/<project>/<cat>` (folder names are the project and cat names, see below); `storage.Repair` (run at every `serve` start, or `meowstro repair`) re-points any stored path (keeping the `<project>.git` / `<project>/<cat>` names it holds) that differs when that location exists under the current data dir, then runs `git worktree repair`. Account homes live in the state dir and are not repaired.
 
 Git object stores (`repos/*.git`, worktrees), account home directories (provider credentials), and the node's own TLS/identity key. Config that must exist before the DB opens (data dir, listen address) lives in a small TOML/flag set.
 
@@ -48,7 +54,7 @@ Token accounting per turn, no content: `id` (ULID), `agent_id` (FK, cascades), `
 - Cats working in the project (`agent.project_id`): their `task` rows, `session` and `message` rows (transcripts), `cat_message` rows to or from them, `cat_pair`, `boop` rows; their open `feed_item`s are dismissed. The agent rows stay (archived, `ended_at` set by the core), with `project_id` set to NULL. `turn_usage` stays (token accounting, no content).
 - Cats that only have the project in `agent_project` just lose it.
 - Not removed: `attachment` (blobs are shared by sha256), `event` rows.
-- Folders on this node (core, outside the DB): `repos/<project>.git`, `work/<project>/` and `scratch/terminal-<project>`, plus each working cat's `scratch/<agent>`. Only paths strictly inside those roots are removed.
+- Folders on this node (core, outside the DB): `repos/<project>.git` (from the stored replica path), `work/<project>/` and `scratch/<project>/` (cat scratch folders and canvas terminals). Only paths strictly inside those roots are removed.
 
 
 Numbered `NNNN_name.sql`, applied in order inside a transaction, tracked via `PRAGMA user_version`. Never edit an applied migration.
