@@ -8,6 +8,7 @@ import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/center/agent_shell.dart';
+import 'package:meowstro/ui/center/cat_phrases.dart';
 import 'package:meowstro/ui/center/chat_view.dart';
 
 const boss = CatRef(id: 'pv', name: 'Boss', kind: 'purrvisor');
@@ -40,7 +41,7 @@ class _Msgs extends MessagesNotifier {
 
 final showShell = ValueNotifier(true);
 
-Future<(_Api, StreamController<ApiEvent>)> open(WidgetTester t, List<CatMessage> data, {List<Message> chat = const []}) async {
+Future<(_Api, StreamController<ApiEvent>)> open(WidgetTester t, List<CatMessage> data, {List<Message> chat = const [], String status = ''}) async {
   t.view.physicalSize = const Size(1400, 1000);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -52,7 +53,7 @@ Future<(_Api, StreamController<ApiEvent>)> open(WidgetTester t, List<CatMessage>
     overrides: [
       apiProvider.overrideWithValue(api),
       eventStreamProvider.overrideWithValue(ev.stream),
-      agentsProvider.overrideWith((_) => [const Agent(id: 'k', name: 'Kit'), const Agent(id: 'pv', name: 'Boss', kind: 'purrvisor')]),
+      agentsProvider.overrideWith((_) => [Agent(id: 'k', name: 'Kit', status: status), const Agent(id: 'pv', name: 'Boss', kind: 'purrvisor')]),
       feedProvider.overrideWith((_) => const <FeedItem>[]),
       tasksProvider.overrideWith((ref, id) => const <TaskInfo>[]),
       commandsProvider.overrideWith((ref, id) => const <Command>[]),
@@ -64,7 +65,12 @@ Future<(_Api, StreamController<ApiEvent>)> open(WidgetTester t, List<CatMessage>
     ],
     child: MaterialApp(home: Scaffold(body: ValueListenableBuilder<bool>(valueListenable: showShell, builder: (_, on, _) => on ? const AgentShell('k') : const Text('elsewhere')))),
   ));
-  await t.pumpAndSettle();
+  // a working cat's pulse never settles
+  if (status == 'working') {
+    await t.pump(const Duration(seconds: 1));
+  } else {
+    await t.pumpAndSettle();
+  }
   return (api, ev);
 }
 
@@ -302,5 +308,16 @@ void main() {
     expect(find.textContaining('01ABC', findRichText: true), findsNothing);
     expect(find.textContaining('task from boss', findRichText: true), findsOneWidget);
     expect(find.textContaining('01XYZ', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets('the working indicator shows only while the cat is working', (t) async {
+    await open(t, data, status: 'working');
+    expect(find.byIcon(Icons.pets), findsOneWidget);
+    expect(catPhrases, contains(t.widget<Text>(find.descendant(of: find.byType(AnimatedSwitcher), matching: find.byType(Text))).data));
+  });
+
+  testWidgets('no working indicator for an idle cat', (t) async {
+    await open(t, data, status: 'idle');
+    expect(find.byIcon(Icons.pets), findsNothing);
   });
 }

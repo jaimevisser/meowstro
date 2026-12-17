@@ -15,6 +15,7 @@ import '../theme.dart';
 import 'account_switch.dart';
 import 'agent_toys.dart';
 import 'composer.dart';
+import 'working_indicator.dart';
 import '../right/diff_pane.dart' show nothingToReview, nothingToReviewText;
 import 'feed_menu.dart';
 
@@ -108,6 +109,7 @@ class _ChatViewState extends ConsumerState<ChatView> {
           },
         ),
       ),
+      if (agent.status == 'working') WorkingIndicator(key: ValueKey('working-${agent.id}')),
       Composer(agent: agent, onLocalNote: (t) => setState(() => localNotes.add(t))),
     ]);
   }
