@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meowstro/models/models.dart';
-import 'package:meowstro/state/login_wizard.dart';
+import 'package:meowstro/state/login_wizard_logic.dart';
 
 void main() {
   test('Provider parses methods and default', () {

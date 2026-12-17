@@ -1,20 +1,21 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
-import 'package:meowstro/state/login_wizard.dart';
+import 'package:meowstro/state/login_wizard_logic.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/settings/local_model_panel.dart';
+import 'package:meowstro/ui/settings/pty_view.dart';
+import 'package:meowstro/ui/settings/wizard_error_box.dart';
+import 'package:meowstro/ui/settings/wizard_spin.dart';
 import 'package:meowstro/ui/theme.dart';
-import 'package:meowstro/ui/settings/local_model.dart';
 
 final providersCatalogProvider = FutureProvider.autoDispose<List<ProviderInfo>>((ref) => ref.watch(apiProvider).providers());
 
@@ -161,13 +162,13 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
         width: 460,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (starting) const _Spin('Starting...')
+            if (starting) const WizardSpin('Starting...')
             else if (l == null && !(_relogin && startError != null))
               _providerStep()
             else if (v != null)
               _runStep(l!, v)
             else
-              _ErrorBox(startError ?? 'Could not start login'),
+              WizardErrorBox(startError ?? 'Could not start login'),
             if (l == null && startError != null && !_relogin) Padding(padding: const EdgeInsets.only(top: 8), child: Text(startError!, style: const TextStyle(color: C.bad))),
             if (l != null && l.ws.isNotEmpty) ...[
               const SizedBox(height: 8),
@@ -202,7 +203,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
     final cat = ref.watch(providersCatalogProvider);
     return cat.when(
       loading: () => const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-      error: (e, _) => _ErrorBox('$e'),
+      error: (e, _) => WizardErrorBox('$e'),
       data: (all) {
         final list = visibleProviders(all, showDev: showDev);
         final sel = provider == null ? null : list.where((p) => p.id == provider!.id).firstOrNull ?? (all.where((p) => p.id == provider!.id).firstOrNull);
@@ -288,7 +289,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
     switch (v.step) {
       case WizardStep.starting:
       case WizardStep.verifying:
-        return _Spin(v.text);
+        return WizardSpin(v.text);
       case WizardStep.openUrl:
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Finish signing in in your browser.'),
@@ -352,7 +353,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
         ]);
       case WizardStep.failed:
       case WizardStep.cancelled:
-        return _ErrorBox(v.text);
+        return WizardErrorBox(v.text);
     }
   }
 
@@ -361,72 +362,4 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
     if (a != null) return a.label;
     return l.label.isNotEmpty ? l.label : (widget.accountLabel ?? 'Account added');
   }
-}
-
-class _Spin extends StatelessWidget {
-  final String text;
-  const _Spin(this.text);
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        child: Row(children: [const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)), const SizedBox(width: 12), Expanded(child: Text(text))]),
-      );
-}
-
-class _ErrorBox extends StatelessWidget {
-  final String text;
-  const _ErrorBox(this.text);
-  @override
-  Widget build(BuildContext context) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [const Icon(Icons.error_outline, color: C.bad, size: 18), const SizedBox(width: 8), Expanded(child: SelectableText(text, style: const TextStyle(color: C.bad)))]);
-}
-
-/// Raw-text view over WS /ws/pty/{id} (ANSI stripped). Used for the wizard's "Show details".
-class PtyView extends ConsumerStatefulWidget {
-  final String wsPath;
-  final double height;
-  const PtyView(this.wsPath, {super.key, this.height = 200});
-  @override
-  ConsumerState<PtyView> createState() => _PtyViewState();
-}
-
-class _PtyViewState extends ConsumerState<PtyView> {
-  WebSocketChannel? ch;
-  final buf = StringBuffer();
-  final scroll = ScrollController();
-  StreamSubscription<dynamic>? sub;
-
-  @override
-  void initState() {
-    super.initState();
-    ch = WebSocketChannel.connect(ref.read(apiProvider).wsUri(widget.wsPath));
-    sub = ch!.stream.listen((m) {
-      final t = m is String ? m : utf8.decode(m as List<int>, allowMalformed: true);
-      if (!mounted) return;
-      setState(() => buf.write(t.replaceAll(RegExp(r'\x1B\[[0-9;?]*[A-Za-z]'), '')));
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
-      });
-    }, onError: (Object e) {
-      if (mounted) setState(() => buf.write('\n[connection error: $e]'));
-    }, onDone: () {
-      if (mounted) setState(() => buf.write('\n[closed]'));
-    });
-  }
-
-  @override
-  void dispose() {
-    sub?.cancel();
-    ch?.sink.close();
-    scroll.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Container(
-        width: double.infinity,
-        height: widget.height,
-        color: C.code,
-        padding: const EdgeInsets.all(8),
-        child: SingleChildScrollView(controller: scroll, child: SelectableText(buf.toString(), style: mono.copyWith(fontSize: 11.5))),
-      );
 }

@@ -9,6 +9,8 @@ import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/settings/local_model.dart';
+import 'package:meowstro/ui/settings/local_model_panel.dart';
+import 'package:meowstro/ui/settings/local_model_state_row.dart';
 import 'package:meowstro/ui/settings/login_wizard.dart';
 
 const installedModel = 'llama3.2:3b';
