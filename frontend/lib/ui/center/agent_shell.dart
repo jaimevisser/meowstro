@@ -10,6 +10,7 @@ import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/purrvisor_form.dart';
 import 'package:meowstro/ui/theme.dart';
 import 'package:meowstro/ui/center/agent/cat_stats_tab.dart';
+import 'package:meowstro/ui/center/chat/agent_header.dart';
 import 'package:meowstro/ui/center/chat/chat_view.dart';
 import 'package:meowstro/ui/center/context/context_tab.dart';
 import 'package:meowstro/ui/center/tasks/task_view.dart';

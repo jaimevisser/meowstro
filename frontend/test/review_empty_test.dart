@@ -5,7 +5,7 @@ import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
-import 'package:meowstro/ui/center/chat/chat_view.dart';
+import 'package:meowstro/ui/center/chat/feed_card.dart';
 import 'package:meowstro/ui/right/diff_pane.dart';
 
 class FakeApi extends ApiClient {

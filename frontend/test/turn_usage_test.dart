@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/ui/common/cat_painter.dart';
-import 'package:meowstro/ui/center/chat/chat_view.dart';
+import 'package:meowstro/ui/center/chat/message_bubble.dart';
 
 Map<String, dynamic> _usageRow() => {
       'id': 'u1',

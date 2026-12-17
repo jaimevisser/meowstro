@@ -10,7 +10,8 @@ import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/attachments.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
-import 'package:meowstro/ui/center/chat/chat_view.dart';
+import 'package:meowstro/ui/center/chat/attachment_image.dart';
+import 'package:meowstro/ui/center/chat/message_bubble.dart';
 import 'package:meowstro/ui/center/chat/composer.dart';
 
 /// A real 1x1 png (decodes), padded so it is a sensible size.

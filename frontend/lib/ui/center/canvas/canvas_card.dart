@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/ui/theme.dart';
-import 'package:meowstro/ui/center/chat/chat_view.dart' show AttachmentImage;
+import 'package:meowstro/ui/center/chat/attachment_image.dart';
 import 'package:meowstro/ui/center/tasks/task_view.dart';
 
 const canvasTypeMeta = {

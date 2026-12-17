@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/models/models.dart';
-import 'package:meowstro/ui/center/chat/chat_view.dart';
+import 'package:meowstro/ui/center/chat/message_bubble.dart';
 
 Future<void> _pump(WidgetTester t, String text) async {
   final msg = Message(id: 'm1', role: 'system', content: [ContentPart(type: 'text', text: text)]);

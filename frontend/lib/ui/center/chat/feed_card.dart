@@ -1,0 +1,63 @@
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/center/chat/attachment_image.dart';
+import 'package:meowstro/ui/center/chat/reply_field.dart';
+import 'package:meowstro/ui/center/feed/feed_menu.dart';
+import 'package:meowstro/ui/common/agent_cat.dart';
+import 'package:meowstro/ui/common/markdown_text.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/right/diff_pane.dart' show nothingToReview, nothingToReviewText;
+import 'package:meowstro/ui/theme.dart';
+
+class FeedCard extends ConsumerWidget {
+  final FeedItem f;
+  final bool highlighted;
+  final bool showAgent;
+  const FeedCard(this.f, {super.key, this.highlighted = false, this.showAgent = false});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final api = ref.read(apiProvider);
+    // a review whose work is all merged has nothing to approve or look at
+    final agent = ref.watch(agentsProvider).value?.where((a) => a.id == f.agentId).firstOrNull;
+    final emptyReview = f.diffRef.isNotEmpty && nothingToReview(agent);
+    final opts = emptyReview ? <String>[] : (f.options.isNotEmpty ? f.options : (f.kind == 'approval' ? ['Approve', 'Deny'] : <String>[]));
+    final card = Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: C.panel, border: Border.all(color: highlighted ? C.accent : C.line, width: highlighted ? 1.5 : 1), borderRadius: BorderRadius.circular(10)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          if (showAgent) ...[AgentCat(agentId: f.agentId, seed: f.avatarSeed, size: 22), const SizedBox(width: 6), Text('${f.agentName}  ', style: const TextStyle(color: C.dim, fontSize: 12))] else ...[
+            const Icon(Icons.notifications_active_outlined, size: 15, color: C.accent),
+            const SizedBox(width: 6),
+          ],
+          Expanded(child: Text(f.title, style: const TextStyle(fontWeight: FontWeight.w600))),
+          Text(relTime(f.createdAt), style: const TextStyle(color: C.dim, fontSize: 11)),
+        ]),
+        if (f.body.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: MarkdownText(f.body, fontSize: 13.5)),
+        for (final a in f.attachments) Padding(padding: const EdgeInsets.only(top: 8), child: AttachmentImage(a, width: 360)),
+        const SizedBox(height: 10),
+        if (emptyReview) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text(nothingToReviewText, key: ValueKey('nothing-to-review'), style: TextStyle(color: C.dim, fontSize: 12.5))),
+        if (f.kind == 'question' && opts.isEmpty && !emptyReview) ReplyField(f),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          for (var i = 0; i < opts.length; i++)
+            i == 0
+                ? FilledButton(onPressed: () => guarded(context, () => api.answerFeed(f.id, opts[i])), child: Text(opts[i]))
+                : OutlinedButton(onPressed: () => guarded(context, () => api.answerFeed(f.id, opts[i])), child: Text(opts[i])),
+          if (f.diffRef.isNotEmpty && !emptyReview) OutlinedButton(onPressed: () => ref.read(selectionProvider.notifier).go(AppView.agent, id: f.agentId, feedId: f.id), child: const Text('View diff')),
+          TextButton(onPressed: () => guarded(context, () => api.dismissFeed(f.id)), child: const Text('Dismiss')),
+        ]),
+      ]),
+    );
+    return GestureDetector(
+      onSecondaryTapUp: (d) => showFeedMenu(context, ref, f, d.globalPosition, unread: false),
+      onLongPressStart: (d) => showFeedMenu(context, ref, f, d.globalPosition, unread: false),
+      child: card,
+    );
+  }
+}
