@@ -4,7 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/system_notifier.dart';
 
-// UI preferences, remembered across restarts in SharedPreferences (like the last view in providers.dart).
+// UI preferences, remembered across restarts in SharedPreferences (like the last view in selection.dart).
 // Each one is read once at start; until that read finishes the default is shown, and a change made before it
 // finishes wins over the stored value.
 

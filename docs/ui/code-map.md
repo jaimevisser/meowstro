@@ -1,0 +1,49 @@
+# Frontend code map
+
+Where things live in `frontend/lib`, and the conventions for adding to it. Keep this short; update it when you add a folder or move a concern.
+
+## Folders
+
+| Folder | What lives there |
+|---|---|
+| `api/` | `api_client.dart`: the typed REST client (docs/api.md). `local_token*.dart`: the macOS local token. |
+| `models/` | Hand-written JSON models, one file per domain. `models.dart` is a barrel. |
+| `state/` | Riverpod providers and notifiers. `providers.dart` is a barrel. |
+| `ui/` | App shell: `home.dart` (layout, WS event refresh), `connect_screen.dart`, `theme.dart`. |
+| `ui/left/` | Left pane: project and cat lists, rows, usage widget, node chips. |
+| `ui/center/` | `agent_shell.dart` (cat page tabs), `project_shell.dart` (project page). |
+| `ui/center/chat/` | Cat chat: `chat_view`, bubbles, tool chips, `composer`, cat bubble, account switch. |
+| `ui/center/canvas/` | Project canvas: view, cards, painting and minimap. |
+| `ui/center/agent/` | Cat page Toys and Stats tabs, and the cat-to-cat Messages tab. |
+| `ui/center/tasks/` | Background tasks tab and task output. |
+| `ui/center/files/` | Project file browser. |
+| `ui/center/git/` | Git graph, commit panel, diff view. |
+| `ui/center/context/` | Cat context tab. |
+| `ui/center/feed/` | Hairballs and Purrs feed. |
+| `ui/center/boops/` | Boops page. |
+| `ui/right/` | Right pane: diff. |
+| `ui/settings/` | Settings screen (one file per tab), login wizard, Purrvisor form, local model. |
+| `ui/common/` | Shared widgets, one family per file. `widgets.dart` is a barrel. |
+
+## Where to look for X
+
+- A transcript message: `ui/center/chat/message_bubble.dart`; a tool call: `tool_chip.dart`; a cat-to-cat message row: `ui/center/agent/message_rows.dart`.
+- The context ring: `ui/common/context_ring.dart`, `status_dot.dart`.
+- A Settings tab: `ui/settings/<name>_tab.dart` (`ui_tab`, `accounts_tab`, `nodes_tab`, `connection_tab`, `storage_tab`); Tool use: `tool_use_tab.dart`.
+- A provider for a plain fetch: `state/api_providers.dart`. Transcript: `state/messages.dart`. Canvas: `canvas_state.dart`. Cat-to-cat traffic: `cat_messages.dart`. Drafts: `drafts.dart`. Selected view: `selection.dart`. Settings tab, cat tab and files ref: `ui_state.dart`. Purr read state: `purrs.dart`. Search: `search.dart`.
+- A write to the backend followed by a refresh: `state/actions.dart` (`patchCatSettings`), otherwise `ref.read(apiProvider)` plus `ref.invalidate`.
+- Login wizard: pure step logic `state/login_wizard_logic.dart`, UI `ui/settings/login_wizard.dart`.
+- Which providers a WS event refreshes: `ui/home.dart`.
+- A model's fields: `models/<domain>.dart`.
+- Left pane's collapsible header is `ui/left/left_section_header.dart` (not the shared `ui/common/section_header.dart`).
+
+## How it fits
+
+`ApiClient` (`api/`) is read by the providers in `state/`. Widgets read them with `ref.watch`, and call mutations through `ref.read(apiProvider)`. Live updates arrive on `/ws/events`: `ui/home.dart` invalidates the matching providers, and `MessagesNotifier` applies message events directly.
+
+## Conventions
+
+- File names are snake_case and name the main class in the file. Aim for under about 250 lines; split by concern.
+- One public widget per file. Private helpers stay in the file of their owner.
+- Barrels (`models.dart`, `providers.dart`, `widgets.dart`) only re-export their folder. Import the barrel or the file, whichever is clearer.
+- Imports are `package:meowstro/...`, never relative.
