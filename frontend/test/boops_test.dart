@@ -6,6 +6,7 @@ import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/center/boops/boops_page.dart';
+import 'package:meowstro/ui/common/labeled.dart';
 
 class _Api extends ApiClient {
   _Api() : super('http://127.0.0.1:1', 'x');
@@ -151,5 +152,82 @@ void main() {
     expect(api.listCalls, 2);
     expect(find.text('Fresh stand-up'), findsOneWidget);
     expect(find.text('Old boop'), findsNothing);
+  });
+
+  test('watch boops summarise the watched cat, the token count and once', () {
+    final ctx = Boop.fromJson({'id': 'c1', 'source': 'cat_context', 'config': {'agent': 'a1', 'tokens': 100000, 'once': true}});
+    expect(ctx.isWatch, isTrue);
+    expect(ctx.watchedId, 'a1');
+    expect(ctx.whenWatched('Biscuit'), 'When Biscuit reaches 100,000 tokens');
+    expect(ctx.whenWatched(''), 'When the cat reaches 100,000 tokens');
+    expect(ctx.once, isTrue);
+    final idle = Boop.fromJson({'id': 'c2', 'source': 'cat_idle', 'config': {'agent': 'a1', 'once': false}});
+    expect(idle.whenWatched('Biscuit'), 'When Biscuit is idle');
+    expect(idle.once, isFalse);
+    expect(Boop.fromJson({'id': 'c3', 'source': 'cat_idle', 'config': {'agent': 'a1'}}).once, isTrue, reason: 'once defaults on');
+  });
+
+  testWidgets('a cat context boop: pick the watched cat and tokens, once on by default, saved as config', (t) async {
+    final api = await _pumpDialog(t);
+    await t.tap(find.text('Schedule'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Cat context size').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, 'Context watch');
+    await t.tap(find.descendant(of: find.byType(Labeled).at(4), matching: find.byType(DropdownButtonFormField<String>)));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Biscuit').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.descendant(of: find.byType(Labeled).at(5), matching: find.byType(TextField)), '250000');
+    expect(t.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue, reason: 'once is on by default');
+    await t.tap(find.text('Create'));
+    await t.pumpAndSettle();
+    expect(api.created.single['source'], 'cat_context');
+    expect(api.created.single['config'], {'agent': 'a1', 'tokens': 250000, 'once': true});
+  });
+
+  testWidgets('a cat idle boop with once switched off is saved with once false and no tokens', (t) async {
+    final existing = Boop.fromJson({'id': 'w1', 'name': 'Idle watch', 'agent_id': 'a1', 'source': 'cat_idle', 'config': {'agent': 'a1', 'once': false}, 'prompt': 'stretch'});
+    final api = await _pumpDialog(t, existing: existing);
+    expect(find.text('Context tokens'), findsNothing);
+    expect(t.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
+    await t.tap(find.text('Once'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(api.patched['w1']?['source'], 'cat_idle');
+    expect(api.patched['w1']?['config'], {'agent': 'a1', 'once': true});
+  });
+
+  testWidgets('a watch boop without a watched cat is not saved', (t) async {
+    final api = await _pumpDialog(t);
+    await t.tap(find.text('Schedule'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Cat idle').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Create'));
+    await t.pumpAndSettle();
+    expect(find.text('Pick the cat to watch'), findsOneWidget);
+    expect(api.created, isEmpty);
+  });
+
+  testWidgets('the card reads a cat context boop as a sentence with once', (t) async {
+    t.view.physicalSize = const Size(1000, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        apiProvider.overrideWithValue(_Api()),
+        boopsProvider.overrideWith((_) async => const [
+              Boop(id: 'c1', name: 'Big context', agentId: 'a2', agentName: 'Pixel', source: 'cat_context', enabled: true, config: {'agent': 'a1', 'tokens': 100000, 'once': true}),
+            ]),
+        agentsProvider.overrideWith((_) => const [Agent(id: 'a1', name: 'Biscuit'), Agent(id: 'a2', name: 'Pixel')]),
+      ],
+      child: const MaterialApp(home: Scaffold(body: BoopsPage())),
+    ));
+    await t.pumpAndSettle();
+    expect(find.text('When Biscuit reaches 100,000 tokens'), findsOneWidget);
+    expect(find.text('once'), findsOneWidget);
+    expect(find.textContaining('next in'), findsNothing);
   });
 }

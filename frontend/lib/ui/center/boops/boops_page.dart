@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:meowstro/api/api_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:meowstro/ui/common/agent_cat.dart';
@@ -71,7 +72,8 @@ class _BoopCard extends ConsumerWidget {
               const SizedBox(height: 2),
               Wrap(spacing: 6, runSpacing: 4, children: [
                 Pill(b.agentName.isEmpty ? 'cat missing' : b.agentName),
-                Pill(b.when, icon: b.source == 'node_start' ? Icons.power_settings_new : Icons.schedule),
+                Pill(b.isWatch ? b.whenWatched(ref.watch(agentsProvider).value?.where((a) => a.id == b.watchedId).firstOrNull?.name ?? '') : b.when, icon: b.isNodeStart ? Icons.power_settings_new : b.isWatch ? Icons.visibility_outlined : Icons.schedule),
+                if (b.isWatch) Pill(b.once ? 'once' : 'every time', icon: b.once ? Icons.looks_one_outlined : Icons.repeat),
                 if (b.enabled && !b.isNodeStart && b.nextFireAt > 0) Pill('next in ${resetsIn(b.nextFireAt)}'),
                 if (!b.enabled) const Pill('paused'),
                 if (b.lastFiredAt > 0) Pill('last boop ${relTime(b.lastFiredAt)} · ${b.fireCount}×'),
@@ -110,14 +112,16 @@ class _BoopDialog extends ConsumerStatefulWidget {
 }
 
 class _BoopDialogState extends ConsumerState<_BoopDialog> {
-  final name = TextEditingController(), prompt = TextEditingController(), every = TextEditingController(text: '30');
-  String? agentId;
+  final name = TextEditingController(), prompt = TextEditingController(), every = TextEditingController(text: '30'), tokens = TextEditingController(text: '100000');
+  String? agentId, watchAgent;
   String kind = 'daily';
   TimeOfDay time = const TimeOfDay(hour: 9, minute: 0);
   DateTime date = DateTime.now().add(const Duration(days: 1));
   final Set<int> days = {};
-  bool hours = false;
+  bool hours = false, once = true;
   late String source;
+
+  bool get _watch => source == 'cat_context' || source == 'cat_idle';
 
   @override
   void initState() {
@@ -128,6 +132,9 @@ class _BoopDialogState extends ConsumerState<_BoopDialog> {
     name.text = b.name;
     prompt.text = b.prompt;
     agentId = b.agentId;
+    watchAgent = b.watchedId.isEmpty ? null : b.watchedId;
+    once = b.once;
+    if (jInt(b.config['tokens']) > 0) tokens.text = '${jInt(b.config['tokens'])}';
     final c = b.config;
     kind = (c['kind'] ?? 'daily').toString();
     final t = (c['time'] ?? '09:00').toString().split(':');
@@ -149,12 +156,16 @@ class _BoopDialogState extends ConsumerState<_BoopDialog> {
     name.dispose();
     prompt.dispose();
     every.dispose();
+    tokens.dispose();
     super.dispose();
   }
 
   String get _hhmm => '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
 
   Json _config() {
+    if (_watch) {
+      return {'agent': watchAgent ?? '', if (source == 'cat_context') 'tokens': int.tryParse(tokens.text.trim()) ?? 0, 'once': once};
+    }
     switch (kind) {
       case 'once':
         return {'kind': 'once', 'at': DateTime(date.year, date.month, date.day, time.hour, time.minute).millisecondsSinceEpoch};
@@ -196,10 +207,32 @@ class _BoopDialogState extends ConsumerState<_BoopDialog> {
                   items: [
                     const DropdownMenuItem(value: 'schedule', child: Text('Schedule')),
                     const DropdownMenuItem(value: 'node_start', child: Text('On node start')),
-                    if (source != 'schedule' && source != 'node_start') DropdownMenuItem(value: source, child: Text(source)),
+                    const DropdownMenuItem(value: 'cat_context', child: Text('Cat context size')),
+                    const DropdownMenuItem(value: 'cat_idle', child: Text('Cat idle')),
+                    if (!const {'schedule', 'node_start', 'cat_context', 'cat_idle'}.contains(source)) DropdownMenuItem(value: source, child: Text(source)),
                   ],
                   onChanged: (v) => setState(() => source = v ?? 'schedule'),
                 )),
+            if (_watch) ...[
+              Labeled(
+                  'Watched cat',
+                  DropdownButtonFormField<String>(
+                    key: ValueKey(watchAgent),
+                    initialValue: agents.any((a) => a.id == watchAgent) ? watchAgent : null,
+                    isExpanded: true,
+                    items: [for (final a in agents) DropdownMenuItem(value: a.id, child: Text(a.name))],
+                    onChanged: (v) => setState(() => watchAgent = v),
+                  )),
+              if (source == 'cat_context') Labeled('Context tokens', TextField(controller: tokens, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: '100000'))),
+              SwitchListTile(
+                value: once,
+                onChanged: (v) => setState(() => once = v),
+                title: const Text('Once'),
+                subtitle: Text(source == 'cat_context' ? 'Delete the boop after it fires. Off: it fires again each time the cat climbs back to the size.' : 'Delete the boop after it fires. Off: it fires again each time the cat goes idle.', style: const TextStyle(color: C.dim, fontSize: 12)),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ],
             if (source == 'node_start')
               const Padding(
                 padding: EdgeInsets.only(bottom: 12),
@@ -250,7 +283,14 @@ class _BoopDialogState extends ConsumerState<_BoopDialog> {
           onPressed: () async {
             final api = ref.read(apiProvider);
             final body = {'name': name.text.trim(), 'agent_id': agentId ?? '', 'prompt': prompt.text, 'source': source, 'config': source == 'node_start' ? <String, dynamic>{} : _config()};
-            final ok = await guarded(context, () => isNew ? api.createBoop(body) : api.patchBoop(widget.existing!.id, body), ok: isNew ? 'Boop created' : 'Saved');
+            final ok = await guarded(context, () async {
+              if (_watch && watchAgent == null) throw ApiException('Pick the cat to watch');
+              if (isNew) {
+                await api.createBoop(body);
+              } else {
+                await api.patchBoop(widget.existing!.id, body);
+              }
+            }, ok: isNew ? 'Boop created' : 'Saved');
             ref.invalidate(boopsProvider);
             if (ok && context.mounted) Navigator.pop(context);
           },

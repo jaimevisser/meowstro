@@ -25,8 +25,23 @@ class Boop {
 
   /// Human summary of the boop's trigger ("Weekdays at 09:00", "Every time the node starts"). Unknown sources show their name.
   bool get isNodeStart => source == 'node_start';
+  /// Watch sources poke when another cat reaches a state (`cat_context`, `cat_idle`); `config.agent` is the watched cat.
+  bool get isWatch => source == 'cat_context' || source == 'cat_idle';
+  /// Watch boops are one-time unless `once` is false (the backend stores it explicitly).
+  bool get once => config['once'] != false;
+  String get watchedId => jStr(config['agent']);
+  /// "When Biscuit reaches 100,000 tokens" / "When Biscuit is idle"; [watched] is the watched cat's name.
+  String whenWatched(String watched) {
+    final who = watched.isEmpty ? 'the cat' : watched;
+    if (source == 'cat_idle') return 'When $who is idle';
+    return 'When $who reaches ${_grouped(jInt(config['tokens']))} tokens';
+  }
+
+  static String _grouped(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+
   String get when {
     if (isNodeStart) return 'Every time the node starts';
+    if (isWatch) return whenWatched('');
     if (source != 'schedule') return source;
     final k = jStr(config['kind']);
     final time = jStr(config['time']);
