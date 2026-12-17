@@ -47,6 +47,9 @@ func (s *Server) projectRoutes(p string) {
 		if err := bind(r, &in); err != nil {
 			return err
 		}
+		if err := s.M.ValidateMcpSettings(r.Context(), in.Settings); err != nil {
+			return err
+		}
 		if err := s.M.DB.UpdateProject(r.Context(), r.PathValue("id"), in.Name, in.DefaultBranch, in.Context, in.Settings); err != nil {
 			return err
 		}

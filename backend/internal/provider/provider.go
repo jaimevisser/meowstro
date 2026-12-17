@@ -61,10 +61,11 @@ type Spec struct {
 	MCPURL            string // per-agent MCP endpoint
 	PermissionMode    string // ask | accept_edits | bypass
 	Model             string
-	ExcludeTools      []string // provider built-in tools to switch off (provider-specific names)
-	Effort            string   // reasoning effort (providers that take it as a flag)
-	AddDirs           []string // extra directories the agent may access (e.g. an attached project worktree)
-	Images            []Image  // images sent with this turn's prompt (only for adapters with SupportsImages)
+	MCPServers        []MCPServer // user-defined MCP servers to attach next to meowstro (Claude, Copilot)
+	ExcludeTools      []string    // provider built-in tools to switch off (provider-specific names)
+	Effort            string      // reasoning effort (providers that take it as a flag)
+	AddDirs           []string    // extra directories the agent may access (e.g. an attached project worktree)
+	Images            []Image     // images sent with this turn's prompt (only for adapters with SupportsImages)
 
 	usageFile  string   // Copilot: --usage-output-file path
 	imageFiles []string // Copilot: temp files holding Images, passed as --attachment
@@ -114,4 +115,56 @@ func ForProtocol(protocol string) (Adapter, error) {
 		return nil, fmt.Errorf("%s is a local model, not an agent harness: cats cannot run on it", LocalLLMProtocol)
 	}
 	return nil, fmt.Errorf("unsupported provider protocol %q", protocol)
+}
+
+// MCPServer is a user-defined MCP server (stdio: Command/Args/Env, http: URL/Headers).
+type MCPServer struct {
+	Name, Type, Command, URL string
+	Args                     []string
+	Env, Headers             map[string]string
+}
+
+// mcpEntry is the server's JSON config entry. stdioType is the provider's name for a stdio server; tools is
+// set for Copilot, which wants an explicit tool filter.
+func (m MCPServer) entry(stdioType string, tools bool) map[string]any {
+	e := map[string]any{}
+	if m.Type == "http" {
+		e["type"] = "http"
+		e["url"] = m.URL
+		if len(m.Headers) > 0 {
+			e["headers"] = m.Headers
+		}
+	} else {
+		e["type"] = stdioType
+		e["command"] = m.Command
+		e["args"] = append([]string{}, m.Args...)
+		if len(m.Env) > 0 {
+			e["env"] = m.Env
+		}
+	}
+	if tools {
+		e["tools"] = []string{"*"}
+	}
+	return e
+}
+
+// mcpConfig builds the {"mcpServers": ...} JSON: meowstro (when url is set) plus the user's servers. ok is false
+// when there is nothing to configure. The meowstro entry wins over a user server of the same name.
+func mcpConfig(spec Spec, stdioType string, tools bool) (string, bool) {
+	servers := map[string]any{}
+	for _, m := range spec.MCPServers {
+		servers[m.Name] = m.entry(stdioType, tools)
+	}
+	if spec.MCPURL != "" {
+		e := map[string]any{"type": "http", "url": spec.MCPURL}
+		if tools {
+			e["tools"] = []string{"*"}
+		}
+		servers["meowstro"] = e
+	}
+	if len(servers) == 0 {
+		return "", false
+	}
+	b, _ := json.Marshal(map[string]any{"mcpServers": servers})
+	return string(b), true
 }

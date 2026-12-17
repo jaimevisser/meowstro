@@ -27,6 +27,9 @@ func (s *Server) agentRoutes(p string) {
 		if err := bind(r, &in); err != nil {
 			return err
 		}
+		if err := s.M.ValidateMcpSettings(r.Context(), in.Settings); err != nil {
+			return err
+		}
 		a, err := s.M.SpawnAgent(r.Context(), in)
 		if err != nil {
 			return err
@@ -98,6 +101,9 @@ func (s *Server) agentRoutes(p string) {
 				}
 			}
 			in.Settings, _ = json.Marshal(merged)
+			if err := s.M.ValidateMcpSettings(r.Context(), in.Settings); err != nil {
+				return err
+			}
 		}
 		if err := s.M.DB.UpdateAgent(r.Context(), id, in.Name, in.Context, in.AvatarSeed, in.Settings); err != nil {
 			return err

@@ -255,3 +255,30 @@ func TestParseClaudeCompactBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPServersInConfig(t *testing.T) {
+	spec := Spec{Prompt: "x", MCPURL: "http://x/mcp/t", MCPServers: []MCPServer{
+		{Name: "playwright", Type: "stdio", Command: "npx", Args: []string{"@playwright/mcp@latest"}, Env: map[string]string{"K": "v"}},
+		{Name: "web", Type: "http", URL: "http://h/mcp", Headers: map[string]string{"Authorization": "Bearer z"}},
+	}}
+	cfg, ok := mcpConfig(spec, "stdio", false)
+	if !ok {
+		t.Fatal("no config")
+	}
+	var got struct {
+		MCPServers map[string]map[string]any `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(cfg), &got); err != nil {
+		t.Fatal(err)
+	}
+	pw := got.MCPServers["playwright"]
+	if pw["type"] != "stdio" || pw["command"] != "npx" || got.MCPServers["web"]["type"] != "http" || got.MCPServers["meowstro"]["url"] != "http://x/mcp/t" {
+		t.Fatalf("config %s", cfg)
+	}
+	if !strings.Contains(strings.Join(Claude{}.Args(spec), " "), "playwright") || !strings.Contains(strings.Join(Copilot{}.Args(spec), " "), `"type":"local"`) {
+		t.Fatal("servers not passed to claude/copilot args")
+	}
+	if _, ok := mcpConfig(Spec{}, "stdio", false); ok {
+		t.Fatal("empty spec must not produce a config")
+	}
+}

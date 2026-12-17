@@ -36,10 +36,9 @@ func (Copilot) Args(spec Spec) []string {
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
 	}
-	if spec.MCPURL != "" {
-		// the per-agent Meowstro MCP server: this is how Copilot agents get their toys
-		cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"meowstro": map[string]any{"type": "http", "url": spec.MCPURL, "tools": []string{"*"}}}})
-		args = append(args, "--additional-mcp-config", string(cfg))
+	if cfg, ok := mcpConfig(spec, "local", true); ok {
+		// the per-agent Meowstro MCP server (this is how Copilot agents get their toys) plus the user's servers
+		args = append(args, "--additional-mcp-config", cfg)
 	}
 	if len(spec.ExcludeTools) > 0 {
 		args = append(args, "--excluded-tools")

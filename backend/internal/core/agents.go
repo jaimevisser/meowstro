@@ -656,6 +656,13 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 	ea := m.withDefaults(bg, a, acc.Provider) // explicit settings win over provider defaults
 	spec := provider.Spec{Command: resolveCommand(acc.Command), Cwd: m.agentCwd(a), Env: env, Prompt: prompt, Images: images, ProviderSessionID: sess.ProviderSessionID,
 		SystemPrompt: m.ComposeContext(bg, a), MCPURL: m.mcpURL(agentID), PermissionMode: m.permissionMode(bg, a), Model: effectiveModel(ea)}
+	if acc.Provider == "claude" || acc.Provider == "copilot" {
+		var missing []string
+		spec.MCPServers, missing = m.agentMcpServers(bg, a)
+		if len(missing) > 0 {
+			m.SystemNote(bg, a, "MCP server(s) not defined on this node, skipped: "+strings.Join(missing, ", "))
+		}
+	}
 	spec.ExcludeTools = ExcludedNativeTools(m.DisabledToys(bg, a, NativeToyIDs()), acc.Provider)
 	if lvl := agentSetting(ea, "effort"); lvl != "" {
 		switch acc.Provider {

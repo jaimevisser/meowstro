@@ -3254,3 +3254,97 @@ func TestDataFolderNames(t *testing.T) {
 		t.Fatal("folder must stay after a rename")
 	}
 }
+
+func TestMcpServers(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	pw := map[string]any{"type": "stdio", "command": "npx", "args": []string{"@playwright/mcp@latest"}, "env": map[string]string{"TOKEN": "s3cret"}}
+	var v map[string]any
+	e.must("PUT", "/mcp-servers/playwright", pw, &v)
+	if v["env"].(map[string]any)["TOKEN"] != "********" {
+		t.Fatalf("PUT must mask: %v", v)
+	}
+	var list []map[string]any
+	e.must("GET", "/mcp-servers", nil, &list)
+	if len(list) != 1 || list[0]["env"].(map[string]any)["TOKEN"] != "********" {
+		t.Fatalf("list %v", list)
+	}
+	e.must("GET", "/mcp-servers/playwright?reveal=true", nil, &v)
+	if v["env"].(map[string]any)["TOKEN"] != "s3cret" {
+		t.Fatalf("reveal %v", v)
+	}
+	// resubmitting the masked value keeps the secret
+	pw["env"] = map[string]string{"TOKEN": "********", "NEW": "x"}
+	e.must("PUT", "/mcp-servers/playwright", pw, nil)
+	e.must("GET", "/mcp-servers/playwright?reveal=true", nil, &v)
+	if env := v["env"].(map[string]any); env["TOKEN"] != "s3cret" || env["NEW"] != "x" {
+		t.Fatalf("masked resubmit %v", v)
+	}
+	// validation
+	for name, body := range map[string]map[string]any{
+		"meowstro": {"type": "stdio", "command": "x"},
+		"Bad Name": {"type": "stdio", "command": "x"},
+		"nocmd":    {"type": "stdio"},
+		"badurl":   {"type": "http", "url": "ftp://x"},
+		"mixed":    {"type": "http", "url": "http://x", "command": "y"},
+		"badtype":  {"type": "ws"},
+	} {
+		if c := e.do("PUT", "/mcp-servers/"+strings.ReplaceAll(name, " ", "%20"), body, nil); c != 400 {
+			t.Errorf("%s: want 400, got %d", name, c)
+		}
+	}
+	e.must("PUT", "/mcp-servers/web", map[string]any{"type": "http", "url": "https://h/mcp", "headers": map[string]string{"Authorization": "Bearer z"}}, nil)
+
+	// per-cat enablement is validated and counted
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var a store.Agent
+	if c := e.do("POST", "/agents", map[string]any{"name": "A", "account_id": acc.ID, "settings": map[string]any{"mcp_servers": []string{"nope"}}}, nil); c != 400 {
+		t.Fatalf("unknown server at spawn: %d", c)
+	}
+	e.must("POST", "/agents", map[string]any{"name": "A", "account_id": acc.ID, "settings": map[string]any{"mcp_servers": []string{"playwright"}}}, &a)
+	if c := e.do("PATCH", "/agents/"+a.ID, map[string]any{"settings": map[string]any{"mcp_servers": []string{"zzz"}}}, nil); c != 400 {
+		t.Fatalf("unknown server at patch: %d", c)
+	}
+	if c := e.do("PATCH", "/projects/"+proj.ID, map[string]any{"settings": map[string]any{"mcp_servers": []string{"zzz"}}}, nil); c != 400 {
+		t.Fatalf("unknown server on project: %d", c)
+	}
+	e.must("PATCH", "/projects/"+proj.ID, map[string]any{"settings": map[string]any{"mcp_servers": []string{"web"}}}, nil)
+	e.must("GET", "/mcp-servers/playwright", nil, &v)
+	if v["used_by"].(float64) != 1 {
+		t.Fatalf("used_by %v", v)
+	}
+	// deleting removes the name from cats and projects
+	if c := e.do("DELETE", "/mcp-servers/playwright", nil, nil); c != 204 {
+		t.Fatalf("delete %d", c)
+	}
+	if c := e.do("DELETE", "/mcp-servers/playwright", nil, nil); c != 404 {
+		t.Fatalf("delete again %d", c)
+	}
+	e.must("GET", "/agents/"+a.ID, nil, &a)
+	if strings.Contains(string(a.Settings), "playwright") {
+		t.Fatalf("settings still list it: %s", a.Settings)
+	}
+
+	// a Purrvisor can enable but not define; unknown names are refused
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID,
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"say a\",\"enabled_toys\":[],\"mcp_servers\":[\"nope\"]}\n" +
+			"tool spawn_agent {\"project\":\"p1\",\"task\":\"say b\",\"name\":\"Kid\",\"notify_on\":\"none\",\"enabled_toys\":[],\"mcp_servers\":[\"web\"]}"}, &pv)
+	eventually(t, "spawn answered", func() bool {
+		tr := e.transcript(pv.ID)
+		return strings.Contains(tr, "unknown MCP server(s): nope") && strings.Contains(tr, "agent_id")
+	})
+	var all []store.Agent
+	e.must("GET", "/agents?kind=agent", nil, &all)
+	found := false
+	for _, x := range all {
+		if x.Name == "Kid" && strings.Contains(string(x.Settings), `"mcp_servers":["web"]`) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("kitten has no mcp_servers setting")
+	}
+}

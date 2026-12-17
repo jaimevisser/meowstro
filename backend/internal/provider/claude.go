@@ -38,9 +38,8 @@ func (Claude) Args(spec Spec) []string {
 	for _, d := range spec.AddDirs {
 		args = append(args, "--add-dir", d)
 	}
-	if spec.MCPURL != "" {
-		cfg, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"meowstro": map[string]any{"type": "http", "url": spec.MCPURL}}})
-		args = append(args, "--mcp-config", string(cfg))
+	if cfg, ok := mcpConfig(spec, "stdio", false); ok {
+		args = append(args, "--mcp-config", cfg)
 	}
 	if len(spec.ExcludeTools) > 0 {
 		args = append(args, "--disallowedTools", strings.Join(spec.ExcludeTools, ","))

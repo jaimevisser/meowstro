@@ -13,6 +13,7 @@ import (
 const spawnSchema = `{"type":"object","properties":{` +
 	`"project":{"type":"string"},"task":{"type":"string"},"name":{"type":"string"},"account":{"type":"string"},"node":{"type":"string"},"branch":{"type":"string"},` +
 	`"enabled_toys":{"type":"array","items":{"type":"string"},"description":"tools the kitten gets, from list_toys; [] = only the always-on essentials"},` +
+	`"mcp_servers":{"type":"array","items":{"type":"string"},"description":"names of the user's MCP servers (e.g. playwright) the kitten gets; unknown names are refused"},` +
 	`"model":{"type":"string"},"effort":{"type":"string"},"context_size":{"type":"string"},` +
 	`"notify_on":{"type":"string","enum":["done","question","all","none"]}},` +
 	`"required":["project","task","enabled_toys"]}`
@@ -116,6 +117,7 @@ func toolSpawnAgent(ctx context.Context, c *Call) (any, error) {
 		Effort      string    `json:"effort"`
 		ContextSize string    `json:"context_size"`
 		EnabledToys *[]string `json:"enabled_toys"`
+		McpServers  []string  `json:"mcp_servers"`
 	}
 	if err := c.Bind(&a); err != nil {
 		return nil, err
@@ -176,7 +178,13 @@ func toolSpawnAgent(ctx context.Context, c *Call) (any, error) {
 			set[k] = v
 		}
 	}
+	if len(a.McpServers) > 0 {
+		set["mcp_servers"] = a.McpServers
+	}
 	settings, _ := json.Marshal(set)
+	if err := c.M.ValidateMcpSettings(ctx, settings); err != nil {
+		return nil, err
+	}
 	na, err := c.M.SpawnChild(ctx, c.Agent, core.SpawnSpec{Kind: "agent", ProjectID: pid, Task: a.Task, TaskFrom: c.Agent.ID, Name: a.Name, AccountID: acc.ID, NodeID: a.Node, Branch: a.Branch, Settings: settings})
 	if err != nil {
 		return nil, err
