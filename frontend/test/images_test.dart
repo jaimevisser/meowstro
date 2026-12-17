@@ -13,6 +13,7 @@ import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/center/chat/attachment_image.dart';
 import 'package:meowstro/ui/center/chat/message_bubble.dart';
 import 'package:meowstro/ui/center/chat/composer.dart';
+import 'package:meowstro/ui/center/chat/composer_seams.dart';
 
 /// A real 1x1 png (decodes), padded so it is a sensible size.
 final png = Uint8List.fromList(base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='));

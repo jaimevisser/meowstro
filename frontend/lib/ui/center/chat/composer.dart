@@ -5,7 +5,6 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:pasteboard/pasteboard.dart';
 
 import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
@@ -13,20 +12,10 @@ import 'package:meowstro/state/attachments.dart';
 import 'package:meowstro/state/composer_logic.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/center/chat/composer_menu_row.dart';
+import 'package:meowstro/ui/center/chat/composer_seams.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
-
-/// Reads the clipboard's image (png) or null. A seam: tests replace it, so they need no platform channel.
-final clipboardImageProvider = Provider<Future<Uint8List?> Function()>((ref) => () => Pasteboard.image);
-
-/// Opens the file dialog for images. A seam for tests.
-final pickImagesProvider = Provider<Future<List<XFile>> Function()>((ref) => () => openFiles(acceptedTypeGroups: [_imageTypes]));
-
-/// The bar's buttons (attach, stop, send) are all 30 px, so the bar's height does not change when the stop button appears.
-/// A plain IconButton keeps a 48 px tap target from the theme, which would overflow the bar.
-Widget _barButton(Widget button) => SizedBox.square(dimension: 30, child: button);
-
-const _imageTypes = XTypeGroup(label: 'images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'], uniformTypeIdentifiers: ['public.image']);
 
 class Composer extends ConsumerStatefulWidget {
   final Agent agent;
@@ -270,7 +259,7 @@ class _ComposerState extends ConsumerState<Composer> {
             decoration: BoxDecoration(color: C.panel2, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(10)),
             child: ListView(shrinkWrap: true, children: [
               for (var i = 0; i < slash.length; i++)
-                _MenuRow(
+                ComposerMenuRow(
                   selected: i == _idx.clamp(0, slash.length - 1),
                   title: '/${slash[i].bare}${slash[i].args.isEmpty ? '' : ' ${slash[i].args}'}',
                   sub: slash[i].description,
@@ -282,7 +271,7 @@ class _ComposerState extends ConsumerState<Composer> {
                   },
                 ),
               for (var i = 0; i < ments.length; i++)
-                _MenuRow(
+                ComposerMenuRow(
                   selected: i == _idx.clamp(0, ments.length - 1),
                   title: ments[i].label,
                   sub: ments[i].kind,
@@ -325,7 +314,7 @@ class _ComposerState extends ConsumerState<Composer> {
           padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
           child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             if (canImages)
-              _barButton(IconButton(key: const ValueKey('attach-image'), icon: const Icon(Icons.attach_file, size: 18), color: C.dim, tooltip: 'Attach images', padding: EdgeInsets.zero, onPressed: _attach)),
+              composerBarButton(IconButton(key: const ValueKey('attach-image'), icon: const Icon(Icons.attach_file, size: 18), color: C.dim, tooltip: 'Attach images', padding: EdgeInsets.zero, onPressed: _attach)),
             Expanded(
               child: Focus(
                 onKeyEvent: _onKey,
@@ -351,7 +340,7 @@ class _ComposerState extends ConsumerState<Composer> {
               ),
             ),
             if (_working)
-              _barButton(IconButton.filled(
+              composerBarButton(IconButton.filled(
                 key: const ValueKey('stop-cat'),
                 tooltip: 'Stop (Esc)',
                 icon: const Icon(Icons.stop, size: 18),
@@ -359,7 +348,7 @@ class _ComposerState extends ConsumerState<Composer> {
                 padding: EdgeInsets.zero,
                 onPressed: _stopping ? null : _stop,
               )),
-            _barButton(IconButton(
+            composerBarButton(IconButton(
               icon: _sending ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.arrow_upward, size: 18),
               color: C.accent,
               padding: EdgeInsets.zero,
@@ -372,27 +361,4 @@ class _ComposerState extends ConsumerState<Composer> {
       ),
     );
   }
-}
-
-class _MenuRow extends StatelessWidget {
-  final bool selected;
-  final String title, sub;
-  final String? tag;
-  final VoidCallback onTap;
-  const _MenuRow({required this.selected, required this.title, required this.sub, this.tag, required this.onTap});
-  @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: onTap,
-        canRequestFocus: false, // clicking a suggestion must not pull focus from the text field
-        child: Container(
-          color: selected ? C.panel : null,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Row(children: [
-            Text(title, style: mono.copyWith(color: C.accent)),
-            const SizedBox(width: 12),
-            Expanded(child: Text(sub, style: const TextStyle(color: C.dim, fontSize: 12), overflow: TextOverflow.ellipsis)),
-            if (tag != null) Pill(tag!),
-          ]),
-        ),
-      );
 }
