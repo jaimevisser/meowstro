@@ -282,7 +282,7 @@ class _Relations extends ConsumerWidget {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(color: C.panel2, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(8)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        row('Project', Text(project.isEmpty ? '-' : project, style: t)),
+        if (!a.isPurrvisor) row('Project', Text(project.isEmpty ? '-' : project, style: t)),
         if (!a.isPurrvisor)
           row(
             'Parent',

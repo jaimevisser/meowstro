@@ -93,7 +93,7 @@ void main() {
     await t.tap(find.text('Settings'));
     await t.pump(const Duration(milliseconds: 300));
     expect(find.text('Parent'), findsNothing);
-    expect(find.text('Project'), findsOneWidget);
+    expect(find.text('Project'), findsNothing, reason: 'a Purrvisor has no single project');
   });
 
   testWidgets('Settings is a tab on the cat page that shows the cat settings form', (t) async {

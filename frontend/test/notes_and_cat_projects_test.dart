@@ -230,4 +230,17 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('unknown project'), findsOneWidget);
   });
+
+  testWidgets('kitten settings show its Project row; purrvisor settings do not (access chips cover it)', (t) async {
+    await openForm(t, const Agent(id: 'k1', name: 'Biscuit', projectId: 'p1', projectIds: ['p1']));
+    expect(find.text('Project'), findsOneWidget);
+    expect(find.text('Alpha'), findsNWidgets(2), reason: 'the relations row and its access chip');
+  });
+
+  testWidgets('purrvisor: no Project row even when a project_id is set', (t) async {
+    await openForm(t, const Agent(id: 'pv', name: 'Boss', kind: 'purrvisor', projectId: 'p1', projectIds: ['p1']));
+    expect(find.text('Project'), findsNothing);
+    expect(find.text('Project access'), findsOneWidget);
+    expect(find.text('Alpha'), findsOneWidget, reason: 'only the access chip');
+  });
 }
