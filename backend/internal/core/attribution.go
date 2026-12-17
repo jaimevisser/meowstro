@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"log/slog"
+	"path/filepath"
 	"strings"
 
 	"github.com/jaimevisser/meowstro/backend/internal/gitx"
@@ -36,4 +37,15 @@ func (m *Manager) ensureAttribution(ctx context.Context, a store.Agent) {
 	if err := gitx.InstallAttribution(ctx, a.WorktreePath, a.Name, m.AttributionEmail(ctx)); err != nil {
 		slog.Warn("attribution hook", "agent", a.ID, "err", err)
 	}
+}
+
+// withAttribution adds the commit attribution env (see gitx.AttributionEnv) for the cat a to env, so
+// commits in any repo it touches (Purrvisor checkouts, self-made clones, new projects) carry its trailer.
+// Best effort: on error env is returned unchanged.
+func (m *Manager) withAttribution(ctx context.Context, a store.Agent, env []string) []string {
+	out, err := gitx.AttributionEnv(filepath.Join(m.Cfg.DataDir, "hooks"), a.Name, m.AttributionEmail(ctx), env)
+	if err != nil {
+		slog.Warn("attribution env", "agent", a.ID, "err", err)
+	}
+	return out
 }

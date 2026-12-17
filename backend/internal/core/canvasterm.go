@@ -44,6 +44,7 @@ func (m *Manager) EnsureCanvasTerminal(ctx context.Context, itemID string) (stri
 		if a, err := m.DB.GetAgent(ctx, aid); err == nil {
 			cwd = m.agentCwd(a)
 			env, _ = m.AccountEnv(ctx, a.AccountID, false)
+			env = m.withAttribution(ctx, a, env)
 		} else {
 			slog.Warn("canvas terminal: agent not found, using project folder", "item", it.ID, "agent", aid, "err", err)
 		}

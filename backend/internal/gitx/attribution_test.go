@@ -72,3 +72,64 @@ func TestInstallAttribution(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestAttributionEnvOutsideWorktree(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	hooks := filepath.Join(dir, "hooks")
+	base := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=T"}
+	env, err := AttributionEnv(hooks, "Whiskers", "bot@example.com", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(repo string, args ...string) string {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		cmd.Env = append(env, "GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@a", "GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@a")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	want := "Co-Authored-By: Whiskers (Meowstro) <bot@example.com>"
+
+	plain := filepath.Join(dir, "plain")
+	os.Mkdir(plain, 0o755)
+	git(plain, "init", "-q")
+	os.WriteFile(filepath.Join(plain, "f"), []byte("x"), 0o644)
+	git(plain, "add", "-A")
+	git(plain, "commit", "-q", "-m", "feat: x")
+	git(plain, "commit", "-q", "--amend", "--no-edit")
+	if msg := git(plain, "log", "-1", "--format=%B"); strings.Count(msg, want) != 1 {
+		t.Fatalf("trailer missing or duplicated:\n%s", msg)
+	}
+
+	// the repo's own commit-msg hook still runs, and can still reject
+	own := filepath.Join(dir, "own")
+	os.Mkdir(own, 0o755)
+	git(own, "init", "-q")
+	os.WriteFile(filepath.Join(own, ".git", "hooks", "commit-msg"), []byte("#!/bin/sh\necho repo-hook >> \"$1\"\ngrep -q REJECT \"$1\" && exit 1\nexit 0\n"), 0o755)
+	os.WriteFile(filepath.Join(own, "f"), []byte("x"), 0o644)
+	git(own, "add", "-A")
+	git(own, "commit", "-q", "-m", "feat: y")
+	msg := git(own, "log", "-1", "--format=%B")
+	if !strings.Contains(msg, "repo-hook") || strings.Count(msg, want) != 1 {
+		t.Fatalf("repo hook or trailer missing:\n%s", msg)
+	}
+	os.WriteFile(filepath.Join(own, "g"), []byte("x"), 0o644)
+	git(own, "add", "-A")
+	cmd := exec.Command("git", "commit", "-q", "-m", "REJECT")
+	cmd.Dir = own
+	cmd.Env = append(env, "GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@a", "GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@a")
+	if err := cmd.Run(); err == nil {
+		t.Fatal("repo hook rejection was swallowed")
+	}
+
+	// existing GIT_CONFIG entries are kept
+	if !strings.Contains(strings.Join(env, "\n"), "GIT_CONFIG_COUNT=2\n") || !strings.Contains(strings.Join(env, "\n"), "GIT_CONFIG_KEY_0=user.name") {
+		t.Fatalf("config env not appended: %v", env)
+	}
+}

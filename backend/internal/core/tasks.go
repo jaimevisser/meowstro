@@ -74,7 +74,7 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 
 	cmd := exec.Command("sh", "-c", spec.Command)
 	cmd.Dir = cwd
-	cmd.Env = append(env, "TERM=xterm-256color", "MEOWSTRO_TASK_ID="+t.ID)
+	cmd.Env = append(m.withAttribution(ctx, a, env), "TERM=xterm-256color", "MEOWSTRO_TASK_ID="+t.ID)
 
 	var (
 		pmu      sync.Mutex

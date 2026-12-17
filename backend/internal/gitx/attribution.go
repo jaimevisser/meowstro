@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -35,17 +36,72 @@ func AttributionTrailer(name, email string) string {
 	return "Co-Authored-By: " + name + " (Meowstro) <" + email + ">"
 }
 
-// attributionHook reads the trailer from a file in the worktree's own git dir, so one hook serves
-// every worktree of the replica and worktrees without the file (e.g. merge scratch trees) get nothing.
+// attributionHook adds the cat's trailer. The trailer comes from $MEOWSTRO_TRAILER (set in every cat process,
+// see AttributionEnv) and falls back to a file in the worktree's own git dir (so merge scratch trees
+// without either get nothing). Because the env route overrides core.hooksPath, the hook first chains to the
+// repo's own commit-msg (previous core.hooksPath, else <git dir>/hooks); a failing repo hook fails the commit.
+// Our own step never fails the commit.
 const attributionHook = `#!/bin/sh
-# Installed by Meowstro: adds a Co-Authored-By trailer naming the cat. Never fails the commit.
+# Installed by Meowstro: adds a Co-Authored-By trailer naming the cat.
+if [ -z "$MEOWSTRO_HOOK_CHAIN" ]; then
+  export MEOWSTRO_HOOK_CHAIN=1
+  self=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)
+  d=$(GIT_CONFIG_COUNT=0 git config --get core.hooksPath 2>/dev/null)
+  [ -n "$d" ] || d="$(git rev-parse --git-common-dir 2>/dev/null)/hooks"
+  d=$(cd "$d" 2>/dev/null && pwd -P)
+  if [ -n "$d" ] && [ "$d" != "$self" ] && [ "$(basename "$d")" != meowstro-hooks ] && [ -x "$d/commit-msg" ]; then
+    "$d/commit-msg" "$@" || exit $?
+  fi
+fi
 case "$2" in merge|squash) exit 0;; esac
-t=$(cat "$(git rev-parse --absolute-git-dir 2>/dev/null)/meowstro-trailer" 2>/dev/null) || exit 0
+t=$MEOWSTRO_TRAILER
+[ -n "$t" ] || t=$(cat "$(git rev-parse --absolute-git-dir 2>/dev/null)/meowstro-trailer" 2>/dev/null) || exit 0
 [ -n "$t" ] || exit 0
 grep -q '^[^#[:space:]]' "$1" 2>/dev/null || exit 0
 git interpret-trailers --in-place --if-exists addIfDifferent --trailer "$t" "$1" >/dev/null 2>&1
 exit 0
 `
+
+// writeHook installs the commit-msg hook in dir when missing or outdated.
+func writeHook(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	hook := filepath.Join(dir, "commit-msg")
+	if old, err := os.ReadFile(hook); err != nil || string(old) != attributionHook {
+		return os.WriteFile(hook, []byte(attributionHook), 0o755)
+	}
+	return nil
+}
+
+// AttributionEnv returns env extended so any git commit made by the process gets the cat's trailer, in any
+// repo: core.hooksPath=hooksDir via GIT_CONFIG_COUNT/KEY_n/VALUE_n (appended to existing entries) and
+// MEOWSTRO_TRAILER. The hook in hooksDir is (re)written; on error env is returned unchanged.
+func AttributionEnv(hooksDir, name, email string, env []string) ([]string, error) {
+	if err := writeHook(hooksDir); err != nil {
+		return env, err
+	}
+	n := 0
+	out := make([]string, 0, len(env)+4)
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "GIT_CONFIG_COUNT="); ok {
+			n, _ = strconv.Atoi(strings.TrimSpace(v))
+			continue
+		}
+		if strings.HasPrefix(kv, "MEOWSTRO_TRAILER=") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	if n < 0 {
+		n = 0
+	}
+	return append(out,
+		"GIT_CONFIG_COUNT="+strconv.Itoa(n+1),
+		"GIT_CONFIG_KEY_"+strconv.Itoa(n)+"=core.hooksPath",
+		"GIT_CONFIG_VALUE_"+strconv.Itoa(n)+"="+hooksDir,
+		"MEOWSTRO_TRAILER="+AttributionTrailer(name, email)), nil
+}
 
 // InstallAttribution makes commits in the linked worktree wt carry the cat's Co-Authored-By trailer.
 // The commit-msg hook lives in <common git dir>/meowstro-hooks, wired by core.hooksPath in the
@@ -61,14 +117,8 @@ func InstallAttribution(ctx context.Context, wt, name, email string) error {
 		return err
 	}
 	hooks := filepath.Join(common, "meowstro-hooks")
-	if err := os.MkdirAll(hooks, 0o755); err != nil {
+	if err := writeHook(hooks); err != nil {
 		return err
-	}
-	hook := filepath.Join(hooks, "commit-msg")
-	if old, err := os.ReadFile(hook); err != nil || string(old) != attributionHook {
-		if err := os.WriteFile(hook, []byte(attributionHook), 0o755); err != nil {
-			return err
-		}
 	}
 	if v, _ := Run(ctx, wt, "config", "--get", "core.hooksPath"); v != hooks {
 		if _, err := Run(ctx, wt, "config", "core.hooksPath", hooks); err != nil {
