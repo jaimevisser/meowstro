@@ -600,7 +600,11 @@ func (m *Manager) finishMergeRequest(ctx context.Context, r mergeRequest, title,
 		if wt, err := m.worktreeOf(ctx, r.AgentID); err == nil {
 			branch = wt.Branch
 		}
-		if p, err := m.DB.GetProject(ctx, kitten.ProjectID); err == nil {
+		pid := kitten.ProjectID
+		if wt, err := m.worktreeOf(ctx, r.AgentID); err == nil {
+			pid = wt.ProjectID
+		}
+		if p, err := m.DB.GetProject(ctx, pid); err == nil {
 			def = p.DefaultBranch
 		}
 		m.Poke(r.RequestedBy, fmt.Sprintf("User approved; merged %s's work into %s (%s).", kitten.Name, def, branch))

@@ -96,8 +96,21 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 		return store.Agent{}, badf("account %q is not logged in on this node", acc.Label)
 	}
 	if s.Kind == "purrvisor" && s.ProjectID != "" {
-		s.ProjectIDs = append(s.ProjectIDs, s.ProjectID)
+		s.ProjectIDs = append([]string{s.ProjectID}, s.ProjectIDs...) // the primary project comes first
 		s.ProjectID = ""
+	}
+	if s.Kind == "purrvisor" {
+		if len(s.ProjectIDs) == 0 {
+			return store.Agent{}, badf("a Purrvisor needs at least one project")
+		}
+		for _, id := range s.ProjectIDs {
+			if _, err := m.DB.GetProject(ctx, id); err != nil {
+				if errors.Is(err, store.ErrNotFound) {
+					return store.Agent{}, badf("project %q does not exist", id)
+				}
+				return store.Agent{}, err
+			}
+		}
 	}
 	if s.Name == "" {
 		s.Name = m.SuggestName(ctx)
@@ -119,7 +132,12 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 	if err != nil {
 		return a, err
 	}
-	if s.Kind != "agent" || s.ProjectID == "" {
+	if s.Kind == "purrvisor" {
+		if a, err = m.ensurePrimaryWorktree(ctx, a); err != nil {
+			m.DB.EndAgent(ctx, a.ID)
+			return a, fmt.Errorf("create worktree: %w", err)
+		}
+	} else if s.ProjectID == "" {
 		a = m.ensureScratch(a)
 	}
 	if s.Kind == "agent" && s.ProjectID != "" {
@@ -264,7 +282,7 @@ func (m *Manager) makeWorktree(ctx context.Context, a store.Agent, s SpawnSpec) 
 	var ps struct {
 		Setup string `json:"setup_command"`
 	}
-	if json.Unmarshal(proj.Settings, &ps) == nil && ps.Setup != "" {
+	if a.Kind == "agent" && json.Unmarshal(proj.Settings, &ps) == nil && ps.Setup != "" {
 		go m.StartTask(m.ctx, a.ID, TaskSpec{Name: "setup", Command: ps.Setup, WakeOn: WakeOn{}})
 	}
 	return nil
@@ -629,6 +647,13 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 		m.fail(a, err.Error())
 		return
 	}
+	if a.Kind == "purrvisor" { // primary project worktree (also for Purrvisors that predate it); never fails the turn
+		if na, err := m.ensurePrimaryWorktree(bg, a); err != nil {
+			slog.Warn("purrvisor worktree", "agent", a.ID, "err", err)
+		} else {
+			a = na
+		}
+	}
 	env, err := m.AccountEnv(bg, a.AccountID, true)
 	if err != nil {
 		m.fail(a, err.Error())
@@ -928,7 +953,7 @@ func (m *Manager) MergeAgent(ctx context.Context, agentID string) (bool, error) 
 	if files, err := m.AgentChanges(ctx, agentID); err == nil && len(files) == 0 {
 		return false, nil
 	}
-	proj, err := m.DB.GetProject(ctx, a.ProjectID)
+	proj, err := m.DB.GetProject(ctx, wt.ProjectID)
 	if err != nil {
 		return false, err
 	}
@@ -978,6 +1003,9 @@ func (m *Manager) SetAgentProjects(ctx context.Context, agentID string, projectI
 			return err
 		}
 		ids = append(ids, id)
+	}
+	if a.Kind == "purrvisor" && len(ids) == 0 && len(a.ProjectIDs) > 0 {
+		return badf("a Purrvisor needs at least one project")
 	}
 	if a.ProjectID != "" && !seen[a.ProjectID] {
 		return badf("%s works in project %s; change that with POST /agents/{id}/project, not project_ids", a.Name, a.ProjectID)

@@ -72,7 +72,11 @@ func (m *Manager) nodeLayers(ctx context.Context, a store.Agent) []ContextLayer 
 	}
 	layers := []ContextLayer{layer("base", "Base instructions", "meowstro", baseContext)}
 	if a.Kind == "purrvisor" {
-		layers = append(layers, layer("purrvisor", "Purrvisor role", "meowstro", purrvisorContext))
+		text := purrvisorContext
+		if l := m.purrvisorProjectContext(ctx, a); l != "" {
+			text += "\n\n" + l
+		}
+		layers = append(layers, layer("purrvisor", "Purrvisor role", "meowstro", text))
 	}
 	if g := m.GeneralContext(ctx); strings.TrimSpace(g) != "" {
 		layers = append(layers, layer("general", "General instructions", "meowstro", "# General instructions\n"+g))

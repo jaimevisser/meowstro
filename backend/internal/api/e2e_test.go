@@ -89,6 +89,14 @@ func (e *env) do(method, path string, body any, out any) int {
 	return resp.StatusCode
 }
 
+// pvProject creates a throw-away project and returns it as the project_ids of a Purrvisor (which needs one).
+func (e *env) pvProject() []string {
+	e.t.Helper()
+	var p store.Project
+	e.must("POST", "/projects", map[string]any{"name": fmt.Sprintf("home-%d", time.Now().UnixNano())}, &p)
+	return []string{p.ID}
+}
+
 func (e *env) must(method, path string, body any, out any) {
 	e.t.Helper()
 	if c := e.do(method, path, body, out); c >= 300 {
@@ -260,7 +268,7 @@ func TestPurrvisorSpawnsAgents(t *testing.T) {
 	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID,
 		"context": "You lead.", "settings": map[string]any{"max_children": 1},
 		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"say child working\",\"name\":\"Kid\",\"enabled_toys\":[]}\ntool spawn_agent {\"project\":\"p1\",\"task\":\"say second\",\"enabled_toys\":[]}"}, &pv)
-	if pv.WorktreePath != "" || pv.Kind != "purrvisor" || len(pv.ProjectIDs) != 1 {
+	if pv.WorktreePath == "" || pv.Branch == "" || !strings.HasPrefix(pv.Branch, "purrvisor/whiskers-") || pv.Kind != "purrvisor" || len(pv.ProjectIDs) != 1 {
 		t.Fatalf("purrvisor %+v", pv)
 	}
 	eventually(t, "child spawned and limit enforced", func() bool {
@@ -1153,8 +1161,8 @@ func TestEditAgentProjects(t *testing.T) {
 	if !same(pv.ProjectIDs, c.ID) {
 		t.Fatalf("a rejected edit changed the set: %+v", pv.ProjectIDs)
 	}
-	if code, got := set(pv.ID, []string{}); code != 200 || len(got.ProjectIDs) != 0 {
-		t.Fatalf("empty: %d %+v", code, got.ProjectIDs)
+	if code, _ := set(pv.ID, []string{}); code != 400 {
+		t.Fatalf("a Purrvisor must keep a project: %d", code)
 	}
 	// omitting project_ids leaves the set alone
 	e.must("PATCH", "/agents/"+pv.ID, map[string]any{"name": "Whiskers 2"}, &pv)
@@ -1313,6 +1321,10 @@ func TestCatMessages(t *testing.T) {
 
 	// message_agent: default kind, answer with reply_to, note; an invalid kind is refused and leaves no record
 	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool message_agent {"agent":"Kid","text":"also do Y"}`}, nil)
+	eventually(t, "second prompt recorded", func() bool { // the Purrvisor's turn runs async: keep the order of the records fixed
+		e.must("GET", "/agents/"+kid.ID+"/cat-messages", nil, &page)
+		return len(page.Items) == 2
+	})
 	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool ask_user {"question":"tabs or spaces?","body":"details"}`}, nil)
 	var q store.CatMessage
 	eventually(t, "question", func() bool {
@@ -2054,7 +2066,7 @@ func TestLocalModel(t *testing.T) {
 	var fakeAcc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &fakeAcc)
 	var pv store.Agent
-	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Boss", "account_id": fakeAcc.ID}, &pv)
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Boss", "account_id": fakeAcc.ID}, &pv)
 
 	type status struct {
 		AccountID     *string `json:"account_id"`
@@ -2851,7 +2863,7 @@ func TestNodeStartBoop(t *testing.T) {
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
 	var pv store.Agent
-	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Boss", "account_id": acc.ID}, &pv)
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Boss", "account_id": acc.ID}, &pv)
 	var eb struct {
 		Error struct{ Code, Message string }
 	}
@@ -2925,8 +2937,8 @@ func TestBoopToolsForCats(t *testing.T) {
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
 	var pv, other store.Agent
-	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Boss", "account_id": acc.ID}, &pv)
-	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Other", "account_id": acc.ID}, &other)
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Boss", "account_id": acc.ID}, &pv)
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Other", "account_id": acc.ID}, &other)
 	ctx := context.Background()
 	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool create_boop {"prompt":"check the cats"}`}, nil)
 	eventually(t, "boop created", func() bool { bs, _ := e.m.DB.ListBoops(ctx); return len(bs) == 1 })
@@ -2948,7 +2960,7 @@ func TestOnceBoopsAreDeletedAfterFiring(t *testing.T) {
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
 	var pv store.Agent
-	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Boss", "account_id": acc.ID}, &pv)
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Boss", "account_id": acc.ID}, &pv)
 	ctx := context.Background()
 	boops := func() []store.Boop { bs, _ := e.m.DB.ListBoops(ctx); return bs }
 
@@ -3281,9 +3293,9 @@ func TestDataFolderNames(t *testing.T) {
 	if a.WorktreePath != filepath.Join(data, "work", "my-appx", "mr.-mittens") || b.WorktreePath != filepath.Join(data, "work", "my-appx", "mr.-mittens-2") {
 		t.Fatalf("worktrees %q %q", a.WorktreePath, b.WorktreePath)
 	}
-	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "account_id": acc.ID}, &pv)
-	if !exists(filepath.Join(data, "scratch", "_no-project", "whiskers")) {
-		t.Fatal("purrvisor scratch folder missing")
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Whiskers", "account_id": acc.ID}, &pv)
+	if pv.WorktreePath == "" || !exists(pv.WorktreePath) || filepath.Base(pv.WorktreePath) != "whiskers" || !strings.HasPrefix(pv.WorktreePath, filepath.Join(data, "work")) {
+		t.Fatalf("purrvisor worktree missing: %q", pv.WorktreePath)
 	}
 	// renaming a cat does not move its folder
 	e.must("PATCH", "/agents/"+a.ID, map[string]any{"name": "Other"}, nil)
@@ -3734,4 +3746,103 @@ func TestWhoamiSlim(t *testing.T) {
 	c.must("POST", "/agents/"+pv+"/messages", map[string]string{"text": `tool whoami {"include":["all","context"]}`}, nil)
 	eventually(t, "full whoami", func() bool { return strings.Contains(c.transcript(pv), "avatar_seed") })
 	t.Logf("full whoami transcript bytes: %d", len(c.transcript(pv))-tr1)
+}
+
+// A Purrvisor works in a worktree of its primary project (the first of project_ids).
+func TestPurrvisorPrimaryProject(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	data := e.m.Cfg.DataDir
+	claude, err := e.m.NewAccount(ctx, store.Account{Provider: "claude", Label: "Claude pv"}, "test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a, b store.Project
+	e.must("POST", "/projects", map[string]any{"name": "alpha"}, &a)
+	e.must("POST", "/projects", map[string]any{"name": "beta"}, &b)
+
+	if code := e.do("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "NoHome", "account_id": claude.ID}, nil); code != 400 {
+		t.Fatalf("a Purrvisor without project: %d", code)
+	}
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Cleo", "project_ids": []string{a.ID, b.ID}, "account_id": claude.ID}, &pv)
+	wtA := filepath.Join(data, "work", "alpha", "cleo")
+	if pv.WorktreePath != wtA || !exists(wtA) || !strings.HasPrefix(pv.Branch, "purrvisor/cleo-") || pv.ProjectID != "" || len(pv.ProjectIDs) != 2 || pv.ProjectIDs[0] != a.ID {
+		t.Fatalf("created: %+v", pv)
+	}
+	// startup context names the project, the worktree and the merge right
+	var cv core.ContextView
+	e.must("GET", "/agents/"+pv.ID+"/context", nil, &cv)
+	var role string
+	for _, l := range cv.Layers {
+		if l.ID == "purrvisor" {
+			role = l.Text
+		}
+	}
+	for _, want := range []string{"Primary project: alpha (id " + a.ID, wtA, pv.Branch, "asks the user for approval"} {
+		if !strings.Contains(role, want) {
+			t.Fatalf("purrvisor layer lacks %q:\n%s", want, role)
+		}
+	}
+	// commits in the worktree carry the attribution trailer once a turn has run
+	home, _ := e.m.AccountHome(ctx, claude.ID)
+	keyDir := func(cwd string) string {
+		return filepath.Join(home, ".claude", "projects", strings.NewReplacer("/", "-", ".", "-").Replace(cwd))
+	}
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "hello"}, nil)
+	eventually(t, "trailer on a commit in the worktree", func() bool {
+		cmd := exec.Command("git", "-C", wtA, "commit", "--allow-empty", "-m", "chore: x")
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@e.x", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@e.x")
+		if err := cmd.Run(); err != nil {
+			return false
+		}
+		out, _ := exec.Command("git", "-C", wtA, "log", "-1", "--format=%B").Output()
+		return strings.Contains(string(out), "Co-Authored-By: Cleo (Meowstro)")
+	})
+
+	// reordering moves the cat on its next turn; memory and sessions follow it; the old worktree stays
+	if err := os.MkdirAll(filepath.Join(keyDir(wtA), "memory"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(keyDir(wtA), "memory", "MEMORY.md"), []byte("cleo remembers"), 0o644)
+	e.must("PATCH", "/agents/"+pv.ID, map[string]any{"project_ids": []string{b.ID, a.ID}}, &pv)
+	wtB := filepath.Join(data, "work", "beta", "cleo")
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "again"}, nil)
+	eventually(t, "moved to the beta worktree", func() bool { e.must("GET", "/agents/"+pv.ID, nil, &pv); return pv.WorktreePath == wtB })
+	if !exists(wtA) || !exists(wtB) {
+		t.Fatal("both worktrees must stay on disk")
+	}
+	eventually(t, "memory moved with the cat", func() bool { // the worktree row appears just before the folder move
+		got, err := os.ReadFile(filepath.Join(keyDir(wtB), "memory", "MEMORY.md"))
+		return err == nil && string(got) == "cleo remembers"
+	})
+	// moving back reuses the first worktree
+	e.must("PATCH", "/agents/"+pv.ID, map[string]any{"project_ids": []string{a.ID, b.ID}}, &pv)
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "back"}, nil)
+	eventually(t, "back in the alpha worktree", func() bool { e.must("GET", "/agents/"+pv.ID, nil, &pv); return pv.WorktreePath == wtA })
+
+	// a Purrvisor that predates this (no project, scratch folder) gets its worktree on the next turn, memory included
+	var old store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Stub", "account_id": claude.ID, "settings": map[string]any{"cwd": "scratch"}}, &old)
+	legacy, err := e.m.DB.CreateAgent(ctx, store.Agent{Name: "Gandalf", Kind: "purrvisor", NodeID: old.NodeID, AccountID: claude.ID,
+		Settings: json.RawMessage(`{"scratch_dir":"_no-project/gandalf"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scratch := filepath.Join(data, "scratch", "_no-project", "gandalf")
+	os.MkdirAll(filepath.Join(keyDir(scratch), "memory"), 0o755)
+	os.WriteFile(filepath.Join(keyDir(scratch), "memory", "MEMORY.md"), []byte("old memory"), 0o644)
+	e.must("POST", "/agents/"+legacy.ID+"/messages", map[string]string{"text": "still here"}, nil) // no project: nothing moves
+	e.must("PATCH", "/agents/"+legacy.ID, map[string]any{"project_ids": []string{b.ID}}, nil)
+	e.must("POST", "/agents/"+legacy.ID+"/messages", map[string]string{"text": "now with a project"}, nil)
+	wtG := filepath.Join(data, "work", "beta", "gandalf")
+	eventually(t, "legacy Purrvisor got its worktree", func() bool {
+		var g store.Agent
+		e.must("GET", "/agents/"+legacy.ID, nil, &g)
+		return g.WorktreePath == wtG
+	})
+	eventually(t, "legacy memory moved", func() bool {
+		got, err := os.ReadFile(filepath.Join(keyDir(wtG), "memory", "MEMORY.md"))
+		return err == nil && string(got) == "old memory"
+	})
 }

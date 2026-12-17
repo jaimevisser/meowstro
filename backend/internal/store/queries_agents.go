@@ -59,12 +59,12 @@ func (db *DB) CreateAgent(ctx context.Context, a Agent) (Agent, error) {
 		return a, err
 	}
 	for _, pid := range a.ProjectIDs {
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO agent_project(agent_id,project_id) VALUES(?,?)`, a.ID, pid); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO agent_project(agent_id,project_id,pos) VALUES(?,?,(SELECT COALESCE(MAX(pos)+1,0) FROM agent_project WHERE agent_id=?))`, a.ID, pid, a.ID); err != nil {
 			return a, err
 		}
 	}
 	if a.ProjectID != "" {
-		tx.ExecContext(ctx, `INSERT OR IGNORE INTO agent_project(agent_id,project_id) VALUES(?,?)`, a.ID, a.ProjectID)
+		tx.ExecContext(ctx, `INSERT OR IGNORE INTO agent_project(agent_id,project_id,pos) VALUES(?,?,(SELECT COALESCE(MAX(pos)+1,0) FROM agent_project WHERE agent_id=?))`, a.ID, a.ProjectID, a.ID)
 	}
 	return a, tx.Commit()
 }
@@ -79,7 +79,7 @@ func (db *DB) GetAgent(ctx context.Context, id string) (Agent, error) {
 }
 
 func (db *DB) agentProjects(ctx context.Context, id string) ([]string, error) {
-	rows, err := db.QueryContext(ctx, `SELECT project_id FROM agent_project WHERE agent_id=? ORDER BY project_id`, id)
+	rows, err := db.QueryContext(ctx, `SELECT project_id FROM agent_project WHERE agent_id=? ORDER BY pos, project_id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +177,7 @@ func (db *DB) SetAgentProjects(ctx context.Context, id string, projectIDs []stri
 		projectIDs = append(projectIDs, keep)
 	}
 	for _, pid := range projectIDs {
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO agent_project(agent_id,project_id) VALUES(?,?)`, id, pid); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO agent_project(agent_id,project_id,pos) VALUES(?,?,(SELECT COALESCE(MAX(pos)+1,0) FROM agent_project WHERE agent_id=?))`, id, pid, id); err != nil {
 			return err
 		}
 	}
@@ -195,7 +195,7 @@ func (db *DB) SetAgentProject(ctx context.Context, id, projectID string) error {
 		return err
 	}
 	if projectID != "" {
-		_, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO agent_project(agent_id,project_id) VALUES(?,?)`, id, projectID)
+		_, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO agent_project(agent_id,project_id,pos) VALUES(?,?,(SELECT COALESCE(MAX(pos)+1,0) FROM agent_project WHERE agent_id=?))`, id, projectID, id)
 		return err
 	}
 	return nil
@@ -218,6 +218,14 @@ func (db *DB) CreateWorktree(ctx context.Context, w Worktree) (Worktree, error) 
 	_, err := db.ExecContext(ctx, `INSERT INTO worktree(id,project_id,agent_id,node_id,path,branch,base_ref,state,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
 		w.ID, w.ProjectID, nullStr(w.AgentID), w.NodeID, w.Path, w.Branch, w.BaseRef, w.State, Now())
 	return w, err
+}
+
+// AgentProjectWorktree is the latest worktree row (any state) of an agent in a project.
+func (db *DB) AgentProjectWorktree(ctx context.Context, agentID, projectID string) (Worktree, error) {
+	var w Worktree
+	err := db.QueryRowContext(ctx, `SELECT id,project_id,COALESCE(agent_id,''),node_id,path,branch,base_ref,state FROM worktree WHERE agent_id=? AND project_id=? ORDER BY created_at DESC LIMIT 1`, agentID, projectID).
+		Scan(&w.ID, &w.ProjectID, &w.AgentID, &w.NodeID, &w.Path, &w.Branch, &w.BaseRef, &w.State)
+	return w, notFound(err)
 }
 
 func (db *DB) AgentWorktree(ctx context.Context, agentID string) (Worktree, error) {

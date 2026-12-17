@@ -604,12 +604,15 @@ func allTools() []Tool {
 			c.M.Cancel(t.ID)
 			return "stopped", nil
 		}},
-		{Name: "merge_agent_work", PurrvisorOnly: true, Description: "Merge a child's branch into the default branch (asks the user unless you have can_merge).", Schema: `{"type":"object","properties":{"agent":{"type":"string"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "merge_agent_work", PurrvisorOnly: true, Description: "Merge a child's (or your own) branch into the default branch (asks the user unless you have can_merge).", Schema: `{"type":"object","properties":{"agent":{"type":"string"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Agent string }
 			if err := c.Bind(&a); err != nil {
 				return nil, err
 			}
 			t, err := child(ctx, c, a.Agent)
+			if c.Agent.WorktreePath != "" && (a.Agent == c.Agent.ID || strings.EqualFold(a.Agent, c.Agent.Name)) {
+				t, err = c.Agent, nil // a Purrvisor merges its own branch the same way
+			}
 			if err != nil {
 				return nil, err
 			}
