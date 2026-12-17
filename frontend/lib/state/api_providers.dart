@@ -15,6 +15,8 @@ final agentsProvider = FutureProvider<List<Agent>>((ref) => ref.watch(apiProvide
 final feedProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).feed());
 final boopsProvider = FutureProvider<List<Boop>>((ref) => ref.watch(apiProvider).boops());
 final toysProvider = FutureProvider<ToyCatalog>((ref) => ref.watch(apiProvider).toys());
+/// The node's registry of user-defined MCP servers (Settings → MCP servers, the cat and project pickers).
+final mcpServersProvider = FutureProvider<List<McpServer>>((ref) => ref.watch(apiProvider).mcpServers());
 final purrsProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).purrs());
 
 final usageProvider = FutureProvider<List<Usage>>((ref) => ref.watch(apiProvider).usage());

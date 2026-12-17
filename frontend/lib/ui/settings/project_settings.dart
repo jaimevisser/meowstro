@@ -8,6 +8,7 @@ import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
 import 'package:meowstro/ui/settings/form_helpers.dart';
+import 'package:meowstro/ui/settings/mcp_server_picker.dart';
 
 class ProjectSettingsScreen extends ConsumerStatefulWidget {
   final String projectId;
@@ -20,6 +21,7 @@ class _ProjectSettingsState extends ConsumerState<ProjectSettingsScreen> {
   final name = TextEditingController(), branch = TextEditingController(), context_ = TextEditingController(), prefix = TextEditingController(), setup = TextEditingController(), test = TextEditingController();
   String? account, node;
   bool autoCheckpoint = false, approvePr = true, docker = false;
+  Set<String> mcp = {};
   String? loadedFor;
 
   void _load(Project p) {
@@ -37,6 +39,7 @@ class _ProjectSettingsState extends ConsumerState<ProjectSettingsScreen> {
     autoCheckpoint = s['auto_checkpoint'] == true;
     approvePr = s['approval_before_pr'] != false;
     docker = s['docker_allowed'] == true;
+    mcp = jStrs(s['mcp_servers']).toSet();
   }
 
   @override
@@ -76,6 +79,12 @@ class _ProjectSettingsState extends ConsumerState<ProjectSettingsScreen> {
               SwitchListTile(value: docker, onChanged: (v) => setState(() => docker = v), title: const Text('Docker allowed'), dense: true, contentPadding: EdgeInsets.zero),
               Labeled('Worktree setup command', TextField(controller: setup, style: mono)),
               Labeled('Test command', TextField(controller: test, style: mono)),
+              const SizedBox(height: 18),
+              const Text('MCP servers', style: TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              const Text('Cats in this project get these, unless a cat has its own list.', style: TextStyle(color: C.dim, fontSize: 12)),
+              const SizedBox(height: 6),
+              McpServerPicker(servers: ref.watch(mcpServersProvider).value ?? const [], selected: mcp, onChanged: (s) => setState(() => mcp = s)),
               const SizedBox(height: 8),
               Row(children: [
                 FilledButton(
@@ -94,6 +103,7 @@ class _ProjectSettingsState extends ConsumerState<ProjectSettingsScreen> {
                               'auto_checkpoint': autoCheckpoint,
                               'approval_before_pr': approvePr,
                               'docker_allowed': docker,
+                              'mcp_servers': mcp.toList()..sort(),
                             },
                           }), ok: 'Saved');
                       if (ok) ref.invalidate(projectsProvider);

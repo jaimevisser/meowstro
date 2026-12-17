@@ -103,6 +103,11 @@ class ApiClient {
   Future<void> fireBoop(String id) => _req('POST', '/boops/$id/fire');
   Future<ToyCatalog> toys() async => ToyCatalog.fromJson(_m(await _req('GET', '/toys')));
   Future<void> setToyDefaults(String kind, List<String> disabled) => _req('PUT', '/toys/defaults', body: {'kind': kind, 'disabled': disabled});
+  Future<List<McpServer>> mcpServers() async => _l(await _req('GET', '/mcp-servers'), McpServer.fromJson);
+  /// [reveal] returns the real env and header values (the edit form); otherwise they come back masked.
+  Future<McpServer> mcpServer(String name, {bool reveal = false}) async => McpServer.fromJson(_m(await _req('GET', '/mcp-servers/$name', query: reveal ? {'reveal': 'true'} : null)));
+  Future<McpServer> putMcpServer(String name, Json body) async => McpServer.fromJson(_m(await _req('PUT', '/mcp-servers/$name', body: body)));
+  Future<void> deleteMcpServer(String name) => _req('DELETE', '/mcp-servers/$name');
   /// Node-wide instructions sent to every cat after the built-in layers. Empty means unset.
   Future<String> generalContext() async => (_m(await _req('GET', '/settings/general-context'))['text'] ?? '').toString();
   /// Saves the text (max 32 KB; the server answers 400 when it is longer) and returns the stored text.

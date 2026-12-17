@@ -13,6 +13,7 @@ export 'package:meowstro/models/git.dart';
 export 'package:meowstro/models/json.dart';
 export 'package:meowstro/models/local_model.dart';
 export 'package:meowstro/models/login.dart';
+export 'package:meowstro/models/mcp_server.dart';
 export 'package:meowstro/models/message.dart';
 export 'package:meowstro/models/node.dart';
 export 'package:meowstro/models/project.dart';

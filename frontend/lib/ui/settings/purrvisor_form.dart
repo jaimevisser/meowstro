@@ -10,6 +10,7 @@ import 'package:meowstro/ui/common/cat_painter.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
 import 'package:meowstro/ui/center/agent/agent_toys.dart';
+import 'package:meowstro/ui/center/agent/cat_mcp_servers.dart';
 import 'package:meowstro/ui/settings/form_helpers.dart';
 
 class PurrvisorFormScreen extends ConsumerStatefulWidget {
@@ -142,6 +143,8 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
               if (!isNew && _agent != null) ...[
                 const SizedBox(height: 10),
                 Row(children: [const Text('Toys', style: TextStyle(fontWeight: FontWeight.w600)), const SizedBox(width: 10), ToysChip(_agent!)]),
+                const SizedBox(height: 6),
+                Row(children: [const Text('MCP servers', style: TextStyle(fontWeight: FontWeight.w600)), const SizedBox(width: 10), CatMcpServersChip(_agent!)]),
                 if (!isPv) const Text('Model, effort and context size are in the chat header.', style: TextStyle(color: C.dim, fontSize: 11.5)),
               ],
               if (isPv) ...[

@@ -14,7 +14,7 @@ Where things live in `frontend/lib`, and the conventions for adding to it. Keep 
 | `ui/center/` | `agent_shell.dart` (cat page tabs), `project_shell.dart` (project page). |
 | `ui/center/chat/` | Cat chat: `chat_view`, bubbles, tool chips, `composer`, cat bubble, account switch. |
 | `ui/center/canvas/` | Project canvas: view, cards, painting and minimap. |
-| `ui/center/agent/` | Cat page Toys and Stats tabs, and the cat-to-cat Messages tab. |
+| `ui/center/agent/` | Cat page Toys, MCP servers (`cat_mcp_servers.dart`) and Stats tabs, and the cat-to-cat Messages tab. |
 | `ui/center/tasks/` | Background tasks tab and task output. |
 | `ui/center/files/` | Project file browser. |
 | `ui/center/git/` | Git graph, commit panel, diff view. |
@@ -22,14 +22,15 @@ Where things live in `frontend/lib`, and the conventions for adding to it. Keep 
 | `ui/center/feed/` | Hairballs and Purrs feed. |
 | `ui/center/boops/` | Boops page. |
 | `ui/right/` | Right pane: diff. |
-| `ui/settings/` | Settings screen (one file per tab), login wizard, Purrvisor form, local model. |
+| `ui/settings/` | Settings screen (one file per tab; `mcp_servers_tab` + `mcp_server_dialog`, `mcp_server_picker`, `key_value_editor` for MCP servers), login wizard, Purrvisor form, local model. |
+| `ui/center/agent/` | Cat page Toys and Stats tabs, the cat-to-cat Messages tab, and the cat's MCP servers dialog (`cat_mcp_servers.dart`). |
 | `ui/common/` | Shared widgets, one family per file. `widgets.dart` is a barrel. |
 
 ## Where to look for X
 
 - A transcript message: `ui/center/chat/message_bubble.dart`; a tool call: `tool_chip.dart`; a cat-to-cat message row: `ui/center/agent/message_rows.dart`.
 - The context ring: `ui/common/context_ring.dart`, `status_dot.dart`.
-- A Settings tab: `ui/settings/<name>_tab.dart` (`ui_tab`, `accounts_tab`, `nodes_tab`, `connection_tab`, `storage_tab`); Tool use: `tool_use_tab.dart`.
+- A Settings tab: `ui/settings/<name>_tab.dart` (`ui_tab`, `accounts_tab`, `nodes_tab`, `connection_tab`, `storage_tab`, `mcp_servers_tab`); Tool use: `tool_use_tab.dart`. MCP server form and its pure logic: `ui/settings/mcp_server_dialog.dart`, `state/mcp_server_logic.dart`.
 - A provider for a plain fetch: `state/api_providers.dart`. Transcript: `state/messages.dart`. Canvas: `canvas_state.dart`. Cat-to-cat traffic: `cat_messages.dart`. Drafts: `drafts.dart`. Selected view: `selection.dart`. Settings tab, cat tab and files ref: `ui_state.dart`. Purr read state: `purrs.dart`. Search: `search.dart`.
 - A write to the backend followed by a refresh: `state/actions.dart` (`patchCatSettings`), otherwise `ref.read(apiProvider)` plus `ref.invalidate`.
 - Login wizard: pure step logic `state/login_wizard_logic.dart`, UI `ui/settings/login_wizard.dart`.

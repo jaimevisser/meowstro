@@ -41,6 +41,7 @@ Future<void> _pumpCat(WidgetTester t, {int tasksRunning = 0, String kind = 'agen
       feedProvider.overrideWith((_) => const <FeedItem>[]),
       commandsProvider.overrideWith((ref, id) => const <Command>[]),
       toysProvider.overrideWith((_) => const ToyCatalog([], {})),
+      mcpServersProvider.overrideWith((_) => const <McpServer>[]),
       accountsProvider.overrideWith((_) => const <Account>[]),
       projectsProvider.overrideWith((_) => const <Project>[]),
       nodesProvider.overrideWith((_) => const <MNode>[]),

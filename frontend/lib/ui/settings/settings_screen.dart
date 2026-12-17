@@ -5,6 +5,7 @@ import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/accounts_tab.dart';
 import 'package:meowstro/ui/settings/connection_tab.dart';
+import 'package:meowstro/ui/settings/mcp_servers_tab.dart';
 import 'package:meowstro/ui/settings/nodes_tab.dart';
 import 'package:meowstro/ui/settings/storage_tab.dart';
 import 'package:meowstro/ui/settings/toys.dart';
@@ -17,7 +18,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-const _tabCount = 6;
+const _tabCount = 7;
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: _tabCount, vsync: this, initialIndex: ref.read(settingsTabProvider).clamp(0, _tabCount - 1));
@@ -38,9 +39,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with SingleTick
         child: Column(children: [
           Align(
             alignment: Alignment.centerLeft,
-            child: TabBar(controller: _tabs, onTap: (i) => ref.read(settingsTabProvider.notifier).set(i), isScrollable: true, tabAlignment: TabAlignment.start, indicatorColor: C.accent, tabs: [Tab(text: 'Accounts'), Tab(text: 'Toybox'), Tab(text: 'Cat Trees'), Tab(text: 'Storage'), Tab(text: 'Connection'), Tab(text: 'UI')]),
+            child: TabBar(controller: _tabs, onTap: (i) => ref.read(settingsTabProvider.notifier).set(i), isScrollable: true, tabAlignment: TabAlignment.start, indicatorColor: C.accent, tabs: [Tab(text: 'Accounts'), Tab(text: 'Toybox'), Tab(text: 'Cat Trees'), Tab(text: 'Storage'), Tab(text: 'Connection'), Tab(text: 'UI'), Tab(text: 'MCP servers')]),
           ),
-          Expanded(child: TabBarView(controller: _tabs, children: [const AccountsTab(), const ToyboxTab(), const NodesTab(), const StorageTab(), const ConnectionTab(), const UiTab()])),
+          Expanded(child: TabBarView(controller: _tabs, children: [const AccountsTab(), const ToyboxTab(), const NodesTab(), const StorageTab(), const ConnectionTab(), const UiTab(), const McpServersTab()])),
         ]),
       ),
     );

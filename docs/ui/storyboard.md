@@ -26,12 +26,13 @@ Clicking an account row (its name and bars) opens **Settings on the Accounts (pr
 
 ## Left pane, top to bottom
 
-0. **⚙ Settings** icon at the very top-left, above search. Opens Settings in the centre pane with six tabs (the prototype mirrors the app):
+0. **⚙ Settings** icon at the very top-left, above search. Opens Settings in the centre pane with seven tabs (the prototype mirrors the app):
    - **Accounts**: list of provider accounts with per-node login status and credential kind (portable token vs interactive login); *Add account* wizard: choose a provider card (Claude, GitHub Copilot), optional label, then guided sign-in (browser opens, or a one-time code is shown with a Copy button); no protocol choice and no terminal (optional "Show details"). The provider step also offers **Local model (Ollama)**, which has no login (see `docs/local-models.md`, "Adding it"). It asks `GET /local-model/setup`: if Ollama is missing it says "Ollama is not installed. Install it with:" with the install line (`brew install ollama`, copyable) and a **Check again** button. If Ollama is found it shows the model picker: installed models first, then the suggestions (qwen3:4b, about 2.5 GB, "fits in 4 GB") not yet installed, and a free-text model name. An installed model is added at once (`POST /accounts`, provider `ollama`, protocol `local-llm`, `settings.model`). A model that is not installed shows **Download (about N GB)**; clicking it is the consent, the download starts (`POST /local-model/pull`) and a progress bar follows the WS `local_model.pull` events (completed of total), with **Cancel download** (`DELETE /local-model/pull`). When the download is done the account is added; an error is shown inline and nothing is added. Each local-model account row shows its state chip (stopped, starting, ready, stopping, error) from `GET /local-model`, refreshed on `local_model.state`, with **Start** / **Stop** and the note "Capped at about 4 GB of memory" (and the idle stop time).
    - Each account card expands to **Defaults**: model, effort and context size per provider, separately for kittens and Purrvisors.
    - **Cat Trees** (nodes): list of nodes (this device, homelab, offline ones) with docker mode, agents, accounts; rename with the pencil (this device's name persists across restarts; for peers it is only a local label); clicking a node chip in the left pane opens this tab; a **Pairing key of this node** card at the top (masked; show, copy, *Rotate* with a confirmation: nodes paired with the old key lose access); *Add cat tree* flow (URL + the other node's pairing key, from `meowstro pair` or from that node's own card; then review capabilities); settings for this node (docker mode, max agents, listener auth). At the bottom, a **General instructions** box: a multiline text added to the context of every cat, after the built-in instructions (`GET`/`PUT /settings/general-context`, max 32 KB). It has a character counter (bytes of 32 KB), **Save** (disabled until the text changes, and while it is over 32 KB), and a "Saved" or error line next to it.
    - **Storage**: where the node keeps its database, project repos and worktrees (e.g. `~/meowstro`); *Move and restart* relocates everything, read-only when the data dir is fixed by flag/env (Docker).
    - **Connection**: server URL and token, live-update status.
+   - **MCP servers**: the node's registry of extra MCP servers (see the addendum at the end).
    - **UI**: two switches, both off by default and remembered on this device (SharedPreferences, like the last view):
      - *Hide cat-to-cat messages in the chat*: the cat's chat tab leaves out messages sent by another cat (a message with a `from` that is not this cat). Your messages and the cat's own stay. The Messages tab still shows everything.
      - *Filter cats by selection*: the Purrvisors and Kittens lists show only the cats related to the selection (rules below). Each filtered header (Purrvisors, Kittens) gets a small grey filter icon (`filter_alt_outlined`, `C.dim`) whose tooltip says what the filter is; a list that is not filtered gets no icon. With nothing relevant selected (Hairballs, Purrs, Boops, a new form…) nothing is filtered.
@@ -147,6 +148,14 @@ Pick kind (agent / Purrvisor), project(s), account, node (badges show docker mod
 
 ### 9. Nodes
 Title-bar badges open a popover: status, capabilities (docker mode, accounts), running agents, "offload here" default toggle.
+
+## MCP servers (addendum)
+
+- **Settings → MCP servers**: a list of the node's registry (`GET /mcp-servers`), each row with its name, type (stdio or http), the command or URL, the description and how many cats use it (`used_by`). **Add server** and the pencil open the same form: name (fixed once saved), type (Command stdio: command, arguments one per line, environment key/values; or URL http: headers key/values), description. Delete asks first and says how many cats lose it.
+- **Playwright (your browser) preset**: a hint at the top of the add form with *Use preset*. It fills `npx`, `@playwright/mcp@latest --extension --user-data-dir <profile-path>` and `PLAYWRIGHT_MCP_EXECUTABLE_PATH=<browser-path>`. The two `<…>` placeholders must be replaced; Save is refused while one is left.
+- **Editing** loads the real secret values with `?reveal=true`. If that fails, the form says so and saving sends the masked `********` values, which keep the stored ones.
+- **Per cat**: the Settings tab of a cat (and of a Purrvisor) has an *MCP servers* chip. It shows `inherits project default` when the cat has no list of its own, else its servers. The dialog has an *Inherit project default* switch and, when off, checkboxes over the registry; saving `[]` means none and inherit sends `null`.
+- **Per project**: Project settings has an *MCP servers* checklist (the default for its cats, unless a cat has its own list).
 
 ## Responsive / later platforms
 
