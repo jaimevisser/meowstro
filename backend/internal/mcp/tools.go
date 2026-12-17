@@ -488,6 +488,21 @@ func allTools() []Tool {
 			return map[string]any{"accounts": accs, "usage": us}, err
 		}},
 		{Name: "spawn_agent", PurrvisorOnly: true, Description: "Spawn a kitten in its own worktree. enabled_toys is required (see list_toys; [] gives the essentials only). model/effort/context_size: see list_models.", Schema: spawnSchema, Run: toolSpawnAgent},
+		{Name: "shutdown_app", PurrvisorOnly: true, Description: "Quit the UI and this node (restart=true: relaunch). Refused while other cats work/wait unless force=true. Ends your own turn: post_purr first.", Schema: `{"type":"object","properties":{"restart":{"type":"boolean"},"force":{"type":"boolean"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct{ Restart, Force bool }
+			if err := c.Bind(&a); err != nil {
+				return nil, err
+			}
+			if busy := c.M.BusyCats(ctx, c.Agent.ID); len(busy) > 0 && !a.Force {
+				var who []map[string]string
+				for _, b := range busy {
+					who = append(who, map[string]string{"id": b.ID, "name": b.Name, "status": b.Status})
+				}
+				return map[string]any{"status": "refused", "busy": who, "note": "These cats are working or waiting. Wait for them, or pass force=true to cut them off."}, nil
+			}
+			c.M.ScheduleShutdown(a.Restart)
+			return map[string]any{"status": "shutting_down", "restart": a.Restart, "note": "The UI and the node stop in about a second; your own turn ends with them."}, nil
+		}},
 		{Name: "list_toys", PurrvisorOnly: true, Description: "Tools you may give a kitten via spawn_agent enabled_toys.", Schema: noArgs, Run: toolListToys},
 		{Name: "list_models", PurrvisorOnly: true, Description: "Models, efforts and context sizes on an account (default: yours), with the node's kitten defaults.", Schema: `{"type":"object","properties":{"account":{"type":"string"}}}`, Run: toolListModels},
 		{Name: "message_agent", PurrvisorOnly: true, Description: "Message a child you spawned (recorded as from you). kind: prompt (default), answer (pass reply_to) or note. A known slash command (/new, /compact, ...) runs as a command in the child.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"text":{"type":"string"},"kind":{"type":"string","enum":["prompt","answer","note"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"}},"required":["agent","text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {

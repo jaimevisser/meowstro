@@ -11,7 +11,7 @@ import (
 // The tool list is part of every cat's permanent context; this guards its size.
 func TestToolListSize(t *testing.T) {
 	s := &Server{tools: allTools()}
-	budgets := map[string]int{"purrvisor": 13500, "agent": 10200}
+	budgets := map[string]int{"purrvisor": 13800, "agent": 10200}
 	for kind := range budgets {
 		b, err := json.Marshal(map[string]any{"tools": toolEntries(s.Tools(kind))})
 		if err != nil {

@@ -4,7 +4,8 @@
 #   scripts/install-mac.sh [--no-open] [--version X]
 # Needs: go, flutter, full Xcode (flutter's macOS build), CocoaPods. `brew install go cocoapods flutter`;
 # Xcode comes from the App Store (`brew install mas && mas install 497799835`).
-# After relaunching it verifies that both the node and the UI process really started after the script began (a cat
+# With a reachable node it first shuts the old app down through POST /admin/shutdown (token from the state dir),
+# detached from the calling terminal; without it it falls back to kill. After relaunching it verifies that both the node and the UI process really started after the script began (a cat
 # sandbox cannot always kill the old ones): it retries the kill once, then exits non-zero with a FAILED message and
 # manual steps. Tests for that check: scripts/install-mac.test.sh.
 set -euo pipefail
@@ -40,9 +41,29 @@ half_state() {
   if [ -n "${stale// /}" ]; then echo "stale $stale"; else echo "fresh $pids"; fi
 }
 
+# --- clean shutdown through the node (the node is not sandboxed, a cat's `kill` is) ---
+NODE_URL="${MEOWSTRO_URL:-http://127.0.0.1:7777}"
+TOKEN_FILE="${MEOWSTRO_STATE:-$HOME/Library/Application Support/Meowstro}/local-token"
+node_healthy() { curl -fsS -m 2 "$NODE_URL/healthz" >/dev/null 2>&1; }
+# shutdown_via_api: POST /admin/shutdown (UI and node quit, nothing relaunches). Returns 1 when the token or node is not reachable.
+shutdown_via_api() {
+  local tok code
+  [ -r "$TOKEN_FILE" ] || return 1
+  tok="$(tr -d '[:space:]' < "$TOKEN_FILE")"; [ -n "$tok" ] || return 1
+  code="$(curl -sS -m 5 -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' \
+    -d '{"restart":false}' "$NODE_URL/api/v1/admin/shutdown" 2>/dev/null)" || return 1
+  [ "$code" = 202 ]
+}
+# wait_node_gone <seconds>: 0 when the node stopped answering
+wait_node_gone() {
+  local n=0
+  while node_healthy; do n=$((n + 1)); [ "$n" -le "$1" ] || return 1; sleep 1; done
+}
+
 [ -z "${MEOWSTRO_INSTALL_LIB:-}" ] || return 0 2>/dev/null || exit 0
 
-SCRIPT_START="$(date +%s)"
+SCRIPT_START="${SCRIPT_START:-$(date +%s)}"; export SCRIPT_START
+ORIG_ARGS=("$@")
 OPEN=1; VERSION=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -68,6 +89,7 @@ xcodebuild -version >/dev/null 2>&1 \
 
 case "$(uname -m)" in arm64) GOARCH=arm64 ;; *) GOARCH=amd64 ;; esac
 
+if [ -z "${MEOWSTRO_FINISH:-}" ]; then
 echo "==> Building node ($GOARCH, menu-bar tray)"
 ( cd "$ROOT/backend" && CGO_ENABLED=1 GOARCH=$GOARCH \
     CGO_CFLAGS="-mmacosx-version-min=12.0" CGO_LDFLAGS="-mmacosx-version-min=12.0" \
@@ -80,8 +102,33 @@ echo "==> Building Flutter app"
 
 echo "==> Embedding node and signing (ad-hoc)"
 "$ROOT/ci/package-mac.sh" "$APP" "$ROOT/frontend/build/meowstro-node" "$VERSION"
+fi
+
+# Stopping the old node can kill this script too when a cat runs it (the node kills its tasks on shutdown). So when the
+# node can do the shutdown, the rest of the install runs in its own session with a log, and this process only follows it.
+if [ -z "${MEOWSTRO_FINISH:-}" ] && node_healthy && [ -r "$TOKEN_FILE" ] && command -v perl >/dev/null; then
+  LOG="$(mktemp -t meowstro-install)"; DONE="$LOG.done"; rm -f "$DONE"
+  echo "==> Continuing detached (log $LOG): the node will stop itself and may end this terminal"
+  MEOWSTRO_FINISH=1 MEOWSTRO_DONE="$DONE" nohup perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' bash "$0" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"} >"$LOG" 2>&1 </dev/null &
+  pos=1
+  while [ ! -f "$DONE" ]; do
+    tail -c +"$pos" "$LOG" 2>/dev/null; pos=$((pos + $(tail -c +"$pos" "$LOG" 2>/dev/null | wc -c)))
+    sleep 1
+  done
+  tail -c +"$pos" "$LOG" 2>/dev/null
+  exit "$(cat "$DONE")"
+fi
+if [ -n "${MEOWSTRO_DONE:-}" ]; then trap 'echo $? > "$MEOWSTRO_DONE"' EXIT; fi
 
 echo "==> Installing to $DEST"
+if node_healthy && shutdown_via_api; then
+  echo "==> node asked to shut down the app"
+  wait_node_gone 20 || echo "node still answering after 20s, falling back to kill" >&2
+  sleep 2
+else
+  echo "note: could not stop the node through its API (no token or not running), using kill" >&2
+fi
+# fallback / leftovers: harmless when the shutdown above already worked
 osascript -e 'tell application "Meowstro" to quit' >/dev/null 2>&1 || true
 pkill -f '/Meowstro.app/Contents/Library/LoginItems/MeowstroNode.app' 2>/dev/null || true
 # Any other running copy (an old build from another checkout) would be reactivated by `open` instead of the new app.

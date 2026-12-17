@@ -127,3 +127,13 @@ Flutter, Riverpod, three resizable panes (`multi_split_view`). Canvas via a cust
 ## Security notes
 
 Agents execute code. Mitigations: worktree-scoped cwd, per-account homes, docker modes above, per-agent MCP tokens, node tokens stored hashed on the receiving side, permission requests (ACP) surfaced as feed items instead of auto-approved by default.
+
+## Full shutdown
+
+`POST /admin/shutdown {restart?}` (and the Purrvisor toy `shutdown_app`) exist because a cat's sandbox cannot kill the old node or UI after `scripts/install-mac.sh`, while the node itself is not sandboxed. After the 202 reply (0.6s delay) `Manager.ScheduleShutdown` does, in order:
+1. `AppControl.QuitUI()` (macOS, `cmd/meowstro/appcontrol.go`): `osascript -e 'tell application "Meowstro" to quit'`, polls `pgrep -f '/Meowstro.app/Contents/MacOS/Meowstro$'` for up to 5s, then `pkill -TERM`, 2s later `pkill -KILL`. The UI only starts the node helper at its own launch (`ensureLocalNode`), it never respawns a node that dies, so quitting it first avoids any race.
+2. `Manager.Close()` (cancel turns, kill tasks/terminals, stop the local model it started), then `DB.Close()`.
+3. With `restart`: `AppControl.Relaunch()` starts `/bin/sh -c 'sleep 3; open -g <app>'` in its own session (`Setsid`) with a scrubbed environment (HOME, USER, LOGNAME, PATH only), so it survives the node exit and the new node does not inherit a cat's `XDG_CONFIG_HOME`/`CLAUDE_*`. `<app>` is the bundle containing the running helper, else `/Applications/Meowstro.app`. `open` starts the UI, which starts the node helper.
+4. `os.Exit(0)`.
+
+Known failure modes: the pkill patterns match every Meowstro copy of the user; `osascript` may need Automation permission for the node helper (the kill fallback covers a refusal); if the 3s sleep is not enough for the port to free up, the new node fails to bind (UI shows offline, start it by hand); a node started without the tray/app bundle (Docker, Linux) just exits and nothing relaunches it. `AppControl` and `Exit` are `core.Config` fields so tests fake them.

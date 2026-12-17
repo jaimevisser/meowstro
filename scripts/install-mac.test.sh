@@ -18,4 +18,17 @@ check "mixed is stale" "$(half_state "$since" node)" "stale 100 "
 check "fresh" "$(half_state "$since" ui)" "fresh 200 "
 check "old only is stale" "$(half_state "$since" old)" "stale 100 "
 check "nothing running" "$(half_state "$since" none)" "missing"
+
+# shutdown_via_api with a fake curl: token present -> 202 means success, anything else (or no token) fails
+tmp="$(mktemp -d)"; TOKEN_FILE="$tmp/local-token"
+check "no token file" "$(shutdown_via_api && echo yes || echo no)" "no"
+echo "tok123" > "$TOKEN_FILE"
+curl() { case "$*" in *"Bearer tok123"*) printf 202 ;; *) printf 401 ;; esac; }
+check "202 accepted" "$(shutdown_via_api && echo yes || echo no)" "yes"
+echo "wrong" > "$TOKEN_FILE"
+check "401 refused" "$(shutdown_via_api && echo yes || echo no)" "no"
+curl() { return 7; }
+check "node unreachable" "$(shutdown_via_api && echo yes || echo no)" "no"
+check "node_healthy false when unreachable" "$(node_healthy && echo yes || echo no)" "no"
+rm -rf "$tmp"
 exit "$fail"

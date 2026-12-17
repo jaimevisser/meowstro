@@ -38,13 +38,15 @@ type Config struct {
 	LocalModelHost string
 
 	// Storage layout (see internal/storage). Empty values fall back to DataDir.
-	StateDir     string // pointer file and local token
-	AccountsDir  string // provider account homes
-	DefaultDir   string // the default data location
-	Configurable bool   // the data dir can be changed from the UI
-	StorageError string // last failed move
-	Restart      func() // re-executes the node (set by main)
-	StartBoops   bool   // fire the node_start boops shortly after start (main sets it; tests call FireStartBoops themselves)
+	StateDir     string         // pointer file and local token
+	AccountsDir  string         // provider account homes
+	DefaultDir   string         // the default data location
+	Configurable bool           // the data dir can be changed from the UI
+	StorageError string         // last failed move
+	Restart      func()         // re-executes the node (set by main)
+	App          AppControl     // quits/relaunches the desktop app around a node shutdown (set by main; nil = only the node exits)
+	Exit         func(code int) // ends the process after a shutdown (set by main; tests fake it)
+	StartBoops   bool           // fire the node_start boops shortly after start (main sets it; tests call FireStartBoops themselves)
 }
 
 // AccountsRoot is where provider account homes live.

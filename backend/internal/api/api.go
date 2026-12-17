@@ -136,6 +136,7 @@ func (s *Server) routes() {
 	s.boopRoutes(p)
 	s.toyRoutes(p)
 	s.mcpServerRoutes(p)
+	s.adminRoutes(p)
 	s.feedRoutes(p)
 	s.statsRoutes(p)
 
