@@ -1570,6 +1570,27 @@ func TestPurrvisorCompactToolOutputs(t *testing.T) {
 		t.Fatalf("path on a big diff: %q", out)
 	}
 
+	// canvas_list: index only, one item in full with id
+	body := strings.Repeat("long note text ", 100)
+	call(`tool canvas_add {"project":"p1","type":"note","data":{"title":"Plan","text":"` + body + `"}}`)
+	var idx struct {
+		Items []struct {
+			ID, Type, Title string
+			Bytes           int
+		} `json:"items"`
+	}
+	raw := call(`tool canvas_list {"project":"p1"}`)
+	json.Unmarshal([]byte(raw), &idx)
+	if len(idx.Items) != 1 || idx.Items[0].Title != "Plan" || idx.Items[0].Bytes != len(body) || strings.Contains(raw, "long note") {
+		t.Fatalf("canvas index: %s", raw)
+	}
+	if full := call(`tool canvas_list {"project":"p1","id":"` + idx.Items[0].ID + `"}`); !strings.Contains(full, `"text":"long note text`) {
+		t.Fatalf("canvas item by id: %s", full)
+	}
+	if bad := call(`tool canvas_list {"project":"p1","id":"nope"}`); !strings.Contains(bad, "no canvas item") {
+		t.Fatalf("unknown id: %s", bad)
+	}
+
 	var page []struct {
 		Seq int `json:"seq"`
 	}

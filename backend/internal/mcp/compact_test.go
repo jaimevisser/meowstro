@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 // The tool list is part of every cat's permanent context; this guards its size.
 func TestToolListSize(t *testing.T) {
 	s := &Server{tools: allTools()}
-	budgets := map[string]int{"purrvisor": 14100, "agent": 10400}
+	budgets := map[string]int{"purrvisor": 14200, "agent": 10500}
 	for kind := range budgets {
 		b, err := json.Marshal(map[string]any{"tools": toolEntries(s.Tools(kind))})
 		if err != nil {
@@ -147,5 +148,22 @@ func TestCapDiffAndExcluded(t *testing.T) {
 		if excluded(p, []string{"go.sum", "*.lock", "docs"}) != want {
 			t.Errorf("excluded(%q) != %v", p, want)
 		}
+	}
+}
+
+func TestCanvasIndex(t *testing.T) {
+	items := []store.CanvasItem{
+		{ID: "n1", Type: "note", Data: json.RawMessage(`{"title":"Plan","text":"abcd"}`)},
+		{ID: "n2", Type: "note", Data: json.RawMessage(`{"text":"\nfirst line\nsecond"}`)},
+		{ID: "f1", Type: "file", Data: json.RawMessage(`{"path":"src/a.go"}`)},
+		{ID: "t1", Type: "terminal", Data: json.RawMessage(`{}`)},
+	}
+	rows := canvasIndex(items, "", "")
+	want := []canvasIndexRow{{"n1", "note", "Plan", 4}, {"n2", "note", "first line", 18}, {"f1", "file", "a.go", 19}, {"t1", "terminal", "terminal", 2}}
+	if !reflect.DeepEqual(rows, want) {
+		t.Fatalf("index: %+v", rows)
+	}
+	if got := canvasIndex(items, "note", "PLAN"); len(got) != 1 || got[0].ID != "n1" {
+		t.Fatalf("filters: %+v", got)
 	}
 }

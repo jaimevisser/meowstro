@@ -282,8 +282,11 @@ func allTools() []Tool {
 		}},
 
 		// ---- canvas, knowledge, search, time ----
-		{Name: "canvas_list", Description: "Canvas items and edges of a project.", Schema: `{"type":"object","properties":{"project":{"type":"string"},"layout":{"type":"boolean","description":"Include x/y/w/h/z and project_id."}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
-			var a struct{ Layout bool }
+		{Name: "canvas_list", Description: "Canvas index (id, type, title, bytes) and edges; then read one item in full with id.", Schema: `{"type":"object","properties":{"project":{"type":"string"},"id":{"type":"string"},"type":{"type":"string"},"q":{"type":"string","description":"Title substring."},"layout":{"type":"boolean"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct {
+				ID, Type, Q string
+				Layout      bool
+			}
 			if err := c.Bind(&a); err != nil {
 				return nil, err
 			}
@@ -292,14 +295,28 @@ func allTools() []Tool {
 				return nil, err
 			}
 			items, edges, err := c.M.DB.Canvas(ctx, pid)
-			out := map[string]any{"items": canvasRows(items, a.Layout), "edges": edges}
+			if err != nil {
+				return nil, err
+			}
+			if a.ID != "" {
+				for _, it := range items {
+					if it.ID == a.ID {
+						return canvasRows([]store.CanvasItem{it}, a.Layout)[0], nil
+					}
+				}
+				return nil, fmt.Errorf("no canvas item %q in this project: call canvas_list without id for the index", a.ID)
+			}
+			out := map[string]any{"items": canvasIndex(items, a.Type, a.Q)}
+			if len(edges) > 0 {
+				out["edges"] = edges
+			}
 			for _, it := range items {
 				if it.Type == "terminal" {
 					out["terminal_note"] = "Terminal items are live shells shared with the user: type into one with terminal_send(text, item_id) and read it with terminal_read(item_id); omit item_id to use your own terminal."
 					break
 				}
 			}
-			return out, err
+			return out, nil
 		}},
 		{Name: "canvas_add", Description: "Add an item to the project canvas. type: note{title,text} | diagram{title,mermaid} | file{title,path} | image{title,attachment_id} | terminal{task_id}.", Schema: `{"type":"object","properties":{"project":{"type":"string"},"type":{"type":"string","enum":["note","diagram","file","image","terminal"]},"data":{"type":"object"},"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}},"required":["type","data"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {

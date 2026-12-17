@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -137,4 +138,45 @@ func isSlashCommand(kind, text string) bool {
 		}
 	}
 	return false
+}
+
+type canvasIndexRow struct {
+	ID    string `json:"id"`
+	Type  string `json:"type"`
+	Title string `json:"title"`
+	Bytes int    `json:"bytes"`
+}
+
+// canvasLabel is a short title for an item: its title, else the first line of a note, a file's or image's name, or the type.
+func canvasLabel(it store.CanvasItem) string {
+	var d struct{ Title, Text, Path, Name, Filename, Mermaid string }
+	json.Unmarshal(it.Data, &d)
+	for _, v := range []string{d.Title, firstLine(d.Text), filepath.Base(d.Path), d.Name, d.Filename, firstLine(d.Mermaid)} {
+		if v = strings.TrimSpace(v); v != "" && v != "." {
+			return clip(v, 60)
+		}
+	}
+	return it.Type
+}
+
+// canvasIndex lists items as id, type, title and content size, without geometry or content.
+func canvasIndex(items []store.CanvasItem, typ, q string) []canvasIndexRow {
+	out := make([]canvasIndexRow, 0, len(items))
+	q = strings.ToLower(q)
+	for _, it := range items {
+		if typ != "" && it.Type != typ {
+			continue
+		}
+		r := canvasIndexRow{ID: it.ID, Type: it.Type, Title: canvasLabel(it), Bytes: len(it.Data)}
+		if it.Type == "note" {
+			var d struct{ Text string }
+			json.Unmarshal(it.Data, &d)
+			r.Bytes = len(d.Text)
+		}
+		if q != "" && !strings.Contains(strings.ToLower(r.Title), q) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
 }

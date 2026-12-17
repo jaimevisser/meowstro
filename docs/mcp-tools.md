@@ -84,7 +84,7 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 
 | Tool | Purpose |
 |---|---|
-| `canvas_list(project?, layout?)` | items and edges. Notes come as `{id, type, title, text}`, other types keep their `data`; `layout: true` adds x/y/w/h/z and `project_id` |
+| `canvas_list(project?, id?, type?, q?, layout?)` | **index** of the canvas, two-step read: `{items: [{id, type, title, bytes}], edges?}` with no content and no geometry. `title` is the item's title, else the first line of a note, a file's name, a diagram's first line or the type (max 60 chars); `bytes` is the size of a note's text or of the item's data. `type` filters by item type, `q` by title substring (case-insensitive). Then `canvas_list(id)` returns that one item in full (notes `{id, type, title, text}`, others keep their `data`; `layout: true` adds x/y/w/h/z and `project_id`); an unknown id is an error. `edges` and `terminal_note` appear only when there are some. `updated_at` is not exposed (not in the item model). The UI uses the REST canvas routes, unchanged |
 | `canvas_add(type, data, x?, y?, w?, h?)` | add `note` / `diagram` (Mermaid) / `file` (path+ref) / `image` (attachment) / `terminal` (task or agent) |
 | `canvas_update(id, data?, pos?)`, `canvas_remove(id)` | edit or remove items |
 | `canvas_link(from, to, label?)` | add an edge |
