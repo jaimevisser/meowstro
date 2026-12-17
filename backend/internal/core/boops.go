@@ -146,6 +146,16 @@ func (m *Manager) CreateBoop(ctx context.Context, in BoopSpec) (store.Boop, erro
 	return b, err
 }
 
+// DeleteBoop removes a boop and publishes boop.deleted so every client refreshes its list.
+func (m *Manager) DeleteBoop(ctx context.Context, id string) error {
+	b, _ := m.DB.GetBoop(ctx, id)
+	if err := m.DB.DeleteBoop(ctx, id); err != nil {
+		return err
+	}
+	m.Bus.Publish("boop.deleted", b.AgentID, "", map[string]any{"id": id})
+	return nil
+}
+
 func (m *Manager) UpdateBoop(ctx context.Context, id string, in BoopSpec) (store.Boop, error) {
 	b, err := m.DB.GetBoop(ctx, id)
 	if err != nil {

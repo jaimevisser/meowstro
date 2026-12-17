@@ -11,6 +11,14 @@ class _Api extends ApiClient {
   _Api() : super('http://127.0.0.1:1', 'x');
   final created = <Json>[];
   final patched = <String, Json>{};
+  List<Boop> server = const [];
+  int listCalls = 0;
+  @override
+  Future<List<Boop>> boops() async {
+    listCalls++;
+    return server;
+  }
+
   @override
   Future<Boop> createBoop(Json body) async {
     created.add(body);
@@ -107,5 +115,41 @@ void main() {
     expect(find.textContaining('last boop'), findsOneWidget);
     expect(find.text('webhook'), findsOneWidget);
     expect(find.textContaining('1970'), findsNothing);
+  });
+
+  testWidgets('opening the tab refetches boops and shows the current list', (t) async {
+    t.view.physicalSize = const Size(1000, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final api = _Api()..server = const [Boop(id: 'b1', name: 'Old boop', agentId: 'a1', agentName: 'Biscuit', source: 'node_start', enabled: true)];
+    var show = true;
+    await t.pumpWidget(ProviderScope(
+      overrides: [apiProvider.overrideWithValue(api), agentsProvider.overrideWith((_) => const [Agent(id: 'a1', name: 'Biscuit')])],
+      child: MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (c, set) => Column(children: [
+              TextButton(onPressed: () => set(() => show = !show), child: const Text('toggle')),
+              if (show) const Expanded(child: BoopsPage()),
+            ]),
+          ),
+        ),
+      ),
+    ));
+    await t.pumpAndSettle();
+    expect(find.text('Old boop'), findsOneWidget);
+    expect(api.listCalls, 1);
+
+    // the boop is deleted and replaced while the tab is closed (e.g. via MCP)
+    api.server = const [Boop(id: 'b2', name: 'Fresh stand-up', agentId: 'a1', agentName: 'Biscuit', source: 'node_start', enabled: true)];
+    await t.tap(find.text('toggle'));
+    await t.pumpAndSettle();
+    expect(find.text('Old boop'), findsNothing);
+    await t.tap(find.text('toggle'));
+    await t.pumpAndSettle();
+
+    expect(api.listCalls, 2);
+    expect(find.text('Fresh stand-up'), findsOneWidget);
+    expect(find.text('Old boop'), findsNothing);
   });
 }

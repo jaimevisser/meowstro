@@ -442,7 +442,7 @@ func allTools() []Tool {
 			if err != nil || b.AgentID != c.Agent.ID {
 				return nil, errors.New("no such boop of yours")
 			}
-			if err := c.M.DB.DeleteBoop(ctx, a.ID); err != nil {
+			if err := c.M.DeleteBoop(ctx, a.ID); err != nil {
 				return nil, err
 			}
 			return "ok", nil

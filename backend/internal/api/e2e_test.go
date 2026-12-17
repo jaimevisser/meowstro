@@ -685,7 +685,17 @@ func TestBoops(t *testing.T) {
 	if !b.Enabled || b.NextFireAt == 0 {
 		t.Fatalf("resumed %+v", b)
 	}
+	events, unsub := e.m.Bus.Subscribe()
+	defer unsub()
 	e.must("DELETE", "/boops/"+b.ID, nil, nil)
+	select {
+	case ev := <-events:
+		if ev.Type != "boop.deleted" {
+			t.Fatalf("delete published %q", ev.Type)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no boop.deleted event")
+	}
 	var list []store.Boop
 	e.must("GET", "/boops", nil, &list)
 	for _, x := range list {

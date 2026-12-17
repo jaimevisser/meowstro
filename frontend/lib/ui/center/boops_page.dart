@@ -9,11 +9,25 @@ import '../common/widgets.dart';
 import '../theme.dart';
 
 /// Boops: automations that activate a cat. Sources: a schedule, or each time the node starts.
-class BoopsPage extends ConsumerWidget {
+class BoopsPage extends ConsumerStatefulWidget {
   const BoopsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BoopsPage> createState() => _BoopsPageState();
+}
+
+class _BoopsPageState extends ConsumerState<BoopsPage> {
+  @override
+  void initState() {
+    super.initState();
+    // opening the tab shows the current list, even if events were missed; a first open already fetches
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ref.read(boopsProvider).hasValue) ref.invalidate(boopsProvider);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final boops = ref.watch(boopsProvider).value ?? const <Boop>[];
     return PageFrame(
       title: 'Boops',

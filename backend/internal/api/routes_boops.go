@@ -39,11 +39,9 @@ func (s *Server) boopRoutes(p string) {
 	})
 	s.handle("DELETE "+p+"/boops/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		id := r.PathValue("id")
-		b, _ := s.M.DB.GetBoop(r.Context(), id)
-		if err := s.M.DB.DeleteBoop(r.Context(), id); err != nil {
+		if err := s.M.DeleteBoop(r.Context(), id); err != nil {
 			return err
 		}
-		s.M.Bus.Publish("boop.deleted", b.AgentID, "", map[string]any{"id": id})
 		return writeJSON(w, map[string]bool{"ok": true})
 	})
 	s.handle("POST "+p+"/boops/{id}/fire", func(w http.ResponseWriter, r *http.Request) error {
