@@ -7,10 +7,12 @@ import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/common/labeled.dart';
 import 'package:meowstro/ui/center/canvas/canvas_card.dart';
 import 'package:meowstro/ui/center/canvas/canvas_paint.dart';
 import 'package:meowstro/ui/center/canvas/canvas_view.dart';
 import 'package:meowstro/ui/settings/purrvisor_form.dart';
+import 'package:meowstro/ui/settings/spawn_screen.dart';
 
 class _Cv extends CanvasNotifier {
   _Cv(super.id);
@@ -178,7 +180,7 @@ void main() {
     expect(find.text('100%'), findsNothing);
   });
 
-  Future<_Api> openForm(WidgetTester t, Agent a, {Object? error}) async {
+  Future<_Api> openForm(WidgetTester t, Agent? a, {Object? error}) async {
     t.view.physicalSize = const Size(1200, 1600);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -186,14 +188,14 @@ void main() {
     await t.pumpWidget(ProviderScope(
       overrides: [
         apiProvider.overrideWithValue(api),
-        agentsProvider.overrideWith((_) => [a]),
+        agentsProvider.overrideWith((_) => [?a]),
         projectsProvider.overrideWith((_) => const [Project(id: 'p1', name: 'Alpha'), Project(id: 'p2', name: 'Beta'), Project(id: 'p3', name: 'Gamma')]),
         accountsProvider.overrideWith((_) => const <Account>[]),
         nodesProvider.overrideWith((_) => const <MNode>[]),
         providerInfosProvider.overrideWith((_) => const <ProviderInfo>[]),
         toysProvider.overrideWith((_) => const ToyCatalog([], {})),
       ],
-      child: MaterialApp(home: Scaffold(body: PurrvisorFormScreen(agentId: a.id))),
+      child: MaterialApp(home: Scaffold(body: PurrvisorFormScreen(agentId: a?.id))),
     ));
     await t.pumpAndSettle();
     return api;
@@ -213,15 +215,44 @@ void main() {
     expect((api.patches.single['project_ids'] as List).toSet(), {'p1', 'p2'});
   });
 
-  testWidgets('purrvisor: any set including none; the list replaces its access', (t) async {
+  testWidgets('purrvisor: the last project cannot be unchecked; the list replaces its access', (t) async {
     final api = await openForm(t, const Agent(id: 'pv', name: 'Boss', kind: 'purrvisor', projectIds: ['p1', 'p3']));
     expect(t.widget<FilterChip>(find.widgetWithText(FilterChip, 'Alpha')).onSelected, isNotNull);
     await t.tap(find.widgetWithText(FilterChip, 'Alpha'));
-    await t.tap(find.widgetWithText(FilterChip, 'Gamma'));
     await t.pump();
+    expect(t.widget<FilterChip>(find.widgetWithText(FilterChip, 'Gamma')).onSelected, isNull, reason: 'the only project left');
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
-    expect(api.patches.single['project_ids'], isEmpty);
+    expect(api.patches.single['project_ids'], ['p3']);
+  });
+
+  testWidgets('purrvisor: the first project is primary; choosing another moves it to the front of the saved list', (t) async {
+    final api = await openForm(t, const Agent(id: 'pv', name: 'Boss', kind: 'purrvisor', projectIds: ['p1', 'p2']));
+    expect(find.text('Primary project'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey<String?>('p1')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Beta').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(api.patches.single['project_ids'], ['p2', 'p1']);
+  });
+
+  testWidgets('purrvisor create: needs a project before Create is enabled; the first pick is primary', (t) async {
+    final api = await openForm(t, null);
+    final create = find.widgetWithText(FilledButton, 'Create Purrvisor');
+    expect(find.text('A Purrvisor needs at least one project.'), findsOneWidget);
+    expect(t.widget<FilledButton>(create).onPressed, isNull);
+    await t.tap(find.widgetWithText(FilterChip, 'Beta'));
+    await t.pump();
+    expect(find.text('A Purrvisor needs at least one project.'), findsNothing);
+    expect(t.widget<FilledButton>(create).onPressed, isNotNull);
+    expect(api.patches, isEmpty);
+  });
+
+  testWidgets('purrvisor: its worktree path is shown in its settings', (t) async {
+    await openForm(t, const Agent(id: 'pv', name: 'Boss', kind: 'purrvisor', projectIds: ['p1'], branch: 'purrvisor/boss-1', worktreePath: '/wt/boss'));
+    expect(find.byWidgetPredicate((w) => w is SelectableText && w.data == '/wt/boss'), findsOneWidget);
   });
 
   testWidgets('an API error on save is shown', (t) async {
@@ -241,6 +272,35 @@ void main() {
     await openForm(t, const Agent(id: 'pv', name: 'Boss', kind: 'purrvisor', projectId: 'p1', projectIds: ['p1']));
     expect(find.text('Project'), findsNothing);
     expect(find.text('Project access'), findsOneWidget);
-    expect(find.text('Alpha'), findsOneWidget, reason: 'only the access chip');
+    expect(find.text('Alpha'), findsNWidgets(2), reason: 'the access chip and the primary project');
+  });
+
+  testWidgets('spawn: a Purrvisor needs a project before it can be spawned', (t) async {
+    t.view.physicalSize = const Size(1200, 1600);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        apiProvider.overrideWithValue(_Api()),
+        projectsProvider.overrideWith((_) => const [Project(id: 'p1', name: 'Alpha')]),
+        accountsProvider.overrideWith((_) => const <Account>[]),
+        nodesProvider.overrideWith((_) => const <MNode>[]),
+        providerInfosProvider.overrideWith((_) => const <ProviderInfo>[]),
+        toysProvider.overrideWith((_) => const ToyCatalog([], {})),
+      ],
+      child: MaterialApp(home: Scaffold(body: SpawnScreen())),
+    ));
+    await t.pumpAndSettle();
+    final spawn = find.widgetWithText(FilledButton, 'Spawn');
+    expect(t.widget<FilledButton>(spawn).onPressed, isNotNull, reason: 'a kitten may have no project');
+    await t.tap(find.text('Purrvisor'));
+    await t.pumpAndSettle();
+    expect(t.widget<FilledButton>(spawn).onPressed, isNull);
+    expect(find.text('A Purrvisor needs a project; it works in its worktree.'), findsOneWidget);
+    await t.tap(find.descendant(of: find.byType(Labeled).at(1), matching: find.byType(DropdownButtonFormField<String>)));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Alpha').last);
+    await t.pumpAndSettle();
+    expect(t.widget<FilledButton>(spawn).onPressed, isNotNull);
   });
 }

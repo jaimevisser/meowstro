@@ -74,6 +74,18 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
   /// The project a kitten works in (its worktree); null for Purrvisors and for kittens started without one.
   String? get _lockedProject => !isPv && _agent != null && _agent!.projectId.isNotEmpty ? _agent!.projectId : null;
 
+  /// A Purrvisor needs at least one project, so its last one cannot be unchecked.
+  bool get _onlyProject => isPv && projects.length == 1;
+
+  /// The first project is the primary one (the Purrvisor's worktree is on it), so [id] moves to the front.
+  void _makePrimary(String id) {
+    final rest = projects.where((p) => p != id).toList();
+    projects
+      ..clear()
+      ..add(id)
+      ..addAll(rest);
+  }
+
   Json get _settings => {
         'max_children': int.tryParse(maxChildren.text) ?? 5,
         'max_depth': int.tryParse(maxDepth.text) ?? 2,
@@ -125,10 +137,26 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
                           FilterChip(
                               label: Text(p.name),
                               selected: projects.contains(p.id) || _lockedProject == p.id,
-                              // a kitten works in its project's worktree, so that one cannot be taken away here
-                              onSelected: _lockedProject == p.id ? null : (v) => setState(() => v ? projects.add(p.id) : projects.remove(p.id))),
+                              // a kitten works in its project's worktree, so that one cannot be taken away here; a Purrvisor keeps at least one
+                              onSelected: _lockedProject == p.id || (_onlyProject && projects.contains(p.id)) ? null : (v) => setState(() => v ? projects.add(p.id) : projects.remove(p.id))),
                       ]),
-                      if (allProjects.isEmpty) const Text('No projects yet.', style: TextStyle(color: C.dim, fontSize: 11.5)),
+                      if (allProjects.isEmpty)
+                        const Text('No projects yet.', style: TextStyle(color: C.dim, fontSize: 11.5))
+                      else if (isPv && projects.isEmpty)
+                        Text('A Purrvisor needs at least one project.', style: TextStyle(color: C.bad, fontSize: 11.5)),
+                      if (isPv && projects.isNotEmpty)
+                        Labeled(
+                          'Primary project',
+                          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            dropdownField<String>(projects.first, [for (final p in allProjects) if (projects.contains(p.id)) (p.id, p.name)], (v) {
+                              if (v != null) setState(() => _makePrimary(v));
+                            }),
+                            const Padding(
+                              padding: EdgeInsets.only(top: 4),
+                              child: Text('Its worktree (the cat\'s working folder) is on this project. Changing it applies from the next turn.', style: TextStyle(color: C.dim, fontSize: 11.5)),
+                            ),
+                          ]),
+                        ),
                       if (!isNew)
                         Padding(
                           padding: const EdgeInsets.only(top: 4),
@@ -165,10 +193,11 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
               ],
               const SizedBox(height: 8),
               FilledButton(
-                onPressed: () async {
+                onPressed: isNew && projects.isEmpty ? null : () async {
                   final api = ref.read(apiProvider);
                   final nav = ref.read(selectionProvider.notifier);
                   String? newId;
+
                   final ok = await guarded(context, () async {
                     if (isNew) {
                       if (acct == null) throw ApiException('Pick an account');
