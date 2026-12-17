@@ -71,9 +71,9 @@ Numbered `NNNN_name.sql`, applied in order inside a transaction, tracked via `PR
 
 ## boop
 
-Automation that activates (pokes) an agent. `id`, `name`, `agent_id` (FK, cascades), `source` (`schedule` or `node_start`), `config` (JSON, source-specific; `{}` for `node_start`, whose `next_fire_at` stays 0 and which fires once per node start), `prompt`, `enabled`, `next_fire_at`, `last_fired_at`, `fire_count`, `last_error`, `created_at`. Added in migration `0003_boop`.
+Automation that activates (pokes) an agent. `id`, `name`, `agent_id` (FK, cascades), `source` (`schedule`, `node_start`, `cat_context` or `cat_idle`; free text, no migration needed), `config` (JSON, source-specific; `{}` for `node_start`, whose `next_fire_at` stays 0 and which fires once per node start; `{agent, tokens?, once}` for `cat_context` / `cat_idle`, `agent` = id of the watched cat, `once` default true, `next_fire_at` 0; the armed/tripped state is kept in memory only: after a node restart a boop that already fired is not fired again until the condition has been false once), `prompt`, `enabled`, `next_fire_at`, `last_fired_at`, `fire_count`, `last_error`, `created_at`. Added in migration `0003_boop`.
 
-Wake-ups are one-time boops: migration 0009 converted pending `wakeup` rows into once-boops (name "Wake-up", prompt = the note) and dropped the `wakeup` table. A one-time boop (schedule `kind: once`) is deleted after it fired successfully (a failed one stays with `last_error`); a manual fire does not delete it.
+Wake-ups are one-time boops: migration 0009 converted pending `wakeup` rows into once-boops (name "Wake-up", prompt = the note) and dropped the `wakeup` table. A one-time boop (schedule `kind: once`) is deleted after it fired successfully (a failed one stays with `last_error`); a manual fire does not delete it. `cat_context` / `cat_idle` boops with `once` (default) are deleted the same way; when the watched cat is archived the boop is deleted (a `cat_idle` one fires a last time first).
 
 ## Tool-use stats
 

@@ -3871,3 +3871,134 @@ func TestPurrvisorPrimaryProject(t *testing.T) {
 		return err == nil && string(got) == "old memory"
 	})
 }
+
+func TestWatchBoops(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "watch"}, &proj)
+	var pv, ag, other store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Boss", "account_id": acc.ID}, &pv)
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID, "name": "Gearbox", "task": "say hi"}, &ag)
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID, "name": "Pixel", "task": "say hi"}, &other)
+	eventually(t, "idle", func() bool { return e.status(ag.ID) == "idle" })
+	ctx := context.Background()
+	boops := func() []store.Boop { bs, _ := e.m.DB.ListBoops(ctx); return bs }
+	get := func(id string) (store.Boop, error) { return e.m.DB.GetBoop(ctx, id) }
+	count := func(s string) int { // system lines only: the fake provider echoes every poke as an assistant line
+		n := 0
+		for _, l := range strings.Split(e.transcript(pv.ID), "\n") {
+			if strings.HasPrefix(l, "system:") && strings.Contains(l, s) {
+				n++
+			}
+		}
+		return n
+	}
+	create := func(src string, cfg map[string]any) store.Boop {
+		var b store.Boop
+		e.must("POST", "/boops", map[string]any{"name": "watch " + src, "agent_id": pv.ID, "source": src, "config": cfg, "prompt": "next step please"}, &b)
+		return b
+	}
+
+	// validation: one sentence, 400
+	var eb struct{ Error struct{ Message string } }
+	for _, c := range []struct {
+		src string
+		cfg any
+		msg string
+	}{
+		{"cat_context", map[string]any{"agent": ag.ID}, "tokens"},
+		{"cat_context", map[string]any{"agent": "Nobody", "tokens": 5}, "no cat"},
+		{"cat_idle", map[string]any{}, "pick the cat"},
+		{"cat_idle", []int{1}, "config must be an object"},
+	} {
+		if code := e.do("POST", "/boops", map[string]any{"name": "x", "agent_id": pv.ID, "source": c.src, "config": c.cfg}, &eb); code != 400 || !strings.Contains(eb.Error.Message, c.msg) {
+			t.Fatalf("%s %v: %d %q", c.src, c.cfg, code, eb.Error.Message)
+		}
+	}
+
+	// cat_context, once (default): config is normalised to the id, nothing fires below the limit
+	b := create("cat_context", map[string]any{"agent": "gearbox", "tokens": 5000})
+	var cfg struct {
+		Agent  string
+		Tokens int64
+		Once   bool
+	}
+	json.Unmarshal(b.Config, &cfg)
+	if cfg.Agent != ag.ID || cfg.Tokens != 5000 || !cfg.Once || b.NextFireAt != 0 || !b.Enabled {
+		t.Fatalf("boop %+v cfg %+v", b, cfg)
+	}
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say a\nusage 0 0 4000 0"}, nil)
+	eventually(t, "turn", func() bool { return e.status(ag.ID) == "idle" && strings.Contains(e.transcript(ag.ID), "say a") })
+	time.Sleep(300 * time.Millisecond)
+	if count("Boop!") != 0 || len(boops()) != 1 {
+		t.Fatalf("fired below the limit: %s", e.transcript(pv.ID))
+	}
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say b\nusage 0 0 6000 0"}, nil)
+	eventually(t, "fired", func() bool { return count("Gearbox reached 6,000 context tokens (limit you set: 5,000).") == 1 })
+	if !strings.Contains(e.transcript(pv.ID), "next step please") {
+		t.Fatal("boop prompt missing")
+	}
+	eventually(t, "once boop deleted", func() bool { return len(boops()) == 0 })
+
+	// cat_context, standing: fires at creation when already above, not again while above, re-arms after /compact
+	b = create("cat_context", map[string]any{"agent": ag.ID, "tokens": 5000, "once": false})
+	eventually(t, "fires at once", func() bool { return count("reached 6,000") == 2 })
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say c\nusage 0 0 7000 0"}, nil)
+	eventually(t, "turn", func() bool { return e.status(ag.ID) == "idle" && strings.Contains(e.transcript(ag.ID), "say c") })
+	time.Sleep(300 * time.Millisecond)
+	if count("Boop!") != 2 {
+		t.Fatalf("fired again while above the limit: %d", count("Boop!"))
+	}
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "/compact\ncompacted 1000"}, nil)
+	eventually(t, "compacted", func() bool { a, _ := e.m.DB.GetAgent(ctx, ag.ID); return a.ContextTokens == 1000 })
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say d\nusage 0 0 9000 0"}, nil)
+	eventually(t, "re-armed", func() bool { return count("reached 9,000 context tokens (limit you set: 5,000)") == 1 })
+	if g, _ := get(b.ID); g.FireCount != 2 || g.LastError != "" {
+		t.Fatalf("standing boop %+v", g)
+	}
+	e.must("DELETE", "/boops/"+b.ID, nil, nil)
+
+	// cat_idle, standing: idle with no tasks right now fires at creation; then once per turn end
+	n0 := count("Boop!")
+	b = create("cat_idle", map[string]any{"agent": ag.ID, "once": false})
+	eventually(t, "immediate", func() bool { return count("Gearbox finished its turn, no tasks running.") == 1 })
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say e"}, nil)
+	eventually(t, "turn end", func() bool { return count("Gearbox finished its turn, no tasks running.") == 2 })
+	if count("Boop!") != n0+2 {
+		t.Fatalf("boops %d", count("Boop!"))
+	}
+	// a running background task holds it back until the task ends
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool task_start {"command":"sleep 2","name":"nap"}`}, nil)
+	eventually(t, "turn with task", func() bool { return e.status(ag.ID) == "idle" && strings.Contains(e.transcript(ag.ID), "nap") })
+	if count("no tasks running") != 2 {
+		t.Fatalf("fired with a task running: %d", count("no tasks running"))
+	}
+	eventually(t, "fires when the task ended", func() bool { return count("no tasks running") == 3 })
+	e.must("DELETE", "/boops/"+b.ID, nil, nil)
+
+	// cat_idle once: deleted after firing; archiving the watched cat gives a last word, then removes the boop
+	b = create("cat_idle", map[string]any{"agent": other.ID})
+	eventually(t, "once idle fired", func() bool { return count("Pixel finished its turn") == 1 })
+	eventually(t, "deleted", func() bool { _, err := get(b.ID); return err != nil })
+	// a boop that is already deleted must not come back, and a standing cat_context dies with its cat
+	c := create("cat_context", map[string]any{"agent": other.ID, "tokens": 50000})
+	d := create("cat_idle", map[string]any{"agent": other.ID, "once": false})
+	eventually(t, "d fired", func() bool { return count("Pixel finished its turn") == 2 })
+	e.must("DELETE", "/agents/"+other.ID, nil, nil)
+	eventually(t, "last word", func() bool { return count("Pixel is archived.") == 1 })
+	eventually(t, "boops removed", func() bool { _, e1 := get(c.ID); _, e2 := get(d.ID); return e1 != nil && e2 != nil })
+
+	// cats may only watch themselves (and their children) through MCP
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool create_boop {"source":"cat_idle","config":{"agent":"Gearbox"},"prompt":"x"}`}, nil)
+	eventually(t, "refused", func() bool { return strings.Contains(e.transcript(pv.ID), "only watch yourself and your own children") })
+	if len(boops()) != 0 {
+		t.Fatalf("boop created: %+v", boops())
+	}
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool create_boop {"source":"cat_context","config":{"agent":"Boss","tokens":100},"prompt":"x"}`}, nil)
+	eventually(t, "own boop", func() bool { return len(boops()) == 1 })
+	if g := boops()[0]; g.Source != "cat_context" || g.AgentID != pv.ID {
+		t.Fatalf("boop %+v", g)
+	}
+}

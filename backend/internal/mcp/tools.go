@@ -409,7 +409,7 @@ func allTools() []Tool {
 			}
 			return c.M.DB.Search(ctx, a.Query, 20)
 		}},
-		{Name: "create_boop", Description: "Poke yourself later: in_secs for a one-time wake-up, else a standing boop (node_start, or schedule with config). Cancel with delete_boop.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"in_secs":{"type":"integer"},"source":{"type":"string","enum":["node_start","schedule"]},"config":{"type":"object"},"prompt":{"type":"string"}},"required":["prompt"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "create_boop", Description: "Poke yourself later: in_secs = one-time wake-up; else standing: node_start, schedule + config, cat_context {agent,tokens} / cat_idle {agent,once?} (that cat hits N context tokens / ends its turn with no tasks; yourself or your children). Cancel with delete_boop.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"in_secs":{"type":"integer"},"source":{"type":"string","enum":["node_start","schedule","cat_context","cat_idle"]},"config":{"type":"object"},"prompt":{"type":"string"}},"required":["prompt"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Name   string
 				InSecs int `json:"in_secs"`
@@ -438,6 +438,15 @@ func allTools() []Tool {
 			}
 			if a.Name == "" {
 				a.Name = c.Agent.Name + " boop"
+			}
+			if a.Source == "cat_context" || a.Source == "cat_idle" {
+				_, w, err := c.M.ResolveWatch(ctx, a.Source, a.Config)
+				if err != nil {
+					return nil, err
+				}
+				if w.ID != c.Agent.ID && w.ParentID != c.Agent.ID {
+					return nil, errors.New("you can only watch yourself and your own children")
+				}
 			}
 			return c.M.CreateBoop(ctx, core.BoopSpec{Name: a.Name, AgentID: c.Agent.ID, Source: a.Source, Config: a.Config, Prompt: &a.Prompt})
 		}},

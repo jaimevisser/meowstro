@@ -67,6 +67,7 @@ func (c Config) StateRoot() string {
 
 // Manager owns all runtime state of a node.
 type Manager struct {
+	watch  watchState
 	Cfg    Config
 	DB     *store.DB
 	Bus    *events.Bus
@@ -152,6 +153,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	m.initLocalModel()
 	m.reconcileInterrupted(ctx)
 	go m.scheduler()
+	go m.watchLoop()
 	m.loadCopilotModels()
 	m.loadAgyModels()
 	go m.usagePoller()

@@ -54,6 +54,8 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] Pokes: notifications into sessions from tasks, answers, children, wake-ups (M2)
 - [x] Wake-ups are one-time boops: `create_boop(in_secs, prompt)` / `delete_boop(id)` (the old schedule_wakeup/cancel_wakeup tools and `wakeup` table were merged into boops)
 - [x] Boop source "On node start" (`node_start`): a boop that pokes its cat once per node start; `create_boop` / `list_boops` / `delete_boop` tools for cats
+- [x] Boop source "Cat context size" (`cat_context`): pokes me when a watched cat reaches N context tokens, re-arms when it drops below N; one-time by default
+- [x] Boop source "Cat idle" (`cat_idle`): pokes me when a watched cat ends its turn with no background tasks running; one-time by default (Purrvisors watch themselves and their own children via `create_boop`)
 - [ ] CLI shim (`meowstro-tool`) for adapters without MCP support (later)
 
 ### Background tasks

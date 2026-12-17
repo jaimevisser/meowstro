@@ -10,8 +10,8 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
-// Boops activate a cat on a trigger. Sources: "schedule" (config is a BoopSchedule) and "node_start" (config {}; fires
-// once per node start, see FireStartBoops). Times are in the node's local time zone.
+// Boops activate a cat on a trigger. Sources: "schedule" (config is a BoopSchedule), "node_start" (config {}; fires
+// once per node start, see FireStartBoops) and "cat_context" / "cat_idle" (see boops_watch.go). Times are in the node's local time zone.
 
 // BoopSchedule is the config of a schedule boop.
 type BoopSchedule struct {
@@ -109,8 +109,8 @@ func (m *Manager) validateBoop(ctx context.Context, b *store.Boop) error {
 	if b.Source == "" {
 		b.Source = "schedule"
 	}
-	if b.Source != "schedule" && b.Source != "node_start" {
-		return badf("unknown boop source %q (use schedule or node_start)", b.Source)
+	if b.Source != "schedule" && b.Source != "node_start" && !isWatchSource(b.Source) {
+		return badf("unknown boop source %q (use schedule, node_start, cat_context or cat_idle)", b.Source)
 	}
 	a, err := m.DB.GetAgent(ctx, b.AgentID)
 	if err != nil {
@@ -118,6 +118,14 @@ func (m *Manager) validateBoop(ctx context.Context, b *store.Boop) error {
 	}
 	if a.EndedAt != 0 {
 		return badf("%s is archived", a.Name)
+	}
+	if isWatchSource(b.Source) {
+		w, _, err := m.ResolveWatch(ctx, b.Source, b.Config)
+		if err != nil {
+			return err
+		}
+		b.Config, _ = json.Marshal(w)
+		return nil
 	}
 	if b.Source == "node_start" {
 		var cfg map[string]any
@@ -142,6 +150,10 @@ func (m *Manager) CreateBoop(ctx context.Context, in BoopSpec) (store.Boop, erro
 	b, err := m.DB.CreateBoop(ctx, b)
 	if err == nil {
 		m.Bus.Publish("boop.updated", b.AgentID, "", b)
+		if isWatchSource(b.Source) && b.Enabled {
+			m.setTrip(b.ID, false)
+			go m.evalWatchBoops("") // fires right away when the condition already holds
+		}
 	}
 	return b, err
 }
@@ -152,6 +164,9 @@ func (m *Manager) DeleteBoop(ctx context.Context, id string) error {
 	if err := m.DB.DeleteBoop(ctx, id); err != nil {
 		return err
 	}
+	m.watch.mu.Lock()
+	delete(m.watch.trip, id)
+	m.watch.mu.Unlock()
 	m.Bus.Publish("boop.deleted", b.AgentID, "", map[string]any{"id": id})
 	return nil
 }
@@ -194,6 +209,10 @@ func (m *Manager) UpdateBoop(ctx context.Context, id string, in BoopSpec) (store
 	}
 	b, _ = m.DB.GetBoop(ctx, id)
 	m.Bus.Publish("boop.updated", b.AgentID, "", b)
+	if isWatchSource(b.Source) && b.Enabled && (!wasEnabled || string(b.Config) != oldCfg || b.Source != oldSource) {
+		m.setTrip(b.ID, false)
+		go m.evalWatchBoops("")
+	}
 	return b, nil
 }
 
@@ -206,7 +225,7 @@ func deref(p *string) string {
 
 // scheduleBoop sets NextFireAt from now; a finished one-off is switched off.
 func (m *Manager) scheduleBoop(b *store.Boop) {
-	if b.Source == "node_start" { // fires at node start, never by time
+	if b.Source == "node_start" || isWatchSource(b.Source) { // fires at node start, never by time
 		b.NextFireAt = 0
 		return
 	}
@@ -244,6 +263,8 @@ func (m *Manager) fire(ctx context.Context, b *store.Boop) {
 		text := fmt.Sprintf("Boop! %q was scheduled for you.", b.Name)
 		if b.Source == "node_start" {
 			text = fmt.Sprintf("Boop! %q: the node just started.", b.Name)
+		} else if isWatchSource(b.Source) {
+			text = fmt.Sprintf("Boop! %q: %s", b.Name, m.watchHeadline(ctx, *b))
 		}
 		if strings.TrimSpace(b.Prompt) != "" {
 			text += "\n\n" + b.Prompt
@@ -262,6 +283,7 @@ func (m *Manager) runDueBoops() {
 	if err != nil {
 		return
 	}
+	m.evalWatchBoops("")
 	for _, b := range due {
 		m.fire(ctx, &b)
 		if b.LastError == "" && isOnce(b) { // a one-time boop is removed after its single firing

@@ -21,6 +21,7 @@ Agents should **not** block, sleep or poll. Instead the node *pokes* an idle age
 | background task trigger | "Task `tests` exited 1 after 4m12s. Last 40 lines: …" |
 | user answered a feed question | "User answered: Approve" |
 | child agent changed state (Purrvisor) | "Biscuit finished: summary …" / "Pixel is asking: …" |
+| watched cat boop | "Boop! \"Gearbox done\": Gearbox reached 112,000 context tokens (limit you set: 100,000)." / "Gearbox finished its turn, no tasks running." + prompt |
 | scheduled boop (wake-up) | "Boop! \"Boss wake-up\" was scheduled for you." + prompt |
 | peer node lost / failover | "lab-box unreachable; tasks lost: dev-server" |
 
@@ -95,7 +96,7 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 
 | Tool | Purpose |
 |---|---|
-| `create_boop(prompt, in_secs?, name?, source?, config?)` | poke myself later instead of sleeping: `in_secs` seconds from now makes a one-time boop (`schedule` source, `{kind: once, at}`), **deleted after it fires** (re-check CI, wait for a task). Without `in_secs`/`config` it is a standing `node_start` boop that pokes me about 5 s after every node start (e.g. to check which cats need to continue); `source: schedule` + `config` (same as `POST /boops`) makes a recurring one. Delivered as `Boop! "<name>" was scheduled for you.` + prompt (name defaults to "<cat> wake-up" / "<cat> boop"). Returns the boop. `list_boops()` lists mine, `delete_boop(id)` removes one of mine (cancels a pending wake-up). Boops are also managed in the UI (Purrs > Boops) |
+| `create_boop(prompt, in_secs?, name?, source?, config?)` | poke myself later instead of sleeping: `in_secs` seconds from now makes a one-time boop (`schedule` source, `{kind: once, at}`), **deleted after it fires** (re-check CI, wait for a task). Without `in_secs`/`config` it is a standing `node_start` boop that pokes me about 5 s after every node start (e.g. to check which cats need to continue); `source: schedule` + `config` (same as `POST /boops`) makes a recurring one. `source: cat_context` + `config {agent, tokens}` pokes me when that cat reaches `tokens` context tokens (re-arms below the limit); `source: cat_idle` + `config {agent}` when it ends its turn with no background tasks running (fires at once if it already is idle). Both are one-time by default (`once: false` keeps them); `agent` = id or name, only myself or my own children (use these instead of polling `list_agents`). Delivered as `Boop! "<name>" was scheduled for you.` + prompt (name defaults to "<cat> wake-up" / "<cat> boop"). Returns the boop. `list_boops()` lists mine, `delete_boop(id)` removes one of mine (cancels a pending wake-up). Boops are also managed in the UI (Purrs > Boops) |
 
 ## Orchestration (P)
 
