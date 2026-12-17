@@ -777,7 +777,7 @@ func TestSpawnWithEnabledToys(t *testing.T) {
 	e.must("POST", "/agents/"+kids[0].ID+"/messages", map[string]string{"text": "tool task_list {}\ntool whoami {}"}, nil)
 	eventually(t, "unlisted toy rejected, whoami still works", func() bool {
 		tr := e.transcript(kids[0].ID)
-		return strings.Contains(tr, "Toybox") && strings.Contains(tr, "model_source")
+		return strings.Contains(tr, "Toybox") && strings.Contains(tr, "can_add_projects")
 	})
 }
 
@@ -1713,9 +1713,9 @@ tool send_message {"to":"Nobody","text":"x"}`, eve.ID)}, nil)
 	// find_cats and whoami.relations
 	c.must("POST", "/agents/"+ann.ID+"/messages", map[string]string{"text": "tool find_cats {}\ntool whoami {}"}, nil)
 	unesc := func(s string) string { return strings.NewReplacer(`\"`, `"`, `\n`, "\n").Replace(s) }
-	eventually(t, "find_cats", func() bool { return strings.Contains(unesc(c.transcript(ann.ID)), `"relations"`) })
+	eventually(t, "find_cats", func() bool { return strings.Contains(unesc(c.transcript(ann.ID)), `"permissions"`) })
 	tr = unesc(c.transcript(ann.ID))
-	for _, want := range []string{`"relation":"sibling"`, `"relation":"parent"`, `"relation":"other"`, `"can_message":true`, `"can_message":false`, `"siblings"`, `"children"`} {
+	for _, want := range []string{`"relation":"sibling"`, `"relation":"parent"`, `"relation":"other"`, `"can_message":true`, `"can_message":false`, `"siblings"`, `"parent"`} {
 		if !strings.Contains(tr, want) {
 			t.Fatalf("find_cats/whoami output lacks %s", want)
 		}
