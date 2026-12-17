@@ -1,0 +1,52 @@
+import 'package:meowstro/models/json.dart';
+
+/// An automation that activates ("boops") a cat. Today the only source is a schedule.
+class Boop {
+  final String id, name, agentId, agentName, avatarSeed, source, prompt, lastError;
+  final Json config;
+  final bool enabled;
+  final int nextFireAt, lastFiredAt, fireCount;
+  const Boop({required this.id, this.name = '', this.agentId = '', this.agentName = '', this.avatarSeed = '', this.source = 'schedule', this.prompt = '', this.lastError = '', this.config = const {}, this.enabled = true, this.nextFireAt = 0, this.lastFiredAt = 0, this.fireCount = 0});
+  factory Boop.fromJson(Json j) => Boop(
+        id: jStr(j['id']),
+        name: jStr(j['name']),
+        agentId: jStr(j['agent_id']),
+        agentName: jStr(j['agent_name']),
+        avatarSeed: jStr(j['avatar_seed']).isEmpty ? jStr(j['agent_id']) : jStr(j['avatar_seed']),
+        source: jStr(j['source'], 'schedule'),
+        prompt: jStr(j['prompt']),
+        lastError: jStr(j['last_error']),
+        config: jMap(j['config']),
+        enabled: j['enabled'] == true,
+        nextFireAt: jInt(j['next_fire_at']),
+        lastFiredAt: jInt(j['last_fired_at']),
+        fireCount: jInt(j['fire_count']),
+      );
+
+  /// Human summary of the boop's trigger ("Weekdays at 09:00", "Every time the node starts"). Unknown sources show their name.
+  bool get isNodeStart => source == 'node_start';
+  String get when {
+    if (isNodeStart) return 'Every time the node starts';
+    if (source != 'schedule') return source;
+    final k = jStr(config['kind']);
+    final time = jStr(config['time']);
+    final days = [for (final d in (config['days'] is List ? config['days'] as List : const [])) jInt(d)]..sort();
+    const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    String dayList() => days.map((d) => names[d % 7]).join(', ');
+    switch (k) {
+      case 'once':
+        final t = DateTime.fromMillisecondsSinceEpoch(jInt(config['at']));
+        const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return 'Once · ${mon[t.month - 1]} ${t.day}, ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+      case 'interval':
+        final m = jInt(config['every_mins']);
+        return m % 60 == 0 ? 'Every ${m ~/ 60} h' : 'Every $m min';
+      case 'weekly':
+        return 'Every ${dayList()} at $time';
+      default:
+        if (days.isEmpty || days.length == 7) return 'Every day at $time';
+        if (days.join() == '12345') return 'Weekdays at $time';
+        return '${dayList()} at $time';
+    }
+  }
+}

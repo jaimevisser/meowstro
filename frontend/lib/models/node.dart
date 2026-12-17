@@ -1,0 +1,34 @@
+import 'package:meowstro/models/json.dart';
+
+class NodeCaps {
+  final String os, arch, dockerMode;
+  final bool inContainer, git, gh, browser;
+  const NodeCaps({this.os = '', this.arch = '', this.dockerMode = 'none', this.inContainer = false, this.git = false, this.gh = false, this.browser = false});
+  factory NodeCaps.fromJson(Json j) => NodeCaps(
+        os: jStr(j['os']),
+        arch: jStr(j['arch']),
+        dockerMode: jStr(jMap(j['docker'])['mode'], 'none'),
+        inContainer: j['in_container'] == true,
+        git: j['git'] == true,
+        gh: j['gh'] == true,
+        browser: j['browser'] == true,
+      );
+}
+
+class MNode {
+  final String id, name, url, status;
+  final bool isSelf;
+  final NodeCaps caps;
+  final int lastSeenAt;
+  const MNode({required this.id, required this.name, this.url = '', this.status = 'offline', this.isSelf = false, this.caps = const NodeCaps(), this.lastSeenAt = 0});
+  bool get online => status == 'online';
+  factory MNode.fromJson(Json j) => MNode(
+        id: jStr(j['id']),
+        name: jStr(j['name']),
+        url: jStr(j['url']),
+        status: jStr(j['status'], 'offline'),
+        isSelf: j['is_self'] == true,
+        caps: NodeCaps.fromJson(jMap(j['capabilities'])),
+        lastSeenAt: jInt(j['last_seen_at']),
+      );
+}
