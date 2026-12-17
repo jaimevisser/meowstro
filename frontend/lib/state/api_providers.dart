@@ -17,6 +17,8 @@ final boopsProvider = FutureProvider<List<Boop>>((ref) => ref.watch(apiProvider)
 final toysProvider = FutureProvider<ToyCatalog>((ref) => ref.watch(apiProvider).toys());
 /// The node's registry of user-defined MCP servers. autoDispose: each time a screen that lists them opens, it fetches afresh.
 final mcpServersProvider = FutureProvider.autoDispose<List<McpServer>>((ref) => ref.watch(apiProvider).mcpServers());
+/// Repo credentials for Settings > Accounts and the project pickers; refreshed by `git_credentials.changed`.
+final gitCredentialsProvider = FutureProvider.autoDispose<List<GitCredential>>((ref) => ref.watch(apiProvider).gitCredentials());
 final purrsProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).purrs());
 
 final usageProvider = FutureProvider<List<Usage>>((ref) => ref.watch(apiProvider).usage());

@@ -2,10 +2,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/settings/form_helpers.dart';
 import 'package:meowstro/ui/theme.dart';
 
 class AddProjectScreen extends ConsumerStatefulWidget {
@@ -19,17 +21,22 @@ class _AddProjectState extends ConsumerState<AddProjectScreen> {
   List<GithubRepo> repos = [];
   bool loading = false;
   String? error;
+  /// The chosen repo credential id; '' is this machine's ambient gh login. Null until the user picks (then the first credential).
+  String? chosen;
 
-  Future<void> _search() async {
+  static const _ambient = '';
+
+  Future<void> _search(String credId) async {
     setState(() {
       loading = true;
       error = null;
     });
     try {
-      final r = await ref.read(apiProvider).githubRepos(q.text.trim());
+      final api = ref.read(apiProvider);
+      final r = credId == _ambient ? await api.githubRepos(q.text.trim()) : await api.gitCredentialRepos(credId, q.text.trim());
       if (mounted) setState(() => repos = r);
     } catch (e) {
-      if (mounted) setState(() => error = '$e');
+      if (mounted) setState(() => error = apiErrorText(e));
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -45,21 +52,34 @@ class _AddProjectState extends ConsumerState<AddProjectScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final creds = ref.watch(gitCredentialsProvider).value ?? const <GitCredential>[];
+    final current = chosen ?? (creds.isNotEmpty ? creds.first.id : _ambient);
+    final picked = creds.where((c) => c.id == current).firstOrNull;
+    final upstreamKind = picked?.kind ?? 'github';
     return DefaultTabController(
       length: 3,
       child: PageFrame(
         title: 'Add project',
         child: Column(children: [
-          const Align(alignment: Alignment.centerLeft, child: TabBar(isScrollable: true, tabAlignment: TabAlignment.start, indicatorColor: C.accent, tabs: [Tab(text: 'GitHub'), Tab(text: 'From node'), Tab(text: 'Empty')])),
+          const Align(alignment: Alignment.centerLeft, child: TabBar(isScrollable: true, tabAlignment: TabAlignment.start, indicatorColor: C.accent, tabs: [Tab(text: 'Repositories'), Tab(text: 'From node'), Tab(text: 'Empty')])),
           Expanded(
             child: TabBarView(children: [
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(children: [
+                  dropdownField<String>(
+                    current,
+                    [for (final c in creds) (c.id, '${c.label} · ${c.kind == 'gitlab' ? 'GitLab' : 'GitHub'} · ${c.host}'), (_ambient, "This machine's gh login")],
+                    (v) => setState(() {
+                      chosen = v ?? _ambient;
+                      repos = [];
+                    }),
+                  ),
+                  const SizedBox(height: 8),
                   Row(children: [
-                    Expanded(child: TextField(controller: q, onSubmitted: (_) => _search(), decoration: const InputDecoration(hintText: 'Search your GitHub repos', prefixIcon: Icon(Icons.search, size: 16)))),
+                    Expanded(child: TextField(controller: q, onSubmitted: (_) => _search(current), decoration: const InputDecoration(hintText: 'Search repos', prefixIcon: Icon(Icons.search, size: 16)))),
                     const SizedBox(width: 8),
-                    FilledButton(onPressed: _search, child: const Text('Search')),
+                    FilledButton(onPressed: () => _search(current), child: const Text('Search')),
                   ]),
                   const SizedBox(height: 8),
                   if (loading) const LinearProgressIndicator(minHeight: 2),
@@ -72,7 +92,14 @@ class _AddProjectState extends ConsumerState<AddProjectScreen> {
                           leading: const Icon(Icons.folder_outlined, size: 18),
                           title: Text(r.name),
                           subtitle: Text(r.description, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: C.dim)),
-                          trailing: OutlinedButton(onPressed: () => _create({'name': r.name.split('/').last, 'upstream_kind': 'github', 'upstream_url': r.url}), child: const Text('Add')),
+                          trailing: OutlinedButton(
+                              onPressed: () => _create({
+                                    'name': r.name.split('/').last,
+                                    'upstream_kind': upstreamKind,
+                                    'upstream_url': r.url,
+                                    if (picked != null) 'git_credential_id': picked.id,
+                                  }),
+                              child: const Text('Add')),
                         ),
                     ]),
                   ),

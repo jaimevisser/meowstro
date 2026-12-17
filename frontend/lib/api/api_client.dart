@@ -73,6 +73,12 @@ class ApiClient {
   Future<Json> pairing() async => _m(await _req('GET', '/pairing'));
   Future<Json> rotatePairing() async => _m(await _req('POST', '/pairing/rotate'));
   Future<List<Account>> accounts() async => _l(await _req('GET', '/accounts'), Account.fromJson);
+  /// Repo credentials (GitHub / GitLab personal access tokens). The token is never returned.
+  Future<List<GitCredential>> gitCredentials() async => _l(await _req('GET', '/git-credentials'), GitCredential.fromJson);
+  /// Validates the token on the host; the backend answers 400 with a sentence when it is rejected.
+  Future<GitCredential> createGitCredential(Json body) async => GitCredential.fromJson(_m(await _req('POST', '/git-credentials', body: body)));
+  Future<GitCredential> patchGitCredential(String id, Json body) async => GitCredential.fromJson(_m(await _req('PATCH', '/git-credentials/$id', body: body)));
+  Future<void> deleteGitCredential(String id) => _req('DELETE', '/git-credentials/$id');
   /// Creates a provider account without a login (the local model). Returns the account.
   Future<Account> createAccount({required String provider, required String protocol, required String label, Json settings = const {}}) async =>
       Account.fromJson(_m(await _req('POST', '/accounts', body: {'provider': provider, 'protocol': protocol, 'label': label, 'settings': settings})));
@@ -144,6 +150,8 @@ class ApiClient {
   Future<void> patchProject(String id, Json body) => _req('PATCH', '/projects/$id', body: body);
   Future<void> deleteProject(String id) => _req('DELETE', '/projects/$id');
   Future<List<GithubRepo>> githubRepos(String q) async => _l(await _req('GET', '/github/repos', query: {'q': q}), GithubRepo.fromJson);
+  /// Repos a repo credential can see (Add project sheet). Errors (a host that rejects the token) come as [ApiException].
+  Future<List<GithubRepo>> gitCredentialRepos(String id, String q) async => _l(await _req('GET', '/git-credentials/$id/repos', query: {'q': q}), GithubRepo.fromJson);
 
   // --- canvas
   Future<CanvasData> canvas(String projectId) async => CanvasData.fromJson(_m(await _req('GET', '/projects/$projectId/canvas')));

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/settings/account_card.dart';
 import 'package:meowstro/ui/settings/login_wizard.dart';
+import 'package:meowstro/ui/settings/repo_credentials_section.dart';
 import 'package:meowstro/ui/theme.dart';
 
 class AccountsTab extends ConsumerWidget {
@@ -13,7 +14,7 @@ class AccountsTab extends ConsumerWidget {
     final accts = ref.watch(accountsProvider);
     return ListView(padding: const EdgeInsets.all(16), children: [
       Row(children: [
-        const Expanded(child: Text('Provider accounts', style: TextStyle(fontWeight: FontWeight.w600))),
+        const Expanded(child: Text('AI providers', style: TextStyle(fontWeight: FontWeight.w600))),
         FilledButton.icon(onPressed: () => showDialog<void>(context: context, builder: (_) => const LoginWizardDialog()), icon: const Icon(Icons.add, size: 16), label: const Text('Add account')),
       ]),
       const SizedBox(height: 12),
@@ -26,6 +27,8 @@ class AccountsTab extends ConsumerWidget {
                 for (final a in list) AccountCard(a),
               ]),
       ),
+      const SizedBox(height: 28),
+      const RepoCredentialsSection(),
     ]);
   }
 }

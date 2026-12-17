@@ -1,3 +1,4 @@
+import 'package:meowstro/models/git_credential.dart';
 import 'package:meowstro/models/json.dart';
 
 class Replica {
@@ -12,7 +13,23 @@ class Project {
   final Json settings;
   final int agentCount;
   final List<Replica> replicas;
-  const Project({required this.id, required this.name, this.upstreamKind = 'none', this.upstreamUrl = '', this.defaultBranch = 'main', this.context = '', this.settings = const {}, this.agentCount = 0, this.replicas = const []});
+  /// The explicit repo credential choice; '' = automatic (match by host, else the ambient gh login).
+  final String gitCredentialId;
+  /// The credential actually used (read-only, resolved by the backend); null when none applies.
+  final GitCredential? gitCredential;
+  const Project({
+    required this.id,
+    required this.name,
+    this.upstreamKind = 'none',
+    this.upstreamUrl = '',
+    this.defaultBranch = 'main',
+    this.context = '',
+    this.settings = const {},
+    this.agentCount = 0,
+    this.replicas = const [],
+    this.gitCredentialId = '',
+    this.gitCredential,
+  });
   factory Project.fromJson(Json j) => Project(
         id: jStr(j['id']),
         name: jStr(j['name']),
@@ -23,6 +40,8 @@ class Project {
         settings: jMap(j['settings']),
         agentCount: jInt(j['agent_count']),
         replicas: jList(j['replicas'], Replica.fromJson),
+        gitCredentialId: jStr(j['git_credential_id']),
+        gitCredential: j['git_credential'] is Map ? GitCredential.fromJson(jMap(j['git_credential'])) : null,
       );
 }
 

@@ -22,7 +22,7 @@ Where things live in `frontend/lib`, and the conventions for adding to it. Keep 
 | `ui/center/feed/` | Hairballs and Purrs feed. |
 | `ui/center/boops/` | Boops page. |
 | `ui/right/` | Right pane: diff. |
-| `ui/settings/` | Settings screen (one file per tab; `mcp_servers_tab` + `mcp_server_dialog`, `mcp_server_picker`, `key_value_editor` for MCP servers), login wizard, Purrvisor form, local model. |
+| `ui/settings/` | Settings screen (one file per tab; `mcp_servers_tab` + `mcp_server_dialog`, `mcp_server_picker`, `key_value_editor` for MCP servers; Accounts has the AI providers and `repo_credentials_section` + `repo_credential_dialog` + `repo_credential_picker` for repo credentials), login wizard, Purrvisor form, local model. |
 | `ui/center/agent/` | Cat page Toys and Stats tabs, the cat-to-cat Messages tab, and the cat's MCP servers dialog (`cat_mcp_servers.dart`). |
 | `ui/common/` | Shared widgets, one family per file. `widgets.dart` is a barrel. |
 

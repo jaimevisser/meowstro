@@ -36,7 +36,10 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
     ref.read(wsStatusProvider).listen((up) {
       if (up) _refreshAll();
     });
-    _lifecycle = AppLifecycleListener(onResume: () => ref.invalidate(mcpServersProvider));
+    _lifecycle = AppLifecycleListener(onResume: () {
+      ref.invalidate(mcpServersProvider);
+      ref.invalidate(gitCredentialsProvider);
+    });
   }
 
   late final AppLifecycleListener _lifecycle;
@@ -48,7 +51,7 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
   }
 
   void _refreshAll() {
-    for (final p in [projectsProvider, agentsProvider, feedProvider, purrsProvider, boopsProvider, usageProvider, nodesProvider, mcpServersProvider]) {
+    for (final p in [projectsProvider, agentsProvider, feedProvider, purrsProvider, boopsProvider, usageProvider, nodesProvider, mcpServersProvider, gitCredentialsProvider]) {
       ref.invalidate(p);
     }
   }
@@ -78,6 +81,10 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       // a registry server was added, edited or deleted (from any client); a delete also updates the cats and projects that had it
       ref.invalidate(mcpServersProvider);
       ref.invalidate(agentsProvider);
+      ref.invalidate(projectsProvider);
+    } else if (t == 'git_credentials.changed') {
+      // added, renamed, re-tokened or deleted; a delete also clears the projects that used it
+      ref.invalidate(gitCredentialsProvider);
       ref.invalidate(projectsProvider);
     } else if (t == 'project.deleted') {
       // removed here or by another client: an open project leaves the view and the lists refetch

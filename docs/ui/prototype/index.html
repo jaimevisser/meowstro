@@ -449,7 +449,17 @@ function settingsHTML(){
   ${wizardHTML()}
   ${accountCard('claude-personal','claude','personal','claude-headless','portable token','<span class="chip ok">lab-box: ready</span><span class="chip ok">macbook: ready</span>')}
   ${accountCard('claude-work','claude','work','claude-headless','interactive login','<span class="chip ok">macbook: ready</span><span class="chip off">lab-box: logged_out</span>','<button class="primary" data-wopen>Log in</button>')}
-  ${accountCard('copilot','copilot','personal','copilot-cli','portable token','<span class="chip ok">lab-box: ready</span>')}`;
+  ${accountCard('copilot','copilot','personal','copilot-cli','portable token','<span class="chip ok">lab-box: ready</span>')}
+  <div style="display:flex;align-items:center;margin-top:18px"><div class="sh" style="flex:1">Repo credentials</div><button class="primary">＋ Add credential</button></div>
+  <div class="meta" style="margin-bottom:8px">Personal access tokens for GitHub and GitLab. Projects clone, fetch and open pull requests with them. Without one, Meowstro uses this machine's gh login.</div>
+  <div class="scard"><div class="hd"><span>⑂</span><b>work-gitlab</b><span class="chip">GitLab</span><span style="flex:1"></span><button title="Edit">✎</button><button title="Delete">🗑</button></div><div class="meta">@jaime · gitlab.com</div></div>
+  <div class="scard"><div class="hd"><span>⌘</span><b>home</b><span class="chip">GitHub</span><span style="flex:1"></span><button title="Edit">✎</button><button title="Delete">🗑</button></div><div class="meta">@jaime-h · github.com</div></div>
+  <div class="scard form" style="border-color:var(--accent)"><b>Add repo credential</b>
+    <label>Kind</label><select><option>GitHub</option><option>GitLab</option></select>
+    <label>Label</label><input type="text" placeholder="work-gitlab">
+    <label>Personal access token</label><input type="password" placeholder="Paste the token">
+    <div class="meta">GitHub: a classic token with the repo scope, or a fine-grained token with Contents and Pull requests read/write (github.com → Settings → Developer settings → Personal access tokens). GitLab: the api scope (Preferences → Access tokens).</div>
+    <div class="btns"><button class="primary">Add</button><button>Cancel</button></div></div>`;
   const nodes=`
   <div style="display:flex;align-items:center"><div class="sh" style="flex:1">Cat Trees</div><button class="primary">＋ Add cat tree</button></div>
   <div class="scard"><div class="hd"><span style="color:var(--ok)">●</span><b>macbook (this device)</b><span style="flex:1"></span><button title="Rename">✎</button></div>
@@ -533,6 +543,7 @@ function projectSettingsHTML(id){
   <div class="sh">General</div><div class="scard form"><div class="two"><div><label>Name</label><input type="text" value="${p.name}"></div><div><label>Default branch</label><input type="text" value="main"></div></div></div>
   <div class="sh">Upstream &amp; replicas</div><div class="scard form">
     <div class="meta">github · jaimevisser/${p.name}</div>
+    <label>Repo credential</label><select><option>Automatic (work-gitlab)</option><option>work-gitlab · GitLab · gitlab.com</option><option>home · GitHub · github.com</option><option>This machine's gh login</option></select>
     <div class="meta"><span class="chip ok">macbook · in sync</span><span class="chip ok">lab-box · in sync</span><span class="chip warn">nas · not cloned</span></div>
     <div class="btns"><button>Sync now</button><button>Clone to node…</button><button>Change upstream</button></div></div>
   <div class="sh">Project context</div><div class="scard form">
@@ -583,8 +594,9 @@ function purrvisorSettingsHTML(id){
 function newProjectHTML(){
   const repo=(n,d)=>`<div class="repo">📁<div class="t"><div>${n}</div><div class="sub" style="color:var(--dim)">${d}</div></div><button class="primary">Import</button></div>`;
   return `<div class="tabs"><span class="title">Add project</span></div><div class="settings">
-  <div class="stabs"><button class="on">GitHub</button><button>From node</button><button>Empty</button></div>
-  <div class="scard form"><input type="text" placeholder="Search your GitHub repositories (gh)…"></div>
+  <div class="stabs"><button class="on">Repositories</button><button>From node</button><button>Empty</button></div>
+  <div class="scard form"><label>Credential</label><select><option>work-gitlab · GitLab · gitlab.com</option><option>home · GitHub · github.com</option><option>This machine's gh login</option></select>
+  <input type="text" placeholder="Search repos…"></div>
   <div class="scard">${repo('jaimevisser/meowstro','private · updated today')}${repo('jaimevisser/lab-site','public · 3 days ago')}${repo('jaimevisser/dotfiles','private · 2 weeks ago')}</div>
   <div class="meta">Cloned onto: <span class="chip ok">lab-box</span><span class="chip">macbook</span> — change under Project settings.</div></div>`;
 }

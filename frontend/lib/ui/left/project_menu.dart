@@ -50,7 +50,7 @@ Future<void> removeProject(BuildContext context, WidgetRef ref, Project p) async
       title: Text('Remove ${p.name}?'),
       content: Text(
         'This removes ${p.name} completely: its cats, canvas, tasks and the local copy of the repository on this node. '
-        '${p.upstreamKind == 'github' ? 'The GitHub repository is not touched.' : 'Nothing upstream is touched.'}',
+        '${p.upstreamKind == 'github' || p.upstreamKind == 'gitlab' ? 'The ${p.upstreamKind == 'gitlab' ? 'GitLab' : 'GitHub'} repository is not touched.' : 'Nothing upstream is touched.'}',
       ),
       actions: [
         TextButton(autofocus: true, onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),

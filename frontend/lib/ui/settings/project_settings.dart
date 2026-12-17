@@ -10,6 +10,7 @@ import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
 import 'package:meowstro/ui/settings/form_helpers.dart';
 import 'package:meowstro/ui/settings/mcp_server_picker.dart';
+import 'package:meowstro/ui/settings/repo_credential_picker.dart';
 
 class ProjectSettingsScreen extends ConsumerStatefulWidget {
   final String projectId;
@@ -20,7 +21,7 @@ class ProjectSettingsScreen extends ConsumerStatefulWidget {
 
 class _ProjectSettingsState extends ConsumerState<ProjectSettingsScreen> {
   final name = TextEditingController(), branch = TextEditingController(), context_ = TextEditingController(), prefix = TextEditingController(), setup = TextEditingController(), test = TextEditingController();
-  String? account, node;
+  String? account, node, credId;
   bool autoCheckpoint = false, approvePr = true, docker = false;
   Set<String> mcp = {};
   String? loadedFor;
@@ -31,6 +32,7 @@ class _ProjectSettingsState extends ConsumerState<ProjectSettingsScreen> {
     name.text = p.name;
     branch.text = p.defaultBranch;
     context_.text = p.context;
+    credId = p.gitCredentialId.isEmpty ? null : p.gitCredentialId;
     final s = p.settings;
     account = s['default_account_id']?.toString();
     node = s['default_node_id']?.toString();
@@ -77,6 +79,15 @@ class _ProjectSettingsState extends ConsumerState<ProjectSettingsScreen> {
               Labeled('Name', TextField(controller: name)),
               Labeled('Default branch', TextField(controller: branch)),
               Labeled('Upstream', Text(p.upstreamKind == 'none' ? 'None (mesh only)' : '${p.upstreamKind}: ${p.upstreamUrl}', style: const TextStyle(color: C.dim))),
+              if (p.upstreamKind != 'none')
+                Labeled(
+                    'Repo credential',
+                    repoCredentialPicker(
+                      creds: ref.watch(gitCredentialsProvider).value ?? const [],
+                      value: credId,
+                      resolved: p.gitCredential,
+                      onChanged: (v) => setState(() => credId = v),
+                    )),
               if (p.replicas.isNotEmpty) Labeled('Replicas', Wrap(spacing: 6, children: [for (final r in p.replicas) Pill('${r.nodeName} · synced ${relTime(r.syncedAt)}')])),
               const SizedBox(height: 8),
               const Text('Project context', style: TextStyle(fontWeight: FontWeight.w600)),
@@ -109,6 +120,7 @@ class _ProjectSettingsState extends ConsumerState<ProjectSettingsScreen> {
                             'name': name.text.trim(),
                             'default_branch': branch.text.trim(),
                             'context': context_.text,
+                            'git_credential_id': credId ?? '',
                             'settings': {
                               ...p.settings,
                               'default_account_id': account,
