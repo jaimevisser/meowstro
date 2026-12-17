@@ -283,22 +283,26 @@ func (db *DB) CreateProject(ctx context.Context, p Project) (Project, error) {
 		p.DefaultBranch = "main"
 	}
 	p.CreatedAt = Now()
-	_, err := db.ExecContext(ctx, `INSERT INTO project(id,name,upstream_kind,upstream_url,default_branch,context,settings,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-		p.ID, p.Name, p.UpstreamKind, nullStr(p.UpstreamURL), p.DefaultBranch, nullStr(p.Context), string(rawOr(p.Settings, "{}")), p.CreatedAt)
+	_, err := db.ExecContext(ctx, `INSERT INTO project(id,name,upstream_kind,upstream_url,default_branch,context,settings,created_at,git_credential_id) VALUES(?,?,?,?,?,?,?,?,?)`,
+		p.ID, p.Name, p.UpstreamKind, nullStr(p.UpstreamURL), p.DefaultBranch, nullStr(p.Context), string(rawOr(p.Settings, "{}")), p.CreatedAt, p.GitCredentialID)
 	return p, err
 }
 
 func (db *DB) GetProject(ctx context.Context, id string) (Project, error) {
 	var p Project
-	var url, c sql.NullString
+	var url, c, gc sql.NullString
 	var set string
 	err := db.QueryRowContext(ctx, `SELECT id,name,upstream_kind,upstream_url,default_branch,context,settings,created_at,
-		(SELECT COUNT(*) FROM agent a WHERE a.project_id=project.id AND a.ended_at IS NULL) FROM project WHERE id=?`, id).
-		Scan(&p.ID, &p.Name, &p.UpstreamKind, &url, &p.DefaultBranch, &c, &set, &p.CreatedAt, &p.AgentCount)
+		(SELECT COUNT(*) FROM agent a WHERE a.project_id=project.id AND a.ended_at IS NULL),git_credential_id FROM project WHERE id=?`, id).
+		Scan(&p.ID, &p.Name, &p.UpstreamKind, &url, &p.DefaultBranch, &c, &set, &p.CreatedAt, &p.AgentCount, &gc)
 	if err != nil {
 		return p, notFound(err)
 	}
 	p.UpstreamURL, p.Context, p.Settings = url.String, c.String, json.RawMessage(set)
+	if gc.Valid {
+		p.GitCredentialID = &gc.String
+	}
+	p.GitCredential = db.ResolveGitCredential(ctx, p)
 	p.Replicas, err = db.Replicas(ctx, id)
 	return p, err
 }

@@ -33,10 +33,20 @@ func HasIdentity(ctx context.Context, dir string) bool {
 // Run executes git in dir and returns trimmed stdout. Commands that create commits use the identity git is
 // configured with (the user's, so GitHub maps them to the account); only when none resolves is the fallback
 // identity "Meowstro <meowstro@localhost>" forced, so nothing fails on a machine without git config.
+type envKey struct{}
+
+// WithEnv makes every Run under the returned context add env (e.g. a credential helper) to git's environment.
+func WithEnv(ctx context.Context, env []string) context.Context {
+	return context.WithValue(ctx, envKey{}, env)
+}
+
 func Run(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if extra, ok := ctx.Value(envKey{}).([]string); ok {
+		cmd.Env = append(cmd.Env, extra...)
+	}
 	if len(args) > 0 && committing[args[0]] && !HasIdentity(ctx, dir) {
 		cmd.Env = append(cmd.Env, "GIT_AUTHOR_NAME=Meowstro", "GIT_AUTHOR_EMAIL=meowstro@localhost",
 			"GIT_COMMITTER_NAME=Meowstro", "GIT_COMMITTER_EMAIL=meowstro@localhost")

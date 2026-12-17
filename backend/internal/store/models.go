@@ -80,8 +80,21 @@ type Project struct {
 	Context       string          `json:"context"`
 	Settings      json.RawMessage `json:"settings"`
 	AgentCount    int             `json:"agent_count"`
-	Replicas      []Replica       `json:"replicas"`
-	CreatedAt     int64           `json:"created_at"`
+	// GitCredentialID is the explicit choice; GitCredential is the one actually used (explicit, else host match), read-only.
+	GitCredentialID *string        `json:"git_credential_id"`
+	GitCredential   *GitCredential `json:"git_credential"`
+	Replicas        []Replica      `json:"replicas"`
+	CreatedAt       int64          `json:"created_at"`
+}
+
+// GitCredential is a repo credential. The token is never part of it.
+type GitCredential struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Label     string `json:"label"`
+	Host      string `json:"host,omitempty"`
+	Username  string `json:"username"`
+	CreatedAt int64  `json:"created_at,omitempty"`
 }
 
 type Changes struct {

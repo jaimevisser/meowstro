@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/jaimevisser/meowstro/backend/internal/gitx"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -3520,4 +3522,156 @@ func mustAgent(t *testing.T, e *env, id string) store.Agent {
 		t.Fatal(err)
 	}
 	return a
+}
+
+func TestGitCredentials(t *testing.T) {
+	var logBuf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	defer slog.SetDefault(old)
+
+	const ghTok, glTok = "ghp_SECRETTOKEN1", "glpat-SECRETTOKEN2"
+	var mrBody map[string]string
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/gh/user":
+			if r.Header.Get("Authorization") != "Bearer "+ghTok {
+				w.WriteHeader(401)
+				return
+			}
+			fmt.Fprint(w, `{"login":"octo"}`)
+		case r.URL.Path == "/gh/user/repos":
+			fmt.Fprint(w, `[{"full_name":"octo/cats","clone_url":"https://github.com/octo/cats.git","description":"d","private":true,"updated_at":"2026-01-01T00:00:00Z"},{"full_name":"octo/dogs","clone_url":"https://github.com/octo/dogs.git","description":"","private":false,"updated_at":"x"}]`)
+		case r.URL.Path == "/gl/user":
+			if r.Header.Get("PRIVATE-TOKEN") != glTok {
+				w.WriteHeader(401)
+				return
+			}
+			fmt.Fprint(w, `{"username":"lab"}`)
+		case r.URL.Path == "/gl/projects":
+			if r.URL.Query().Get("membership") != "true" || r.URL.Query().Get("search") != "ca" {
+				w.WriteHeader(400)
+			}
+			fmt.Fprint(w, `[{"path_with_namespace":"grp/sub/cats","http_url_to_repo":"https://git.example.com/grp/sub/cats.git","description":"x","visibility":"private","last_activity_at":"t"}]`)
+		case r.Method == "POST" && strings.HasSuffix(r.URL.EscapedPath(), "/merge_requests"):
+			json.NewDecoder(r.Body).Decode(&mrBody)
+			fmt.Fprint(w, `{"web_url":"https://git.example.com/grp/sub/cats/-/merge_requests/1"}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer fake.Close()
+	oldBase := core.GitAPIBase
+	core.GitAPIBase = func(kind, host string) string {
+		if kind == "gitlab" {
+			return fake.URL + "/gl"
+		}
+		return fake.URL + "/gh"
+	}
+	defer func() { core.GitAPIBase = oldBase }()
+
+	e := newEnv(t)
+	var gh, gl store.GitCredential
+	raw := map[string]any{}
+	if c := e.do("POST", "/git-credentials", map[string]any{"kind": "github", "label": "x", "token": "wrong"}, &raw); c != 400 || raw["error"] == nil {
+		t.Fatalf("bad token: %d %v", c, raw)
+	}
+	var list []store.GitCredential
+	e.must("GET", "/git-credentials", nil, &list)
+	if len(list) != 0 {
+		t.Fatalf("invalid credential stored: %v", list)
+	}
+	e.must("POST", "/git-credentials", map[string]any{"kind": "github", "label": "Personal", "token": ghTok}, &gh)
+	e.must("POST", "/git-credentials", map[string]any{"kind": "gitlab", "label": "Work", "host": "git.example.com", "token": glTok}, &gl)
+	if gh.Username != "octo" || gh.Host != "github.com" || gl.Username != "lab" || gl.Host != "git.example.com" {
+		t.Fatalf("%+v %+v", gh, gl)
+	}
+	var repos []core.GHRepo
+	e.must("GET", "/git-credentials/"+gh.ID+"/repos?q=cats", nil, &repos)
+	if len(repos) != 1 || repos[0].Name != "octo/cats" || !repos[0].Private {
+		t.Fatalf("gh repos %v", repos)
+	}
+	e.must("GET", "/git-credentials/"+gl.ID+"/repos?q=ca", nil, &repos)
+	if len(repos) != 1 || repos[0].Name != "grp/sub/cats" || repos[0].URL == "" {
+		t.Fatalf("gl repos %v", repos)
+	}
+	// a new token must belong to the same user
+	if c := e.do("PATCH", "/git-credentials/"+gh.ID, map[string]any{"token": "nope"}, nil); c != 400 {
+		t.Fatalf("patch bad token %d", c)
+	}
+	e.must("PATCH", "/git-credentials/"+gh.ID, map[string]any{"label": "Me", "token": ghTok}, &gh)
+	if gh.Label != "Me" {
+		t.Fatal(gh)
+	}
+
+	// resolution: auto-match by host, explicit wins, none falls back to nil
+	mk := func(name, url, cred string) store.Project {
+		var p store.Project
+		e.must("POST", "/projects", map[string]any{"name": name, "upstream_kind": "none"}, &p)
+		return p
+	}
+	p := mk("a", "", "")
+	if p.GitCredential != nil {
+		t.Fatal("local project must have no credential")
+	}
+	ctx := context.Background()
+	e.m.DB.Exec(`UPDATE project SET upstream_kind='gitlab', upstream_url='git@git.example.com:grp/sub/cats.git' WHERE id=?`, p.ID)
+	e.must("GET", "/projects/"+p.ID, nil, &p)
+	if p.GitCredential == nil || p.GitCredential.ID != gl.ID || p.GitCredentialID != nil {
+		t.Fatalf("auto-match: %+v", p.GitCredential)
+	}
+	e.must("PATCH", "/projects/"+p.ID, map[string]any{"git_credential_id": gh.ID}, &p)
+	if p.GitCredentialID == nil || *p.GitCredentialID != gh.ID || p.GitCredential.ID != gh.ID {
+		t.Fatalf("explicit: %+v", p)
+	}
+	if c := e.do("PATCH", "/projects/"+p.ID, map[string]any{"git_credential_id": "nope"}, nil); c != 400 {
+		t.Fatalf("unknown credential %d", c)
+	}
+	e.must("PATCH", "/projects/"+p.ID, map[string]any{"git_credential_id": nil}, &p)
+	if p.GitCredentialID != nil || p.GitCredential == nil || p.GitCredential.ID != gl.ID {
+		t.Fatalf("cleared: %+v", p)
+	}
+	// two credentials on one host: ambiguous, falls back to ambient
+	var gl2 store.GitCredential
+	e.must("POST", "/git-credentials", map[string]any{"kind": "gitlab", "label": "Work2", "host": "git.example.com", "token": glTok}, &gl2)
+	e.must("GET", "/projects/"+p.ID, nil, &p)
+	if p.GitCredential != nil {
+		t.Fatalf("ambiguous match must resolve to none: %+v", p.GitCredential)
+	}
+	e.must("PATCH", "/projects/"+p.ID, map[string]any{"git_credential_id": gl2.ID}, &p)
+
+	// merge request through the REST API with the explicit credential
+	cred, tok, ok := e.m.ProjectCredentialForTest(ctx, p)
+	if !ok || cred.ID != gl2.ID || tok != glTok {
+		t.Fatalf("project credential %v %v", cred, ok)
+	}
+
+	// the token is in no GET response and not in the logs
+	var body strings.Builder
+	for _, path := range []string{"/git-credentials", "/projects", "/projects/" + p.ID, "/git-credentials/" + gh.ID + "/repos"} {
+		req, _ := http.NewRequest("GET", e.url+"/api/v1"+path, nil)
+		req.Header.Set("Authorization", "Bearer "+e.tok)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		body.Write(b)
+	}
+	for _, s := range []string{ghTok, glTok, "SECRETTOKEN"} {
+		if strings.Contains(body.String(), s) || strings.Contains(logBuf.String(), s) {
+			t.Fatalf("token %q leaked", s)
+		}
+	}
+
+	// deleting a credential clears the choice and falls back
+	e.must("DELETE", "/git-credentials/"+gl2.ID, nil, nil)
+	e.must("GET", "/projects/"+p.ID, nil, &p)
+	if p.GitCredentialID != nil || p.GitCredential == nil || p.GitCredential.ID != gl.ID {
+		t.Fatalf("after delete: %+v", p)
+	}
+	if c := e.do("DELETE", "/git-credentials/"+gl2.ID, nil, nil); c != 404 {
+		t.Fatalf("delete twice %d", c)
+	}
 }

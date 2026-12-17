@@ -81,14 +81,23 @@ func AttributionEnv(hooksDir, name, email string, env []string) ([]string, error
 	if err := writeHook(hooksDir); err != nil {
 		return env, err
 	}
+	out := AppendConfig(env, [2]string{"core.hooksPath", hooksDir})
+	var kept []string
+	for _, kv := range out {
+		if !strings.HasPrefix(kv, "MEOWSTRO_TRAILER=") {
+			kept = append(kept, kv)
+		}
+	}
+	return append(kept, "MEOWSTRO_TRAILER="+AttributionTrailer(name, email)), nil
+}
+
+// AppendConfig adds git config pairs to env through GIT_CONFIG_COUNT/KEY_n/VALUE_n, after any entries already there.
+func AppendConfig(env []string, pairs ...[2]string) []string {
 	n := 0
-	out := make([]string, 0, len(env)+4)
+	out := make([]string, 0, len(env)+1+2*len(pairs))
 	for _, kv := range env {
 		if v, ok := strings.CutPrefix(kv, "GIT_CONFIG_COUNT="); ok {
 			n, _ = strconv.Atoi(strings.TrimSpace(v))
-			continue
-		}
-		if strings.HasPrefix(kv, "MEOWSTRO_TRAILER=") {
 			continue
 		}
 		out = append(out, kv)
@@ -96,11 +105,11 @@ func AttributionEnv(hooksDir, name, email string, env []string) ([]string, error
 	if n < 0 {
 		n = 0
 	}
-	return append(out,
-		"GIT_CONFIG_COUNT="+strconv.Itoa(n+1),
-		"GIT_CONFIG_KEY_"+strconv.Itoa(n)+"=core.hooksPath",
-		"GIT_CONFIG_VALUE_"+strconv.Itoa(n)+"="+hooksDir,
-		"MEOWSTRO_TRAILER="+AttributionTrailer(name, email)), nil
+	cnt := n + len(pairs)
+	for i, p := range pairs {
+		out = append(out, "GIT_CONFIG_KEY_"+strconv.Itoa(n+i)+"="+p[0], "GIT_CONFIG_VALUE_"+strconv.Itoa(n+i)+"="+p[1])
+	}
+	return append(out, "GIT_CONFIG_COUNT="+strconv.Itoa(cnt))
 }
 
 // InstallAttribution makes commits in the linked worktree wt carry the cat's Co-Authored-By trailer.

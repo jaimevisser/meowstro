@@ -255,10 +255,10 @@ func allTools() []Tool {
 			if err != nil {
 				return nil, bad("no worktree")
 			}
-			_, err = gitx.Run(ctx, wt.Path, "push", "-u", "origin", wt.Branch)
+			_, err = gitx.Run(c.M.GitCtxForProject(ctx, c.Agent.ProjectID), wt.Path, "push", "-u", "origin", wt.Branch)
 			return "pushed " + wt.Branch, err
 		}},
-		{Name: "open_pr", Description: "Open a pull request for your branch through the project's upstream (GitHub).", Schema: `{"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "open_pr", Description: "Open a pull request for your branch through the project's upstream (GitHub PR or GitLab MR).", Schema: `{"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Title, Body string }
 			c.Bind(&a)
 			url, err := c.M.OpenPR(ctx, c.Agent.ID, a.Title, a.Body)

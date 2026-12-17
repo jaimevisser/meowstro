@@ -17,14 +17,15 @@ func (s *Server) projectRoutes(p string) {
 	})
 	s.handle("POST "+p+"/projects", func(w http.ResponseWriter, r *http.Request) error {
 		var in struct {
-			Name         string `json:"name"`
-			UpstreamKind string `json:"upstream_kind"`
-			UpstreamURL  string `json:"upstream_url"`
+			Name          string `json:"name"`
+			UpstreamKind  string `json:"upstream_kind"`
+			UpstreamURL   string `json:"upstream_url"`
+			GitCredential string `json:"git_credential_id"`
 		}
 		if err := bind(r, &in); err != nil {
 			return err
 		}
-		pr, err := s.M.CreateProject(r.Context(), in.Name, in.UpstreamKind, in.UpstreamURL)
+		pr, err := s.M.CreateProjectWith(r.Context(), in.Name, in.UpstreamKind, in.UpstreamURL, in.GitCredential)
 		if err != nil {
 			return err
 		}
@@ -43,15 +44,28 @@ func (s *Server) projectRoutes(p string) {
 			DefaultBranch *string         `json:"default_branch"`
 			Context       *string         `json:"context"`
 			Settings      json.RawMessage `json:"settings"`
+			GitCredential json.RawMessage `json:"git_credential_id"`
 		}
 		if err := bind(r, &in); err != nil {
 			return err
+		}
+		credID, setCred := "", in.GitCredential != nil
+		if setCred {
+			json.Unmarshal(in.GitCredential, &credID) // null or "" clears
+			if err := s.M.CheckGitCredential(r.Context(), credID); err != nil {
+				return err
+			}
 		}
 		if err := s.M.ValidateMcpSettings(r.Context(), in.Settings); err != nil {
 			return err
 		}
 		if err := s.M.DB.UpdateProject(r.Context(), r.PathValue("id"), in.Name, in.DefaultBranch, in.Context, in.Settings); err != nil {
 			return err
+		}
+		if setCred {
+			if err := s.M.DB.SetProjectGitCredential(r.Context(), r.PathValue("id"), credID); err != nil {
+				return err
+			}
 		}
 		pr, err := s.M.DB.GetProject(r.Context(), r.PathValue("id"))
 		if err != nil {
@@ -126,6 +140,49 @@ func (s *Server) projectRoutes(p string) {
 			return err
 		}
 		return writeJSON(w, res)
+	})
+	s.handle("GET "+p+"/git-credentials", func(w http.ResponseWriter, r *http.Request) error {
+		cs, err := s.M.ListGitCredentials(r.Context())
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, cs)
+	})
+	s.handle("POST "+p+"/git-credentials", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct{ Kind, Label, Host, Token string }
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		c, err := s.M.AddGitCredential(r.Context(), in.Kind, in.Label, in.Host, in.Token)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, c)
+	})
+	s.handle("PATCH "+p+"/git-credentials/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct{ Label, Token *string }
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		c, err := s.M.UpdateGitCredential(r.Context(), r.PathValue("id"), in.Label, in.Token)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, c)
+	})
+	s.handle("DELETE "+p+"/git-credentials/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.M.DeleteGitCredential(r.Context(), r.PathValue("id")); err != nil {
+			return err
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	})
+	s.handle("GET "+p+"/git-credentials/{id}/repos", func(w http.ResponseWriter, r *http.Request) error {
+		rs, err := s.M.ListCredentialRepos(r.Context(), r.PathValue("id"), r.URL.Query().Get("q"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, rs)
 	})
 	s.handle("GET "+p+"/github/repos", func(w http.ResponseWriter, r *http.Request) error {
 		rs, err := s.M.ListGitHubRepos(r.Context(), r.URL.Query().Get("q"))

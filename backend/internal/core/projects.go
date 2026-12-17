@@ -75,11 +75,16 @@ func ghCloner(ctx context.Context, url, dest string) error {
 
 // CreateProject creates a project and its replica on this node (clone for github/git upstreams, empty repo otherwise).
 func (m *Manager) CreateProject(ctx context.Context, name, kind, url string) (store.Project, error) {
+	return m.CreateProjectWith(ctx, name, kind, url, "")
+}
+
+// CreateProjectWith is CreateProject with an explicit repo credential ("" = auto-match / ambient login).
+func (m *Manager) CreateProjectWith(ctx context.Context, name, kind, url, credID string) (store.Project, error) {
 	name = strings.TrimSpace(name)
 	if kind == "" {
 		kind = "none"
 	}
-	if kind != "none" && kind != "github" && kind != "git" {
+	if kind != "none" && kind != "github" && kind != "gitlab" && kind != "git" {
 		return store.Project{}, badf("unsupported upstream_kind %q", kind)
 	}
 	if kind != "none" && url == "" {
@@ -91,7 +96,14 @@ func (m *Manager) CreateProject(ctx context.Context, name, kind, url string) (st
 	if name == "" {
 		return store.Project{}, badf("name is required")
 	}
-	p, err := m.DB.CreateProject(ctx, store.Project{Name: name, UpstreamKind: kind, UpstreamURL: url})
+	var cid *string
+	if credID != "" {
+		if _, err := m.DB.GetGitCredential(ctx, credID); err != nil {
+			return store.Project{}, badf("unknown git_credential_id")
+		}
+		cid = &credID
+	}
+	p, err := m.DB.CreateProject(ctx, store.Project{Name: name, UpstreamKind: kind, UpstreamURL: url, GitCredentialID: cid})
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return p, badf("a project named %q already exists", name)
@@ -107,7 +119,22 @@ func (m *Manager) CreateProject(ctx context.Context, name, kind, url string) (st
 	if kind == "none" {
 		err = gitx.InitBare(ctx, repo, "main")
 	} else {
-		err = gitx.CloneBare(ctx, url, repo, ghCloner)
+		cl := ghCloner
+		gctx := ctx
+		if pp, e := m.DB.GetProject(ctx, p.ID); e == nil {
+			if c, tok, ok := m.projectCredential(ctx, pp); ok {
+				gctx = gitx.WithEnv(ctx, credEnv(c, tok, nil))
+				cu := cloneURL(c, url)
+				cl = func(ctx context.Context, _, dest string) error { // plain git over https: the helper supplies the token
+					if _, err := gitx.Run(ctx, "", "clone", "--bare", cu, dest); err != nil {
+						return badf("%v", err)
+					}
+					gitx.Run(ctx, dest, "config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*")
+					return nil
+				}
+			}
+		}
+		err = gitx.CloneBare(gctx, url, repo, cl)
 	}
 	if err != nil {
 		m.DB.Exec(`DELETE FROM project WHERE id=?`, p.ID)
@@ -153,17 +180,21 @@ func (m *Manager) OpenPR(ctx context.Context, agentID, title, body string) (stri
 	if err != nil {
 		return "", err
 	}
-	if proj.UpstreamKind != "github" {
-		return "", badf("project has no GitHub upstream")
+	cred, tok, haveCred := m.projectCredential(ctx, proj)
+	if proj.UpstreamKind != "github" && !(proj.UpstreamKind == "gitlab" && haveCred) {
+		return "", badf("project has no GitHub or GitLab upstream")
 	}
 	if _, err := m.CommitAgent(ctx, agentID, "Changes by "+a.Name); err != nil {
 		return "", err
 	}
-	if _, err := gitx.Run(ctx, wt.Path, "push", "-u", "origin", wt.Branch); err != nil {
+	if _, err := gitx.Run(m.gitCtx(ctx, proj), wt.Path, "push", "-u", "origin", wt.Branch); err != nil {
 		return "", err
 	}
 	if title == "" {
 		title = a.Name + ": " + wt.Branch
+	}
+	if haveCred {
+		return m.openPRWithCredential(ctx, cred, tok, proj, wt.Branch, title, body)
 	}
 	cmd := cliCommand(ctx, "gh", "pr", "create", "--title", title, "--body", body, "--base", proj.DefaultBranch, "--head", wt.Branch)
 	cmd.Dir = wt.Path
@@ -182,7 +213,7 @@ func (m *Manager) SyncProject(ctx context.Context, projectID string) error {
 	}
 	for _, r := range p.Replicas {
 		if r.NodeID == m.NodeID {
-			if err := gitx.Fetch(ctx, r.RepoPath); err != nil {
+			if err := gitx.Fetch(m.gitCtx(ctx, p), r.RepoPath); err != nil {
 				return err
 			}
 			return m.DB.SetReplica(ctx, projectID, m.NodeID, r.RepoPath, r.IsOrigin)

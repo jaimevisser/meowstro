@@ -77,7 +77,7 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 | `get_diff(agent_id?, path?, stat?)` | unified diff and changed files of the worktree vs base (also for a child's worktree if Purrvisor). `path` is a file or directory; `stat: true` returns only the changed files with +/- counts. The diff and file list cover only what is not yet in the default branch (merge-base based, same as `Agent.changes`); when everything is merged, `files` is empty |
 | `sync_upstream()` | fetch from the upstream or a mesh peer and report divergence |
 | `push_branch(remote?)` | push the agent's branch via the node's upstream driver |
-| `open_pr(title, body, base?, draft?)` | open a PR through the upstream driver (`gh` for GitHub); returns URL. Policy may require user approval first |
+| `open_pr(title, body, base?, draft?)` | open a PR through the upstream driver (GitHub PR or GitLab MR through the project's repo credential, else `gh`); returns URL. Policy may require user approval first |
 | `rebase_onto(ref)` | rebase the worktree onto a ref, reporting conflicts rather than leaving a half-done state |
 
 ## Canvas and project knowledge (A)
