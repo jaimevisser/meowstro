@@ -136,6 +136,8 @@ A kitten is unsure → asks its Purrvisor → the Purrvisor is unsure too → a 
 
 **Notifications.** With the Settings › UI switch on, a `feed.created` event for a purr (kind `purr`) or a hairball (kinds `question`, `approval`, `diff`) shows a macOS notification: the title is the item's title (or the first line of its body), the body the cat's name and the first line. Clicking it opens Purrs or Hairballs with that entry selected (highlighted, and its diff for a diff hairball). Only new items notify: events from before the app started, and events already seen (a replay after a reconnect), stay quiet. No notification shows while the app is frontmost (macOS shows banners only for other apps).
 
+**Dock bounce.** Settings › UI has *Bounce the Dock icon for new hairballs* (on by default, independent of the notification switch). A new hairball (same rules as above: not from before the start, not a replay) bounces the Dock icon while Meowstro is in the background, until the app is activated (a critical attention request, `NSApp.requestUserAttention(.criticalRequest)`, through the `meowstro/dock` channel). Nothing bounces while the app is focused, and purrs never bounce. Non-macOS platforms do nothing.
+
 **Purr and hairball menu.** Right-click (or long-press) a purr or a hairball card for a menu. Purrs: **Mark as read** (dismisses the purr on the server, `POST /feed/{id}/dismiss`; greyed out once read). Hairballs have no read state, so their menu has no Mark as read; dismissing stays the card's own Dismiss button. Both kinds: **Notify on purrs** / **Notify on hairballs** while the switch is off, **Don't notify on purrs** / **Don't notify on hairballs** while it is on; choosing it flips the Settings › UI switch and confirms with a toast.
 
 ### 8. Spawn dialog

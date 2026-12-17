@@ -13,6 +13,7 @@ const filterCatsKey = 'ui_filter_cats_by_selection';
 const collapsedSectionsKey = 'ui_collapsed_sections';
 const notifyPurrsKey = 'ui_notify_purrs';
 const notifyHairballsKey = 'ui_notify_hairballs';
+const bounceDockKey = 'ui_bounce_dock';
 
 /// Settings > UI and the purr/hairball menus: a system notification when a new purr (resp. hairball) arrives.
 /// Turning one on asks the OS for permission (macOS asks once).
@@ -42,6 +43,18 @@ final notifyHairballsProvider = NotifierProvider<NotifyHairballsNotifier, bool>(
   NotifyHairballsNotifier.new,
 );
 
+/// Settings > UI: bounce the Dock icon when a new hairball arrives while Meowstro is in the background. On by default.
+class BounceDockNotifier extends _BoolPrefNotifier {
+  @override
+  String get key => bounceDockKey;
+  @override
+  bool get defaultValue => true;
+}
+
+final bounceDockProvider = NotifierProvider<BounceDockNotifier, bool>(
+  BounceDockNotifier.new,
+);
+
 /// The left pane's collapsible sections.
 const sectionProjects = 'projects',
     sectionPurrvisors = 'purrvisors',
@@ -49,18 +62,19 @@ const sectionProjects = 'projects',
 
 abstract class _BoolPrefNotifier extends Notifier<bool> {
   String get key;
+  bool get defaultValue => false;
   bool _changed = false;
 
   @override
   bool build() {
     _load();
-    return false;
+    return defaultValue;
   }
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     if (!ref.mounted || _changed) return;
-    state = prefs.getBool(key) ?? false;
+    state = prefs.getBool(key) ?? defaultValue;
   }
 
   Future<void> set(bool v) async {
