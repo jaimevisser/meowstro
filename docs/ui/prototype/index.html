@@ -299,6 +299,7 @@ function renderLeft(){
   <div class="row ${S.sel==='hairballs'?'sel':''}" data-go="hairballs"><span class="folder">🧶</span><div class="t"><div>Hairballs</div><div class="sub">${feed.length?feed.length+' need you':'Nothing needs you'}</div></div>${feed.length?`<b class="badge">${feed.length}</b>`:''}</div>
   <div class="row ${S.sel==='purrs'?'sel':''}" data-go="purrs"><span class="folder">💗</span><div class="t"><div>Purrs</div><div class="sub">${purrs.filter(x=>x.unread).length?purrs.filter(x=>x.unread).length+' new':'Progress updates'}</div></div>${purrs.some(x=>x.unread)?`<b class="badge">${purrs.filter(x=>x.unread).length}</b>`:''}</div>
   <div class="row ${S.sel==='boops'?'sel':''}" data-go="boops"><span class="folder">🐾</span><div class="t"><div>Boops</div><div class="sub">${S.boops.filter(x=>x.on).length} active</div></div></div>
+  <div class="row ${S.sel==='knowledge'?'sel':''}" data-go="knowledge"><span class="folder">🧠</span><div class="t"><div>Knowledge</div><div class="sub">Logs and manuals</div></div></div>
   ${sechead('projects','Projects','<button class="plus" data-go="new:project" title="Add project">＋</button>')}
   <div ${hid('projects')}>${projects.map(p=>`<div class="row ${S.sel===p.id?'sel':''}" data-id="${p.id}" data-pid="${p.id}"><span class="folder">📁</span><div class="t"><div>${p.name}</div><div class="sub">${p.sub}</div></div></div>`).join('')}</div>
   ${sechead('purrvisors','Purrvisors','<button class="plus" data-go="new:purrvisor" title="New Purrvisor">＋</button>',filtIcon(fp))}
@@ -337,6 +338,39 @@ function boopsPageHTML(){
    <span style="margin-left:auto;display:flex;gap:4px"><button data-bpause="${b.id}" title="${b.on?'Pause':'Resume'}">${b.on?'⏸':'▶'}</button><button title="Boop now">👆</button><button data-bedit="${b.id}" title="Edit">✎</button><button data-bdel="${b.id}" title="Delete">🗑</button></span></div>
    <div class="meta" style="margin-top:6px">${b.msg}</div></div>`;
   return `<div class="tabs"><span class="title">Boops</span><span class="actions"><button class="primary" data-bedit="new">＋ New boop</button></span></div><div class="chat">${boopFormHTML()}${S.boops.map(c).join('')||'<div class="empty">No boops yet.</div>'}</div>`}
+const KNOW_LOGS=[
+ {ts:'09:12',date:'today',cat:'Gearbox',p:'p-meowstro',text:'Use WAL mode and one writer for the store; readers never block.'},
+ {ts:'08:40',date:'today',cat:'User',p:'',text:'Keep the chat composer compact on phones.'},
+ {ts:'17:05',date:'yesterday',cat:'Pixel',p:'p-meowstro',text:'Sticky day headers: the date stays on top while the list scrolls.'},
+ {ts:'11:30',date:'yesterday',cat:'Gearbox',p:'p-labsite',text:'The lab-site build needs Node 20; 18 fails on the image step.'}
+];
+const KCAT={Gearbox:'#4AC98A',Pixel:'#B392F0',User:'#FF9F43'};
+const KMAN=[
+ {n:'README',d:'The index: which manuals exist and when to read each one.',body:'# Index\n\n- deploy-checklist: Use when shipping a build to a node.\n- cat-handoffs: Use when a cat hands work to another cat.'},
+ {n:'deploy-checklist',d:'Use when shipping a build to a node.',body:'# Deploy checklist\n\nUse when shipping a build to a node.\n\n1. Run the checks.\n2. Tag the release.\n3. Install on the node.'},
+ {n:'cat-handoffs',d:'Use when a cat hands work to another cat.',body:'# Hand-offs\n\nUse when a cat hands work to another cat.\n\nSay what is done, what is not, and where the branch is.'}
+];
+function logsBodyHTML(pid){
+  const col=c=>KCAT[c]||'#8B93A1';
+  const rows=KNOW_LOGS.filter(l=>!pid||l.p===pid);
+  const days=[['Today','today'],['Yesterday','yesterday']].map(([d,k])=>[d,rows.filter(l=>l.date===k)]).filter(([,r])=>r.length);
+  return `<div style="display:flex;gap:8px;padding:8px 16px">${pid?'':'<select><option>General</option><option>meowstro</option></select>'}<input placeholder="Add a note for the cats (400 characters)…" maxlength="400" style="flex:1"><button class="primary">Add</button></div>
+  <div style="display:flex;gap:6px;padding:0 16px 8px;flex-wrap:wrap">${['All',...Object.keys(KCAT)].map(c=>`<span class="pill" style="${c==='All'?'':'color:'+col(c)}">${c}</span>`).join('')}</div>
+  <div class="chat">${days.map(([d,r])=>`<div class="meta" style="font-weight:600;padding:4px 0;border-bottom:1px solid var(--line)">${d}</div>`+r.map(l=>`<div style="display:flex;gap:10px;padding:5px 0"><span style="font-family:monospace;color:var(--dim);width:44px">${l.ts}</span><span class="pill" style="color:${col(l.cat)};border-color:${col(l.cat)}">${l.cat}</span><div style="flex:1">${l.text}${pid?'':`<div class="meta">${l.p?projects.find(p=>p.id===l.p).name:'General'}</div>`}</div></div>`).join('')).join('')}</div>`;
+}
+function logsHTML(id){const p=projects.find(x=>x.id===id)||projects[0];return projectTabs(p,'logs')+logsBodyHTML(p.id)}
+function knowledgePageHTML(){
+  const tab=(k,l,ic)=>`<button class="ptab ${(S.kTab||'logs')===k?'on':''}" data-ktab="${k}">${ic} ${l}</button>`;
+  const head=`<div class="tabs"><span class="title">Knowledge</span>${tab('logs','Logs','📓')}${tab('manuals','Manuals','📖')}</div>`;
+  return head+((S.kTab||'logs')==='manuals'?manualsBodyHTML():logsBodyHTML(null));
+}
+function manualsBodyHTML(){
+  const m=KMAN.find(x=>x.n===(S.kman||'README'))||KMAN[0];
+  return `<div style="display:flex;flex:1;min-height:0"><div style="width:260px;border-right:1px solid var(--line);overflow:auto">
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px"><b>Manuals</b><button>＋ New manual</button></div>
+  ${KMAN.map(x=>`<div data-kman="${x.n}" style="padding:8px 12px;cursor:pointer;${x.n===m.n?'background:var(--panel2)':''}"><div style="font-family:monospace;font-weight:600">${x.n==='README'?'📌 ':''}${x.n}</div><div class="meta">${x.d}</div></div>`).join('')}
+  </div><div style="flex:1;overflow:auto;padding:12px 16px"><div style="display:flex;justify-content:space-between;gap:8px"><div><b style="font-family:monospace">${m.n}</b><div class="meta">${m.d}</div></div><span><button>Edit</button>${m.n==='README'?'':' <button>Delete</button>'}</span></div><div style="white-space:pre-wrap;margin-top:12px">${m.body}</div></div></div>`;
+}
 function feedPageHTML(isPurrs){
   const card=f=>`<div class="fcard" data-fid="${f.id}" data-purr="${isPurrs?1:0}">${cat(f.from,26)}<div style="flex:1"><div><b>${f.title}</b> <span class="sub">${(purrvisors.concat(agents).find(a=>a.id===f.from)||{}).name||''}${f.when?' · '+f.when:''}</span></div>${f.body?`<div style="margin-top:6px">${f.body}</div>`:''}${f.opts?`<div class="askbar">${f.opts.map((o,i)=>`<button class="${i?'':'primary'}">${o}</button>`).join('')}${f.diff?'<button>View diff</button>':''}<button>Dismiss</button></div>`:''}${f.reply?`<div class="askbar"><input placeholder="Type an answer…" style="flex:1"><button class="primary">Send</button><button>Dismiss</button></div>`:''}</div>${f.unread?'<span class="status working"></span>':''}</div>`;
   return `<div class="tabs"><span class="title">${isPurrs?'Purrs':'Hairballs'}</span>${isPurrs?'<span class="actions"><button data-markall>Mark all read</button></span>':''}</div><div class="chat">${(isPurrs?purrs:feed).map(card).join('')}</div>`}
@@ -400,7 +434,7 @@ function messagesHTML(o,isPv){
 /* ---------- canvas (center pane; full prototype lives in canvas.html) ---------- */
 function projectTabs(p,tab){
   const t=(k,go,ic,l)=>`<button class="ptab ${tab===k?'on':''}" data-go="${go}">${ic} ${l}</button>`;
-  return `<div class="tabs"><span class="title">${p.name}</span><span class="pill">${p.sub}</span>${t('canvas',p.id,'▦','Canvas')}${t('files','files:'+p.id,'🗂','Files')}${t('git','git:'+p.id,'⑂','Git')}${t('set','set:'+p.id,'⚙','Settings')}</div>`;
+  return `<div class="tabs"><span class="title">${p.name}</span><span class="pill">${p.sub}</span>${t('canvas',p.id,'▦','Canvas')}${t('files','files:'+p.id,'🗂','Files')}${t('git','git:'+p.id,'⑂','Git')}${t('logs','logs:'+p.id,'📓','Logs')}${t('set','set:'+p.id,'⚙','Settings')}</div>`;
 }
 function canvasHTML(p){
   return projectTabs(p,'canvas')+`
@@ -626,6 +660,8 @@ function specialHTML(){const s=S.sel;
     return feedPageHTML(true);
   }
   if(s==='boops')return boopsPageHTML();
+  if(s==='knowledge')return knowledgePageHTML();
+  if(s.startsWith('logs:'))return logsHTML(s.slice(5));
   if(s.startsWith('files:'))return filesHTML(s.slice(6));if(s.startsWith('git:'))return gitHTML(s.slice(4));
   if(s.startsWith('set:')){const id=s.slice(4);return id.startsWith('p-')?projectSettingsHTML(id):purrvisorSettingsHTML(id)}
   if(s==='new:project')return newProjectHTML();if(s==='new:purrvisor')return purrvisorSettingsHTML(null);if(s==='new:agent')return newAgentHTML();
@@ -664,7 +700,9 @@ function renderAll(){
   document.querySelectorAll('[data-wp]').forEach(e=>e.onclick=()=>{S.wiz.p=+e.dataset.wp;renderAll()});
   document.querySelectorAll('[data-wnext]').forEach(e=>e.onclick=()=>{S.wiz.step=+e.dataset.wnext;renderAll()});
   document.querySelectorAll('[data-bpause]').forEach(e=>e.onclick=()=>{const b=S.boops.find(x=>x.id==e.dataset.bpause);b.on=!b.on;renderAll()});
-  document.querySelectorAll('[data-bdel]').forEach(e=>e.onclick=()=>{S.boops=S.boops.filter(x=>x.id!=e.dataset.bdel);renderAll()});
+  document.querySelectorAll('[data-ktab]').forEach(e=>e.onclick=()=>{S.kTab=e.dataset.ktab;renderAll()});
+document.querySelectorAll('[data-kman]').forEach(e=>e.onclick=()=>{S.kman=e.dataset.kman;renderAll()});
+document.querySelectorAll('[data-bdel]').forEach(e=>e.onclick=()=>{S.boops=S.boops.filter(x=>x.id!=e.dataset.bdel);renderAll()});
   document.querySelectorAll('[data-bedit]').forEach(e=>e.onclick=()=>{S.boopEdit=e.dataset.bedit==='new'?'new':+e.dataset.bedit;const bb=S.boops.find(x=>x.id===S.boopEdit);S.boopSrc=(bb&&bb.src)||'schedule';renderAll()});
   document.querySelectorAll('[data-bsrc]').forEach(e=>e.onchange=()=>{S.boopSrc=e.value;renderAll()});
   document.querySelectorAll('[data-bkind]').forEach(e=>e.onclick=()=>{S.boopKind=e.dataset.bkind;renderAll()});
