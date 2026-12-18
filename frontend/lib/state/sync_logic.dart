@@ -76,3 +76,23 @@ List<SyncLine> replicaSyncLines(SyncStatus s) => [
         if (r.diverged.isNotEmpty) SyncLine('repo ${r.name} differs from its peer (${r.diverged.join(', ')} left alone)', SyncTone.failed),
       ],
     ];
+
+/// Shown when a peer presents another key than the pinned one (`key_changed`).
+const keyChangedText = 'identity changed, sync refused; remove and re-pair';
+
+/// Shown when pairing answers `409 key_changed`.
+const keyChangedPairText = "This node's identity changed since it was paired, so pairing is refused. Remove the old entry, then pair again.";
+
+/// Shown when secrets wait for a node that holds them to come online.
+const secretsPendingText = 'secrets pending: owner offline';
+
+/// The warning on Remove: an unpaired node keeps the secrets it already received.
+String unpairWarning(String name) =>
+    '$name stops syncing with this node. It keeps the secrets it already received (account tokens, repo credentials, MCP env). '
+    'Rotate those on the other nodes, then remove $name on every node.';
+
+/// The key and secrets lines of a peer: a changed identity, and secrets that wait for an owner that is offline.
+List<SyncLine> peerKeyLines(SyncPeer p) => [
+      if (p.keyChanged) const SyncLine(keyChangedText, SyncTone.failed),
+      if (p.secrets.deferred > 0) SyncLine(secretsPendingText, SyncTone.syncing, dim: !p.online),
+    ];

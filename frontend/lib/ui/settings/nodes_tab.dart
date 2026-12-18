@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/sync_logic.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/add_node_dialog.dart';
 import 'package:meowstro/ui/settings/general_instructions.dart';
@@ -26,6 +27,7 @@ class NodesTab extends ConsumerWidget {
       const SizedBox(height: 12),
       if (sync != null && sync.parked.isNotEmpty) ParkedChangesLine(sync.parked),
       if (sync != null) ReplicaSyncLines(sync),
+      if (sync != null && sync.secretsMissing > 0) const SecretsPendingLine(),
       const PairingKeyCard(),
       nodes.when(
         loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
@@ -36,7 +38,10 @@ class NodesTab extends ConsumerWidget {
               child: ListTile(
                 leading: Icon(Icons.circle, size: 12, color: n.online ? C.ok : C.bad),
                 title: Text('${n.name}${n.isSelf ? ' (this device)' : ''}'),
-                trailing: TinyIcon(Icons.edit_outlined, 'Rename', () => _renameNode(context, ref, n)),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  TinyIcon(Icons.edit_outlined, 'Rename', () => _renameNode(context, ref, n)),
+                  if (!n.isSelf) TinyIcon(Icons.link_off, 'Remove (unpair)', () => _removeNode(context, ref, n)),
+                ]),
                 subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                   Wrap(spacing: 6, runSpacing: 4, children: [
                     Pill(n.url.isEmpty ? 'local' : n.url),
@@ -46,7 +51,10 @@ class NodesTab extends ConsumerWidget {
                     if (n.caps.gh) const Pill('gh'),
                     if (n.caps.browser) const Pill('browser'),
                     if (!n.online && n.lastSeenAt > 0) Pill('seen ${relTime(n.lastSeenAt)}'),
+                    if (n.fingerprint.isNotEmpty) Tooltip(message: 'Compare with the same cat tree\'s card out of band', child: Pill('fingerprint ${n.fingerprint}', key: ValueKey('fingerprint-${n.id}'))),
                   ]),
+                  if (n.keyChanged || (sync?.peer(n.id)?.keyChanged ?? false))
+                    Padding(padding: const EdgeInsets.only(top: 4), child: Text(keyChangedText, key: ValueKey('key-changed-${n.id}'), style: const TextStyle(color: C.bad, fontSize: 12))),
                   if (sync?.peer(n.id) case final peer?) SyncPeerLine(peer),
                 ]),
               ),
@@ -56,6 +64,26 @@ class NodesTab extends ConsumerWidget {
       const GeneralInstructionsCard(),
     ]);
   }
+}
+
+Future<void> _removeNode(BuildContext context, WidgetRef ref, MNode n) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('Remove ${n.name}?'),
+      content: Text(unpairWarning(n.name)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: C.bad), onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  await guarded(context, () => ref.read(apiProvider).removeNode(n.id), ok: '${n.name} removed');
+  ref.invalidate(nodesProvider);
+  ref.invalidate(syncStatusProvider);
+  ref.invalidate(agentsProvider);
+  ref.invalidate(projectsProvider);
 }
 
 Future<void> _renameNode(BuildContext context, WidgetRef ref, MNode n) async {

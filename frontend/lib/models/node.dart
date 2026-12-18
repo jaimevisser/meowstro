@@ -20,7 +20,11 @@ class MNode {
   final bool isSelf;
   final NodeCaps caps;
   final int lastSeenAt;
-  const MNode({required this.id, required this.name, this.url = '', this.status = 'offline', this.isSelf = false, this.caps = const NodeCaps(), this.lastSeenAt = 0});
+  /// Short fingerprint of the pinned node key ("" = none, e.g. this node or an unpinned peer).
+  final String fingerprint;
+  /// The peer presents another key than the pinned one: no sync or secrets until it is removed and re-paired.
+  final bool keyChanged;
+  const MNode({required this.id, required this.name, this.url = '', this.status = 'offline', this.isSelf = false, this.caps = const NodeCaps(), this.lastSeenAt = 0, this.fingerprint = '', this.keyChanged = false});
   bool get online => status == 'online';
   factory MNode.fromJson(Json j) => MNode(
         id: jStr(j['id']),
@@ -30,5 +34,7 @@ class MNode {
         isSelf: j['is_self'] == true,
         caps: NodeCaps.fromJson(jMap(j['capabilities'])),
         lastSeenAt: jInt(j['last_seen_at']),
+        fingerprint: jStr(j['fingerprint']),
+        keyChanged: j['key_changed'] == true,
       );
 }

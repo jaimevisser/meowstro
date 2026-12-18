@@ -71,6 +71,8 @@ class ApiClient {
   Future<void> moveStorage({String? path, bool reset = false}) => _req('POST', '/storage', body: {'path': ?path, 'reset': reset});
   Future<void> renameNode(String id, String name) => _req('PATCH', '/nodes/$id', body: {'name': name});
   Future<void> addNode(String url, {String? key}) => _req('POST', '/nodes', body: {'url': url, if (key != null && key.isNotEmpty) 'key': key});
+  /// Unpairs a peer here. It keeps the secrets it already received (see [unpairWarning]).
+  Future<void> removeNode(String id) => _req('DELETE', '/nodes/$id');
   /// This node's pairing key (what other nodes need to pair with it): `{enabled, key}`.
   Future<Json> pairing() async => _m(await _req('GET', '/pairing'));
   Future<Json> rotatePairing() async => _m(await _req('POST', '/pairing/rotate'));

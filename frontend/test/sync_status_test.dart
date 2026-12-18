@@ -9,6 +9,8 @@ import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/sync_logic.dart';
 import 'package:meowstro/ui/common/labeled.dart';
+import 'package:meowstro/ui/common/pill.dart';
+import 'package:meowstro/ui/settings/add_node_dialog.dart';
 import 'package:meowstro/ui/home.dart';
 import 'package:meowstro/ui/settings/settings_screen.dart';
 import 'package:meowstro/ui/settings/spawn_screen.dart';
@@ -76,6 +78,15 @@ class _Sync extends ApiClient {
     runs++;
     return _status;
   }
+
+  void Function(String)? onRemove;
+  Object? addError;
+  @override
+  Future<void> addNode(String url, {String? key}) async {
+    if (addError != null) throw addError!;
+  }
+  @override
+  Future<void> removeNode(String id) async => onRemove?.call(id);
 }
 
 class _Tab extends SettingsTabNotifier {
@@ -409,5 +420,149 @@ void main() {
       t.widget<FilledButton>(find.byKey(const ValueKey('spawn-cat'))).onPressed,
       isNull,
     );
+  });
+
+  group('node keys', () {
+    test('a peer carries its fingerprint, key state, registration and secrets', () {
+      final p = SyncStatus.fromJson({
+        'node_id': 'n1',
+        'peers': [
+          {
+            'node_id': 'n2',
+            'name': 'lab-box',
+            'status': 'online',
+            'fingerprint': 'ab12 cd34',
+            'key_changed': true,
+            'registered': true,
+            'memory': {'tip': '', 'ok_at': 0, 'attempt_at': 0, 'error': '', 'syncing': false},
+            'secrets': {'ok_at': 1, 'applied': 3, 'deferred': 2, 'error': ''},
+          },
+        ],
+        'secrets_missing': 4,
+      });
+      final peer = p.peer('n2')!;
+      expect(peer.fingerprint, 'ab12 cd34');
+      expect(peer.keyChanged, isTrue);
+      expect(peer.registered, isTrue);
+      expect(peer.secrets.deferred, 2);
+      expect(p.secretsMissing, 4);
+      expect(MNode.fromJson({'id': 'n2', 'fingerprint': 'ab12', 'key_changed': true}).keyChanged, isTrue);
+    });
+
+    test('a changed identity and deferred secrets get their own lines', () {
+      expect(peerKeyLines(_peer()), isEmpty);
+      final lines = peerKeyLines(SyncStatus.fromJson({
+        'node_id': 'n1',
+        'peers': [
+          {'node_id': 'n2', 'name': 'lab-box', 'status': 'offline', 'key_changed': true, 'secrets': {'deferred': 1}},
+        ],
+      }).peers.single);
+      expect(lines.map((l) => l.text), [keyChangedText, secretsPendingText]);
+      expect(lines[1].dim, isTrue, reason: 'greyed while the peer is offline');
+    });
+
+    test('the unpair warning says the removed node keeps its secrets and names the next steps', () {
+      final w = unpairWarning('lab-box');
+      expect(w, contains('keeps the secrets it already received'));
+      expect(w, contains('Rotate those on the other nodes'));
+      expect(w, contains('remove lab-box on every node'));
+    });
+
+    testWidgets('Cat Trees shows the fingerprint, the key error and the secrets line', (t) async {
+      final api = _Sync({
+        'node_id': 'n1',
+        'peers': [
+          {
+            'node_id': 'n2',
+            'name': 'lab-box',
+            'status': 'online',
+            'key_changed': true,
+            'memory': {'tip': '', 'ok_at': 0, 'attempt_at': 0, 'error': '', 'syncing': false},
+            'secrets': {'deferred': 1},
+          },
+        ],
+        'secrets_missing': 2,
+      });
+      t.view.physicalSize = const Size(1400, 900);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            apiProvider.overrideWithValue(api),
+            settingsTabProvider.overrideWith(() => _Tab(2)),
+            nodesProvider.overrideWith(
+              (_) => const [
+                MNode(id: 'n1', name: 'macbook', isSelf: true, fingerprint: 'aaaa bbbb'),
+                MNode(id: 'n2', name: 'lab-box', status: 'online', fingerprint: 'cccc dddd', keyChanged: true),
+              ],
+            ),
+            accountsProvider.overrideWith((_) => const <Account>[]),
+            providerInfosProvider.overrideWith((_) => const <ProviderInfo>[]),
+            toysProvider.overrideWith((_) => const ToyCatalog([], {})),
+            usageProvider.overrideWith((_) => const <Usage>[]),
+            pairingProvider.overrideWith((_) async => {'enabled': false, 'key': ''}),
+            generalContextProvider.overrideWith((_) async => ''),
+          ],
+          child: const MaterialApp(home: Scaffold(body: SettingsScreen())),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('fingerprint-n1')), findsOneWidget);
+      expect(t.widget<Pill>(find.byKey(const ValueKey('fingerprint-n2'))).text, 'fingerprint cccc dddd');
+      expect(find.byKey(const ValueKey('key-changed-n2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('secrets-pending')), findsOneWidget);
+      expect(find.text(secretsPendingText), findsNWidgets(2));
+    });
+
+    testWidgets('Remove asks first, warns about kept secrets, then calls DELETE /nodes/{id}', (t) async {
+      final api = _Sync({'node_id': 'n1', 'peers': []});
+      final removed = <String>[];
+      api.onRemove = removed.add;
+      t.view.physicalSize = const Size(1400, 900);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            apiProvider.overrideWithValue(api),
+            settingsTabProvider.overrideWith(() => _Tab(2)),
+            nodesProvider.overrideWith((_) => const [MNode(id: 'n2', name: 'lab-box', status: 'online')]),
+            accountsProvider.overrideWith((_) => const <Account>[]),
+            providerInfosProvider.overrideWith((_) => const <ProviderInfo>[]),
+            toysProvider.overrideWith((_) => const ToyCatalog([], {})),
+            usageProvider.overrideWith((_) => const <Usage>[]),
+            pairingProvider.overrideWith((_) async => {'enabled': false, 'key': ''}),
+            generalContextProvider.overrideWith((_) async => ''),
+          ],
+          child: const MaterialApp(home: Scaffold(body: SettingsScreen())),
+        ),
+      );
+      await t.pumpAndSettle();
+
+      await t.tap(find.byTooltip('Remove (unpair)'));
+      await t.pumpAndSettle();
+      expect(find.text(unpairWarning('lab-box')), findsOneWidget);
+      expect(removed, isEmpty);
+      await t.tap(find.text('Remove'));
+      await t.pumpAndSettle();
+      expect(removed, ['n2']);
+    });
+  });
+
+  testWidgets('pairing a node with a changed identity says so instead of a raw error', (t) async {
+    final api = _Sync({'node_id': 'n1', 'peers': []});
+    api.addError = ApiException('identity changed', status: 409, code: 'key_changed');
+    t.view.physicalSize = const Size(1400, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(ProviderScope(
+      overrides: [apiProvider.overrideWithValue(api), nodesProvider.overrideWith((_) => const <MNode>[])],
+      child: const MaterialApp(home: Scaffold(body: AddNodeDialog())),
+    ));
+    await t.tap(find.text('Pair'));
+    await t.pump();
+    expect(find.text(keyChangedPairText), findsOneWidget);
   });
 }

@@ -13,12 +13,16 @@ class SyncStatus {
 
   /// Projects whose repo replica failed to refresh, or whose branches differ from the peer's.
   final List<SyncRepo> repos;
+
+  /// Secrets this node should hold but does not yet (a node holding them has to be online).
+  final int secretsMissing;
   const SyncStatus({
     this.nodeId = '',
     this.peers = const [],
     this.parked = const [],
     this.blobsPending = 0,
     this.repos = const [],
+    this.secretsMissing = 0,
   });
   factory SyncStatus.fromJson(Json j) => SyncStatus(
     nodeId: jStr(j['node_id']),
@@ -26,6 +30,7 @@ class SyncStatus {
     parked: jList(j['parked'], ParkedChange.fromJson),
     blobsPending: jInt(j['blobs_pending']),
     repos: jList(j['repos'], SyncRepo.fromJson),
+    secretsMissing: jInt(j['secrets_missing']),
   );
 
   /// The peer with [nodeId], or null when that node is not paired.
@@ -43,12 +48,19 @@ class SyncPeer {
   final bool online;
   final SyncMemory memory;
   final SyncOps? ops;
+  final SyncSecrets secrets;
+  final String fingerprint;
+  final bool keyChanged, registered;
   const SyncPeer({
     required this.nodeId,
     this.name = '',
     this.online = true,
     this.memory = const SyncMemory(),
     this.ops,
+    this.secrets = const SyncSecrets(),
+    this.fingerprint = '',
+    this.keyChanged = false,
+    this.registered = false,
   });
   factory SyncPeer.fromJson(Json j) => SyncPeer(
     nodeId: jStr(j['node_id']),
@@ -56,6 +68,23 @@ class SyncPeer {
     online: jStr(j['status'], 'online') == 'online',
     memory: SyncMemory.fromJson(jMap(j['memory'])),
     ops: j['ops'] is Map ? SyncOps.fromJson(jMap(j['ops'])) : null,
+    secrets: SyncSecrets.fromJson(jMap(j['secrets'])),
+    fingerprint: jStr(j['fingerprint']),
+    keyChanged: j['key_changed'] == true,
+    registered: j['registered'] == true,
+  );
+}
+
+/// What the last secrets pull from a peer did; `deferred` envelopes wait for an account or credential row.
+class SyncSecrets {
+  final int okAt, applied, deferred;
+  final String error;
+  const SyncSecrets({this.okAt = 0, this.applied = 0, this.deferred = 0, this.error = ''});
+  factory SyncSecrets.fromJson(Json j) => SyncSecrets(
+    okAt: jInt(j['ok_at']),
+    applied: jInt(j['applied']),
+    deferred: jInt(j['deferred']),
+    error: jStr(j['error']),
   );
 }
 

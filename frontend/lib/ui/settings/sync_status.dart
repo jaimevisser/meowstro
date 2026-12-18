@@ -29,6 +29,8 @@ class SyncPeerLine extends StatelessWidget {
         ),
         for (final (i, l) in opsLinesFor(peer, now).indexed)
           _SyncText(l, 'ops-line-${peer.nodeId}-$i'),
+        for (final (i, l) in peerKeyLines(peer).indexed)
+          _SyncText(l, 'key-line-${peer.nodeId}-$i'),
       ],
     );
   }
@@ -72,6 +74,13 @@ class _SyncText extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The Cat Trees card's global secrets line: secrets that wait for a node holding them to come online.
+class SecretsPendingLine extends StatelessWidget {
+  const SecretsPendingLine({super.key});
+  @override
+  Widget build(BuildContext context) => _SyncText(const SyncLine(secretsPendingText, SyncTone.syncing), 'secrets-pending');
 }
 
 /// The Cat Trees card's replica lines: images waiting for bytes, repos that failed or diverged. Nothing when all is well.

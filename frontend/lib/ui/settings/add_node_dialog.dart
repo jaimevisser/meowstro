@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/sync_logic.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 
 class AddNodeDialog extends ConsumerStatefulWidget {
@@ -28,7 +30,14 @@ class _AddNodeDialogState extends ConsumerState<AddNodeDialog> {
           FilledButton(
               onPressed: () async {
                 final nav = Navigator.of(context);
-                final ok = await guarded(context, () => ref.read(apiProvider).addNode(url.text.trim(), key: token.text.trim()), ok: 'Cat tree added');
+                final ok = await guarded(context, () async {
+                  try {
+                    await ref.read(apiProvider).addNode(url.text.trim(), key: token.text.trim());
+                  } on ApiException catch (e) {
+                    if (e.code == 'key_changed') throw ApiException(keyChangedPairText, status: e.status, code: e.code);
+                    rethrow;
+                  }
+                }, ok: 'Cat tree added');
                 ref.invalidate(nodesProvider);
                 if (ok) nav.pop();
               },
