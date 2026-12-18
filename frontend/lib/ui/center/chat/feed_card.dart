@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/replica_logic.dart';
 import 'package:meowstro/ui/center/chat/attachment_image.dart';
 import 'package:meowstro/ui/center/chat/reply_field.dart';
 import 'package:meowstro/ui/center/feed/feed_menu.dart';
@@ -25,6 +26,8 @@ class FeedCard extends ConsumerWidget {
     // a review whose work is all merged has nothing to approve or look at
     final agent = ref.watch(agentsProvider).value?.where((a) => a.id == f.agentId).firstOrNull;
     final emptyReview = f.diffRef.isNotEmpty && nothingToReview(agent);
+    // a replica's feed is read-only here: the owner node answers it
+    final readOnly = agent?.replica ?? false;
     final opts = emptyReview ? <String>[] : (f.options.isNotEmpty ? f.options : (f.kind == 'approval' ? ['Approve', 'Deny'] : <String>[]));
     final card = Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
@@ -43,14 +46,15 @@ class FeedCard extends ConsumerWidget {
         for (final a in f.attachments) Padding(padding: const EdgeInsets.only(top: 8), child: AttachmentImage(a, width: 360)),
         const SizedBox(height: 10),
         if (emptyReview) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text(nothingToReviewText, key: ValueKey('nothing-to-review'), style: TextStyle(color: C.dim, fontSize: 12.5))),
-        if (f.kind == 'question' && opts.isEmpty && !emptyReview) ReplyField(f),
+        if (readOnly) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(replicaNote(agent!), key: const ValueKey('replica-feed-note'), style: const TextStyle(color: C.dim, fontSize: 12.5)))
+        else if (f.kind == 'question' && opts.isEmpty && !emptyReview) ReplyField(f),
         Wrap(spacing: 8, runSpacing: 6, children: [
           for (var i = 0; i < opts.length; i++)
             i == 0
-                ? FilledButton(onPressed: () => guarded(context, () => api.answerFeed(f.id, opts[i])), child: Text(opts[i]))
-                : OutlinedButton(onPressed: () => guarded(context, () => api.answerFeed(f.id, opts[i])), child: Text(opts[i])),
-          if (f.diffRef.isNotEmpty && !emptyReview) OutlinedButton(onPressed: () => ref.read(selectionProvider.notifier).go(AppView.agent, id: f.agentId, feedId: f.id), child: const Text('View diff')),
-          TextButton(onPressed: () => guarded(context, () => api.dismissFeed(f.id)), child: const Text('Dismiss')),
+                ? FilledButton(onPressed: readOnly ? null : () => guarded(context, () => api.answerFeed(f.id, opts[i])), child: Text(opts[i]))
+                : OutlinedButton(onPressed: readOnly ? null : () => guarded(context, () => api.answerFeed(f.id, opts[i])), child: Text(opts[i])),
+          if (f.diffRef.isNotEmpty && !emptyReview && !readOnly) OutlinedButton(onPressed: () => ref.read(selectionProvider.notifier).go(AppView.agent, id: f.agentId, feedId: f.id), child: const Text('View diff')),
+          TextButton(onPressed: readOnly ? null : () => guarded(context, () => api.dismissFeed(f.id)), child: const Text('Dismiss')),
         ]),
       ]),
     );

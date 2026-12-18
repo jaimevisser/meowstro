@@ -15,7 +15,9 @@ class LeftRow extends StatefulWidget {
   final Widget? trailing;
   final bool indent; // a kitten grouped under its parent
   final String tooltip;
-  const LeftRow({super.key, required this.leading, required this.title, required this.sub, this.status, this.tasksRunning = 0, this.contextTokens = 0, this.contextWindow = 0, required this.selected, required this.onTap, this.onMenu, this.trailing, this.indent = false, this.tooltip = ''});
+  /// Greyed out (a cat whose owner node is offline).
+  final bool dim;
+  const LeftRow({super.key, required this.leading, required this.title, required this.sub, this.status, this.tasksRunning = 0, this.contextTokens = 0, this.contextWindow = 0, required this.selected, required this.onTap, this.onMenu, this.trailing, this.indent = false, this.tooltip = '', this.dim = false});
   @override
   State<LeftRow> createState() => _RowState();
 }
@@ -24,7 +26,7 @@ class _RowState extends State<LeftRow> {
   bool hover = false;
   @override
   Widget build(BuildContext context) {
-    final row = _row();
+    final row = widget.dim ? Opacity(opacity: .45, child: _row()) : _row();
     return widget.tooltip.isEmpty ? row : Tooltip(message: widget.tooltip, waitDuration: const Duration(milliseconds: 600), child: row);
   }
 

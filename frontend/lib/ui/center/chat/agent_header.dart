@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/replica_logic.dart';
 import 'package:meowstro/ui/center/agent/agent_toys.dart';
 import 'package:meowstro/ui/center/chat/account_switch.dart';
 import 'package:meowstro/ui/center/chat/project_switcher.dart';
@@ -41,7 +42,8 @@ class AgentHeader extends ConsumerWidget {
         Expanded(
           child: Wrap(spacing: 6, runSpacing: 4, alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, children: [
             if (a.accountLabel.isNotEmpty || a.accountId.isNotEmpty) AccountSwitcher(a),
-            if (a.nodeName.isNotEmpty) Pill(a.nodeName, icon: Icons.dns_outlined),
+            if (a.replica) Tooltip(message: replicaNote(a), child: Pill('Read-only · ${a.nodeName}', icon: Icons.lock_outline))
+            else if (a.nodeName.isNotEmpty) Pill(a.nodeName, icon: Icons.dns_outlined),
             SettingChips(a),
             ToysChip(a),
             if (a.isScratch) ProjectSwitcher(a),
@@ -57,9 +59,9 @@ class AgentHeader extends ConsumerWidget {
                 ),
               ),
             // the branch and worktree stay reachable here for debugging
-            if (a.branch.isNotEmpty) Tooltip(message: a.worktreePath.isEmpty ? a.branch : 'worktree ${a.worktreePath}', child: Pill(a.branch, icon: Icons.call_split)),
-            if (a.status == 'working') TinyIcon(Icons.stop_circle_outlined, 'Interrupt', () => guarded(context, () => ref.read(apiProvider).cancel(a.id))),
-            if (a.changes.files > 0)
+            if (a.branch.isNotEmpty && !a.replica) Tooltip(message: a.worktreePath.isEmpty ? a.branch : 'worktree ${a.worktreePath}', child: Pill(a.branch, icon: Icons.call_split)),
+            if (a.status == 'working' && !a.replica) TinyIcon(Icons.stop_circle_outlined, 'Interrupt', () => guarded(context, () => ref.read(apiProvider).cancel(a.id))),
+            if (a.changes.files > 0 && !a.replica)
               TextButton(
                   onPressed: () => ref.read(selectionProvider.notifier).go(AppView.agent, id: a.id, forceDiff: true),
                   child: Text('${a.changes.files} files +${a.changes.added} -${a.changes.removed}', style: const TextStyle(fontSize: 11.5))),

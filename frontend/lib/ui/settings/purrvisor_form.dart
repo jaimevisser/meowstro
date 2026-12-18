@@ -49,6 +49,8 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
   Agent? get _agent => isNew ? null : ref.read(agentsProvider).value?.where((a) => a.id == widget.agentId).firstOrNull;
   /// Purrvisors get the full form; kittens only the settings that apply to them (name, cat, context, toys).
   bool get isPv => _agent?.isPurrvisor ?? true;
+  /// A replicated cat is edited on its owner node.
+  bool get readOnly => _agent?.replica ?? false;
 
   void _load(Agent a) {
     if (loadedFor == a.id) return;
@@ -117,7 +119,7 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
               Row(children: [
                 CatAvatar(seed, size: 64, bowtie: isPv),
                 const SizedBox(width: 14),
-                Expanded(child: Labeled('Name', TextField(controller: name, onChanged: (_) => setState(() {}), decoration: InputDecoration(suffixIcon: isNew ? IconButton(tooltip: 'Another funny cat name', icon: const Icon(Icons.casino_outlined, size: 16), onPressed: () async { final n = await ref.read(apiProvider).suggestName(); if (mounted) setState(() => name.text = n); }) : null)))),
+                Expanded(child: Labeled('Name', TextField(controller: name, enabled: !readOnly, onChanged: (_) => setState(() {}), decoration: InputDecoration(suffixIcon: isNew ? IconButton(tooltip: 'Another funny cat name', icon: const Icon(Icons.casino_outlined, size: 16), onPressed: () async { final n = await ref.read(apiProvider).suggestName(); if (mounted) setState(() => name.text = n); }) : null)))),
                 const SizedBox(width: 10),
                 OutlinedButton.icon(onPressed: () => setState(() => seed = newCatSeed()), icon: const Icon(Icons.casino_outlined, size: 16), label: const Text('Re-roll cat')),
               ]),
@@ -193,7 +195,7 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
               ],
               const SizedBox(height: 8),
               FilledButton(
-                onPressed: isNew && projects.isEmpty ? null : () async {
+                onPressed: (isNew && projects.isEmpty) || readOnly ? null : () async {
                   final api = ref.read(apiProvider);
                   final nav = ref.read(selectionProvider.notifier);
                   String? newId;
@@ -223,7 +225,7 @@ class _PurrvisorFormState extends ConsumerState<PurrvisorFormScreen> {
                 },
                 child: Text(isNew ? 'Create Purrvisor' : 'Save'),
               ),
-              if (!isNew && _agent != null) ...[
+              if (!isNew && _agent != null && !readOnly) ...[
                 const SizedBox(height: 32),
                 Container(
                   padding: const EdgeInsets.all(14),

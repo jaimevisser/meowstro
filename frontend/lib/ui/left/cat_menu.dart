@@ -13,7 +13,7 @@ enum CatAction { clear, compact, settings, remove }
 
 /// The menu entries for a cat. Clear and Compact are greyed out while the cat is working.
 List<PopupMenuEntry<CatAction>> catMenuItems(Agent a) {
-  final busy = a.status == 'working';
+  final busy = a.status == 'working' || a.replica;
   PopupMenuItem<CatAction> item(CatAction v, IconData icon, String label, {bool enabled = true, Color color = C.text}) => PopupMenuItem(
         value: v,
         enabled: enabled,
@@ -28,7 +28,7 @@ List<PopupMenuEntry<CatAction>> catMenuItems(Agent a) {
     item(CatAction.compact, Icons.compress, 'Compact context', enabled: !busy),
     const PopupMenuDivider(),
     item(CatAction.settings, Icons.settings_outlined, 'Settings'),
-    item(CatAction.remove, Icons.logout, 'Retire', color: C.bad),
+    item(CatAction.remove, Icons.logout, 'Retire', enabled: !a.replica, color: C.bad),
   ];
 }
 

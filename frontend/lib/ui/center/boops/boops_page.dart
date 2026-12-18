@@ -6,6 +6,7 @@ import 'package:meowstro/ui/common/agent_cat.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/replica_logic.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
 
@@ -56,6 +57,8 @@ class _BoopCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final api = ref.read(apiProvider);
     void refresh() => ref.invalidate(boopsProvider);
+    // a boop of a replicated cat is edited on its owner node
+    final readOnly = isReplicaAgent(b.agentId, ref.watch(agentsProvider).value ?? const <Agent>[]);
     return Opacity(
       opacity: b.enabled ? 1 : .55,
       child: Container(
@@ -83,16 +86,16 @@ class _BoopCard extends ConsumerWidget {
             ]),
           ),
           const SizedBox(width: 8),
-          TinyIcon(b.enabled ? Icons.pause : Icons.play_arrow, b.enabled ? 'Pause' : 'Resume', () async {
+          TinyIcon(b.enabled ? Icons.pause : Icons.play_arrow, b.enabled ? 'Pause' : 'Resume', readOnly ? null : () async {
             await guarded(context, () => api.patchBoop(b.id, {'enabled': !b.enabled}));
             refresh();
           }),
-          TinyIcon(Icons.touch_app_outlined, 'Boop now', () async {
+          TinyIcon(Icons.touch_app_outlined, 'Boop now', readOnly ? null : () async {
             await guarded(context, () => api.fireBoop(b.id), ok: '${b.agentName} booped');
             refresh();
           }),
-          TinyIcon(Icons.edit_outlined, 'Edit', () => showBoopDialog(context, ref, existing: b)),
-          TinyIcon(Icons.delete_outline, 'Delete', () async {
+          TinyIcon(Icons.edit_outlined, 'Edit', readOnly ? null : () => showBoopDialog(context, ref, existing: b)),
+          TinyIcon(Icons.delete_outline, 'Delete', readOnly ? null : () async {
             await guarded(context, () => api.deleteBoop(b.id));
             refresh();
           }),

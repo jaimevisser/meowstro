@@ -6,6 +6,7 @@ import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/cat_filter.dart';
 import 'package:meowstro/state/project_activity.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/replica_logic.dart';
 import 'package:meowstro/state/ui_prefs.dart';
 import 'package:meowstro/ui/center/project_shell.dart';
 import 'package:meowstro/ui/common/cat_painter.dart';
@@ -50,6 +51,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
     final readLocally = ref.watch(purrsReadLocallyProvider);
     final unreadPurrs = (ref.watch(purrsProvider).value ?? const <FeedItem>[]).where((f) => f.state == 'open' && !readLocally.contains(f.id)).length;
     final pmap = {for (final p in projects) p.id: p};
+    final nodes = ref.watch(nodesProvider).value ?? const <MNode>[];
     final purrs = agents.where((a) => a.isPurrvisor).toList();
     // kittens grouped under the cat that spawned them (siblings adjacent), those without a parent last
     final workers = agents.where((a) => !a.isPurrvisor).toList()
@@ -155,10 +157,11 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                     LeftRow(
                       leading: CatAvatar(a.avatarSeed, size: 26, bowtie: true),
                       title: a.name,
-                      sub: [
+                      sub: withOwner(a, [
                         (a.projectIds.isEmpty ? [a.projectId] : a.projectIds).map((id) => pmap[id]?.name ?? '').where((s) => s.isNotEmpty).join(', '),
                         a.status
-                      ].where((s) => s.isNotEmpty).join(' · '),
+                      ].where((s) => s.isNotEmpty).join(' · ')),
+                      dim: ownerOffline(a, nodes),
                       status: a.status,
                       tasksRunning: a.tasksRunning,
                       contextTokens: a.contextTokens,
@@ -172,7 +175,8 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                     LeftRow(
                       leading: CatAvatar(a.avatarSeed, size: 26),
                       title: a.name,
-                      sub: agentSub(a, pmap, agents),
+                      sub: withOwner(a, agentSub(a, pmap, agents)),
+                      dim: ownerOffline(a, nodes),
                       indent: parentLabel(a, agents).isNotEmpty,
                       tooltip: [if (a.branch.isNotEmpty) 'branch ${a.branch}', if (a.worktreePath.isNotEmpty) 'worktree ${a.worktreePath}'].join('\n'),
                       status: a.status,

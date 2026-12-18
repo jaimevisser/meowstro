@@ -74,6 +74,23 @@ class _SyncText extends StatelessWidget {
   }
 }
 
+/// The Cat Trees card's replica lines: images waiting for bytes, repos that failed or diverged. Nothing when all is well.
+class ReplicaSyncLines extends StatelessWidget {
+  const ReplicaSyncLines(this.status, {super.key});
+  final SyncStatus status;
+  @override
+  Widget build(BuildContext context) {
+    final lines = replicaSyncLines(status);
+    if (lines.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        for (final (i, l) in lines.indexed) _SyncText(l, 'replica-line-$i'),
+      ]),
+    );
+  }
+}
+
 /// "N changes could not be applied": tap to list them (table, row, error, from which node).
 class ParkedChangesLine extends ConsumerWidget {
   const ParkedChangesLine(this.parked, {super.key});

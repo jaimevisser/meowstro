@@ -66,3 +66,13 @@ List<SyncLine> opsLinesFor(SyncPeer p, int nowMs) {
 String parkedText(int count) => count == 1
     ? '1 change could not be applied'
     : '$count changes could not be applied';
+
+/// Replicated attachments still waiting for their bytes, and projects whose repo replica failed or diverged (Cat Trees card).
+List<SyncLine> replicaSyncLines(SyncStatus s) => [
+      if (s.blobsPending > 0)
+        SyncLine('${s.blobsPending} replicated ${s.blobsPending == 1 ? 'image' : 'images'} waiting for bytes', SyncTone.syncing),
+      for (final r in s.repos) ...[
+        if (r.error.isNotEmpty) SyncLine('repo ${r.name} not synced: ${r.error}', SyncTone.failed),
+        if (r.diverged.isNotEmpty) SyncLine('repo ${r.name} differs from its peer (${r.diverged.join(', ')} left alone)', SyncTone.failed),
+      ],
+    ];

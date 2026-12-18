@@ -25,6 +25,7 @@ class NodesTab extends ConsumerWidget {
       ]),
       const SizedBox(height: 12),
       if (sync != null && sync.parked.isNotEmpty) ParkedChangesLine(sync.parked),
+      if (sync != null) ReplicaSyncLines(sync),
       const PairingKeyCard(),
       nodes.when(
         loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),

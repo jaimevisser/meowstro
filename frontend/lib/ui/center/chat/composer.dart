@@ -12,6 +12,7 @@ import 'package:meowstro/state/attachments.dart';
 import 'package:meowstro/state/composer_logic.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/replica_logic.dart';
 import 'package:meowstro/ui/center/chat/composer_menu_row.dart';
 import 'package:meowstro/ui/center/chat/composer_seams.dart';
 import 'package:meowstro/ui/common/widgets.dart';
@@ -51,10 +52,12 @@ class _ComposerState extends ConsumerState<Composer> {
   }
 
   bool get _working => widget.agent.status == 'working';
+  /// Runs on another node: nothing can be sent, stopped or attached here.
+  bool get _readOnly => widget.agent.replica;
 
   /// Stops the cat's current turn (the same as the header's Interrupt). The status follows from the backend's event, which can take a moment.
   Future<void> _stop() async {
-    if (_stopping || !_working) return;
+    if (_stopping || !_working || _readOnly) return;
     setState(() => _stopping = true);
     final ok = await guarded(context, () => ref.read(apiProvider).cancel(widget.agent.id), ok: 'Stopped');
     if (!mounted) return;
@@ -141,7 +144,7 @@ class _ComposerState extends ConsumerState<Composer> {
   Future<void> _send() async {
     final text = _ctl.text.trim();
     final images = ref.read(draftImagesProvider)[widget.agent.id] ?? const <PendingImage>[];
-    if ((text.isEmpty && images.isEmpty) || _sending) return;
+    if ((text.isEmpty && images.isEmpty) || _sending || _readOnly) return;
     final a = widget.agent;
     // slash commands are for text only; with images the line is sent as a message
     final cmd = images.isEmpty && text.startsWith('/') ? text.split(RegExp(r'\s+')).first.substring(1) : '';
@@ -243,8 +246,8 @@ class _ComposerState extends ConsumerState<Composer> {
     final slash = _slash, ments = slash.isEmpty ? _mentions : const <Mention>[];
     final shell = _ctl.text.startsWith('!');
     final images = ref.watch(draftImagesProvider)[widget.agent.id] ?? const <PendingImage>[];
-    final canImages = widget.agent.supportsImages;
-    final canSend = _ctl.text.trim().isNotEmpty || images.isNotEmpty;
+    final canImages = widget.agent.supportsImages && !_readOnly;
+    final canSend = (_ctl.text.trim().isNotEmpty || images.isNotEmpty) && !_readOnly;
     return DropTarget(
       enable: canImages,
       onDragDone: (d) => _addFiles(d.files),
@@ -321,6 +324,7 @@ class _ComposerState extends ConsumerState<Composer> {
                 child: TextField(
                   controller: _ctl,
                   focusNode: _focus,
+                  enabled: !_readOnly,
                   minLines: 1,
                   maxLines: 8,
                   onChanged: (_) {
@@ -333,13 +337,13 @@ class _ComposerState extends ConsumerState<Composer> {
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
                     filled: false,
-                    hintText: shell ? 'Run in worktree as a background task' : 'Message ${widget.agent.name}…  (/ commands, @ mention, ! shell)',
+                    hintText: _readOnly ? replicaNote(widget.agent) : shell ? 'Run in worktree as a background task' : 'Message ${widget.agent.name}…  (/ commands, @ mention, ! shell)',
                     hintStyle: const TextStyle(color: C.dim),
                   ),
                 ),
               ),
             ),
-            if (_working)
+            if (_working && !_readOnly)
               composerBarButton(IconButton.filled(
                 key: const ValueKey('stop-cat'),
                 tooltip: 'Stop (Esc)',

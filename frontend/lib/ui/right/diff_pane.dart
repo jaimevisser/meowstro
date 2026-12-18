@@ -36,6 +36,15 @@ class DiffPane extends ConsumerWidget {
     final files = ref.watch(changesProvider(agentId));
     final diff = ref.watch(diffProvider(DiffQuery(agentId, path)));
     final nav = ref.read(selectionProvider.notifier);
+    // a replica's worktree lives on its owner node: nothing to diff, merge or commit here
+    if (agent?.replica ?? false) {
+      return Container(
+        color: C.panel,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.all(16),
+        child: Text('Changes are on ${agent!.nodeName.isEmpty ? 'another cat tree' : agent.nodeName}. Review them there.', key: const ValueKey('replica-changes'), textAlign: TextAlign.center, style: const TextStyle(color: C.dim)),
+      );
+    }
     // the file list is authoritative once loaded; until then the agent's summary
     final nothing = files.hasValue ? files.value!.isEmpty : nothingToReview(agent);
 

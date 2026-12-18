@@ -7,15 +7,25 @@ class SyncStatus {
 
   /// Shared-table ops that could not be applied yet (retried every round).
   final List<ParkedChange> parked;
+
+  /// Replicated attachments whose bytes are not here yet.
+  final int blobsPending;
+
+  /// Projects whose repo replica failed to refresh, or whose branches differ from the peer's.
+  final List<SyncRepo> repos;
   const SyncStatus({
     this.nodeId = '',
     this.peers = const [],
     this.parked = const [],
+    this.blobsPending = 0,
+    this.repos = const [],
   });
   factory SyncStatus.fromJson(Json j) => SyncStatus(
     nodeId: jStr(j['node_id']),
     peers: jList(j['peers'], SyncPeer.fromJson),
     parked: jList(j['parked'], ParkedChange.fromJson),
+    blobsPending: jInt(j['blobs_pending']),
+    repos: jList(j['repos'], SyncRepo.fromJson),
   );
 
   /// The peer with [nodeId], or null when that node is not paired.
@@ -69,6 +79,19 @@ class SyncOps {
     behind: jInt(j['behind']),
     needsResync: j['needs_resync'] == true,
     error: jStr(j['error']),
+  );
+}
+
+/// A project's repo replica that needs attention (`error`) or whose local branches were left alone (`diverged`).
+class SyncRepo {
+  final String projectId, name, error;
+  final List<String> diverged;
+  const SyncRepo({this.projectId = '', this.name = '', this.error = '', this.diverged = const []});
+  factory SyncRepo.fromJson(Json j) => SyncRepo(
+    projectId: jStr(j['project_id']),
+    name: jStr(j['name']),
+    error: jStr(j['error']),
+    diverged: jStrs(j['diverged']),
   );
 }
 
