@@ -12,6 +12,7 @@ export 'package:meowstro/models/files.dart';
 export 'package:meowstro/models/git.dart';
 export 'package:meowstro/models/git_credential.dart';
 export 'package:meowstro/models/json.dart';
+export 'package:meowstro/models/knowledge.dart';
 export 'package:meowstro/models/local_model.dart';
 export 'package:meowstro/models/login.dart';
 export 'package:meowstro/models/mcp_server.dart';

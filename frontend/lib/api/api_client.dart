@@ -51,6 +51,8 @@ class ApiClient {
       return await _dio.request<dynamic>(path, data: body, queryParameters: query, options: Options(method: method, contentType: contentType));
     } on DioException catch (e) {
       final d = e.response?.data;
+      // the knowledge routes answer `{error: "<sentence>"}`; the rest `{error: {code, message}}`
+      if (d is Map && d['error'] is String) throw ApiException(d['error'] as String, status: e.response?.statusCode);
       if (d is Map && d['error'] is Map) {
         final er = d['error'] as Map;
         throw ApiException('${er['message'] ?? e.message}', status: e.response?.statusCode, code: '${er['code'] ?? ''}');
@@ -160,6 +162,34 @@ class ApiClient {
   Future<void> deleteCanvasItem(String id) => _req('DELETE', '/canvas/items/$id');
   Future<CanvasEdge> addCanvasEdge(String projectId, Json body) async => CanvasEdge.fromJson(_m(await _req('POST', '/projects/$projectId/canvas/edges', body: body)));
   Future<void> deleteCanvasEdge(String id) => _req('DELETE', '/canvas/edges/$id');
+
+  // --- knowledge: memory logs and manuals (docs/api.md "Knowledge")
+  /// [scope] is `project` or `general` (empty = both); [before] is the `next` cursor of the previous page.
+  Future<LogPage> knowledgeLogs({String project = '', String scope = '', String cat = '', String q = '', String before = '', int limit = 50}) async {
+    final m = _m(await _req('GET', '/knowledge/logs', query: {
+      if (project.isNotEmpty) 'project': project,
+      if (scope.isNotEmpty) 'scope': scope,
+      if (cat.isNotEmpty) 'cat': cat,
+      if (q.isNotEmpty) 'q': q,
+      if (before.isNotEmpty) 'before': before,
+      'limit': limit,
+    }));
+    final next = jStr(m['next']);
+    return LogPage(_l(m['entries'], LogEntry.fromJson), next.isEmpty ? null : next);
+  }
+
+  /// The user's note (written as cat `User`). [scope] is `general` or `project` (then [project] is required).
+  Future<LogWrite> addKnowledgeLog({required String text, required String scope, String project = ''}) async {
+    final m = _m(await _req('POST', '/knowledge/logs', body: {'text': text, 'scope': scope, if (project.isNotEmpty) 'project': project}));
+    return LogWrite(LogEntry.fromJson(_m(m['entry'])), m['truncated'] == true);
+  }
+
+  Future<List<String>> knowledgeCats({String project = ''}) async => jStrs(await _req('GET', '/knowledge/cats', query: {if (project.isNotEmpty) 'project': project}));
+  Future<List<ManualSummary>> manuals() async => _l(await _req('GET', '/knowledge/manuals'), ManualSummary.fromJson);
+  Future<Manual> manual(String name) async => Manual.fromJson(_m(await _req('GET', '/knowledge/manuals/$name')));
+  /// Creates or replaces a manual. The server answers 400 for a bad name or empty body, 413 when it is over 64 KB.
+  Future<Manual> putManual(String name, String body) async => Manual.fromJson(_m(await _req('PUT', '/knowledge/manuals/$name', body: {'body': body})));
+  Future<void> deleteManual(String name) => _req('DELETE', '/knowledge/manuals/$name');
 
   // --- agents
   Future<List<Agent>> agents({String? kind, String? projectId}) async =>

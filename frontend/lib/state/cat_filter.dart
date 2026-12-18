@@ -33,6 +33,7 @@ CatFilter? catFilterFor({
   if (view == AppView.project ||
       view == AppView.projectFiles ||
       view == AppView.projectGit ||
+      view == AppView.projectLogs ||
       view == AppView.projectSettings) {
     return _projectFilter(selectedId, agents, projects);
   }

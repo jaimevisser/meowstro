@@ -3,6 +3,7 @@ export 'package:meowstro/state/api_providers.dart';
 export 'package:meowstro/state/cat_messages.dart';
 export 'package:meowstro/state/canvas_state.dart';
 export 'package:meowstro/state/drafts.dart';
+export 'package:meowstro/state/knowledge.dart';
 export 'package:meowstro/state/messages.dart';
 export 'package:meowstro/state/notifiers.dart';
 export 'package:meowstro/state/purrs.dart';

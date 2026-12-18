@@ -9,6 +9,7 @@ import 'package:meowstro/ui/center/project_shell.dart';
 import 'package:meowstro/ui/center/agent_shell.dart';
 import 'package:meowstro/ui/center/boops/boops_page.dart';
 import 'package:meowstro/ui/center/feed/feed_page.dart';
+import 'package:meowstro/ui/center/knowledge/knowledge_page.dart';
 import 'package:meowstro/ui/common/cat_painter.dart';
 import 'package:meowstro/ui/common/split_pane.dart';
 import 'package:meowstro/ui/left/left_pane.dart';
@@ -71,6 +72,16 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       ref.invalidate(purrsProvider);
     } else if (t.startsWith('boop.')) {
       ref.invalidate(boopsProvider);
+    } else if (t == 'knowledge.updated') {
+      // every write (a note, a cat's log_note, a manual saved or deleted); the open lists refetch
+      if (e.payload['kind'] == 'manual') {
+        ref.invalidate(manualsProvider);
+        ref.invalidate(manualProvider);
+      } else {
+        final project = (e.payload['project'] ?? e.projectId).toString();
+        ref.read(knowledgeEventsProvider.notifier).logWritten(project);
+        ref.invalidate(knowledgeCatsProvider);
+      }
     } else if (t == 'node.status') {
       ref.invalidate(nodesProvider);
       // agents, accounts and projects carry node names, which may just have changed
@@ -164,11 +175,12 @@ class CenterPane extends ConsumerWidget {
     return Container(
       color: C.bg,
       child: switch (sel.view) {
-        AppView.project || AppView.projectFiles || AppView.projectGit || AppView.projectSettings => ProjectShell(sel.id, sel.view, key: ValueKey('project-${sel.id}')),
+        AppView.project || AppView.projectFiles || AppView.projectGit || AppView.projectLogs || AppView.projectSettings => ProjectShell(sel.id, sel.view, key: ValueKey('project-${sel.id}')),
         AppView.agent => AgentShell(sel.id, key: ValueKey('chat-${sel.id}')),
         AppView.hairballs => const FeedPage(purrs: false),
         AppView.purrs => const FeedPage(purrs: true),
         AppView.boops => const BoopsPage(),
+        AppView.knowledge => const KnowledgePage(),
         AppView.settings => const SettingsScreen(),
         AppView.newPurrvisor => const PurrvisorFormScreen(key: ValueKey('pv-new')),
         AppView.addProject => const AddProjectScreen(),

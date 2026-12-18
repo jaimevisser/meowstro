@@ -8,11 +8,12 @@ import 'package:meowstro/ui/theme.dart';
 import 'package:meowstro/ui/center/canvas/canvas_view.dart';
 import 'package:meowstro/ui/center/files/files_tab.dart';
 import 'package:meowstro/ui/center/git/git_tab.dart';
+import 'package:meowstro/ui/center/knowledge/logs_view.dart';
 
 /// The views that belong to one project; they share the tab bar of [ProjectShell].
-bool isProjectView(AppView v) => const {AppView.project, AppView.projectFiles, AppView.projectGit, AppView.projectSettings}.contains(v);
+bool isProjectView(AppView v) => const {AppView.project, AppView.projectFiles, AppView.projectGit, AppView.projectLogs, AppView.projectSettings}.contains(v);
 
-/// Tabs above a project: Canvas, Files, Git, Settings. The tab is part of the selection, so it is remembered and the
+/// Tabs above a project: Canvas, Files, Git, Logs, Settings. The tab is part of the selection, so it is remembered and the
 /// project cog in the left panel can open straight on Settings.
 class ProjectShell extends ConsumerWidget {
   final String projectId;
@@ -23,6 +24,7 @@ class ProjectShell extends ConsumerWidget {
     (AppView.project, Icons.dashboard_outlined, 'Canvas'),
     (AppView.projectFiles, Icons.folder_open_outlined, 'Files'),
     (AppView.projectGit, Icons.account_tree_outlined, 'Git'),
+    (AppView.projectLogs, Icons.notes_outlined, 'Logs'),
     (AppView.projectSettings, Icons.settings_outlined, 'Settings'),
   ];
 
@@ -46,6 +48,7 @@ class ProjectShell extends ConsumerWidget {
         child: switch (tab) {
           AppView.projectFiles => FilesTab(projectId, key: ValueKey('files-$projectId')),
           AppView.projectGit => GitTab(projectId, key: ValueKey('git-$projectId')),
+          AppView.projectLogs => LogsView(project: projectId, key: ValueKey('logs-$projectId')),
           AppView.projectSettings => ProjectSettingsScreen(projectId, key: ValueKey('ps-$projectId')),
           _ => CanvasView(projectId, key: ValueKey('canvas-$projectId')),
         },

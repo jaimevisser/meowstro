@@ -130,6 +130,13 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                     selected: sel.view == AppView.boops,
                     onTap: () => nav.go(AppView.boops),
                   ),
+                  LeftRow(
+                    leading: Icon(Icons.psychology, size: 20, color: C.dim),
+                    title: 'Knowledge',
+                    sub: 'Logs and manuals',
+                    selected: sel.view == AppView.knowledge,
+                    onTap: () => nav.go(AppView.knowledge),
+                  ),
                   LeftSectionHeader('Projects', section: sectionProjects, collapsed: collapsed.contains(sectionProjects), onToggle: toggle, trailing: TinyIcon(Icons.add, 'Add project', () => nav.go(AppView.addProject))),
                   for (final p in collapsed.contains(sectionProjects) ? const <Project>[] : projects)
                     LeftRow(
