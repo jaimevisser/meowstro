@@ -26,7 +26,7 @@ Commands that destroy state (`/new`, `/handoff`, `/stop` on a task) ask for conf
 | `/stop` (alias `/cancel`) | node | interrupt the current turn; keeps the session |
 | `/new` | node | start a fresh session with the same context/worktree (old session stays in history) |
 | `/resume` | node | pick and resume an earlier session |
-| `/compact [focus]` | provider | summarize history to free context |
+| `/compact [focus]` | provider | summarize history to free context (a Purrvisor queues it for itself with the MCP tool `compact_self`; `/new` with `new_self`) |
 | `/model [name]` | provider | show/switch model |
 | `/account [name]` | node | switch the provider account (new session if the provider can't hot-swap) |
 | `/context` | node | show the composed context (Meowstro base + Purrvisor role + General instructions + role + project context + repo AGENTS.md); `/context edit` opens settings |

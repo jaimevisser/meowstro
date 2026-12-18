@@ -45,6 +45,7 @@ type runner struct {
 	queue   []queuedPrompt
 	running bool
 	cancel  context.CancelFunc
+	after   string // slash command to run once the turn loop is idle (QueueSelfCommand)
 }
 
 type changeCache struct {
@@ -560,7 +561,14 @@ func (m *Manager) loop(agentID string, r *runner) {
 		r.mu.Lock()
 		if len(r.queue) == 0 {
 			r.running = false
+			cmd := r.after
+			r.after = ""
 			r.mu.Unlock()
+			if cmd != "" {
+				if a, err := m.DB.GetAgent(m.ctx, agentID); err == nil && a.EndedAt == 0 {
+					m.Send(m.ctx, agentID, cmd, "user") // after running=false: /new cancels and must not wait for this loop
+				}
+			}
 			return
 		}
 		var texts, images []string
@@ -586,6 +594,7 @@ func (m *Manager) Cancel(agentID string) {
 	r.mu.Lock()
 	wasRunning := r.running
 	r.queue = nil
+	r.after = ""
 	if r.cancel != nil {
 		r.cancel()
 	}
@@ -1109,4 +1118,27 @@ func (m *Manager) recordTurnTokens(ctx context.Context, a store.Agent, sess stor
 		}
 		m.Bus.Publish("agent.updated", a.ID, a.ProjectID, p)
 	}
+}
+
+// QueueSelfCommand queues "/compact" or "/new" for the agent to run right after its current turn (and any queued
+// prompts) ends. It refuses while the agent has a running task or a pending approval. Queueing twice keeps one.
+func (m *Manager) QueueSelfCommand(ctx context.Context, agentID, cmd string) error {
+	a, err := m.DB.GetAgent(ctx, agentID)
+	if err != nil {
+		return err
+	}
+	if a.TasksRunning > 0 {
+		return badf("you have %d running task(s): stop them, commit and write your notes first, then call it again", a.TasksRunning)
+	}
+	items, _ := m.DB.ListFeed(ctx, "open")
+	for _, f := range items {
+		if f.AgentID == agentID && f.Kind == "approval" {
+			return badf("an approval is pending: wait for it, commit and write your notes first, then call it again")
+		}
+	}
+	r := m.runnerFor(agentID)
+	r.mu.Lock()
+	r.after = cmd
+	r.mu.Unlock()
+	return nil
 }

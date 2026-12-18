@@ -532,6 +532,8 @@ func allTools() []Tool {
 		}},
 		{Name: "list_toys", PurrvisorOnly: true, Description: "Tools you may give a kitten via spawn_agent enabled_toys.", Schema: noArgs, Run: toolListToys},
 		{Name: "list_models", PurrvisorOnly: true, Description: "Models, efforts and context sizes on an account (default: yours), with the node's kitten defaults.", Schema: `{"type":"object","properties":{"account":{"type":"string"}}}`, Run: toolListModels},
+		{Name: "compact_self", PurrvisorOnly: true, Description: "Queue /compact for yourself; runs after this turn ends.", Schema: noArgs, Run: toolSelfCommand("/compact")},
+		{Name: "new_self", PurrvisorOnly: true, Description: "Queue /new for yourself; runs after this turn ends.", Schema: noArgs, Run: toolSelfCommand("/new")},
 		{Name: "message_agent", PurrvisorOnly: true, Description: "Message a child you spawned (recorded as from you). kind: prompt (default), answer (pass reply_to) or note. A known slash command (/new, /compact, ...) runs as a command in the child.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"text":{"type":"string"},"kind":{"type":"string","enum":["prompt","answer","note"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"}},"required":["agent","text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Agent, Text, Kind string
@@ -1199,4 +1201,14 @@ func nothingUnmergedText(ctx context.Context, c *Call, a store.Agent) string {
 
 func nothingUnmerged(ctx context.Context, c *Call, a store.Agent) map[string]string {
 	return map[string]string{"status": "nothing_to_merge", "note": a.Name + ": " + nothingUnmergedText(ctx, c, a)}
+}
+
+// toolSelfCommand queues a slash command for the calling Purrvisor to run after its turn.
+func toolSelfCommand(cmd string) func(ctx context.Context, c *Call) (any, error) {
+	return func(ctx context.Context, c *Call) (any, error) {
+		if err := c.M.QueueSelfCommand(ctx, c.Agent.ID, cmd); err != nil {
+			return nil, err
+		}
+		return map[string]string{"status": "queued", "note": cmd + " runs after this turn ends, not now: finish with a short note; what you must remember belongs in docs, the canvas or memory."}, nil
+	}
 }

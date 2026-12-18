@@ -4002,3 +4002,58 @@ func TestWatchBoops(t *testing.T) {
 		t.Fatalf("boop %+v", g)
 	}
 }
+
+// compact_self / new_self queue the command for the calling Purrvisor to run after its turn; kittens do not have them.
+func TestSelfCommands(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID,
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"tool compact_self {}\",\"name\":\"Kid\",\"enabled_toys\":[]}"}, &pv)
+	eventually(t, "kid answered", func() bool {
+		var kids []store.Agent
+		e.must("GET", "/agents?kind=agent", nil, &kids)
+		return len(kids) == 1 && len(e.toolResults(kids[0].ID)) > 0
+	})
+	var kids []store.Agent
+	e.must("GET", "/agents?kind=agent", nil, &kids)
+	if r := e.toolResults(kids[0].ID); strings.Contains(strings.Join(r, "\n"), "queued") {
+		t.Fatalf("a kitten must not have compact_self: %v", r)
+	}
+	eventually(t, "purrvisor idle", func() bool { return e.status(pv.ID) == "idle" })
+
+	// a running task refuses it
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "tool task_start {\"command\":\"sleep 3\",\"name\":\"nap\"}\ntool new_self {}"}, nil)
+	eventually(t, "refused with a task", func() bool {
+		return strings.Contains(strings.Join(e.toolResults(pv.ID), "\n"), "running task")
+	})
+	time.Sleep(300 * time.Millisecond)
+	if strings.Contains(e.transcript(pv.ID), "Started a new session.") {
+		t.Fatal("/new ran although the call was refused")
+	}
+	eventually(t, "task done", func() bool {
+		var a store.Agent
+		e.must("GET", "/agents/"+pv.ID, nil, &a)
+		return a.TasksRunning == 0 && a.Status == "idle"
+	})
+
+	// called twice: one /new, after the turn that called it
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "tool new_self {}\ntool new_self {}\nsay turn-over"}, nil)
+	eventually(t, "new session after the turn", func() bool { return strings.Contains(e.transcript(pv.ID), "Started a new session.") })
+	tr := e.transcript(pv.ID)
+	if strings.Index(tr, "turn-over") > strings.Index(tr, "Started a new session.") {
+		t.Fatalf("the command must run after the turn:\n%s", tr)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if n := strings.Count(e.transcript(pv.ID), "Started a new session."); n != 1 {
+		t.Fatalf("want one /new, got %d", n)
+	}
+
+	// compact_self queues the provider command
+	before := strings.Count(e.transcript(pv.ID), "/compact")
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "tool compact_self {}"}, nil)
+	eventually(t, "compact ran", func() bool { return strings.Count(e.transcript(pv.ID), "/compact") > before+1 })
+}
