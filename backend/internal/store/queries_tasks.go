@@ -196,7 +196,13 @@ func (db *DB) Search(ctx context.Context, q string, limit int) ([]SearchHit, err
 		}
 		out = append(out, h)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	if len(out) < limit {
+		out = append(out, db.knowledgeSearch(ctx, fq, limit-len(out))...)
+	}
+	return out, nil
 }
 
 // GetUsage returns one usage row (zero values and ok=false if missing).

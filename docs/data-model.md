@@ -44,7 +44,7 @@ Worktrees and repos are stored as absolute paths in the DB and git links them to
 
 Git object stores (`repos/*.git`, worktrees), account home directories (provider credentials), and the node's own TLS/identity key. Config that must exist before the DB opens (data dir, listen address) lives in a small TOML/flag set.
 
-## Memory repo and `knowledge_fts`
+## Memory repo and its search index
 
 The memory repo `<data>/memory/` (its own git repo, `git init` at node start, local commits only for now) is content and the source of truth, not SQLite:
 
@@ -55,7 +55,7 @@ general/log/YYYY-MM-DD-<cat>.md
 projects/<lowercase project dir name>/log/YYYY-MM-DD-<cat>.md
 ```
 
-Log files are append-only, one entry per line `HH:MM > [Cat] text` (text <= 400 chars), one file per day and cat so two nodes never edit the same file (sync-friendly). Manuals are whole files. The cat part of the file name is the lowercase cat folder name. No migration is needed for the files; the only SQLite object is a search index, `knowledge_fts` (FTS5 over `kind` log\|manual, `ref_id`, `cat`, `project`, `date`, `text`), created by a new numbered migration at implementation time. It is rebuilt from the files at node start (full rescan, cheap) and updated on every write. Dropping the table loses nothing.
+Log files are append-only, one entry per line `HH:MM > [Cat] text` (text <= 400 chars), one file per day and cat so two nodes never edit the same file (sync-friendly). Manuals are whole files. The cat part of the file name is the lowercase cat folder name. No migration is needed for the files. SQLite holds only the search index (migration `0017_knowledge.sql`): `knowledge_entry(id, ts, date, cat, project, scope, text, file, line)` (one row per log line; `project` is the project folder name, the API maps it to the project id) with indexes for paging, and `knowledge_fts` (FTS5 `kind` log\|manual, `ref_id`, `title`, `body`) for full-text search. Both are rebuilt from the files at node start (full rescan) and updated on every write; dropping them loses nothing. Writes to the repo are serialised by the node, and its commits (debounced, one per batch, authored by the node as `Meowstro`, message `log: <cat>` / `manual: <name>`) are local only.
 
 ## mcp_server
 

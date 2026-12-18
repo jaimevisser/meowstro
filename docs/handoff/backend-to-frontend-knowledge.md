@@ -1,6 +1,6 @@
 # Backend → frontend: knowledge (memory logs and manuals)
 
-Status: **contract only**, the backend is not implemented yet (the lead will say when it is). Build the UI against `docs/api.md` "Knowledge (memory repo: logs and manuals)"; this note adds the practical details.
+Status: **backend is live** (implemented as documented). Build the UI against `docs/api.md` "Knowledge (memory repo: logs and manuals)"; this note adds the practical details.
 
 ## What it is
 Cats write one-line log entries (`log_note`) and read shared manuals. They live as markdown in a git repo on the node; the UI shows and edits them through `/knowledge/*`.
@@ -21,5 +21,5 @@ Cats write one-line log entries (`log_note`) and read shared manuals. They live 
 - Log text: max 400 chars (cut, flagged). Empty text → `400`.
 - Manual name: `[a-z0-9][a-z0-9-]{0,63}`, no `.md`; body 1 byte..64 KB. Bad name/empty body → `400`, over 64 KB → `413`.
 - `README` is the manuals index: it is not in the list, `GET /knowledge/manuals/README` works, `PUT` replaces it, `DELETE` is `400`.
-- Unknown manual → `404`; unknown `project` → `404`; bad `before`/`limit`/`scope` → `400`. Errors are `{error: "<sentence>"}` like everywhere else.
+- Unknown manual → `404`; unknown `project` → `404`; bad `before`/`limit`/`scope` → `400`. Errors are `{error: {code, message}}` like everywhere else (`message` is one sentence; `code` `bad_request`, `not_found`, `too_large`).
 - Manual descriptions are the first line of the file (a "Use when..." sentence): the editor should say so.

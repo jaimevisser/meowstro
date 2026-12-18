@@ -75,6 +75,7 @@ type Manager struct {
 	Caps   store.Capabilities
 
 	usageState
+	kn       knowledgeState
 	mu       sync.Mutex
 	turns    sync.WaitGroup // one per running agent turn loop (see loop); Close waits for them
 	closed   bool           // guarded by mu: no turn loop starts after Close begins
@@ -150,6 +151,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 			db.FinishTask(ctx, t.ID, "failed", &code)
 		}
 	}
+	m.initKnowledge()
 	m.initLocalModel()
 	m.reconcileInterrupted(ctx)
 	go m.scheduler()
@@ -188,6 +190,7 @@ func (m *Manager) Close() {
 	case <-time.After(5 * time.Second):
 		slog.Warn("close: turns still unwinding")
 	}
+	m.kFlush()
 }
 
 // startTurnLoop reports whether a new turn loop may run; it registers the loop with turns when it may.

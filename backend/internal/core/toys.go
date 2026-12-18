@@ -14,7 +14,7 @@ import (
 const toyDefaultsKey = "toy_defaults"
 
 // LockedToys can never be turned off: without them an agent cannot report, ask or be identified.
-var LockedToys = map[string]bool{"whoami": true, "set_status": true, "report_done": true, "ask_user": true, "approve": true}
+var LockedToys = map[string]bool{"whoami": true, "set_status": true, "report_done": true, "ask_user": true, "approve": true, "log_note": true, "read_manual": true}
 
 // ToyDefaults returns the disabled toys per kind ("agent", "purrvisor").
 func (m *Manager) ToyDefaults(ctx context.Context) map[string][]string {

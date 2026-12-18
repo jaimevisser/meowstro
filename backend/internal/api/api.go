@@ -85,10 +85,12 @@ func writeErr(w http.ResponseWriter, err error) {
 		status, code = http.StatusBadRequest, "images_unsupported"
 	case errors.Is(err, core.ErrBadRequest):
 		status, code = http.StatusBadRequest, "bad_request"
+	case errors.Is(err, core.ErrTooLarge):
+		status, code = http.StatusRequestEntityTooLarge, "too_large"
 	case errors.Is(err, core.ErrForbidden):
 		status, code = http.StatusForbidden, "forbidden"
 	}
-	msg := strings.TrimPrefix(strings.TrimPrefix(err.Error(), core.ErrBadRequest.Error()+": "), core.ErrConflict.Error()+": ")
+	msg := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(err.Error(), core.ErrBadRequest.Error()+": "), core.ErrConflict.Error()+": "), core.ErrTooLarge.Error()+": ")
 	if status == http.StatusInternalServerError {
 		slog.Error("api error", "err", err)
 	}
@@ -99,6 +101,12 @@ func writeErr(w http.ResponseWriter, err error) {
 
 func writeJSON(w http.ResponseWriter, v any) error {
 	w.Header().Set("Content-Type", "application/json")
+	return json.NewEncoder(w).Encode(v)
+}
+
+func writeStatusJSON(w http.ResponseWriter, status int, v any) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
 	return json.NewEncoder(w).Encode(v)
 }
 
@@ -138,6 +146,7 @@ func (s *Server) routes() {
 	s.mcpServerRoutes(p)
 	s.adminRoutes(p)
 	s.feedRoutes(p)
+	s.knowledgeRoutes(p)
 	s.statsRoutes(p)
 
 	// websockets
