@@ -115,6 +115,23 @@ A snapshot is resumable (`sync_snapshot(peer, table, last_pk)`) and runs under t
 9. **Two-node failover** has no quorum (opt-in per agent with fencing epochs, unchanged below): still wanted after sync lands, or drop it?
 10. **Same-note concurrent edit:** LWW per note is fine for v1?
 
+## Decisions (lead, 2026-12-18; open ones go to the user)
+
+Defaults taken so the stages can start; change any of them in this file when the user decides otherwise.
+
+| # | Decision |
+|---|---|
+| 1 | A Purrvisor's session does not move between nodes. Other nodes hold a read-only replica; failover starts a new session seeded from the transcript. |
+| 2 | v1 refuses writes on a replica with `409 replica` (+ `owner_node`). Forwarding to the owner (`POST /mesh/forward`) comes later. |
+| 3 | Every node holds all history by default; `sync.history_days` and a blob opt-out are per-node settings for small nodes. |
+| 4 | Project/agent deletes propagate (tombstones); pruning does not. No right-to-forget in v1. |
+| 5 | `event` stays per node in v1. |
+| 6 | **Open, asked to the user:** sealed-ciphertext sync of secrets (stage 4b) or never sync secrets. Until decided, no secret syncs. |
+| 7 | A paired node is fully trusted in v1. |
+| 8 | Chains with relay are fine; no auto-discovery of unpaired nodes. |
+| 9 | Opt-in two-node failover stays as designed; revisit after stage 3. |
+| 10 | Last-writer-wins per canvas note is fine for v1. |
+
 ## Staging summary
 
 | Stage | Ships | Needs | Commits | Two-node test |
