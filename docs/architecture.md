@@ -109,6 +109,10 @@ Behaviour:
 
 Per-project infinite canvas of typed items (note, diagram, file view, agent terminal, image) plus edges. Stored in `canvas_item` / `canvas_edge`. Terminals attach to an agent's PTY through the node (`/ws/pty/<agent>`). Diagrams are stored as Mermaid source (v1) rendered client-side; a freeform drawing type can follow. Agents may add items through the MCP canvas tools ([mcp-tools.md](mcp-tools.md#canvas-and-project-knowledge-a)).
 
+## Memory repo
+
+Cats' long-term memory is content, kept as plain markdown in one git repo at `<data>/memory/` (`git init` at node start, local commits only for now): `manuals/` (shared how-tos, index `README.md`, each manual starts with a "Use when..." line), `general/log/` and `projects/<project dir>/log/YYYY-MM-DD-<cat>.md` (append-only one-line entries `HH:MM > [Cat] text`). SQLite is only the search index (FTS) over those files, rebuilt at start and updated on write; the files are the truth, so the "all state in SQLite" rule covers state, not this content. Cats write through the `log_note` MCP tool and read manuals through `read_manual` (no filesystem access, works when the repo is on another node); the UI uses `/knowledge/*`. The layout is chosen for a later node-to-node sync (a file is only appended by one node, so merges are trivial); sync itself is not built. Contract: `docs/api.md` "Knowledge", `docs/mcp-tools.md`, `docs/data-model.md`.
+
 ## Storage
 
 Single SQLite file per node, WAL mode, `foreign_keys=ON`. Images and other blobs live in `attachment` (sha256-deduplicated) so a single file is a complete backup. Git repos are *not* in SQLite (they are regenerated from upstream/peers); everything else is. Schema: [`backend/internal/store/migrations/`](../backend/internal/store/migrations/0001_init.sql), notes in [data-model.md](data-model.md).

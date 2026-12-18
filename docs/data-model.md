@@ -44,6 +44,19 @@ Worktrees and repos are stored as absolute paths in the DB and git links them to
 
 Git object stores (`repos/*.git`, worktrees), account home directories (provider credentials), and the node's own TLS/identity key. Config that must exist before the DB opens (data dir, listen address) lives in a small TOML/flag set.
 
+## Memory repo and `knowledge_fts`
+
+The memory repo `<data>/memory/` (its own git repo, `git init` at node start, local commits only for now) is content and the source of truth, not SQLite:
+
+```
+manuals/README.md            index (hand-written; seeded only when manuals/ is empty)
+manuals/<name>.md            first line = "Use when..." description
+general/log/YYYY-MM-DD-<cat>.md
+projects/<lowercase project dir name>/log/YYYY-MM-DD-<cat>.md
+```
+
+Log files are append-only, one entry per line `HH:MM > [Cat] text` (text <= 400 chars), one file per day and cat so two nodes never edit the same file (sync-friendly). Manuals are whole files. The cat part of the file name is the lowercase cat folder name. No migration is needed for the files; the only SQLite object is a search index, `knowledge_fts` (FTS5 over `kind` log\|manual, `ref_id`, `cat`, `project`, `date`, `text`), created by a new numbered migration at implementation time. It is rebuilt from the files at node start (full rescan, cheap) and updated on every write. Dropping the table loses nothing.
+
 ## mcp_server
 
 User-defined MCP servers (migration 0014), node-local: `name` (PK, lowercase `[a-z0-9_-]`), `type` (`stdio`|`http`), `command`, `args` (JSON array), `env` (JSON object), `url`, `headers` (JSON object), `description`, `updated_at` (unix ms). `env` and `headers` hold secrets: stored in the DB like account tokens' siblings, never returned unmasked except by `GET /mcp-servers/{name}?reveal=true`, never logged. Which cat uses which server is `settings.mcp_servers` (a JSON array of names) on the agent or the project, not a table. Merged into the provider's MCP config next to `meowstro` ([api.md](api.md)).

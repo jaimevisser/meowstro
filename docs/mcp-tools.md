@@ -90,7 +90,9 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 | `canvas_update(id, data?, pos?)`, `canvas_remove(id)` | edit or remove items |
 | `canvas_link(from, to, label?)` | add an edge |
 | `project_info(project?)` | upstream, default branch, replicas per node, recent agents; canvas notes tagged `memory` are returned as project knowledge |
-| `search(query, scope?)` | FTS across transcripts, feed, canvas for the agent's projects |
+| `search(query, scope?)` | FTS across transcripts, feed, canvas for the agent's projects, plus the memory logs (`kind: log`) and manuals (`kind: manual`) |
+| `log_note(text, scope?)` | all cats. Append one line `HH:MM > [Cat] text` to today's file of the memory repo: `scope=project` (default) → `projects/<project dir>/log/YYYY-MM-DD-<cat>.md` of the cat's project (a Purrvisor: its primary project; no project at all → `general`), `scope=general` → `general/log/`. One fact per line, at most 400 characters: newlines become spaces and a longer text is cut, the result says `truncated: true` and the kept length. Empty text is an error. → `{logged: true, scope, project, file, truncated}`. For decisions, gotchas, "this failed because...", not every interaction. Kittens log before they finish or are `/new`'d |
+| `read_manual(name?)` | all cats. No name: the index, one line per manual `name: description` (generated from the files, so it is always complete, plus the repo's `manuals/README.md` text at the top). With a name: that manual's markdown. Unknown name: an error listing the known names. No filesystem access needed, so it works when the repo lives on another node |
 
 ## Time (A)
 
@@ -124,3 +126,7 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 - The server is stateless per call; state lives in SQLite. for a remote agent/node is forwarded over the mesh, so Purrvisors on the homelab can drive agents on the Mac.
 - `ask_user`/`post_to_feed` also fire OS notifications through the UI when configured.
 - Adapters that cannot take MCP servers can use the same operations through a small CLI shim (`meowstro-tool <name> <json>`) placed on the agent's PATH; same auth, same scopes.
+
+## Memory tools (`log_note`, `read_manual`)
+
+Both are on for every cat (kittens too), not toys that can be switched off, and descriptions stay one short line each (the size guards in `compact_test.go` apply; a raise is called out in the commit). The base context carries one line for all cats: log decisions/gotchas/failures with `log_note` (kittens before finishing or being `/new`'d), `search` before rediscovering something, `read_manual` (index) when a task or error matches. Manuals are not loaded by default. Storage and sync layout: `docs/architecture.md` "Memory repo".
