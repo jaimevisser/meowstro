@@ -36,9 +36,9 @@ Three different secrets live in a node's state/data dir; they are never intercha
 3. **Rotation / revocation.** `POST /pairing/rotate` (Settings → Rotate) replaces the key; nodes paired with the old key get `401` until given the new one. A node paired with the pairing key can use the API but can neither read nor rotate the key, so a peer cannot extend its own access. Removing a peer on your side (Nodes → Remove) just forgets it.
 4. **Protection of the key.** Comparison is constant-time; a client address that presents 10 wrong credentials in a minute gets `429` until the minute is over; `serve` refuses a non-loopback `--listen` when no credential at all is configured. The key travels as a bearer token, so put TLS in front of a node that is reachable beyond a trusted network (reverse proxy, Tailscale, SSH tunnel).
 
-### Upgrade (planned, M3)
+### Node keys (stage 4b, built)
 
-After the first authenticated call the two nodes swap **Ed25519 public keys** (`POST /mesh/register`, signed with the key each node generates). Node↔node calls are then signed (HTTP message signature or short-lived JWT), the pairing key is only needed for the first exchange and can be rotated or switched off without breaking existing pairs. Revoking a peer deletes its registration. OIDC remains optional and only concerns humans.
+Each node has an Ed25519 + X25519 identity (`<data>/node-identity`, mode 0600). Pairing swaps the public keys (trust on first use; the pairing key is the introduction; the UI shows the fingerprint). Node↔node calls are then signed (`Authorization: Meowstro-Sig ...`, see [api.md](api.md)); the pairing key is only needed for the first exchange and is refused on `/mesh/*` afterwards (except `/mesh/register`), so rotating it does not break existing pairs. Removing a peer deletes its pin and the secret envelopes for it; its signed calls then get `401`. A changed key is refused (`key_changed`); rotation = remove and re-pair. A removed node keeps secrets it already opened: rotate them and remove the node on every node. Existing pairs from before 4b register themselves at the next poll when both sides run 4b. OIDC remains optional and only concerns humans.
 
 Node keys are what encrypt shared secrets between nodes (see [providers.md](providers.md#credential-sync)).
 

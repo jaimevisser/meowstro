@@ -1,6 +1,6 @@
 # State sync and failover
 
-> **Implementation status:** stages 0 (two-node test harness, `/sync/status`), 1 (memory repo), 2 (oplog for the shared tables), 3 (owned cat data as read-only replicas, blobs, repo bundles) and 4a (snapshots for late joiners) are implemented; 4b (Ed25519 node keys, sealed secrets) is design only. Pairing is `POST /nodes {url, key}` (the peer's pairing key is stored as `auth_token`); `core.pollPeers` keeps `last_seen_at` fresh and triggers pulls; peer routes (`/mesh/*`) accept the local token or the pairing key. No node key exchange yet; a Purrvisor runs on the node it was created on.
+> **Implementation status:** stages 0 (two-node test harness, `/sync/status`), 1 (memory repo), 2 (oplog for the shared tables), 3 (owned cat data as read-only replicas, blobs, repo bundles) 4a (snapshots for late joiners) and 4b (Ed25519 node keys, sealed secrets) are implemented. Pairing is `POST /nodes {url, key}` (the peer's pairing key is stored as `auth_token`); `core.pollPeers` keeps `last_seen_at` fresh and triggers pulls; peer routes (`/mesh/*`) accept the local token or the pairing key. No node key exchange yet; a Purrvisor runs on the node it was created on.
 
 **Goal (user):** every node in the mesh holds all data, so a node going offline never makes data unavailable. Connected nodes converge on shared state; work survives a node going away.
 
@@ -156,7 +156,10 @@ A snapshot is resumable (`sync_snapshot(peer, table, last_pk)`) and runs under t
 
 **Size:** ~5 commits (snapshot endpoint + resumable client; horizon detection + compaction interplay; 4b key exchange + sealed secret sync; joiner tests; docs/UI progress).
 
-## Stage 4b plan (proposal, awaiting approval)
+## Stage 4b plan (approved, built)
+
+**As built (deviations from the plan below):** no `/mesh/secrets/have` and no `after` cursor: `GET /mesh/secrets` returns every envelope for the caller, sealed on demand (any node holding plaintext, including one that received it, can seal; the holder must be online). Node keys live in table `node_key`, not in `node` columns; identity file is `<data>/node-identity`. Envelopes are deduped by `secret_version`. Decisions (a) TOFU, (b) rotation = re-pair, (c) `mcp_server` shared LWW table are as approved. Caveats: a signed call can be replayed within its 5-minute window (mesh calls are idempotent reads); `mcp_server.args`/`command` sync verbatim; an unpaired node keeps what it already opened, so rotate secrets and unpair on every node. Tests: `nodekeys_e2e_test.go`, `secrets_e2e_test.go` (A-B-C plaintext-marker test covers every `/mesh/*` route).
+
 
 Goal: secrets sync **only as ciphertext sealed to each receiving node's key**; nothing plaintext in any `/mesh/*` response, the oplog or a peer's DB. Today `node.key` (AES-GCM, never leaves the node) encrypts `account_secret` / `git_credential_secret` rows per holder node (`node_id` = holder); that stays the at-rest format. 4b adds identity + an envelope transport.
 
