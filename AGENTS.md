@@ -2,7 +2,7 @@
 
 Meowstro: agent orchestration. Go backend ("node", `backend/`), Flutter frontend (`frontend/`, macOS first), docs in `docs/`. Read `docs/architecture.md` before structural changes; ask before big deviations and update it in the same commit. Plans: `docs/features.md`, `docs/roadmap.md` (tick boxes when done).
 
-- Go: stdlib first, pure-Go SQLite (`modernc.org/sqlite`, no CGO). Schema changes = new numbered migration in `backend/internal/store/migrations/`, never edit an applied one; update `docs/data-model.md`. IDs ULIDs, times unix ms, all state in SQLite (no side JSON files).
+- Go: stdlib first, pure-Go SQLite (`modernc.org/sqlite`, no CGO). Schema changes = new numbered migration in `backend/internal/store/migrations/`, never edit an applied one; update `docs/data-model.md`. IDs ULIDs, times unix ms, all state in SQLite (no side JSON files); the one exception is the memory repo (`<data>/memory`, markdown content), where SQLite holds only the search index.
 - Dart: Riverpod; talk to the backend only via the typed client in `frontend/lib/api`; avoid `dart:io` in UI layers. Frontend folder map, where to look, and conventions: `docs/ui/code-map.md`.
 - Isolation: one home dir per provider account; agents run only in their worktree; no host Docker socket unless the node says `docker: host`.
 - Naming: "Purrvisor" in UI/docs (`purrvisor` kind in code); cats are "retired", tools are "toys".
@@ -11,4 +11,5 @@ Meowstro: agent orchestration. Go backend ("node", `backend/`), Flutter frontend
 - Cross-boundary (backend ↔ frontend) changes: note in `docs/handoff/` (check it at task start and before shipping; delete handled notes).
 - Checks: `cd backend && gofmt -l . && go vet ./... && go test -race ./...`; `cd frontend && flutter analyze && flutter test`. Report real output.
 - Install locally: `scripts/install-mac.sh`.
+- Memory: log decisions, gotchas and "this failed because…" with `log_note` (one short line each; kittens before finishing). Search before rediscovering; `read_manual` for shared manuals.
 - Small commits, conventional style. Pull with rebase before pushing. Never commit secrets, tokens or provider home dirs.
