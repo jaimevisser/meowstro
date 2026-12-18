@@ -79,7 +79,43 @@ Why bundles instead of smart HTTP: needs only the `git` binary the node already 
   - *Not built:* `wait=` long-poll on `/mesh/ops` (the puller runs on nudge/online/60 s), the `sync_parked` retry only runs at the start of each pull round, a late joiner behind the compaction horizon is flagged `needs_resync` but can only be served by stage 4's snapshot, the migration's "same git upstream in two projects" merge offer.
 - **Size:** ~7 commits (registry + trigger generator; HLC + clock; oplog tables + migration; `/mesh/ops` + cursors + puller; LWW applier + parking; compaction; status API/UI event).
 
-## Stage 3: owned append-mostly data and blobs
+## Stage 3 plan (agreed scope, 2026-12-18)
+
+Replaces the table lists below where they differ. Same oplog engine as stage 2; two new row modes.
+
+**Row modes**
+
+| Mode | Tables | Writer / owner | Apply rule |
+|---|---|---|---|
+| lww (stage 2 engine) | `project`, `canvas_item`, `canvas_edge`, `git_credential`, `setting` (whitelist), **new: `provider_account`** (non-secret columns: provider, protocol, label, credential_kind, command, env, settings) | any node | per-column LWW; secrets stay out (`account_secret`, `account_node` are never synced) |
+| owned (pointer mode) | `agent`, `agent_project`, `worktree` (no `path`), `project_replica` (no `repo_path`), `session`, `message`, `turn_usage`, `cat_message`, `cat_message_cc`, `cat_pair`, `feed_item`, `feed_attachment`, `boop`, `attachment` (metadata) | the node that owns the agent: `agent.node_id`; `worktree`/`project_replica`: the row's `node_id`; `attachment`: its origin | op carries `(tbl, pk)` only; the serving node inlines the current row; the receiver upserts, no clock; **rejected unless `op.origin` is the owner** (counted in `/sync/status`, parked as `rejected`) |
+| node stub | `node` | none | never synced; when an op references a node id we do not know, the receiver inserts a stub row (`id`, name `node <id8>`, no url, no token) so the FKs hold; the name is refreshed from `/mesh/cursors.node_name` |
+| not synced | `account_node`, `account_secret`, `account_usage`, `mcp_server`, `git_credential_secret`, `task`, `task_output`, `event`, `knowledge_*`, `search_index` | | |
+
+Why `provider_account` is shared: `agent.account_id` is a FK; a replica agent needs its account row to display "claude · personal". Only the logical, non-secret row syncs; whether a node can *use* the account is still `account_node` (local login).
+
+**Owned-mode details**
+- Capture: AFTER INSERT/UPDATE/DELETE triggers like stage 2 but `cols` is NULL; an older pending op for the same `(origin, tbl, pk)` is deleted when a newer one is written (the oplog keeps one op per row, so a chatty `agent.status` does not grow it).
+- Serving: `OpsAfter` replaces a NULL-cols put with the current row (`cols`, `ins:true`; `worktree.path`, `project_replica.repo_path` blanked, `attachment.data` omitted and sent with its `size`); if the row is gone by then it sends the put with `cols: null` and the receiver ignores it (the `del` follows).
+- Receive: ownership check, node stub, upsert `ON CONFLICT DO UPDATE` (parent missing -> deferred FK -> parked and retried, like stage 2). `del` deletes the row (cascades). A later local-origin `crdt_clock` is not used for owned rows.
+- Backfill: a new `sync_backfill(tbl)` table; every registry table not yet in it is backfilled once at startup (existing nodes only add the new tables).
+- Local-only behaviour on replicas: the scheduler, boop firing, startup `reconcileInterrupted`, runners and the MCP server only ever touch `agent.node_id = self` rows.
+- Read-only replicas: every API call that changes an agent owned elsewhere (`PATCH/DELETE /agents/{id}`, `messages`, `cancel`, `commit`, `merge`, `pr`, `terminal`, `project`, boops of that agent, feed `answer`/`dismiss`) answers `409 {code:"replica", owner_node, owner_name}`; `Agent` JSON gains `replica: bool` and `owner_node_status`.
+- `sync.history_days` (setting, node-local, default 0 = all): the receiver skips `message`, `turn_usage` and `cat_message` rows older than that; the cursor still advances.
+
+**Blobs.** Migration 0020 adds `attachment.size` and `attachment.blob_state` (`local|remote`). A replicated attachment arrives as `remote` with an empty `data`. `GET /mesh/blob/{sha256}` serves the bytes of any attachment with that sha that is `local`. Fetching: lazily on `GET /attachments/{id}` and by a background fetcher (<= 2 in parallel, files over 25 MiB only when viewed) that asks the online peers in turn; the bytes are verified against `sha256` before the row becomes `local`.
+
+**Project repos.** Project rows already sync (stage 2); a node that has no `project_replica` of its own for a project **clones it from a peer**:
+- `GET /mesh/repo/{project_id}/bundle?have=<sha,...>` (peer-only): streams `git bundle create - --branches --tags` of the serving node's bare replica minus what `have` already holds (204 if nothing new, 404 if it has no replica).
+- The puller, after each ops round, looks for projects without a local replica and for a peer whose `project_replica` row exists: creates `repos/<dirname>.git` (same folder-name rule as `CreateProject`), fetches the bundle into `refs/heads/*`, sets `remote origin` when the project has an upstream URL (so push/`SyncProject` keep working with the node's own credentials), records `project_replica(project, self, repo_path, is_origin=0)`; that row then replicates to the others.
+- Refresh (existing replicas of projects without an upstream): fetched into `refs/meowstro/peer/<node8>/*` and local branches are only fast-forwarded (never forced); diverged branches are left alone and listed in `/sync/status.repos`. Projects with an upstream keep using `SyncProject` (git fetch from the upstream).
+- Worktrees stay node-local; checkpoints (`refs/meowstro/wip/<agent>`) are stage 5/failover and not part of this stage.
+
+**Not in this stage:** forwarding a write to the owner (`POST /mesh/forward`), failover/leases, snapshot/late join (stage 4), sealed secrets (4b). `event`, `account_usage` and `task*` stay per node.
+
+**Commits:** (1) this plan; (2) contract (`api.md`, `data-model.md`) + migration 0020; (3) pointer mode in the store + ownership + stubs + tests; (4) serving/pulling wiring, node-local guards, replica 409s; (5) blobs; (6) repo bundles; (7) e2e + handoff.
+
+## Stage 3: owned append-mostly data and blobs (original design)
 
 - Same oplog in **pointer mode**: triggers on `session`, `message`, `turn_usage`, `cat_message*`, `cat_pair`, `feed_attachment`, `project_replica`, `worktree`, runtime columns of `agent` log only `(tbl, pk, put)`; the sender inlines the current row (so an updated `session.ended_at` is re-sent, an immutable `message` is sent once; no payload duplication in `oplog`, ~80 bytes per op).
 - **Ownership rule:** apply a pointer-mode op only if its `origin` equals the owner of the agent the row belongs to (`agent.node_id`; for `project_replica`/`worktree` the row's `node_id`). Otherwise reject (counted in status). Applied as `INSERT ... ON CONFLICT DO UPDATE` (no clock). Replicas are **read-only**: the API refuses write calls (`409 replica`, `owner_node` in the error) on agents owned elsewhere, except those the owner can be asked to do (see `POST /mesh/spawn`, later); `agent.node_id` + a new `replica: true` flag in the API drive the UI.
