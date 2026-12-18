@@ -62,8 +62,31 @@ func cors(next http.Handler) http.Handler {
 
 type handler func(w http.ResponseWriter, r *http.Request) error
 
+// ownerKind says which path id names a thing owned by an agent: a write to it on a replica is refused (409 replica).
+func ownerKind(pattern string) string {
+	if strings.HasPrefix(pattern, "GET ") || strings.HasPrefix(pattern, "HEAD ") {
+		return ""
+	}
+	switch {
+	case strings.Contains(pattern, "/agents/{id}"):
+		return "agent"
+	case strings.Contains(pattern, "/boops/{id}"):
+		return "boop"
+	case strings.Contains(pattern, "/feed/{id}/"):
+		return "feed"
+	}
+	return ""
+}
+
 func (s *Server) handle(pattern string, h handler) {
+	kind := ownerKind(pattern)
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		if kind != "" {
+			if err := s.M.RequireOwner(r.Context(), kind, r.PathValue("id")); err != nil {
+				writeErr(w, err)
+				return
+			}
+		}
 		if err := h(w, r); err != nil {
 			writeErr(w, err)
 		}
@@ -72,6 +95,13 @@ func (s *Server) handle(pattern string, h handler) {
 
 func writeErr(w http.ResponseWriter, err error) {
 	status, code := http.StatusInternalServerError, "internal"
+	var rep *core.ReplicaError
+	if errors.As(err, &rep) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "replica", "message": rep.Error(), "owner_node": rep.OwnerID, "owner_name": rep.OwnerName}})
+		return
+	}
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		status, code = http.StatusNotFound, "not_found"

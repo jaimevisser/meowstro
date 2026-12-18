@@ -1,6 +1,6 @@
 # State sync and failover
 
-> **Implementation status:** stages 0 (two-node test harness, `/sync/status`), 1 (memory repo) and 2 (oplog for `project`, `canvas_item`, `canvas_edge`, `git_credential` and four settings) are implemented; stages 3 and 4 are design only. Pairing is `POST /nodes {url, key}` (the peer's pairing key is stored as `auth_token`); `core.pollPeers` keeps `last_seen_at` fresh and triggers pulls; peer routes (`/mesh/*`) accept the local token or the pairing key. No node key exchange yet; a Purrvisor runs on the node it was created on.
+> **Implementation status:** stages 0 (two-node test harness, `/sync/status`), 1 (memory repo), 2 (oplog for the shared tables) and 3 (owned cat data as read-only replicas, blobs, repo bundles) are implemented; stage 4 is design only. Pairing is `POST /nodes {url, key}` (the peer's pairing key is stored as `auth_token`); `core.pollPeers` keeps `last_seen_at` fresh and triggers pulls; peer routes (`/mesh/*`) accept the local token or the pairing key. No node key exchange yet; a Purrvisor runs on the node it was created on.
 
 **Goal (user):** every node in the mesh holds all data, so a node going offline never makes data unavailable. Connected nodes converge on shared state; work survives a node going away.
 
@@ -110,6 +110,15 @@ Why `provider_account` is shared: `agent.account_id` is a FK; a replica agent ne
 - The puller, after each ops round, looks for projects without a local replica and for a peer whose `project_replica` row exists: creates `repos/<dirname>.git` (same folder-name rule as `CreateProject`), fetches the bundle into `refs/heads/*`, sets `remote origin` when the project has an upstream URL (so push/`SyncProject` keep working with the node's own credentials), records `project_replica(project, self, repo_path, is_origin=0)`; that row then replicates to the others.
 - Refresh (existing replicas of projects without an upstream): fetched into `refs/meowstro/peer/<node8>/*` and local branches are only fast-forwarded (never forced); diverged branches are left alone and listed in `/sync/status.repos`. Projects with an upstream keep using `SyncProject` (git fetch from the upstream).
 - Worktrees stay node-local; checkpoints (`refs/meowstro/wip/<agent>`) are stage 5/failover and not part of this stage.
+
+**As built (deviations from this plan):**
+- *Gaps are normal.* Pointer-mode ops replace older ones of the same row, so an origin's seqs have holes; the compaction horizon is stored in `oplog_horizon` and `min_seq` = horizon + 1 (stage 2's "min stored seq" would have flagged every hole as needing a snapshot).
+- *Batch order.* A batch is applied parents first (registry order; deletes last, children first): the ownership check of a message needs its session, and a pointer op moves to the end of the sequence whenever its row changes. A parent from another origin that arrives later parks the child; `RetryParked` runs again at the end of each pull.
+- *Secrets (decision 6).* `provider_account.env` never syncs (excluded); `project.upstream_url` loses userinfo and query on send and on receive. A replica cat is never run, resumed, poked or reconciled by this node (`Send`/`Poke`/`enqueue`/`runTurn`/`reconcileInterrupted` check `agent.node_id`). Tests: `TestSyncStripsSecretsFromSharedRows`, `TestOwnedCatHistoryReplicatesAndIsReadOnly`.
+- *Scratch path.* `agent.settings.scratch_dir` is removed from the replicated settings (node-local path).
+- *Stub nodes* have no URL and are not listed as sync peers.
+- *Repo replicas.* Clone from the first online peer whose `project_replica` row exists; `remote origin` is added when the project has an upstream URL. Refresh is only for projects without an upstream (`upstream_kind none`); others keep `SyncProject`. Diverged branches are listed in `/sync/status.repos`.
+- *Not built:* the background blob fetcher has no token bucket (max 2 parallel, 25 MiB cap, 40 per round), no rate limit on backfill, no `POST /mesh/forward`, no `/mesh/spawn`, no owner-side nudge on blob arrival; `agent_project` ordering (`pos`) is replicated but a replica never uses it for work; `GET /agents/{id}/changes|diff` of a replica answer 400.
 
 **Not in this stage:** forwarding a write to the owner (`POST /mesh/forward`), failover/leases, snapshot/late join (stage 4), sealed secrets (4b). `event`, `account_usage` and `task*` stay per node.
 

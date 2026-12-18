@@ -114,6 +114,7 @@ type Agent struct {
 	ParentName     string          `json:"parent_name"`
 	NodeID         string          `json:"node_id"`
 	NodeName       string          `json:"node_name"`
+	Replica        bool            `json:"replica"` // owned by another node: read-only here (writes answer 409 replica)
 	AccountID      string          `json:"account_id"`
 	AccountLabel   string          `json:"account_label"`
 	SupportsImages bool            `json:"supports_images"` // the account's provider can take images in chat
@@ -183,9 +184,12 @@ type FeedItem struct {
 }
 
 type Attachment struct {
-	ID   string
-	Mime string
-	Data []byte
+	ID     string
+	Mime   string
+	Data   []byte
+	SHA256 string
+	Size   int64
+	Remote bool // replicated metadata whose bytes have not been fetched (blob_state 'remote')
 }
 
 type CanvasItem struct {

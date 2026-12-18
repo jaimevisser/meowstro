@@ -58,6 +58,21 @@ func (s *Server) nodeRoutes(p string) {
 		}
 		return writeJSON(w, map[string]string{"text": s.M.GeneralContext(r.Context())})
 	})
+	s.handle("GET "+p+"/settings/sync", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, map[string]int{"history_days": s.M.SyncHistoryDays(r.Context())})
+	})
+	s.handle("PUT "+p+"/settings/sync", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			HistoryDays int `json:"history_days"`
+		}
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		if err := s.M.SetSyncHistoryDays(r.Context(), in.HistoryDays); err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]int{"history_days": s.M.SyncHistoryDays(r.Context())})
+	})
 	s.handle("POST "+p+"/pairing/rotate", func(w http.ResponseWriter, r *http.Request) error {
 		if auth.KindOf(r.Context()) == auth.KindPairing {
 			return core.ErrForbidden

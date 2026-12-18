@@ -143,6 +143,9 @@ func (m *Manager) validateBoop(ctx context.Context, b *store.Boop) error {
 
 func (m *Manager) CreateBoop(ctx context.Context, in BoopSpec) (store.Boop, error) {
 	b := store.Boop{Name: strings.TrimSpace(in.Name), AgentID: in.AgentID, Source: in.Source, Config: in.Config, Prompt: deref(in.Prompt), Enabled: in.Enabled == nil || *in.Enabled}
+	if err := m.RequireOwner(ctx, "agent", in.AgentID); err != nil {
+		return b, err
+	}
 	if err := m.validateBoop(ctx, &b); err != nil {
 		return b, err
 	}
@@ -285,6 +288,9 @@ func (m *Manager) runDueBoops() {
 	}
 	m.evalWatchBoops("")
 	for _, b := range due {
+		if !m.isLocalAgent(ctx, b.AgentID) {
+			continue // a replicated boop of a cat that runs on another node: its owner fires it
+		}
 		m.fire(ctx, &b)
 		if b.LastError == "" && isOnce(b) { // a one-time boop is removed after its single firing
 			if m.DB.DeleteBoop(ctx, b.ID) == nil {
@@ -309,7 +315,7 @@ func (m *Manager) FireStartBoops() int {
 	}
 	n := 0
 	for _, b := range bs {
-		if b.Source != "node_start" || !b.Enabled {
+		if b.Source != "node_start" || !b.Enabled || !m.isLocalAgent(ctx, b.AgentID) {
 			continue
 		}
 		before := b.FireCount

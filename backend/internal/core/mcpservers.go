@@ -154,6 +154,9 @@ func (m *Manager) DeleteMcpServer(ctx context.Context, name string) error {
 	}
 	agents, _ := m.DB.ListAgents(ctx, "", "", true)
 	for _, a := range agents {
+		if a.Replica {
+			continue // owned by another node: it cleans its own
+		}
 		if b, ok := strip(a.Settings); ok {
 			if m.DB.UpdateAgent(ctx, a.ID, nil, nil, nil, b) == nil {
 				if na, err := m.DB.GetAgent(ctx, a.ID); err == nil {

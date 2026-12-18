@@ -464,6 +464,9 @@ func (m *Manager) send(ctx context.Context, agentID, text string, attachments []
 	if err != nil {
 		return err
 	}
+	if a.NodeID != m.NodeID { // a replica: only its owner runs it
+		return &ReplicaError{OwnerID: a.NodeID, OwnerName: a.NodeName}
+	}
 	if a.EndedAt != 0 {
 		return badf("agent has ended")
 	}
@@ -497,7 +500,7 @@ func (m *Manager) send(ctx context.Context, agentID, text string, attachments []
 // Poke delivers a system notification to an agent (queued if it is mid-turn).
 func (m *Manager) Poke(agentID, text string) {
 	a, err := m.DB.GetAgent(m.ctx, agentID)
-	if err != nil || a.EndedAt != 0 {
+	if err != nil || a.EndedAt != 0 || a.NodeID != m.NodeID {
 		return
 	}
 	m.addMessage(m.ctx, a, "system", []map[string]any{{"type": "text", "text": text}})
@@ -544,6 +547,9 @@ func (m *Manager) enqueue(agentID, prompt string) { m.enqueueWith(agentID, promp
 
 // enqueueWith queues a prompt with images; queued prompts keep their images when they are merged into one turn.
 func (m *Manager) enqueueWith(agentID, prompt string, images []string) {
+	if !m.isLocalAgent(m.ctx, agentID) { // a replica never runs here
+		return
+	}
 	r := m.runnerFor(agentID)
 	r.mu.Lock()
 	r.queue = append(r.queue, queuedPrompt{prompt, images})
@@ -628,7 +634,7 @@ func (m *Manager) reconcileInterrupted(ctx context.Context) {
 		return
 	}
 	for _, a := range as {
-		if a.Status == "working" {
+		if a.Status == "working" && !a.Replica && a.NodeID == m.NodeID {
 			m.SystemNote(ctx, a, "Interrupted by a restart.")
 			m.setStatus(a, "idle", "interrupted")
 		}
@@ -643,7 +649,7 @@ func (m *Manager) setStatus(a store.Agent, status, text string) {
 func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs []string) {
 	bg := context.Background()
 	a, err := m.DB.GetAgent(bg, agentID)
-	if err != nil || a.EndedAt != 0 {
+	if err != nil || a.EndedAt != 0 || a.NodeID != m.NodeID {
 		return
 	}
 	acc, err := m.DB.GetAccount(bg, a.AccountID)
@@ -875,7 +881,7 @@ func (m *Manager) agentChanges(ctx context.Context, a store.Agent) store.Changes
 
 func (m *Manager) worktreeOf(ctx context.Context, agentID string) (store.Worktree, error) {
 	wt, err := m.DB.AgentWorktree(ctx, agentID)
-	if errors.Is(err, store.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) || (err == nil && wt.Path == "") { // a replica's worktree row has no path
 		return wt, badf("agent has no worktree")
 	}
 	return wt, err

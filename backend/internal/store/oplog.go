@@ -25,6 +25,38 @@ type syncTable struct {
 	Filter string   // optional SQL condition on the row alias (%s), rows that do not match are not synced
 	// Parent tables whose project_id says which project a change belongs to (for the change events).
 	hasProject bool
+
+	// Owned (pointer-mode) tables: ops carry no columns, the serving node inlines the current row and the receiver
+	// upserts it, but only when the op's origin owns the row.
+	Owned    bool
+	PKCols   []string          // composite primary key (default: PK)
+	Redact   map[string]string // column -> SQL expression (%s = row alias) sent instead of the value
+	Defaults map[string]any    // insert-only columns a replica fills itself (not sent)
+	OwnerCol string            // the row's own column that names the owner node
+	OwnerSQL string            // or: a query (one ? = the OwnerArg column's value) returning the owner node id
+	OwnerArg string
+	NodeCols []string // columns that reference node(id): a stub node row is created when unknown
+	HistCol  string   // timestamp column that sync.history_days applies to
+}
+
+func (t *syncTable) pkCols() []string {
+	if len(t.PKCols) > 0 {
+		return t.PKCols
+	}
+	return []string{t.PK}
+}
+
+// pkExpr is the SQL expression of the row's pk string ("a/b" for composite keys).
+func (t *syncTable) pkExpr(alias string) string {
+	cs := t.pkCols()
+	parts := make([]string, len(cs))
+	for i, c := range cs {
+		if alias != "" {
+			c = alias + "." + c
+		}
+		parts[i] = c
+	}
+	return strings.Join(parts, "||'/'||")
 }
 
 // SyncedSettingKeys are the `setting` rows that sync; every other key is node-local (node_id, node_name, model
@@ -32,25 +64,60 @@ type syncTable struct {
 var SyncedSettingKeys = []string{"general_context", "attribution_email", "agent_defaults", "toy_defaults"}
 
 var syncTables = []syncTable{
-	{Name: "project", PK: "id", Cols: []string{"name", "upstream_kind", "upstream_url", "default_branch", "context", "settings", "created_at", "git_credential_id"}},
+	{Name: "project", PK: "id", Cols: []string{"name", "upstream_kind", "upstream_url", "default_branch", "context", "settings", "created_at", "git_credential_id"},
+		Redact: map[string]string{"upstream_url": sqlStripURLSecrets("%s.upstream_url")}},
 	{Name: "canvas_item", PK: "id", Cols: []string{"project_id", "type", "x", "y", "w", "h", "z", "data", "created_at", "updated_at"}, hasProject: true},
 	{Name: "canvas_edge", PK: "id", Cols: []string{"project_id", "from_item", "to_item", "label"}, hasProject: true},
 	{Name: "git_credential", PK: "id", Cols: []string{"kind", "label", "host", "username", "created_at"}},
 	{Name: "setting", PK: "key", Cols: []string{"value"}, Filter: "%s.key IN (" + quoteList(SyncedSettingKeys) + ")"},
+	// the non-secret half of an account: replica agents point at it (the login stays in account_node, secrets never sync)
+	{Name: "provider_account", PK: "id", Cols: []string{"provider", "protocol", "label", "credential_kind", "command", "created_at", "settings"}}, // env never syncs: it is free-form and may hold a secret (decision 6)
+
+	// ---- owned, pointer mode (stage 3) ----
+	{Name: "agent", PK: "id", Owned: true, OwnerCol: "node_id", NodeCols: []string{"node_id"}, hasProject: false,
+		Cols:   []string{"name", "kind", "avatar_seed", "project_id", "parent_id", "node_id", "account_id", "status", "status_text", "epoch", "failover", "context", "settings", "created_at", "ended_at"},
+		Redact: map[string]string{"settings": "json_remove(%s.settings,'$.scratch_dir')||''"}},
+	{Name: "agent_project", PK: "agent_id", PKCols: []string{"agent_id", "project_id"}, Owned: true, OwnerSQL: ownerOfAgent, OwnerArg: "agent_id", Cols: []string{"pos"}},
+	{Name: "worktree", PK: "id", Owned: true, OwnerCol: "node_id", NodeCols: []string{"node_id"},
+		Cols:   []string{"project_id", "agent_id", "node_id", "path", "branch", "base_ref", "state", "created_at"},
+		Redact: map[string]string{"path": "''"}},
+	{Name: "project_replica", PK: "project_id", PKCols: []string{"project_id", "node_id"}, Owned: true, OwnerCol: "node_id", NodeCols: []string{"node_id"},
+		Cols:   []string{"repo_path", "is_origin", "synced_at"},
+		Redact: map[string]string{"repo_path": "''"}},
+	{Name: "session", PK: "id", Owned: true, OwnerSQL: ownerOfAgent, OwnerArg: "agent_id",
+		Cols: []string{"agent_id", "provider_session_id", "started_at", "ended_at", "recap_pending", "context_tokens", "credits_nano", "context_window"}},
+	{Name: "message", PK: "id", Owned: true, OwnerSQL: `SELECT a.node_id FROM session s JOIN agent a ON a.id=s.agent_id WHERE s.id=?`, OwnerArg: "session_id", HistCol: "created_at",
+		Cols: []string{"session_id", "seq", "role", "content", "created_at", "from_agent_id"}},
+	{Name: "turn_usage", PK: "id", Owned: true, OwnerSQL: ownerOfAgent, OwnerArg: "agent_id", HistCol: "ts",
+		Cols: []string{"agent_id", "session_id", "ts", "input", "output", "cache_read", "cache_write", "model", "credits"}},
+	{Name: "cat_message", PK: "id", Owned: true, OwnerSQL: ownerOfAgent, OwnerArg: "from_agent_id", HistCol: "created_at",
+		Cols: []string{"from_agent_id", "to_agent_id", "kind", "text", "reply_to", "chat_message_id", "created_at"}},
+	{Name: "cat_message_cc", PK: "message_id", PKCols: []string{"message_id", "agent_id"}, Owned: true,
+		OwnerSQL: `SELECT a.node_id FROM cat_message m JOIN agent a ON a.id=m.from_agent_id WHERE m.id=?`, OwnerArg: "message_id"},
+	{Name: "cat_pair", PK: "a_id", PKCols: []string{"a_id", "b_id"}, Owned: true, OwnerSQL: ownerOfAgent, OwnerArg: "a_id",
+		Cols: []string{"count", "paused", "feed_id", "updated_at"}},
+	{Name: "feed_item", PK: "id", Owned: true, OwnerSQL: ownerOfAgent, OwnerArg: "agent_id",
+		Cols: []string{"agent_id", "kind", "title", "body", "options", "diff_ref", "state", "answer", "created_at", "resolved_at"}},
+	{Name: "feed_attachment", PK: "feed_item_id", PKCols: []string{"feed_item_id", "attachment_id"}, Owned: true,
+		OwnerSQL: `SELECT a.node_id FROM feed_item f JOIN agent a ON a.id=f.agent_id WHERE f.id=?`, OwnerArg: "feed_item_id"},
+	{Name: "boop", PK: "id", Owned: true, OwnerSQL: ownerOfAgent, OwnerArg: "agent_id",
+		Cols: []string{"name", "agent_id", "source", "config", "prompt", "enabled", "next_fire_at", "last_fired_at", "fire_count", "last_error", "created_at"}},
+	// metadata only; the bytes are fetched by sha256 (/mesh/blob). The origin owns it.
+	{Name: "attachment", PK: "id", Owned: true, Cols: []string{"mime", "sha256", "created_at", "size"},
+		Defaults: map[string]any{"data": []byte{}, "blob_state": "remote"}},
 }
 
+const ownerOfAgent = `SELECT node_id FROM agent WHERE id=?`
+
 // syncExcluded lists the columns of synced tables that deliberately do not sync (none yet).
-var syncExcluded = map[string][]string{}
+var syncExcluded = map[string][]string{"attachment": {"data", "blob_state"}, "provider_account": {"env"}}
 
 // syncNotSynced classifies every other table, with the reason (checked by the drift test).
 var syncNotSynced = map[string]string{
-	"node": "local: holds pairing keys", "provider_account": "stage 3/4", "account_node": "stage 4", "account_secret": "secret, stage 4b",
-	"account_usage": "stage 3", "project_replica": "stage 3", "agent": "stage 3 (FK to node/provider_account)", "agent_project": "stage 3",
-	"worktree": "stage 3", "session": "stage 3", "message": "stage 3", "attachment": "stage 3", "feed_item": "stage 3", "feed_attachment": "stage 3",
-	"task": "node-local", "task_output": "node-local", "event": "node-local (decision 5)", "wakeup": "gone (boops)", "boop": "stage 3",
-	"cat_message": "stage 3", "cat_message_cc": "stage 3", "cat_pair": "stage 3", "mcp_server": "secret env, stage 4b",
-	"git_credential_secret": "secret, stage 4b", "knowledge_entry": "rebuilt locally from the memory repo", "turn_usage": "stage 3",
-	"sync_peer": "local", "sync_state": "local", "oplog": "local", "crdt_clock": "local", "sync_cursor": "local", "sync_ack": "local", "sync_parked": "local",
+	"node": "local: holds pairing keys (receivers create stubs)", "account_node": "local login", "account_secret": "secret, stage 4b",
+	"account_usage": "per node", "task": "node-local", "task_output": "node-local", "event": "node-local (decision 5)", "wakeup": "gone (boops)",
+	"mcp_server": "secret env, stage 4b", "git_credential_secret": "secret, stage 4b", "knowledge_entry": "rebuilt locally from the memory repo",
+	"sync_peer": "local", "sync_state": "local", "oplog": "local", "crdt_clock": "local", "sync_cursor": "local", "sync_ack": "local", "sync_parked": "local", "sync_backfill": "local", "oplog_horizon": "local",
 }
 
 func quoteList(ss []string) string {
@@ -106,20 +173,56 @@ const hlcBump = `UPDATE sync_state SET ms=MAX(ms,` + nowMS + `), ctr=CASE WHEN `
 
 const opInsertHead = `INSERT INTO oplog(origin,seq,hlc,tbl,pk,op,ins,cols) SELECT s.origin,s.seq,printf('%013d-%04d-%s',s.ms,s.ctr,s.origin),`
 
+// val is the SQL expression of a column as sent to a peer (redacted where the registry says so).
+func (t *syncTable) val(alias, col string) string {
+	if r, ok := t.Redact[col]; ok {
+		return strings.ReplaceAll(r, "%s", alias)
+	}
+	return alias + "." + col
+}
+
+// sqlStripURLSecrets drops credentials from a URL column: "user:token@" in the authority and any "?query" or "#fragment".
+func sqlStripURLSecrets(col string) string {
+	rest := "substr(" + col + ",instr(" + col + ",'://')+3)"
+	// userinfo = an '@' before the first '/' of what follows "://"
+	noUser := "CASE WHEN instr(" + col + ",'://')>0 AND instr(" + rest + ",'@')>0 AND (instr(" + rest + ",'/')=0 OR instr(" + rest + ",'@')<instr(" + rest + ",'/')) THEN " +
+		"substr(" + col + ",1,instr(" + col + ",'://')+2)||substr(" + rest + ",instr(" + rest + ",'@')+1) ELSE " + col + " END"
+	return "(SELECT CASE WHEN instr(u,'?')>0 THEN substr(u,1,instr(u,'?')-1) ELSE u END FROM (SELECT " + noUser + " u))"
+}
+
+// stripURLSecrets is the Go twin of sqlStripURLSecrets, applied to URLs received from a peer.
+func stripURLSecrets(u string) string {
+	if i := strings.Index(u, "://"); i >= 0 {
+		rest := u[i+3:]
+		if at := strings.Index(rest, "@"); at >= 0 {
+			if sl := strings.Index(rest, "/"); sl < 0 || at < sl {
+				u = u[:i+3] + rest[at+1:]
+			}
+		}
+	}
+	if q := strings.Index(u, "?"); q >= 0 {
+		u = u[:q]
+	}
+	return u
+}
+
 func (t *syncTable) rowJSON(alias string) string {
 	parts := []string{"'" + t.PK + "'," + alias + "." + t.PK}
 	for _, c := range t.Cols {
-		parts = append(parts, "'"+c+"',"+alias+"."+c)
+		parts = append(parts, "'"+c+"',"+t.val(alias, c))
 	}
 	return "json_object(" + strings.Join(parts, ",") + ")"
 }
 
 func (t *syncTable) triggers() []string {
+	if t.Owned {
+		return t.ownedTriggers()
+	}
 	changed := make([]string, len(t.Cols))
 	selects := make([]string, len(t.Cols))
 	for i, c := range t.Cols {
 		changed[i] = "OLD." + c + " IS NOT NEW." + c
-		selects[i] = "SELECT '" + c + "' k, NEW." + c + " v WHERE OLD." + c + " IS NOT NEW." + c
+		selects[i] = "SELECT '" + c + "' k, " + t.val("NEW", c) + " v WHERE OLD." + c + " IS NOT NEW." + c
 	}
 	guard := "(SELECT applying FROM sync_state)=0"
 	n := t.Name
@@ -134,26 +237,35 @@ func (t *syncTable) triggers() []string {
 }
 
 // clockTriggers record the winning hlc of every column of a *local* op (remote ops are recorded by the applier).
-var clockTriggers = []string{
-	`CREATE TRIGGER sync_clock_put AFTER INSERT ON oplog WHEN NEW.origin=(SELECT origin FROM sync_state) AND NEW.op='put' BEGIN
+// Owned (pointer-mode) rows have no clocks.
+func clockTriggers() []string {
+	var owned []string
+	for _, t := range syncTables {
+		if t.Owned {
+			owned = append(owned, t.Name)
+		}
+	}
+	return []string{
+		`CREATE TRIGGER sync_clock_put AFTER INSERT ON oplog WHEN NEW.origin=(SELECT origin FROM sync_state) AND NEW.op='put' AND NEW.cols IS NOT NULL BEGIN
 		INSERT INTO crdt_clock(tbl,pk,col,hlc) SELECT NEW.tbl,NEW.pk,key,NEW.hlc FROM json_each(NEW.cols) WHERE true
 			ON CONFLICT(tbl,pk,col) DO UPDATE SET hlc=excluded.hlc;
 		DELETE FROM crdt_clock WHERE NEW.ins=1 AND tbl=NEW.tbl AND pk=NEW.pk AND col='_deleted';
 		INSERT INTO crdt_clock(tbl,pk,col,hlc) SELECT NEW.tbl,NEW.pk,'_born',NEW.hlc WHERE NEW.ins=1
 			ON CONFLICT(tbl,pk,col) DO UPDATE SET hlc=excluded.hlc;
 	END`,
-	`CREATE TRIGGER sync_clock_del AFTER INSERT ON oplog WHEN NEW.origin=(SELECT origin FROM sync_state) AND NEW.op='del' BEGIN
+		`CREATE TRIGGER sync_clock_del AFTER INSERT ON oplog WHEN NEW.origin=(SELECT origin FROM sync_state) AND NEW.op='del' AND NEW.tbl NOT IN (` + quoteList(owned) + `) BEGIN
 		DELETE FROM crdt_clock WHERE tbl=NEW.tbl AND pk=NEW.pk;
 		INSERT INTO crdt_clock(tbl,pk,col,hlc) VALUES(NEW.tbl,NEW.pk,'_deleted',NEW.hlc);
 	END`,
+	}
 }
 
 func registryHash() string {
 	h := sha256.New()
 	for _, t := range syncTables {
-		fmt.Fprint(h, t.Name, t.PK, t.Cols, t.Filter, t.hasProject)
+		fmt.Fprint(h, t.Name, t.PK, t.Cols, t.Filter, t.hasProject, t.Owned, t.PKCols, t.Redact)
 	}
-	fmt.Fprint(h, hlcBump, "v1")
+	fmt.Fprint(h, hlcBump, "v2")
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
@@ -202,7 +314,7 @@ func (db *DB) SyncInstall(ctx context.Context, origin string) error {
 				}
 			}
 		}
-		for _, q := range clockTriggers {
+		for _, q := range clockTriggers() {
 			if _, err := conn.ExecContext(ctx, q); err != nil {
 				return fail(err)
 			}
@@ -211,35 +323,50 @@ func (db *DB) SyncInstall(ctx context.Context, origin string) error {
 			return fail(err)
 		}
 	}
-	if backfilled == 0 {
-		for _, t := range syncTables {
-			rows, err := conn.QueryContext(ctx, fmt.Sprintf(`SELECT %s FROM %s r WHERE %s ORDER BY %s`, t.PK, t.Name, t.filter("r"), t.PK))
-			if err != nil {
-				return fail(err)
-			}
-			var pks []string
-			for rows.Next() {
-				var pk string
-				rows.Scan(&pk)
-				pks = append(pks, pk)
-			}
-			rows.Close()
-			for _, pk := range pks {
-				q := hlcBump + opInsertHead + fmt.Sprintf(`'%s',r.%s,'put',1,%s FROM %s r, sync_state s WHERE r.%s=?`, t.Name, t.PK, t.rowJSON("r"), t.Name, t.PK)
-				for _, stmt := range strings.SplitN(q, ";", 2) {
-					args := []any{}
-					if strings.HasPrefix(stmt, "INSERT") {
-						args = append(args, pk)
-					}
-					if _, err := conn.ExecContext(ctx, stmt, args...); err != nil {
-						return fail(err)
-					}
-				}
-			}
-		}
-		if _, err := conn.ExecContext(ctx, `UPDATE sync_state SET backfilled=1 WHERE id=1`); err != nil {
+	_ = backfilled
+	for _, t := range syncTables {
+		var done int
+		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM sync_backfill WHERE tbl=?`, t.Name).Scan(&done); err != nil {
 			return fail(err)
 		}
+		if done > 0 {
+			continue
+		}
+		rows, err := conn.QueryContext(ctx, fmt.Sprintf(`SELECT %s FROM %s r WHERE %s ORDER BY 1`, t.pkExpr("r"), t.Name, t.filter("r")))
+		if err != nil {
+			return fail(err)
+		}
+		var pks []string
+		for rows.Next() {
+			var pk string
+			rows.Scan(&pk)
+			pks = append(pks, pk)
+		}
+		rows.Close()
+		colsExpr := t.rowJSON("r")
+		if t.Owned {
+			colsExpr = "NULL"
+		}
+		ins := opInsertHead + fmt.Sprintf(`'%s',%s,'put',1,%s FROM %s r, sync_state s WHERE %s=?`, t.Name, t.pkExpr("r"), colsExpr, t.Name, t.pkExpr("r"))
+		for _, pk := range pks {
+			if _, err := conn.ExecContext(ctx, strings.TrimSuffix(hlcBump, ";")); err != nil {
+				return fail(err)
+			}
+			if t.Owned { // one op per owned row
+				if _, err := conn.ExecContext(ctx, `DELETE FROM oplog WHERE origin=(SELECT origin FROM sync_state) AND tbl=? AND pk=? AND seq<(SELECT seq FROM sync_state)`, t.Name, pk); err != nil {
+					return fail(err)
+				}
+			}
+			if _, err := conn.ExecContext(ctx, ins, pk); err != nil {
+				return fail(err)
+			}
+		}
+		if _, err := conn.ExecContext(ctx, `INSERT INTO sync_backfill(tbl) VALUES(?)`, t.Name); err != nil {
+			return fail(err)
+		}
+	}
+	if _, err := conn.ExecContext(ctx, `UPDATE sync_state SET backfilled=1 WHERE id=1`); err != nil {
+		return fail(err)
 	}
 	_, err = conn.ExecContext(ctx, "COMMIT")
 	return err
@@ -282,7 +409,7 @@ func (db *DB) LocalSeq(ctx context.Context) (int64, error) {
 // OpCursors lists, per origin, the oplog range this node can serve.
 func (db *DB) OpCursors(ctx context.Context) (map[string]OriginRange, error) {
 	out := map[string]OriginRange{}
-	rows, err := db.QueryContext(ctx, `SELECT origin,MIN(seq),MAX(seq) FROM oplog GROUP BY origin`)
+	rows, err := db.QueryContext(ctx, `SELECT g.origin,COALESCE(h.seq,0)+1,g.m FROM (SELECT origin,MAX(seq) m FROM oplog GROUP BY origin) g LEFT JOIN oplog_horizon h ON h.origin=g.origin`)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +431,9 @@ func (db *DB) OpCursors(ctx context.Context) (map[string]OriginRange, error) {
 	if self != "" && seq > 0 {
 		r, ok := out[self]
 		if !ok {
-			r = OriginRange{Min: seq + 1}
+			var h int64
+			db.QueryRowContext(ctx, `SELECT seq FROM oplog_horizon WHERE origin=?`, self).Scan(&h)
+			r = OriginRange{Min: h + 1}
 		}
 		r.Max = seq
 		out[self] = r
@@ -318,21 +447,31 @@ func (db *DB) OpsAfter(ctx context.Context, origin string, after int64, limit, m
 	if err != nil {
 		return nil, false, err
 	}
-	defer rows.Close()
-	size := 0
+	var raw []Op
 	for rows.Next() {
 		var o Op
 		var ins int
 		var cols sql.NullString
 		if err := rows.Scan(&o.Origin, &o.Seq, &o.HLC, &o.Table, &o.PK, &o.Op, &ins, &cols); err != nil {
+			rows.Close()
 			return nil, false, err
 		}
 		o.Ins = ins == 1
 		if cols.Valid {
 			if err := json.Unmarshal([]byte(cols.String), &o.Cols); err != nil {
+				rows.Close()
 				return nil, false, err
 			}
 		}
+		raw = append(raw, o)
+	}
+	rows.Close() // the pool has one connection: inline the rows of pointer-mode ops after this cursor is closed
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	size := 0
+	for _, o := range raw {
+		db.inlineOwned(ctx, &o)
 		b, _ := json.Marshal(o)
 		if len(ops) >= limit || (len(ops) > 0 && size+len(b) > maxBytes) {
 			return ops, true, nil
@@ -340,7 +479,7 @@ func (db *DB) OpsAfter(ctx context.Context, origin string, after int64, limit, m
 		size += len(b)
 		ops = append(ops, o)
 	}
-	return ops, false, rows.Err()
+	return ops, false, nil
 }
 
 // SyncCursor is the last op of an origin applied here.
@@ -429,6 +568,7 @@ func (db *DB) ApplyOps(ctx context.Context, origin string, ops []Op, nowMS int64
 		todo = append(todo, o)
 	}
 	if len(todo) > 0 {
+		sortForApply(todo)
 		ch, e := db.applyBatch(ctx, todo, true)
 		if e == nil {
 			applied, changes = len(todo), ch
@@ -494,11 +634,13 @@ type ParkedOp struct {
 	PK     string `json:"pk"`
 	Error  string `json:"error"`
 	At     int64  `json:"at"`
+	// Rejected: the origin does not own the row (a forged or misrouted op); kept for the record, never retried.
+	Rejected bool `json:"rejected"`
 }
 
 // ListParked returns the parked ops, oldest first.
 func (db *DB) ListParked(ctx context.Context) ([]ParkedOp, error) {
-	rows, err := db.QueryContext(ctx, `SELECT origin,seq,tbl,pk,error,at FROM sync_parked ORDER BY at,origin,seq`)
+	rows, err := db.QueryContext(ctx, `SELECT origin,seq,tbl,pk,error,at,rejected FROM sync_parked ORDER BY at,origin,seq`)
 	if err != nil {
 		return nil, err
 	}
@@ -506,7 +648,7 @@ func (db *DB) ListParked(ctx context.Context) ([]ParkedOp, error) {
 	out := []ParkedOp{}
 	for rows.Next() {
 		var p ParkedOp
-		if err := rows.Scan(&p.Origin, &p.Seq, &p.Table, &p.PK, &p.Error, &p.At); err != nil {
+		if err := rows.Scan(&p.Origin, &p.Seq, &p.Table, &p.PK, &p.Error, &p.At, &p.Rejected); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -516,7 +658,7 @@ func (db *DB) ListParked(ctx context.Context) ([]ParkedOp, error) {
 
 // RetryParked tries the parked ops again (their parent rows may have arrived since).
 func (db *DB) RetryParked(ctx context.Context) (applied int, changes []Change, err error) {
-	rows, err := db.QueryContext(ctx, `SELECT op FROM sync_parked ORDER BY at,origin,seq`)
+	rows, err := db.QueryContext(ctx, `SELECT op FROM sync_parked WHERE rejected=0 ORDER BY at,origin,seq`)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -559,6 +701,9 @@ func (db *DB) applyBatch(ctx context.Context, ops []Op, moveCursor bool) ([]Chan
 				return err
 			}
 		}
+		if err := ensureNode(ctx, conn, ops[0].Origin); err != nil { // the node rows that owned rows point at
+			return err
+		}
 		for _, o := range ops {
 			ch, err := applyOp(ctx, conn, o)
 			if err != nil {
@@ -569,7 +714,12 @@ func (db *DB) applyBatch(ctx context.Context, ops []Op, moveCursor bool) ([]Chan
 			}
 		}
 		if moveCursor {
-			last := ops[len(ops)-1]
+			last := ops[0]
+			for _, o := range ops {
+				if o.Seq > last.Seq {
+					last = o
+				}
+			}
 			if _, err := conn.ExecContext(ctx, `INSERT INTO sync_cursor(origin,last_seq,updated_at) VALUES(?,?,?)
 				ON CONFLICT(origin) DO UPDATE SET last_seq=MAX(last_seq,excluded.last_seq),updated_at=excluded.updated_at`, last.Origin, last.Seq, Now()); err != nil {
 				return err
@@ -605,6 +755,9 @@ func setClock(ctx context.Context, c *sql.Conn, tbl, pk, col, hlc string) error 
 // goValue turns a JSON column value into a bindable Go value.
 func goValue(raw json.RawMessage) (any, error) {
 	s := strings.TrimSpace(string(raw))
+	if strings.HasPrefix(s, "{") || strings.HasPrefix(s, "[") {
+		return s, nil // a JSON-typed column that arrived as an object: store its text
+	}
 	switch {
 	case s == "null" || s == "":
 		return nil, nil
@@ -629,13 +782,20 @@ func applyOp(ctx context.Context, c *sql.Conn, o Op) (*Change, error) {
 			return nil, err
 		}
 	}
+	stored := colsJSON(o.Cols)
+	if st := findSyncTable(o.Table); st != nil && st.Owned {
+		stored = nil // pointer mode: whoever relays the op inlines its own copy of the row
+	}
 	if _, err := c.ExecContext(ctx, `INSERT OR IGNORE INTO oplog(origin,seq,hlc,tbl,pk,op,ins,cols) VALUES(?,?,?,?,?,?,?,?)`,
-		o.Origin, o.Seq, o.HLC, o.Table, o.PK, o.Op, boolInt(o.Ins), colsJSON(o.Cols)); err != nil {
+		o.Origin, o.Seq, o.HLC, o.Table, o.PK, o.Op, boolInt(o.Ins), stored); err != nil {
 		return nil, err
 	}
 	t := findSyncTable(o.Table)
 	if t == nil || !t.allowsPK(o.PK) || o.PK == "" {
 		return nil, nil // a table this node does not sync (a newer peer): kept for relay only
+	}
+	if t.Owned {
+		return applyOwned(ctx, c, t, o)
 	}
 	switch o.Op {
 	case "put":
@@ -689,6 +849,9 @@ func applyPut(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (*Change, er
 		v, err := goValue(o.Cols[col])
 		if err != nil {
 			return nil, err
+		}
+		if sv, ok := v.(string); ok && t.Name == "project" && col == "upstream_url" {
+			v = stripURLSecrets(sv) // never store credentials a peer sent
 		}
 		win, vals = append(win, col), append(vals, v)
 	}
@@ -800,11 +963,25 @@ func (db *DB) SyncCompact(ctx context.Context, nowMS int64) (int64, error) {
 				horizon = s
 			}
 		}
-		if err := exec(`DELETE FROM oplog WHERE origin=? AND seq<=? AND hlc<?`, self, horizon, fmt.Sprintf("%013d", nowMS-7*day)); err != nil {
+		hl := fmt.Sprintf("%013d", nowMS-7*day)
+		dropped := total
+		if err := exec(`INSERT INTO oplog_horizon(origin,seq) SELECT origin,MAX(seq) FROM oplog WHERE origin=? AND seq<=? AND hlc<? GROUP BY origin
+			ON CONFLICT(origin) DO UPDATE SET seq=MAX(seq,excluded.seq)`, self, horizon, hl); err != nil {
+			return total, err
+		}
+		total = dropped // (the horizon row is bookkeeping, not a dropped op)
+		if err := exec(`DELETE FROM oplog WHERE origin=? AND seq<=? AND hlc<?`, self, horizon, hl); err != nil {
 			return total, err
 		}
 	}
-	if err := exec(`DELETE FROM oplog WHERE origin<>? AND hlc<?`, self, fmt.Sprintf("%013d", nowMS-30*day)); err != nil {
+	old := fmt.Sprintf("%013d", nowMS-30*day)
+	dropped := total
+	if err := exec(`INSERT INTO oplog_horizon(origin,seq) SELECT origin,MAX(seq) FROM oplog WHERE origin<>? AND hlc<? GROUP BY origin
+		ON CONFLICT(origin) DO UPDATE SET seq=MAX(seq,excluded.seq)`, self, old); err != nil {
+		return total, err
+	}
+	total = dropped
+	if err := exec(`DELETE FROM oplog WHERE origin<>? AND hlc<?`, self, old); err != nil {
 		return total, err
 	}
 	err = exec(`DELETE FROM sync_parked WHERE at<?`, nowMS-30*day)

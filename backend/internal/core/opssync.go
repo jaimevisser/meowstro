@@ -13,6 +13,9 @@ import (
 // Shared-table sync (docs/sync.md stage 2): this file is the pulling side. Capture (triggers) and apply (per-column
 // last writer wins) live in store/oplog.go.
 
+// maxLiveMessages: per apply batch, how many new transcript messages are pushed to the UI as events.
+const maxLiveMessages = 50
+
 const (
 	opsBatch    = 500
 	opsMaxBytes = 1 << 20
@@ -80,10 +83,6 @@ func (m *Manager) pullOps(ctx context.Context, n store.Node) (behind int64, resy
 			if len(page.Ops) == 0 {
 				break
 			}
-			if page.Ops[0].Seq > have+1 {
-				resync = true
-				break
-			}
 			_, _, ch, aerr := m.DB.ApplyOps(ctx, origin, page.Ops, store.Now())
 			m.publishChanges(ctx, ch)
 			next, _ := m.DB.SyncCursor(ctx, origin)
@@ -102,12 +101,16 @@ func (m *Manager) pullOps(ctx context.Context, n store.Node) (behind int64, resy
 			behind += r.Max - have
 		}
 	}
+	if applied, ch, _ := m.DB.RetryParked(ctx); applied > 0 { // a parent row may have arrived from another origin in this round
+		m.publishChanges(ctx, ch)
+	}
 	return behind, resync, nil
 }
 
 // publishChanges tells the UI about applied remote ops through the events the local write paths already use.
 func (m *Manager) publishChanges(ctx context.Context, chs []store.Change) {
 	seen := map[string]bool{}
+	messages := 0
 	for _, c := range chs {
 		switch c.Table {
 		case "project":
@@ -132,6 +135,54 @@ func (m *Manager) publishChanges(ctx context.Context, chs []store.Change) {
 			}
 		case "git_credential":
 			m.Bus.Publish("git_credentials.changed", "", "", map[string]string{"id": c.PK})
+		case "provider_account":
+			m.Bus.Publish("account.updated", "", "", map[string]string{"id": c.PK})
+		case "agent":
+			if c.Kind == "del" {
+				continue
+			}
+			if a, err := m.DB.GetAgent(ctx, c.PK); err == nil {
+				if c.Kind == "ins" {
+					m.Bus.Publish("agent.created", a.ID, a.ProjectID, a)
+				} else {
+					m.Bus.Publish("agent.updated", a.ID, a.ProjectID, a)
+				}
+			}
+		case "message":
+			if c.Kind == "ins" && messages < maxLiveMessages { // a long backlog is not streamed to the UI: it reloads the transcript
+				messages++
+				if msg, err := m.DB.GetMessage(ctx, c.PK); err == nil {
+					m.Bus.Publish("message.created", msg.AgentID, "", msg)
+				}
+			}
+		case "feed_item":
+			if f, err := m.DB.GetFeedItem(ctx, c.PK); err == nil && c.Kind != "del" {
+				if c.Kind == "ins" {
+					m.Bus.Publish("feed.created", f.AgentID, "", f)
+				} else {
+					m.Bus.Publish("feed.updated", f.AgentID, "", f)
+				}
+			}
+		case "boop":
+			if c.Kind == "del" {
+				m.Bus.Publish("boop.deleted", "", "", map[string]any{"id": c.PK})
+			} else if b, err := m.DB.GetBoop(ctx, c.PK); err == nil {
+				m.Bus.Publish("boop.updated", b.AgentID, "", b)
+			}
+		case "cat_message":
+			if c.Kind == "ins" && messages < maxLiveMessages {
+				messages++
+				if cm, err := m.DB.GetCatMessage(ctx, c.PK); err == nil {
+					m.Bus.Publish("cat_message.created", cm.To.ID, "", cm)
+				}
+			}
+		case "project_replica", "worktree":
+			if c.ProjectID != "" && !seen["p"+c.ProjectID] {
+				seen["p"+c.ProjectID] = true
+				if p, err := m.DB.GetProject(ctx, c.ProjectID); err == nil {
+					m.Bus.Publish("project.updated", "", p.ID, p)
+				}
+			}
 		}
 	}
 	if len(chs) > 0 {

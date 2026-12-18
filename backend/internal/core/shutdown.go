@@ -23,7 +23,7 @@ func (m *Manager) BusyCats(ctx context.Context, except string) []store.Agent {
 	var out []store.Agent
 	as, _ := m.DB.ListAgents(ctx, "", "", false)
 	for _, a := range as {
-		if a.ID != except && (a.Status == "working" || a.Status == "waiting") {
+		if a.ID != except && !a.Replica && (a.Status == "working" || a.Status == "waiting") {
 			out = append(out, a)
 		}
 	}

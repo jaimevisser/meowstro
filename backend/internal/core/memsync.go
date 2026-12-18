@@ -42,7 +42,9 @@ type syncState struct {
 	running   map[string]bool // peer id -> a pull is running
 	again     map[string]bool // a nudge arrived during the running pull
 	last      map[string]time.Time
-	nudgedSeq int64 // newest local op already announced to the peers
+	nudgedSeq int64               // newest local op already announced to the peers
+	repoErr   map[string]string   // project id -> why its repo replica could not be created/refreshed
+	diverged  map[string][]string // project id -> branches that differ from the peer's and were left alone
 }
 
 // nodeTag is the lowercase last 6 characters of this node's id: the suffix of every log file it writes.
@@ -137,7 +139,7 @@ func (m *Manager) SyncStatus(ctx context.Context) (map[string]any, error) {
 	}
 	peers := []SyncPeerStatus{}
 	for _, n := range ns {
-		if n.IsSelf {
+		if n.IsSelf || n.URL == "" { // node rows without a URL are stubs made for rows that point at a node we are not paired with
 			continue
 		}
 		sp, err := m.DB.GetSyncPeer(ctx, n.ID)
@@ -157,7 +159,32 @@ func (m *Manager) SyncStatus(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"node_id": m.NodeID, "peers": peers, "parked": parked}, nil
+	type repoStatus struct {
+		ProjectID string   `json:"project_id"`
+		Name      string   `json:"name"`
+		Error     string   `json:"error,omitempty"`
+		Diverged  []string `json:"diverged,omitempty"`
+	}
+	repos := []repoStatus{}
+	m.sy.mu.Lock()
+	ids := map[string]bool{}
+	for id := range m.sy.repoErr {
+		ids[id] = true
+	}
+	for id := range m.sy.diverged {
+		ids[id] = true
+	}
+	for id := range ids {
+		rs := repoStatus{ProjectID: id, Error: m.sy.repoErr[id], Diverged: m.sy.diverged[id]}
+		if p, err := m.DB.GetProject(ctx, id); err == nil {
+			rs.Name = p.Name
+		}
+		repos = append(repos, rs)
+	}
+	m.sy.mu.Unlock()
+	var pending int
+	m.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM attachment WHERE blob_state='remote'`).Scan(&pending)
+	return map[string]any{"node_id": m.NodeID, "peers": peers, "parked": parked, "repos": repos, "blobs_pending": pending}, nil
 }
 
 // SyncAllMemory pulls from every paired peer and waits (POST /sync/run).
@@ -169,7 +196,7 @@ func (m *Manager) SyncAllMemory(ctx context.Context) {
 			continue
 		}
 		wg.Add(1)
-		go func(n store.Node) { defer wg.Done(); m.SyncMemoryPeer(ctx, n) }(n)
+		go func(n store.Node) { defer wg.Done(); m.syncPeer(ctx, n, true) }(n)
 	}
 	wg.Wait()
 }
@@ -185,7 +212,11 @@ func (m *Manager) NudgeFrom(nodeID string) {
 
 // SyncMemoryPeer pulls and merges the peer's memory repo once (a nudge that arrives meanwhile triggers one more
 // round). Only one pull per peer runs at a time; the outcome is stored in sync_peer.
-func (m *Manager) SyncMemoryPeer(ctx context.Context, n store.Node) {
+func (m *Manager) SyncMemoryPeer(ctx context.Context, n store.Node) { m.syncPeer(ctx, n, false) }
+
+// syncPeer is SyncMemoryPeer; wait = an explicit run (POST /sync/run) that must not return before the pull that is
+// already running (and the round its own request asked for) has finished.
+func (m *Manager) syncPeer(ctx context.Context, n store.Node, wait bool) {
 	m.sy.mu.Lock()
 	if m.sy.running == nil {
 		m.sy.running, m.sy.again, m.sy.last = map[string]bool{}, map[string]bool{}, map[string]time.Time{}
@@ -193,6 +224,15 @@ func (m *Manager) SyncMemoryPeer(ctx context.Context, n store.Node) {
 	if m.sy.running[n.ID] {
 		m.sy.again[n.ID] = true
 		m.sy.mu.Unlock()
+		for wait && ctx.Err() == nil {
+			time.Sleep(20 * time.Millisecond)
+			m.sy.mu.Lock()
+			done := !m.sy.running[n.ID]
+			m.sy.mu.Unlock()
+			if done {
+				return
+			}
+		}
 		return
 	}
 	m.sy.running[n.ID] = true
@@ -205,7 +245,12 @@ func (m *Manager) SyncMemoryPeer(ctx context.Context, n store.Node) {
 		m.Bus.Publish("sync.updated", "", "", map[string]string{"node_id": n.ID})
 		pctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		changed, tip, err := m.pullMemory(pctx, n)
+		m.saveMemoryResult(n, changed, tip, err) // visible before the (longer) ops, repo and blob work below
 		behind, resync, oerr := m.pullOps(pctx, n)
+		if oerr == nil {
+			m.syncRepos(pctx, n)
+			m.fetchBlobs(pctx)
+		}
 		cancel()
 		if ctx.Err() != nil {
 			m.sy.mu.Lock()
@@ -215,15 +260,6 @@ func (m *Manager) SyncMemoryPeer(ctx context.Context, n store.Node) {
 		}
 		sp, _ := m.DB.GetSyncPeer(m.ctx, n.ID)
 		sp.AttemptAt = store.Now()
-		if err != nil {
-			sp.LastError = err.Error()
-			slog.Warn("memory sync", "peer", n.Name, "err", err)
-		} else {
-			sp.LastError, sp.MemoryOKAt = "", sp.AttemptAt
-			if tip != "" {
-				sp.MemoryTip = tip
-			}
-		}
 		if oerr != nil {
 			sp.OpsError = oerr.Error()
 			slog.Warn("ops sync", "peer", n.Name, "err", oerr)
@@ -232,9 +268,6 @@ func (m *Manager) SyncMemoryPeer(ctx context.Context, n store.Node) {
 		}
 		sp.OpsBehind, sp.NeedsResync = behind, resync
 		m.DB.SaveSyncPeer(m.ctx, sp)
-		if changed {
-			m.Bus.Publish("knowledge.updated", "", "", map[string]string{"kind": "sync", "project": ""})
-		}
 		m.sy.mu.Lock()
 		again := m.sy.again[n.ID] && err == nil && oerr == nil
 		if !again {
@@ -517,5 +550,24 @@ func (m *Manager) reindexFiles(ctx context.Context, names []string) {
 				slog.Warn("memory reindex", "file", rel, "err", err)
 			}
 		}
+	}
+}
+
+// saveMemoryResult stores the outcome of a memory pull in sync_peer.
+func (m *Manager) saveMemoryResult(n store.Node, changed bool, tip string, err error) {
+	sp, _ := m.DB.GetSyncPeer(m.ctx, n.ID)
+	sp.AttemptAt = store.Now()
+	if err != nil {
+		sp.LastError = err.Error()
+		slog.Warn("memory sync", "peer", n.Name, "err", err)
+	} else {
+		sp.LastError, sp.MemoryOKAt = "", sp.AttemptAt
+		if tip != "" {
+			sp.MemoryTip = tip
+		}
+	}
+	m.DB.SaveSyncPeer(m.ctx, sp)
+	if changed {
+		m.Bus.Publish("knowledge.updated", "", "", map[string]string{"kind": "sync", "project": ""})
 	}
 }

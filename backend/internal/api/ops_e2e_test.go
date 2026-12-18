@@ -88,7 +88,7 @@ func TestOpsSharedTablesPropagate(t *testing.T) {
 		t.Fatal("a node-local setting was overwritten")
 	}
 	// B's apply wrote nothing into B's own oplog: no echo
-	if n := b.count(`SELECT COUNT(*) FROM oplog WHERE origin=?`, b.m.NodeID); n != 0 {
+	if n := b.count(`SELECT COUNT(*) FROM oplog WHERE origin=? AND tbl<>'project_replica'`, b.m.NodeID); n != 0 { // (B's own repo replica row is its own)
 		t.Fatalf("B wrote %d own ops while applying", n)
 	}
 	// edits and deletes follow

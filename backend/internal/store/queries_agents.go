@@ -18,7 +18,8 @@ const agentSelect = `SELECT a.id,a.name,a.kind,a.avatar_seed,COALESCE(a.project_
 	COALESCE((SELECT s.context_tokens FROM session s WHERE s.agent_id=a.id ORDER BY s.started_at DESC, s.id DESC LIMIT 1),0),
 	COALESCE((SELECT s.context_window FROM session s WHERE s.agent_id=a.id ORDER BY s.started_at DESC, s.id DESC LIMIT 1),0),
 	COALESCE((SELECT SUM(u.input+u.output+u.cache_read+u.cache_write) FROM turn_usage u WHERE u.agent_id=a.id),0),
-	(SELECT SUM(u.credits) FROM turn_usage u WHERE u.agent_id=a.id)
+	(SELECT SUM(u.credits) FROM turn_usage u WHERE u.agent_id=a.id),
+	a.node_id<>COALESCE(NULLIF((SELECT origin FROM sync_state),''),a.node_id)
 	FROM agent a JOIN node n ON n.id=a.node_id JOIN provider_account pa ON pa.id=a.account_id
 	LEFT JOIN worktree w ON w.agent_id=a.id AND w.state='active'`
 
@@ -27,7 +28,7 @@ func scanAgent(r interface{ Scan(...any) error }) (Agent, error) {
 	var set, protocol string
 	var credits sql.NullFloat64
 	err := r.Scan(&a.ID, &a.Name, &a.Kind, &a.AvatarSeed, &a.ProjectID, &a.ParentID, &a.ParentName, &a.NodeID, &a.NodeName, &a.AccountID, &a.AccountLabel, &protocol,
-		&a.Status, &a.StatusText, &a.Branch, &a.WorktreePath, &a.Context, &set, &a.Epoch, &a.CreatedAt, &a.EndedAt, &a.TasksRunning, &a.ContextTokens, &a.ContextWindow, &a.TokensTotal, &credits)
+		&a.Status, &a.StatusText, &a.Branch, &a.WorktreePath, &a.Context, &set, &a.Epoch, &a.CreatedAt, &a.EndedAt, &a.TasksRunning, &a.ContextTokens, &a.ContextWindow, &a.TokensTotal, &credits, &a.Replica)
 	if credits.Valid {
 		a.CreditsTotal = &credits.Float64
 	}
@@ -358,7 +359,7 @@ func (db *DB) PutAttachment(ctx context.Context, mime string, data []byte) (stri
 	sum := sha256.Sum256(data)
 	h := hex.EncodeToString(sum[:])
 	var id string
-	err := db.QueryRowContext(ctx, `SELECT id FROM attachment WHERE sha256=? AND mime=?`, h, mime).Scan(&id)
+	err := db.QueryRowContext(ctx, `SELECT id FROM attachment WHERE sha256=? AND mime=? AND blob_state='local'`, h, mime).Scan(&id)
 	if err == nil {
 		return id, nil
 	}
@@ -369,7 +370,9 @@ func (db *DB) PutAttachment(ctx context.Context, mime string, data []byte) (stri
 
 func (db *DB) GetAttachment(ctx context.Context, id string) (Attachment, error) {
 	a := Attachment{ID: id}
-	err := db.QueryRowContext(ctx, `SELECT mime,data FROM attachment WHERE id=?`, id).Scan(&a.Mime, &a.Data)
+	var state string
+	err := db.QueryRowContext(ctx, `SELECT mime,data,sha256,size,blob_state FROM attachment WHERE id=?`, id).Scan(&a.Mime, &a.Data, &a.SHA256, &a.Size, &state)
+	a.Remote = state == "remote"
 	return a, notFound(err)
 }
 
@@ -421,4 +424,20 @@ func (db *DB) RecentTextMessages(ctx context.Context, agentID, exceptSession str
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// GetMessage returns one transcript message.
+func (db *DB) GetMessage(ctx context.Context, id string) (Message, error) {
+	var agentID string
+	if err := db.QueryRowContext(ctx, `SELECT s.agent_id FROM message m JOIN session s ON s.id=m.session_id WHERE m.id=?`, id).Scan(&agentID); err != nil {
+		return Message{}, notFound(err)
+	}
+	ms, err := db.queryMessages(ctx, agentID, `m.id=?`, id)
+	if err != nil {
+		return Message{}, err
+	}
+	if len(ms) == 0 {
+		return Message{}, ErrNotFound
+	}
+	return ms[0], nil
 }

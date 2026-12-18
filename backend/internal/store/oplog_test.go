@@ -259,7 +259,7 @@ func TestOplogSecretsNeverSync(t *testing.T) {
 	a.SetSetting(ctx, "attribution_email", "me@example.org") // whitelisted, must sync
 	ops, _, _ := a.OpsAfter(ctx, "NODEA", 0, 1000, 1<<20)
 	for _, o := range ops {
-		if o.Table != "git_credential" && !(o.Table == "setting" && o.PK == "attribution_email") {
+		if o.Table != "git_credential" && o.Table != "provider_account" && !(o.Table == "setting" && o.PK == "attribution_email") {
 			t.Fatalf("unexpected op %s %s", o.Table, o.PK)
 		}
 		raw, _ := json.Marshal(o)
@@ -269,11 +269,14 @@ func TestOplogSecretsNeverSync(t *testing.T) {
 			}
 		}
 	}
-	if len(ops) != 2 {
-		t.Fatalf("%d ops, want the credential row and the whitelisted setting", len(ops))
+	if len(ops) != 3 {
+		t.Fatalf("%d ops, want the credential row, the account row and the whitelisted setting", len(ops))
+	}
+	if raw, _ := json.Marshal(ops); strings.Contains(string(raw), "API_KEY") || strings.Contains(string(raw), "SECRET") {
+		t.Fatalf("the account op leaks a secret: %s", raw)
 	}
 	var n int
-	a.QueryRow(`SELECT COUNT(*) FROM oplog WHERE tbl NOT IN ('project','canvas_item','canvas_edge','git_credential','setting')`).Scan(&n)
+	a.QueryRow(`SELECT COUNT(*) FROM oplog WHERE tbl NOT IN ('project','canvas_item','canvas_edge','git_credential','setting','provider_account')`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("%d oplog rows of unsynced tables", n)
 	}
@@ -291,7 +294,7 @@ func TestOplogSecretsNeverSync(t *testing.T) {
 		t.Fatalf("node_id overwritten: %q", v)
 	}
 	var c int
-	b.QueryRow(`SELECT COUNT(*) FROM node`).Scan(&c)
+	b.QueryRow(`SELECT COUNT(*) FROM node WHERE id='x'`).Scan(&c) // (the origin itself gets a stub row)
 	if c != 0 {
 		t.Fatal("a node row was created from an op")
 	}
@@ -322,6 +325,9 @@ func TestSyncRegistryCoversSchema(t *testing.T) {
 			continue
 		}
 		known := map[string]bool{st.PK: true}
+		for _, c := range st.PKCols {
+			known[c] = true
+		}
 		for _, c := range st.Cols {
 			known[c] = true
 		}

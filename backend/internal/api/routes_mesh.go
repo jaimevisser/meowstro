@@ -3,7 +3,9 @@ package api
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 
@@ -62,6 +64,44 @@ func (s *Server) meshRoutes(p string) {
 		}
 		w.Header().Set("Content-Type", "application/x-git-bundle")
 		_, err = w.Write(b)
+		return err
+	})
+	s.handle("GET "+p+"/mesh/blob/{sha}", func(w http.ResponseWriter, r *http.Request) error {
+		data, mime, err := s.M.ServeBlob(r.Context(), r.PathValue("sha"))
+		if err != nil {
+			return err
+		}
+		w.Header().Set("Content-Type", mime)
+		_, err = w.Write(data)
+		return err
+	})
+	s.handle("GET "+p+"/mesh/repo/{id}/bundle", func(w http.ResponseWriter, r *http.Request) error {
+		var have []string
+		for _, h := range strings.Split(r.URL.Query().Get("have"), ",") {
+			if h = strings.TrimSpace(h); h != "" {
+				have = append(have, h)
+			}
+		}
+		path, err := s.M.RepoBundle(r.Context(), r.PathValue("id"), have)
+		if errors.Is(err, core.ErrNoBundle) {
+			w.WriteHeader(http.StatusNoContent)
+			return nil
+		}
+		if errors.Is(err, core.ErrBundleTooLarge) {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		defer os.Remove(path)
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		w.Header().Set("Content-Type", "application/x-git-bundle")
+		_, err = io.Copy(w, f)
 		return err
 	})
 	s.handle("POST "+p+"/mesh/nudge", func(w http.ResponseWriter, r *http.Request) error {

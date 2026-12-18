@@ -44,7 +44,7 @@ func (s *Server) feedRoutes(p string) {
 		return writeJSON(w, f)
 	})
 	s.handle("GET "+p+"/attachments/{id}", func(w http.ResponseWriter, r *http.Request) error {
-		a, err := s.M.DB.GetAttachment(r.Context(), r.PathValue("id"))
+		a, err := s.M.EnsureBlob(r.Context(), r.PathValue("id")) // a replicated image is fetched from a peer on first view
 		if err != nil {
 			return err
 		}

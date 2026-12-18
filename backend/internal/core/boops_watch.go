@@ -123,7 +123,7 @@ func (m *Manager) evalWatchBoops(watched string) {
 		return
 	}
 	for _, b := range bs {
-		if !isWatchSource(b.Source) || !b.Enabled {
+		if !isWatchSource(b.Source) || !b.Enabled || !m.isLocalAgent(ctx, b.AgentID) {
 			continue
 		}
 		if w, err := ParseWatch(b.Source, b.Config); err == nil && (watched == "" || w.Agent == watched) {
