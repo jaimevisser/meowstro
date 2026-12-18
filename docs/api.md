@@ -131,12 +131,12 @@ Cats' shared long-term memory lives as markdown in the node's memory git repo (`
 | `GET /knowledge/cats?project=` | `[string]`: names of cats that logged, sorted, for filter chips. `project` = project id (those that logged in it, no project = in any scope) |
 
 `LogEntry`: `{id, ts, date, cat, project, scope, text}`.
-- `id`: stable string `<relative file path>:<line number>` (files are append-only, so it never changes), e.g. `projects/meowstro/log/2026-12-18-gearbox.md:3`.
+- `id`: stable string `<relative file path>:<line number>` (files are append-only, so it never changes), e.g. `projects/meowstro/log/2026-12-18-gearbox-x7k2m9.md:3` (files are `<date>-<cat>-<node6>.md`, `node6` = last 6 chars of the writing node's id; older files have no node part).
 - `ts`: unix ms of the entry's `date` + `HH:MM` in the writing node's local time zone; `date`: `YYYY-MM-DD`; entries are ordered by `ts`, then by file and line.
 - `cat`: the name in brackets (`Gearbox`, `User`); `scope`: `project` or `general`; `project`: project id, empty for `general` (a log folder whose project no longer exists comes back with `project` empty and `scope: "project"`).
 - `text`: the entry without the `HH:MM > [Cat]` prefix, at most 400 characters.
 
-Every successful write (log, manual put/delete, and cats' `log_note`) publishes the event `knowledge.updated` `{kind: "log"\|"manual", project}` (`project` is the project id or `""`). Clients refetch the lists they show. Disk edits made by hand or by a future sync are picked up by the index at the next node start (and later by the sync).
+Every successful write (log, manual put/delete, and cats' `log_note`) publishes the event `knowledge.updated` `{kind: "log"\|"manual", project}` (`project` is the project id or `""`). Clients refetch the lists they show. Disk edits made by hand are picked up by the index at the next node start; a memory sync pull reindexes the files it changed and publishes `knowledge.updated` `{kind: "sync"}`.
 
 ## Streams
 
@@ -149,7 +149,7 @@ Routes other nodes call (see [sync.md](sync.md)). They accept the same credentia
 
 - `GET /mesh/cursors` → `{node_id, memory_head, origins: {}}`: `memory_head` = commit sha of this node's memory repo HEAD (`""` when the repo has no commit); `origins` is reserved for the oplog (stage 2) and empty.
 - `GET /mesh/memory/bundle?have=<sha>[,<sha>...]` → `200 application/x-git-bundle`: `git bundle` of the memory repo's `HEAD` without the commits reachable from the `have` shas this node knows (unknown shas are ignored; none known = full bundle). `204` when the caller already has everything, `413` when the bundle would exceed 32 MiB. Read-only; the caller fetches it with `git fetch <file> HEAD:refs/peers/<node>` and merges.
-- `POST /mesh/nudge` `{node_id}` → `202`: "I have new data, pull me". The receiver pulls from that (known, paired) node in the background; unknown ids are ignored; at most one pull per peer at a time, nudges from a peer are coalesced (rate limit 1/s).
+- `POST /mesh/nudge` `{node_id}` → `202`: "I have new data, pull me". The receiver pulls from that (known, paired) node in the background; unknown ids are ignored; at most one pull per peer runs at a time; nudges during a pull are coalesced into one more round.
 - `POST /mesh/spawn` — run an agent here on behalf of another node (design only).
 - `GET/POST /git/{project}.git/…` — git smart HTTP (mesh remote; design only).
 

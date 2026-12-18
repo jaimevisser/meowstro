@@ -46,5 +46,6 @@ func (m *Manager) pollPeers() {
 		if was != "online" {
 			m.Bus.Publish("node.status", "", "", map[string]string{"node_id": n.ID, "status": "online"})
 		}
+		m.maybePull(n, was != "online")
 	}
 }

@@ -21,6 +21,9 @@ import (
 // The memory repo (<data>/memory/, see docs/architecture.md "Memory repo"): markdown files are the truth, SQLite
 // (knowledge_entry / knowledge_fts) is only the index, rebuilt from the files at start and updated on write.
 
+// gitAttributes: log files are append-only and single-writer; union is the safety net for legacy same-named files.
+const gitAttributes = "general/log/*.md merge=union\nprojects/*/log/*.md merge=union\n"
+
 const (
 	// MaxLogText is the longest log entry text in characters; longer text is cut.
 	MaxLogText = 400
@@ -89,6 +92,10 @@ func (m *Manager) initKnowledge() {
 		if out, err := m.memGit("init", "-q", "-b", "main"); err != nil {
 			slog.Warn("memory repo init", "err", err, "out", out)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".gitattributes")); err != nil {
+		os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte(gitAttributes), 0o644)
+		m.kCommitNow("sync: gitattributes")
 	}
 	if ents, _ := os.ReadDir(filepath.Join(dir, "manuals")); len(ents) == 0 {
 		for name, body := range seedManuals {
@@ -203,7 +210,8 @@ func (m *Manager) appendLog(ctx context.Context, cat, text, projectDir, projectI
 	if catDir == "" {
 		catDir = "cat"
 	}
-	rel += date + "-" + strings.ToLower(catDir) + ".md"
+	// The node suffix keeps the file single-writer across the mesh (cat names are only unique per node).
+	rel += date + "-" + strings.ToLower(catDir) + "-" + m.nodeTag() + ".md"
 	path := filepath.Join(m.memoryDir(), filepath.FromSlash(rel))
 	line := now.Format("15:04") + " > [" + cat + "] " + text + "\n"
 
@@ -565,21 +573,34 @@ func (m *Manager) kFlush() {
 
 func (m *Manager) kCommitNow(msg string) {
 	m.kn.gitMu.Lock()
-	defer m.kn.gitMu.Unlock()
+	committed := m.commitLocked(msg)
+	m.kn.gitMu.Unlock()
+	if committed {
+		go m.nudgePeers()
+	}
+}
+
+// commitLocked commits every pending change (gitMu held) and reports whether a commit was made.
+func (m *Manager) commitLocked(msg string) bool {
 	if _, err := os.Stat(m.memoryDir()); err != nil {
-		return
+		return false
 	}
 	if out, err := m.memGit("add", "-A"); err != nil {
 		slog.Warn("memory repo add", "err", err, "out", out)
-		return
+		return false
 	}
 	if out, _ := m.memGit("status", "--porcelain"); out == "" {
-		return
+		return false
 	}
 	if out, err := m.memGit("commit", "-q", "-m", msg); err != nil {
 		slog.Warn("memory repo commit", "err", err, "out", out)
+		return false
 	}
+	return true
 }
 
 // InitKnowledgeForTest re-runs the start-up scan (tests).
 func (m *Manager) InitKnowledgeForTest() { m.initKnowledge() }
+
+// FlushMemoryForTest commits pending memory changes now (tests; it also nudges the peers).
+func (m *Manager) FlushMemoryForTest() { m.kCommitNow("test flush") }

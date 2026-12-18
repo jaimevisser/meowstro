@@ -220,3 +220,24 @@ func (db *DB) knowledgeSearch(ctx context.Context, fq string, limit int) []Searc
 	}
 	return out
 }
+
+// KnowledgeReplaceFile replaces the index rows of one log file with entries (none = the file is gone).
+func (db *DB) KnowledgeReplaceFile(ctx context.Context, file string, entries []KnowledgeEntry) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM knowledge_fts WHERE kind='log' AND ref_id IN (SELECT id FROM knowledge_entry WHERE file=?)`, file); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM knowledge_entry WHERE file=?`, file); err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := insertKnowledgeEntry(ctx, tx, e); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

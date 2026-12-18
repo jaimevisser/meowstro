@@ -20,6 +20,7 @@ func (s *Server) nodeRoutes(p string) {
 		return writeJSON(w, ns)
 	})
 	s.handle("POST "+p+"/nodes", s.addNode)
+	s.meshRoutes(p)
 	// The pairing key other nodes use to pair with this one. A paired node (pairing credential) can neither read nor
 	// rotate it, so a peer cannot extend its own access.
 	s.handle("GET "+p+"/pairing", func(w http.ResponseWriter, r *http.Request) error {

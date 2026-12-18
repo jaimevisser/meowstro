@@ -82,7 +82,12 @@ func (db *DB) SelfNode(ctx context.Context) (Node, error) {
 }
 
 func (db *DB) DeleteNode(ctx context.Context, id string) error {
-	_, err := db.ExecContext(ctx, `DELETE FROM node WHERE id=? AND is_self=0`, id)
+	res, err := db.ExecContext(ctx, `DELETE FROM node WHERE id=? AND is_self=0`, id)
+	if err == nil {
+		if n, _ := res.RowsAffected(); n > 0 {
+			_, err = db.ExecContext(ctx, `DELETE FROM sync_peer WHERE node_id=?`, id)
+		}
+	}
 	return err
 }
 

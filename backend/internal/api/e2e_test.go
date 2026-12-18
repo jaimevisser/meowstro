@@ -33,7 +33,13 @@ type env struct {
 	url string
 	tok string
 	m   *core.Manager
+	srv *httptest.Server
+	ln  net.Listener
+	h   http.Handler
 }
+
+// tag is the node suffix of the log files this node writes (last 6 characters of the node id, lowercased).
+func (e *env) tag() string { id := strings.ToLower(e.m.NodeID); return id[len(id)-6:] }
 
 func newEnv(t *testing.T) *env { return newEnvAuth(t, auth.Config{}) }
 
@@ -56,12 +62,14 @@ func newEnvAuth(t *testing.T, cfg auth.Config) *env {
 	}
 	tok := "test-token-test-token-test-token-0123"
 	cfg.LocalToken = tok
-	srv := httptest.NewUnstartedServer(api.New(m, auth.New(cfg)).Handler())
+	h := api.New(m, auth.New(cfg)).Handler()
+	srv := httptest.NewUnstartedServer(h)
 	srv.Listener.Close()
 	srv.Listener = ln
 	srv.Start()
-	t.Cleanup(func() { srv.Close(); m.Close(); db.Close() })
-	return &env{t: t, url: url, tok: tok, m: m}
+	e := &env{t: t, url: url, tok: tok, m: m, srv: srv, ln: ln, h: h}
+	t.Cleanup(func() { e.srv.Close(); m.Close(); db.Close() })
+	return e
 }
 
 func (e *env) do(method, path string, body any, out any) int {
@@ -4149,11 +4157,11 @@ func TestKnowledge(t *testing.T) {
 		created.Entry.Cat != "User" || created.Entry.Project != proj.ID || created.Entry.Scope != "project" {
 		t.Fatalf("user note: %d %+v", c, created)
 	}
-	file := filepath.Join(mem, "projects", "p1", "log", created.Entry.Date+"-user.md")
+	file := filepath.Join(mem, "projects", "p1", "log", created.Entry.Date+"-user-"+e.tag()+".md")
 	if b, err := os.ReadFile(file); err != nil || !regexp.MustCompile(`^\d\d:\d\d > \[User\] line one line two `).Match(b) {
 		t.Fatalf("log file: %v %q", err, b)
 	}
-	if !strings.HasSuffix(created.Entry.ID, "-user.md:1") || !strings.HasPrefix(created.Entry.ID, "projects/p1/log/") {
+	if !strings.HasSuffix(created.Entry.ID, "-user-"+e.tag()+".md:1") || !strings.HasPrefix(created.Entry.ID, "projects/p1/log/") {
 		t.Fatalf("entry id: %s", created.Entry.ID)
 	}
 
@@ -4197,7 +4205,7 @@ func TestKnowledge(t *testing.T) {
 	if g := got["gen fact"]; g.Cat != "Whiskers" || g.Project != "" || g.Scope != "general" {
 		t.Fatalf("general entry: %+v", g)
 	}
-	if _, err := os.Stat(filepath.Join(mem, "general", "log", got["gen fact"].Date+"-whiskers.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(mem, "general", "log", got["gen fact"].Date+"-whiskers-"+e.tag()+".md")); err != nil {
 		t.Fatal(err)
 	}
 	// results of a truncated cat note say so

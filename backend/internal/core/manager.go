@@ -76,6 +76,7 @@ type Manager struct {
 
 	usageState
 	kn       knowledgeState
+	sy       syncState
 	mu       sync.Mutex
 	turns    sync.WaitGroup // one per running agent turn loop (see loop); Close waits for them
 	closed   bool           // guarded by mu: no turn loop starts after Close begins
