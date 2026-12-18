@@ -73,6 +73,10 @@ var syncTables = []syncTable{
 	// the non-secret half of an account: replica agents point at it (the login stays in account_node, secrets never sync)
 	{Name: "provider_account", PK: "id", Cols: []string{"provider", "protocol", "label", "credential_kind", "command", "created_at", "settings"}}, // env never syncs: it is free-form and may hold a secret (decision 6)
 
+	// the non-secret half of an MCP server; env and headers travel as sealed envelopes (stage 4b)
+	{Name: "mcp_server", PK: "name", Cols: []string{"type", "command", "args", "url", "description", "updated_at"},
+		Redact: map[string]string{"url": sqlStripURLSecrets("%s.url")}},
+
 	// ---- owned, pointer mode (stage 3) ----
 	{Name: "agent", PK: "id", Owned: true, OwnerCol: "node_id", NodeCols: []string{"node_id"}, hasProject: false,
 		Cols:   []string{"name", "kind", "avatar_seed", "project_id", "parent_id", "node_id", "account_id", "status", "status_text", "epoch", "failover", "context", "settings", "created_at", "ended_at"},
@@ -110,13 +114,13 @@ var syncTables = []syncTable{
 const ownerOfAgent = `SELECT node_id FROM agent WHERE id=?`
 
 // syncExcluded lists the columns of synced tables that deliberately do not sync (none yet).
-var syncExcluded = map[string][]string{"attachment": {"data", "blob_state"}, "provider_account": {"env"}}
+var syncExcluded = map[string][]string{"attachment": {"data", "blob_state"}, "provider_account": {"env"}, "mcp_server": {"env", "headers"}}
 
 // syncNotSynced classifies every other table, with the reason (checked by the drift test).
 var syncNotSynced = map[string]string{
-	"node": "local: holds pairing keys (receivers create stubs)", "account_node": "local login", "account_secret": "secret, stage 4b",
+	"node": "local: holds pairing keys (receivers create stubs)", "account_node": "local login", "account_secret": "secret: travels only as an envelope sealed to each node (4b)",
 	"account_usage": "per node", "task": "node-local", "task_output": "node-local", "event": "node-local (decision 5)", "wakeup": "gone (boops)",
-	"mcp_server": "secret env, stage 4b", "git_credential_secret": "secret, stage 4b", "knowledge_entry": "rebuilt locally from the memory repo",
+	"git_credential_secret": "secret: travels only as an envelope sealed to each node (4b)", "secret_envelope": "local: ciphertext sealed to one peer (4b)", "secret_version": "local", "knowledge_entry": "rebuilt locally from the memory repo",
 	"node_key": "local: pinned peer identities (4b)", "sync_peer": "local", "sync_state": "local", "oplog": "local", "crdt_clock": "local", "sync_cursor": "local", "sync_ack": "local", "sync_parked": "local", "sync_snapshot": "local", "sync_backfill": "local", "oplog_horizon": "local",
 }
 

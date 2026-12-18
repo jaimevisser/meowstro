@@ -115,7 +115,11 @@ func (s *Server) nodeRoutes(p string) {
 		return writeJSON(w, n)
 	})
 	s.handle("DELETE "+p+"/nodes/{id}", func(w http.ResponseWriter, r *http.Request) error {
-		if err := s.M.DB.DeleteNode(r.Context(), r.PathValue("id")); err != nil {
+		id := r.PathValue("id")
+		if err := s.M.DB.DeleteNode(r.Context(), id); err != nil {
+			return err
+		}
+		if err := s.M.RevokeNodeSecrets(r.Context(), id); err != nil {
 			return err
 		}
 		return writeJSON(w, map[string]bool{"ok": true})

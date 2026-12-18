@@ -42,9 +42,10 @@ type syncState struct {
 	running   map[string]bool // peer id -> a pull is running
 	again     map[string]bool // a nudge arrived during the running pull
 	last      map[string]time.Time
-	nudgedSeq int64               // newest local op already announced to the peers
-	repoErr   map[string]string   // project id -> why its repo replica could not be created/refreshed
-	diverged  map[string][]string // project id -> branches that differ from the peer's and were left alone
+	nudgedSeq int64                    // newest local op already announced to the peers
+	repoErr   map[string]string        // project id -> why its repo replica could not be created/refreshed
+	diverged  map[string][]string      // project id -> branches that differ from the peer's and were left alone
+	secrets   map[string]SecretsStatus // peer id -> last secrets pull
 }
 
 // nodeTag is the lowercase last 6 characters of this node's id: the suffix of every log file it writes.
@@ -132,6 +133,7 @@ type SyncPeerStatus struct {
 		NeedsResync bool   `json:"needs_resync"`
 		Error       string `json:"error"`
 	} `json:"ops"`
+	Secrets SecretsStatus `json:"secrets"`
 }
 
 // SyncStatus is GET /sync/status.
@@ -160,6 +162,9 @@ func (m *Manager) SyncStatus(ctx context.Context) (map[string]any, error) {
 		ps.Memory.Syncing = m.sy.running[n.ID]
 		m.sy.mu.Unlock()
 		ps.Ops.OKAt, ps.Ops.Behind, ps.Ops.NeedsResync, ps.Ops.Error = sp.OpsOKAt, sp.OpsBehind, sp.NeedsResync, sp.OpsError
+		m.sy.mu.Lock()
+		ps.Secrets = m.sy.secrets[n.ID]
+		m.sy.mu.Unlock()
 		peers = append(peers, ps)
 	}
 	parked, err := m.DB.ListParked(ctx)
@@ -191,7 +196,11 @@ func (m *Manager) SyncStatus(ctx context.Context) (map[string]any, error) {
 	m.sy.mu.Unlock()
 	var pending int
 	m.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM attachment WHERE blob_state='remote'`).Scan(&pending)
-	return map[string]any{"node_id": m.NodeID, "peers": peers, "parked": parked, "repos": repos, "blobs_pending": pending}, nil
+	// secrets this node should hold but does not (yet): a holder has to be online to seal them to this node
+	var missing int
+	m.DB.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM git_credential c WHERE NOT EXISTS (SELECT 1 FROM git_credential_secret s WHERE s.credential_id=c.id AND s.node_id=?))
+		+ (SELECT COUNT(*) FROM provider_account a WHERE a.credential_kind='token' AND NOT EXISTS (SELECT 1 FROM account_secret s WHERE s.account_id=a.id AND s.node_id=?))`, m.NodeID, m.NodeID).Scan(&missing)
+	return map[string]any{"node_id": m.NodeID, "peers": peers, "parked": parked, "repos": repos, "blobs_pending": pending, "secrets_missing": missing}, nil
 }
 
 // SyncAllMemory pulls from every paired peer and waits (POST /sync/run).
@@ -255,6 +264,7 @@ func (m *Manager) syncPeer(ctx context.Context, n store.Node, wait bool) {
 		m.saveMemoryResult(n, changed, tip, err) // visible before the (longer) ops, repo and blob work below
 		behind, resync, oerr := m.pullOps(pctx, n)
 		if oerr == nil {
+			m.pullSecrets(pctx, n)
 			m.syncRepos(pctx, n)
 			m.fetchBlobs(pctx)
 		}

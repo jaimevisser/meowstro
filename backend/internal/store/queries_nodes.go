@@ -106,6 +106,9 @@ func (db *DB) CreateAccount(ctx context.Context, a Account) (Account, error) {
 	}
 	_, err := db.ExecContext(ctx, `INSERT INTO provider_account(id,provider,protocol,label,credential_kind,command,env,settings,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
 		a.ID, a.Provider, a.Protocol, a.Label, a.CredentialKind, a.Command, string(rawOr(a.Env, "{}")), string(rawOr(a.Settings, "{}")), a.CreatedAt)
+	if err == nil && string(rawOr(a.Env, "{}")) != "{}" {
+		err = db.SetSecretVersion(ctx, "account_env", a.ID, "", a.CreatedAt)
+	}
 	return a, err
 }
 
@@ -194,6 +197,12 @@ func (db *DB) UpdateAccount(ctx context.Context, id string, label, command *stri
 
 func (db *DB) DeleteAccount(ctx context.Context, id string) error {
 	_, err := db.ExecContext(ctx, `DELETE FROM provider_account WHERE id=?`, id)
+	if err == nil {
+		err = db.DeleteSecretVersion(ctx, "account_secret", id)
+	}
+	if err == nil {
+		err = db.DeleteSecretVersion(ctx, "account_env", id)
+	}
 	return err
 }
 
@@ -202,7 +211,10 @@ func (db *DB) PutSecret(ctx context.Context, accountID, nodeID, env string, ciph
 	_, err := db.ExecContext(ctx, `INSERT INTO account_secret(account_id,node_id,env_name,ciphertext,updated_at) VALUES(?,?,?,?,?)
 		ON CONFLICT(account_id,node_id,env_name) DO UPDATE SET ciphertext=excluded.ciphertext,updated_at=excluded.updated_at`,
 		accountID, nodeID, env, ciphertext, Now())
-	return err
+	if err != nil {
+		return err
+	}
+	return db.SetSecretVersion(ctx, "account_secret", accountID, env, Now())
 }
 
 // Secrets returns env_name -> ciphertext for an account on a node.

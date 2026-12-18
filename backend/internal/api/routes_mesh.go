@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jaimevisser/meowstro/backend/internal/auth"
 	"github.com/jaimevisser/meowstro/backend/internal/core"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
@@ -135,6 +136,18 @@ func (s *Server) meshRoutes(p string) {
 			return err
 		}
 		return writeJSON(w, map[string]any{"ok": true, "identity": s.M.IdentityDoc()})
+	})
+	// The envelopes this node sealed for the calling node, and nothing else. Only a registered node's signature opens it.
+	s.handle("GET "+p+"/mesh/secrets", func(w http.ResponseWriter, r *http.Request) error {
+		peer := auth.PeerOf(r.Context())
+		if peer == "" {
+			return core.ErrForbidden
+		}
+		es, err := s.M.EnvelopesFor(r.Context(), peer)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]any{"node_id": s.M.NodeID, "envelopes": es})
 	})
 	s.handle("POST "+p+"/mesh/nudge", func(w http.ResponseWriter, r *http.Request) error {
 		var in struct {

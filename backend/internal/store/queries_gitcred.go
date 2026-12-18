@@ -64,6 +64,9 @@ func (db *DB) DeleteGitCredential(ctx context.Context, id string) ([]string, err
 		return nil, err
 	}
 	_, err = db.ExecContext(ctx, `DELETE FROM git_credential WHERE id=?`, id)
+	if err == nil {
+		err = db.DeleteSecretVersion(ctx, "git_credential_secret", id)
+	}
 	return ids, err
 }
 
@@ -71,7 +74,10 @@ func (db *DB) DeleteGitCredential(ctx context.Context, id string) ([]string, err
 func (db *DB) PutGitCredentialSecret(ctx context.Context, credID, nodeID string, ciphertext []byte) error {
 	_, err := db.ExecContext(ctx, `INSERT INTO git_credential_secret(credential_id,node_id,ciphertext,updated_at) VALUES(?,?,?,?)
 		ON CONFLICT(credential_id,node_id) DO UPDATE SET ciphertext=excluded.ciphertext,updated_at=excluded.updated_at`, credID, nodeID, ciphertext, Now())
-	return err
+	if err != nil {
+		return err
+	}
+	return db.SetSecretVersion(ctx, "git_credential_secret", credID, "", Now())
 }
 
 func (db *DB) GitCredentialSecret(ctx context.Context, credID, nodeID string) ([]byte, error) {
