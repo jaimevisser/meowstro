@@ -92,3 +92,9 @@ Wake-ups are one-time boops: migration 0009 converted pending `wakeup` rows into
 
 No new table. `GET /stats/tools` (api.md) aggregates `message` rows with `role = 'tool_call'` (tool name in `content[0].name`, `mcp__meowstro__` prefix stripped) joined to `session` for the agent. Each call is paired with the first `tool_result` after it in the same session: the stored blocks carry no tool id, and `message.seq` is per agent, not per session. Migration `0011_tool_stats_index` adds `message(role, created_at)` so the time window is a range scan. Stored results are truncated at 8000 chars when written, so the reported result sizes are capped there too.
 
+
+## sync_peer
+
+Memory-repo sync state per peer (migration `0018_sync_peer`; stage 1 of [sync.md](sync.md)): `node_id` (PK, no FK so the row survives a peer being re-paired), `memory_tip` (peer HEAD last merged, also kept as git ref `refs/peers/<node_id>` in the memory repo), `memory_ok_at` (unix ms, 0 = never), `attempt_at`, `last_error` (`''` = none), `updated_at`. Later stages add columns (`ops_ok_at`). Rows are deleted with the node (`DELETE /nodes/{id}`).
+
+Memory log files written from migration 0018's release on are named `<date>-<cat>-<node6>.md` (`node6` = last 6 chars of the writing node's id, lowercased) so two nodes never write the same file; older `<date>-<cat>.md` files stay valid and are only appended to by the node that wrote them. The repo carries a `.gitattributes` (`*/log/*.md merge=union`) as a safety net for legacy same-named files.

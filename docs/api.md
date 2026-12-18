@@ -140,13 +140,24 @@ Every successful write (log, manual put/delete, and cats' `log_note`) publishes 
 
 ## Streams
 
-- `WS /ws/events?after=<event_id>&token=` — JSON frames `{id, at, type, agent_id, project_id, payload}`. Types: `knowledge.updated`, `agent.created`, `agent.updated`, `message.created`, `local_model.state` (payload: the `GET /local-model` status), `local_model.pull` (payload `{model, state: "pulling|done|error", completed, total, error?}`; `completed`/`total` are bytes of the layer Ollama is currently downloading, `total` 0 until known; the terminal frame is `done` or `error` (cancel is `error` "cancelled")), `cat_message.created` (payload: `CatMessage`), `message.delta` (payload `{text}`), `mcp_servers.changed` (payload `{name, deleted?: true}`: the registry entry `name` was created, replaced or deleted, re-fetch `GET /mcp-servers`; a delete first publishes `agent.updated` / `project.updated` for every cat/project whose `settings.mcp_servers` lost the name), `feed.created`, `feed.updated`, `canvas.changed`, `project.deleted` (payload `{id}`), `task.updated`, `task.output`, `node.status`, `usage.updated`, `login.updated` (payload: `Login`), `account.updated`. Frames after `after` are replayed first; clients re-fetch objects by id on `*.updated`. `agent.updated` is also published (payload `{context_tokens, context_window?}`) once after each turn whose `context_tokens` changed, by `/new` when it reset to 0, and by a finished `/compact` that reports its post-compact size; never more often.
+- `WS /ws/events?after=<event_id>&token=` — JSON frames `{id, at, type, agent_id, project_id, payload}`. Types: `knowledge.updated`, `sync.updated`, `agent.created`, `agent.updated`, `message.created`, `local_model.state` (payload: the `GET /local-model` status), `local_model.pull` (payload `{model, state: "pulling|done|error", completed, total, error?}`; `completed`/`total` are bytes of the layer Ollama is currently downloading, `total` 0 until known; the terminal frame is `done` or `error` (cancel is `error` "cancelled")), `cat_message.created` (payload: `CatMessage`), `message.delta` (payload `{text}`), `mcp_servers.changed` (payload `{name, deleted?: true}`: the registry entry `name` was created, replaced or deleted, re-fetch `GET /mcp-servers`; a delete first publishes `agent.updated` / `project.updated` for every cat/project whose `settings.mcp_servers` lost the name), `feed.created`, `feed.updated`, `canvas.changed`, `project.deleted` (payload `{id}`), `task.updated`, `task.output`, `node.status`, `usage.updated`, `login.updated` (payload: `Login`), `account.updated`. Frames after `after` are replayed first; clients re-fetch objects by id on `*.updated`. `agent.updated` is also published (payload `{context_tokens, context_window?}`) once after each turn whose `context_tokens` changed, by `/new` when it reset to 0, and by a finished `/compact` that reports its post-compact size; never more often.
 - `WS /ws/pty/{id}?token=` — raw terminal bytes in both directions (login PTYs, tasks, worktree shells).
 
 ## Peer-only
 
-- `GET/POST /git/{project}.git/…` — git smart HTTP (mesh remote).
-- `POST /mesh/spawn` — run an agent here on behalf of another node.
+Routes other nodes call (see [sync.md](sync.md)). They accept the same credentials as the rest of the API (local token or pairing key); no extra auth yet.
+
+- `GET /mesh/cursors` → `{node_id, memory_head, origins: {}}`: `memory_head` = commit sha of this node's memory repo HEAD (`""` when the repo has no commit); `origins` is reserved for the oplog (stage 2) and empty.
+- `GET /mesh/memory/bundle?have=<sha>[,<sha>...]` → `200 application/x-git-bundle`: `git bundle` of the memory repo's `HEAD` without the commits reachable from the `have` shas this node knows (unknown shas are ignored; none known = full bundle). `204` when the caller already has everything, `413` when the bundle would exceed 32 MiB. Read-only; the caller fetches it with `git fetch <file> HEAD:refs/peers/<node>` and merges.
+- `POST /mesh/nudge` `{node_id}` → `202`: "I have new data, pull me". The receiver pulls from that (known, paired) node in the background; unknown ids are ignored; at most one pull per peer at a time, nudges from a peer are coalesced (rate limit 1/s).
+- `POST /mesh/spawn` — run an agent here on behalf of another node (design only).
+- `GET/POST /git/{project}.git/…` — git smart HTTP (mesh remote; design only).
+
+### Sync status (for the UI)
+
+- `GET /sync/status` → `{node_id, peers: [SyncPeer]}`, `SyncPeer = {node_id, name, status: "online|offline", memory: {tip, ok_at, attempt_at, error, syncing}, ops: null}`. `memory.tip` = the peer's memory HEAD we last merged (`""` never), `ok_at` = unix ms of the last successful pull+merge (0 = never), `attempt_at` = last try, `error` = last failure message (`""` = none, cleared on success), `syncing` = a pull is running. `ops` is reserved for stage 2 (always `null` now). One entry per paired peer, ordered by name.
+- `POST /sync/run` → runs one memory pull against every paired peer that is reachable, waits for it and answers like `GET /sync/status`.
+- Event `sync.updated` `{node_id}` (payload = the peer) after each pull attempt; re-fetch `GET /sync/status`.
 
 ## Agent MCP
 
