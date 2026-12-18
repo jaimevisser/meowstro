@@ -95,6 +95,20 @@ No new table. `GET /stats/tools` (api.md) aggregates `message` rows with `role =
 
 ## sync_peer
 
-Memory-repo sync state per peer (migration `0018_sync_peer`; stage 1 of [sync.md](sync.md)): `node_id` (PK, no FK so the row survives a peer being re-paired), `memory_tip` (peer HEAD last merged, also kept as git ref `refs/peers/<node_id>` in the memory repo), `memory_ok_at` (unix ms, 0 = never), `attempt_at`, `last_error` (`''` = none), `updated_at`. Later stages add columns (`ops_ok_at`). Rows are deleted with the node (`DELETE /nodes/{id}`).
+Memory-repo sync state per peer (migration `0018_sync_peer`; stage 1 of [sync.md](sync.md)): `node_id` (PK, no FK so the row survives a peer being re-paired), `memory_tip` (peer HEAD last merged, also kept as git ref `refs/peers/<node_id>` in the memory repo), `memory_ok_at` (unix ms, 0 = never), `attempt_at`, `last_error` (`''` = none), `updated_at`. Migration `0019_oplog` adds `ops_ok_at`, `ops_behind`, `ops_error`, `needs_resync`. Rows are deleted with the node (`DELETE /nodes/{id}`).
 
 Memory log files written from migration 0018's release on are named `<date>-<cat>-<node6>.md` (`node6` = last 6 chars of the writing node's id, lowercased) so two nodes never write the same file; older `<date>-<cat>.md` files stay valid and are only appended to by the node that wrote them. The repo carries a `.gitattributes` (`*/log/*.md merge=union`) as a safety net for legacy same-named files.
+
+
+## oplog and clocks (shared-table sync)
+
+Migration `0019_oplog`; stage 2 of [sync.md](sync.md). Every write to a synced table is captured by SQLite triggers (generated in Go at startup, regenerated when the registry hash changes) so all write paths and FK cascades are covered.
+
+- `sync_state` (one row): `origin` (this node's id), `applying` (1 while remote ops are applied; silences the triggers), `ms`/`ctr` (hybrid logical clock state: last wall ms and counter), `seq` (last local op sequence), `schema_hash`, `backfilled`. HLC text = `<ms %013d>-<ctr %04d>-<origin>`.
+- `oplog(origin, seq, hlc, tbl, pk, op, ins, cols)` PK `(origin, seq)`: local ops and received remote ops (kept so a node relays what it received). `cols` is JSON.
+- `crdt_clock(tbl, pk, col, hlc)`: the hlc of the winning value of each column; special cols `_born` (last full insert) and `_deleted` (tombstone). A column applies iff its op hlc is greater than the stored one.
+- `sync_cursor(origin, last_seq)`: last op of that origin applied here. Per origin, not per peer: an origin's seqs are contiguous, so any peer serving that origin continues it.
+- `sync_ack(peer_id, origin, seq, at)`: what a peer said it has (`after` of its `/mesh/ops` calls); the compaction horizon.
+- `sync_parked(origin, seq, tbl, pk, op, error, at)`: ops that failed to apply (FK parent missing, unique clash); retried each round.
+
+Synced: `project`, `canvas_item`, `canvas_edge`, `git_credential` (never `git_credential_secret`), and `setting` rows with the keys `general_context`, `attribution_email`, `agent_defaults`, `toy_defaults` (a received op for any other setting key is ignored). Everything else is not in the oplog: tables of stage 3/4, secrets (`account_secret`, `git_credential_secret`, `mcp_server`) and node-local state (`node`, `sync_*`, `event`, `knowledge_*`). A test fails when a table or column is neither registered nor listed as excluded. Compaction: own ops older than 7 days that every active peer (seen in the last 30 days) acknowledged; received ops older than 30 days; never when no peer is paired.

@@ -2,16 +2,44 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
 // meshRoutes are the peer routes of docs/sync.md and the sync status for the UI.
 func (s *Server) meshRoutes(p string) {
 	s.handle("GET "+p+"/mesh/cursors", func(w http.ResponseWriter, r *http.Request) error {
-		return writeJSON(w, map[string]any{"node_id": s.M.NodeID, "memory_head": s.M.MemoryHead(), "origins": map[string]any{}})
+		origins, err := s.M.DB.OpCursors(r.Context())
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]any{"node_id": s.M.NodeID, "memory_head": s.M.MemoryHead(), "origins": origins})
+	})
+	s.handle("GET "+p+"/mesh/ops", func(w http.ResponseWriter, r *http.Request) error {
+		q := r.URL.Query()
+		origin := q.Get("origin")
+		after, err1 := strconv.ParseInt(q.Get("after"), 10, 64)
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		if origin == "" || len(origin) > 64 || err1 != nil || after < 0 {
+			return fmt.Errorf("%w: origin and after are required", core.ErrBadRequest)
+		}
+		ops, more, err := s.M.ServeOps(r.Context(), origin, after, limit, q.Get("peer"))
+		if err != nil {
+			return err
+		}
+		if ops == nil {
+			ops = []store.Op{}
+		}
+		next := after
+		if len(ops) > 0 {
+			next = ops[len(ops)-1].Seq
+		}
+		return writeJSON(w, map[string]any{"ops": ops, "next": next, "more": more})
 	})
 	s.handle("GET "+p+"/mesh/memory/bundle", func(w http.ResponseWriter, r *http.Request) error {
 		var have []string

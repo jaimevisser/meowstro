@@ -141,6 +141,9 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 		return nil, err
 	}
 	m.NodeID = id
+	if err := db.SyncInstall(ctx, id); err != nil {
+		return nil, fmt.Errorf("sync install: %w", err)
+	}
 	m.RefreshCapabilities()
 	if err := m.upsertSelf(); err != nil {
 		return nil, err

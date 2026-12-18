@@ -25,7 +25,11 @@ func (m *Manager) scheduler() {
 				m.FireStartBoops()
 			}
 			m.runDueBoops()
-			if n++; n%15 == 0 {
+			m.nudgeOnLocalOps()
+			if n++; n%1800 == 0 {
+				m.compactOps()
+			}
+			if n%15 == 0 {
 				m.upsertSelf()
 				go m.pollPeers()
 			}

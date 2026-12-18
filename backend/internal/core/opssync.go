@@ -1,0 +1,164 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/url"
+
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+// Shared-table sync (docs/sync.md stage 2): this file is the pulling side. Capture (triggers) and apply (per-column
+// last writer wins) live in store/oplog.go.
+
+const (
+	opsBatch    = 500
+	opsMaxBytes = 1 << 20
+)
+
+// ServeOps is GET /mesh/ops.
+func (m *Manager) ServeOps(ctx context.Context, origin string, after int64, limit int, peer string) ([]store.Op, bool, error) {
+	if limit <= 0 || limit > opsBatch {
+		limit = opsBatch
+	}
+	if peer != "" && nodeIDRE.MatchString(peer) {
+		m.DB.RecordAck(ctx, peer, origin, after)
+	}
+	return m.DB.OpsAfter(ctx, origin, after, limit, opsMaxBytes)
+}
+
+// pullOps fetches and applies the peer's ops (own and relayed) that this node has not applied yet. It returns the
+// ops still missing afterwards and whether the peer compacted ops this node still needs.
+func (m *Manager) pullOps(ctx context.Context, n store.Node) (behind int64, resync bool, err error) {
+	if !nodeIDRE.MatchString(n.ID) {
+		return 0, false, fmt.Errorf("bad node id")
+	}
+	if applied, ch, _ := m.DB.RetryParked(ctx); applied > 0 {
+		m.publishChanges(ctx, ch)
+	}
+	resp, err := m.peerReq(ctx, n, "GET", "/mesh/cursors", nil)
+	if err != nil {
+		return 0, false, err
+	}
+	var cur struct {
+		Origins map[string]store.OriginRange `json:"origins"`
+	}
+	ok := resp.StatusCode == 200 && json.NewDecoder(resp.Body).Decode(&cur) == nil
+	resp.Body.Close()
+	if !ok {
+		return 0, false, fmt.Errorf("peer answered %s to /mesh/cursors", resp.Status)
+	}
+	for origin, r := range cur.Origins {
+		if origin == m.NodeID || !nodeIDRE.MatchString(origin) {
+			continue
+		}
+		have, err := m.DB.SyncCursor(ctx, origin)
+		if err != nil {
+			return behind, resync, err
+		}
+		for have < r.Max {
+			if r.Min > have+1 {
+				resync = true // the peer compacted ops we still need: needs a snapshot (stage 4)
+				break
+			}
+			q := url.Values{"origin": {origin}, "after": {fmt.Sprint(have)}, "limit": {fmt.Sprint(opsBatch)}, "peer": {m.NodeID}}
+			resp, err := m.peerReq(ctx, n, "GET", "/mesh/ops?"+q.Encode(), nil)
+			if err != nil {
+				return behind, resync, err
+			}
+			var page struct {
+				Ops  []store.Op `json:"ops"`
+				More bool       `json:"more"`
+			}
+			ok := resp.StatusCode == 200 && json.NewDecoder(resp.Body).Decode(&page) == nil
+			resp.Body.Close()
+			if !ok {
+				return behind, resync, fmt.Errorf("peer answered %s to /mesh/ops", resp.Status)
+			}
+			if len(page.Ops) == 0 {
+				break
+			}
+			if page.Ops[0].Seq > have+1 {
+				resync = true
+				break
+			}
+			_, _, ch, aerr := m.DB.ApplyOps(ctx, origin, page.Ops, store.Now())
+			m.publishChanges(ctx, ch)
+			next, _ := m.DB.SyncCursor(ctx, origin)
+			if aerr != nil {
+				return behind + r.Max - next, resync, aerr
+			}
+			if next <= have {
+				return behind + r.Max - have, resync, fmt.Errorf("ops of %s did not advance the cursor", origin)
+			}
+			have = next
+			if !page.More {
+				break
+			}
+		}
+		if have < r.Max && !resync {
+			behind += r.Max - have
+		}
+	}
+	return behind, resync, nil
+}
+
+// publishChanges tells the UI about applied remote ops through the events the local write paths already use.
+func (m *Manager) publishChanges(ctx context.Context, chs []store.Change) {
+	seen := map[string]bool{}
+	for _, c := range chs {
+		switch c.Table {
+		case "project":
+			switch c.Kind {
+			case "del":
+				m.Bus.Publish("project.deleted", "", c.PK, map[string]string{"id": c.PK})
+			default:
+				p, err := m.DB.GetProject(ctx, c.PK)
+				if err != nil {
+					continue
+				}
+				if c.Kind == "ins" {
+					m.Bus.Publish("project.created", "", p.ID, p)
+				} else {
+					m.Bus.Publish("project.updated", "", p.ID, p)
+				}
+			}
+		case "canvas_item", "canvas_edge":
+			if k := c.Table + c.PK; !seen[k] {
+				seen[k] = true
+				m.Bus.Publish("canvas.changed", "", c.ProjectID, map[string]string{"item_id": c.PK})
+			}
+		case "git_credential":
+			m.Bus.Publish("git_credentials.changed", "", "", map[string]string{"id": c.PK})
+		}
+	}
+	if len(chs) > 0 {
+		m.Bus.Publish("sync.updated", "", "", map[string]string{"kind": "ops"})
+	}
+}
+
+// nudgeOnLocalOps tells the peers when this node wrote new ops since the last look (called from the scheduler tick).
+func (m *Manager) nudgeOnLocalOps() {
+	seq, err := m.DB.LocalSeq(m.ctx)
+	if err != nil {
+		return
+	}
+	m.sy.mu.Lock()
+	changed := seq != m.sy.nudgedSeq
+	m.sy.nudgedSeq = seq
+	m.sy.mu.Unlock()
+	if changed {
+		m.nudgePeers()
+	}
+}
+
+// compactOps runs the oplog compaction (hourly from the scheduler).
+func (m *Manager) compactOps() {
+	if n, err := m.DB.SyncCompact(m.ctx, store.Now()); err != nil {
+		slog.Warn("oplog compaction", "err", err)
+	} else if n > 0 {
+		slog.Info("oplog compaction", "dropped", n)
+	}
+}

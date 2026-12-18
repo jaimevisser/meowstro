@@ -38,10 +38,11 @@ var (
 )
 
 type syncState struct {
-	mu      sync.Mutex
-	running map[string]bool // peer id -> a pull is running
-	again   map[string]bool // a nudge arrived during the running pull
-	last    map[string]time.Time
+	mu        sync.Mutex
+	running   map[string]bool // peer id -> a pull is running
+	again     map[string]bool // a nudge arrived during the running pull
+	last      map[string]time.Time
+	nudgedSeq int64 // newest local op already announced to the peers
 }
 
 // nodeTag is the lowercase last 6 characters of this node's id: the suffix of every log file it writes.
@@ -120,7 +121,12 @@ type SyncPeerStatus struct {
 		Error     string `json:"error"`
 		Syncing   bool   `json:"syncing"`
 	} `json:"memory"`
-	Ops any `json:"ops"`
+	Ops struct {
+		OKAt        int64  `json:"ok_at"`
+		Behind      int64  `json:"behind"`
+		NeedsResync bool   `json:"needs_resync"`
+		Error       string `json:"error"`
+	} `json:"ops"`
 }
 
 // SyncStatus is GET /sync/status.
@@ -144,9 +150,14 @@ func (m *Manager) SyncStatus(ctx context.Context) (map[string]any, error) {
 		m.sy.mu.Lock()
 		ps.Memory.Syncing = m.sy.running[n.ID]
 		m.sy.mu.Unlock()
+		ps.Ops.OKAt, ps.Ops.Behind, ps.Ops.NeedsResync, ps.Ops.Error = sp.OpsOKAt, sp.OpsBehind, sp.NeedsResync, sp.OpsError
 		peers = append(peers, ps)
 	}
-	return map[string]any{"node_id": m.NodeID, "peers": peers}, nil
+	parked, err := m.DB.ListParked(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"node_id": m.NodeID, "peers": peers, "parked": parked}, nil
 }
 
 // SyncAllMemory pulls from every paired peer and waits (POST /sync/run).
@@ -194,6 +205,7 @@ func (m *Manager) SyncMemoryPeer(ctx context.Context, n store.Node) {
 		m.Bus.Publish("sync.updated", "", "", map[string]string{"node_id": n.ID})
 		pctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		changed, tip, err := m.pullMemory(pctx, n)
+		behind, resync, oerr := m.pullOps(pctx, n)
 		cancel()
 		if ctx.Err() != nil {
 			m.sy.mu.Lock()
@@ -212,12 +224,19 @@ func (m *Manager) SyncMemoryPeer(ctx context.Context, n store.Node) {
 				sp.MemoryTip = tip
 			}
 		}
+		if oerr != nil {
+			sp.OpsError = oerr.Error()
+			slog.Warn("ops sync", "peer", n.Name, "err", oerr)
+		} else {
+			sp.OpsError, sp.OpsOKAt = "", sp.AttemptAt
+		}
+		sp.OpsBehind, sp.NeedsResync = behind, resync
 		m.DB.SaveSyncPeer(m.ctx, sp)
 		if changed {
 			m.Bus.Publish("knowledge.updated", "", "", map[string]string{"kind": "sync", "project": ""})
 		}
 		m.sy.mu.Lock()
-		again := m.sy.again[n.ID] && err == nil
+		again := m.sy.again[n.ID] && err == nil && oerr == nil
 		if !again {
 			m.sy.running[n.ID] = false
 		}

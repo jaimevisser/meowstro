@@ -69,8 +69,14 @@ type syncStatus struct {
 			Error   string `json:"error"`
 			Syncing bool   `json:"syncing"`
 		} `json:"memory"`
-		Ops any `json:"ops"`
+		Ops struct {
+			OKAt        int64  `json:"ok_at"`
+			Behind      int64  `json:"behind"`
+			NeedsResync bool   `json:"needs_resync"`
+			Error       string `json:"error"`
+		} `json:"ops"`
 	} `json:"peers"`
+	Parked []any `json:"parked"`
 }
 
 type logList struct {
@@ -120,11 +126,11 @@ func TestSyncStatusSkeleton(t *testing.T) {
 	a, b := ns[0], ns[1]
 	var st syncStatus
 	a.must("GET", "/sync/status", nil, &st)
-	if st.NodeID != a.m.NodeID || len(st.Peers) != 1 || st.Peers[0].NodeID != b.m.NodeID || st.Peers[0].Ops != nil || st.Peers[0].Memory.OKAt != 0 {
+	if st.NodeID != a.m.NodeID || len(st.Peers) != 1 || st.Peers[0].NodeID != b.m.NodeID || st.Peers[0].Ops.OKAt != 0 || st.Peers[0].Memory.OKAt != 0 || st.Parked == nil {
 		t.Fatalf("status: %+v", st)
 	}
 	a.must("POST", "/sync/run", nil, &st)
-	if st.Peers[0].Memory.OKAt == 0 || st.Peers[0].Memory.Error != "" || st.Peers[0].Memory.Tip == "" {
+	if st.Peers[0].Memory.OKAt == 0 || st.Peers[0].Memory.Error != "" || st.Peers[0].Memory.Tip == "" || st.Peers[0].Ops.OKAt == 0 || st.Peers[0].Ops.Error != "" {
 		t.Fatalf("after run: %+v", st)
 	}
 	// peer routes are authenticated like the rest of the API
