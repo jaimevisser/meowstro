@@ -53,6 +53,7 @@ func (m *Manager) pullOps(ctx context.Context, n store.Node) (behind int64, resy
 	if !ok {
 		return 0, false, fmt.Errorf("peer answered %s to /mesh/cursors", resp.Status)
 	}
+	var snap []string
 	for origin, r := range cur.Origins {
 		if origin == m.NodeID || !nodeIDRE.MatchString(origin) {
 			continue
@@ -61,50 +62,73 @@ func (m *Manager) pullOps(ctx context.Context, n store.Node) (behind int64, resy
 		if err != nil {
 			return behind, resync, err
 		}
-		for have < r.Max {
-			if r.Min > have+1 {
-				resync = true // the peer compacted ops we still need: needs a snapshot (stage 4)
-				break
-			}
-			q := url.Values{"origin": {origin}, "after": {fmt.Sprint(have)}, "limit": {fmt.Sprint(opsBatch)}, "peer": {m.NodeID}}
-			resp, err := m.peerReq(ctx, n, "GET", "/mesh/ops?"+q.Encode(), nil)
-			if err != nil {
-				return behind, resync, err
-			}
-			var page struct {
-				Ops  []store.Op `json:"ops"`
-				More bool       `json:"more"`
-			}
-			ok := resp.StatusCode == 200 && json.NewDecoder(resp.Body).Decode(&page) == nil
-			resp.Body.Close()
-			if !ok {
-				return behind, resync, fmt.Errorf("peer answered %s to /mesh/ops", resp.Status)
-			}
-			if len(page.Ops) == 0 {
-				break
-			}
-			_, _, ch, aerr := m.DB.ApplyOps(ctx, origin, page.Ops, store.Now())
-			m.publishChanges(ctx, ch)
-			next, _ := m.DB.SyncCursor(ctx, origin)
-			if aerr != nil {
-				return behind + r.Max - next, resync, aerr
-			}
-			if next <= have {
-				return behind + r.Max - have, resync, fmt.Errorf("ops of %s did not advance the cursor", origin)
-			}
-			have = next
-			if !page.More {
-				break
-			}
+		if have < r.Max && r.Min > have+1 {
+			snap = append(snap, origin) // the peer compacted ops we still need: copy its state instead
+			continue
 		}
-		if have < r.Max && !resync {
-			behind += r.Max - have
+		b, err := m.pullOrigin(ctx, n, origin, r.Max, have)
+		behind += b
+		if err != nil {
+			return behind, resync, err
+		}
+	}
+	if len(snap) > 0 {
+		if err := m.snapshotFrom(ctx, n, cur.Origins, snap); err != nil {
+			return behind, true, err
+		}
+		for _, origin := range snap {
+			have, _ := m.DB.SyncCursor(ctx, origin)
+			b, err := m.pullOrigin(ctx, n, origin, cur.Origins[origin].Max, have)
+			behind += b
+			if err != nil {
+				return behind, false, err
+			}
 		}
 	}
 	if applied, ch, _ := m.DB.RetryParked(ctx); applied > 0 { // a parent row may have arrived from another origin in this round
 		m.publishChanges(ctx, ch)
 	}
 	return behind, resync, nil
+}
+
+// pullOrigin applies the ops of one origin after `have` up to max; it returns the ops still missing.
+func (m *Manager) pullOrigin(ctx context.Context, n store.Node, origin string, max, have int64) (behind int64, err error) {
+	for have < max {
+		q := url.Values{"origin": {origin}, "after": {fmt.Sprint(have)}, "limit": {fmt.Sprint(opsBatch)}, "peer": {m.NodeID}}
+		resp, err := m.peerReq(ctx, n, "GET", "/mesh/ops?"+q.Encode(), nil)
+		if err != nil {
+			return max - have, err
+		}
+		var page struct {
+			Ops  []store.Op `json:"ops"`
+			More bool       `json:"more"`
+		}
+		ok := resp.StatusCode == 200 && json.NewDecoder(resp.Body).Decode(&page) == nil
+		resp.Body.Close()
+		if !ok {
+			return max - have, fmt.Errorf("peer answered %s to /mesh/ops", resp.Status)
+		}
+		if len(page.Ops) == 0 {
+			break
+		}
+		_, _, ch, aerr := m.DB.ApplyOps(ctx, origin, page.Ops, store.Now())
+		m.publishChanges(ctx, ch)
+		next, _ := m.DB.SyncCursor(ctx, origin)
+		if aerr != nil {
+			return max - next, aerr
+		}
+		if next <= have {
+			return max - have, fmt.Errorf("ops of %s did not advance the cursor", origin)
+		}
+		have = next
+		if !page.More {
+			break
+		}
+	}
+	if have < max {
+		return max - have, nil
+	}
+	return 0, nil
 }
 
 // publishChanges tells the UI about applied remote ops through the events the local write paths already use.

@@ -43,6 +43,21 @@ func (s *Server) meshRoutes(p string) {
 		}
 		return writeJSON(w, map[string]any{"ops": ops, "next": next, "more": more})
 	})
+	s.handle("GET "+p+"/mesh/snapshot", func(w http.ResponseWriter, r *http.Request) error {
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		if q.Get("table") == "" {
+			return fmt.Errorf("%w: table is required", core.ErrBadRequest)
+		}
+		rows, next, more, err := s.M.ServeSnapshot(r.Context(), q.Get("table"), q.Get("after"), limit)
+		if err != nil {
+			return err
+		}
+		if rows == nil {
+			rows = []store.SnapRow{}
+		}
+		return writeJSON(w, map[string]any{"rows": rows, "next": next, "more": more})
+	})
 	s.handle("GET "+p+"/mesh/memory/bundle", func(w http.ResponseWriter, r *http.Request) error {
 		var have []string
 		for _, h := range strings.Split(r.URL.Query().Get("have"), ",") {

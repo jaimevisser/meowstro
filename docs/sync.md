@@ -1,6 +1,6 @@
 # State sync and failover
 
-> **Implementation status:** stages 0 (two-node test harness, `/sync/status`), 1 (memory repo), 2 (oplog for the shared tables) and 3 (owned cat data as read-only replicas, blobs, repo bundles) are implemented; stage 4 is design only. Pairing is `POST /nodes {url, key}` (the peer's pairing key is stored as `auth_token`); `core.pollPeers` keeps `last_seen_at` fresh and triggers pulls; peer routes (`/mesh/*`) accept the local token or the pairing key. No node key exchange yet; a Purrvisor runs on the node it was created on.
+> **Implementation status:** stages 0 (two-node test harness, `/sync/status`), 1 (memory repo), 2 (oplog for the shared tables), 3 (owned cat data as read-only replicas, blobs, repo bundles) and 4a (snapshots for late joiners) are implemented; 4b (Ed25519 node keys, sealed secrets) is design only. Pairing is `POST /nodes {url, key}` (the peer's pairing key is stored as `auth_token`); `core.pollPeers` keeps `last_seen_at` fresh and triggers pulls; peer routes (`/mesh/*`) accept the local token or the pairing key. No node key exchange yet; a Purrvisor runs on the node it was created on.
 
 **Goal (user):** every node in the mesh holds all data, so a node going offline never makes data unavailable. Connected nodes converge on shared state; work survives a node going away.
 
@@ -149,6 +149,8 @@ Why `provider_account` is shared: `agent.account_id` is a FK; a replica agent ne
 3. Set `sync_cursor` to the recorded `max_seq` and continue with ops; ops that raced the scan are idempotent (LWW/upsert).
 4. Memory repo: a full bundle; blobs: lazy.
 A snapshot is resumable (`sync_snapshot(peer, table, last_pk)`) and runs under the backfill rate limit. Estimated first sync of a year of heavy use: tens to a few hundred MB; the UI shows a progress bar per table.
+
+**As built (4a):** see `GET /mesh/snapshot` in [api.md](api.md). Deviations: no per-row `crdt_clock` objects but a `clocks` map per row (one insert at `_born` plus one partial put per later column clock, through the normal LWW code); tombstones are a separate pseudo table `_tombstone`; the scan runs inside the normal pull round (a pull timeout just resumes it next round) and needs no rate limit yet; deletes of owned rows are only reconciled for `agent`, `worktree` and `project_replica` (swept by owner; children cascade); no UI progress bar (`ops.needs_resync` is true only while a snapshot fails). Snapshots carry no secrets: the rows are the redacted ones `/mesh/ops` sends.
 
 **Standalone -> connected:** a node that ran alone has only its own rows; ids are ULIDs, so first connect just exchanges everything (bootstrap `put` ops from migration 0019, then snapshot both ways). Projects with the same upstream URL on both nodes are *offered* for merge (one project, two `project_replica` rows); never merged automatically.
 

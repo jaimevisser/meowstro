@@ -117,7 +117,7 @@ var syncNotSynced = map[string]string{
 	"node": "local: holds pairing keys (receivers create stubs)", "account_node": "local login", "account_secret": "secret, stage 4b",
 	"account_usage": "per node", "task": "node-local", "task_output": "node-local", "event": "node-local (decision 5)", "wakeup": "gone (boops)",
 	"mcp_server": "secret env, stage 4b", "git_credential_secret": "secret, stage 4b", "knowledge_entry": "rebuilt locally from the memory repo",
-	"sync_peer": "local", "sync_state": "local", "oplog": "local", "crdt_clock": "local", "sync_cursor": "local", "sync_ack": "local", "sync_parked": "local", "sync_backfill": "local", "oplog_horizon": "local",
+	"sync_peer": "local", "sync_state": "local", "oplog": "local", "crdt_clock": "local", "sync_cursor": "local", "sync_ack": "local", "sync_parked": "local", "sync_snapshot": "local", "sync_backfill": "local", "oplog_horizon": "local",
 }
 
 func quoteList(ss []string) string {
