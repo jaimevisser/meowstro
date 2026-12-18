@@ -74,6 +74,10 @@ class ApiClient {
   /// This node's pairing key (what other nodes need to pair with it): `{enabled, key}`.
   Future<Json> pairing() async => _m(await _req('GET', '/pairing'));
   Future<Json> rotatePairing() async => _m(await _req('POST', '/pairing/rotate'));
+  /// Memory repo sync state of every paired peer.
+  Future<SyncStatus> syncStatus() async => SyncStatus.fromJson(_m(await _req('GET', '/sync/status')));
+  /// One memory pull against every reachable peer; answers like [syncStatus].
+  Future<SyncStatus> syncRun() async => SyncStatus.fromJson(_m(await _req('POST', '/sync/run')));
   Future<List<Account>> accounts() async => _l(await _req('GET', '/accounts'), Account.fromJson);
   /// Repo credentials (GitHub / GitLab personal access tokens). The token is never returned.
   Future<List<GitCredential>> gitCredentials() async => _l(await _req('GET', '/git-credentials'), GitCredential.fromJson);

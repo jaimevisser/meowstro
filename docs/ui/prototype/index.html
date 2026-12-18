@@ -498,12 +498,13 @@ function settingsHTML(){
     <div class="meta">GitHub: a classic token with the repo scope, or a fine-grained token with Contents and Pull requests read/write (github.com → Settings → Developer settings → Personal access tokens). GitLab: the api scope (Preferences → Access tokens).</div>
     <div class="btns"><button class="primary">Add</button><button>Cancel</button></div></div>`;
   const nodes=`
-  <div style="display:flex;align-items:center"><div class="sh" style="flex:1">Cat Trees</div><button class="primary">＋ Add cat tree</button></div>
+  <div style="display:flex;align-items:center"><div class="sh" style="flex:1">Cat Trees</div><button>⟳ Sync now</button><button class="primary">＋ Add cat tree</button></div>
   <div class="scard"><div class="hd"><span style="color:var(--ok)">●</span><b>macbook (this device)</b><span style="flex:1"></span><button title="Rename">✎</button></div>
     <div class="meta"><span class="chip">local</span><span class="chip">docker: none</span><span class="chip">darwin/arm64</span><span class="chip">gh</span><span class="chip">browser</span></div></div>
   <div class="scard"><div class="hd"><b>Pairing key of this node</b><span style="flex:1"></span><button title="Show">👁</button><button title="Copy">⧉</button><button>Rotate</button></div><div class="meta"><code>••••••••••••••••••••••••</code> Other nodes pair with this one using its URL and this key.</div></div>
   <div class="scard"><div class="hd"><span style="color:var(--ok)">●</span><b>lab-box</b><span style="flex:1"></span><button title="Rename">✎</button></div>
-    <div class="meta"><span class="chip">https://lab.example.net</span><span class="chip">docker: isolated</span><span class="chip">linux/amd64</span><span class="chip">container</span><span class="chip">gh</span></div></div>
+    <div class="meta"><span class="chip">https://lab.example.net</span><span class="chip">docker: isolated</span><span class="chip">linux/amd64</span><span class="chip">container</span><span class="chip">gh</span></div>
+    <div class="meta" style="margin-top:4px;color:var(--ok)">memory synced 12 s ago</div></div>
   <div class="scard"><div class="hd"><span style="color:var(--bad)">●</span><b>nas</b><span style="flex:1"></span><button title="Rename">✎</button></div>
     <div class="meta"><span class="chip">https://nas.example.net</span><span class="chip">seen 3d ago</span></div></div>
   <div class="meta">Add cat tree asks for the other node's URL and its pairing key (<code>meowstro pair</code>).</div>

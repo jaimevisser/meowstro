@@ -28,6 +28,8 @@ final pairingProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) =
 /// The node's general instructions text (saved value; reloads when the settings are opened again).
 final generalContextProvider = FutureProvider.autoDispose<String>((ref) => ref.watch(apiProvider).generalContext());
 final nodesProvider = FutureProvider<List<MNode>>((ref) => ref.watch(apiProvider).nodes());
+/// Memory sync state per paired peer; refetched on `sync.updated` and by "Sync now".
+final syncStatusProvider = FutureProvider.autoDispose<SyncStatus>((ref) => ref.watch(apiProvider).syncStatus());
 final accountsProvider = FutureProvider<List<Account>>((ref) => ref.watch(apiProvider).accounts());
 final commandsProvider = FutureProvider.autoDispose.family<List<Command>, String>((ref, agentId) => ref.watch(apiProvider).commands(agent: agentId));
 final changesProvider = FutureProvider.autoDispose.family<List<FileChange>, String>((ref, id) => ref.watch(apiProvider).changes(id));

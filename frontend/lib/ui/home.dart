@@ -74,14 +74,19 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       ref.invalidate(boopsProvider);
     } else if (t == 'knowledge.updated') {
       // every write (a note, a cat's log_note, a manual saved or deleted); the open lists refetch
-      if (e.payload['kind'] == 'manual') {
+      // a memory sync pull (kind 'sync') can change manuals and logs at once
+      final kind = e.payload['kind'];
+      if (kind == 'manual' || kind == 'sync') {
         ref.invalidate(manualsProvider);
         ref.invalidate(manualProvider);
-      } else {
+      }
+      if (kind != 'manual') {
         final project = (e.payload['project'] ?? e.projectId).toString();
         ref.read(knowledgeEventsProvider.notifier).logWritten(project);
         ref.invalidate(knowledgeCatsProvider);
       }
+    } else if (t == 'sync.updated') {
+      ref.invalidate(syncStatusProvider);
     } else if (t == 'node.status') {
       ref.invalidate(nodesProvider);
       // agents, accounts and projects carry node names, which may just have changed

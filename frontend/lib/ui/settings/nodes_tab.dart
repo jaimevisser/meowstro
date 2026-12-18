@@ -8,6 +8,7 @@ import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/add_node_dialog.dart';
 import 'package:meowstro/ui/settings/general_instructions.dart';
 import 'package:meowstro/ui/settings/pairing_key_card.dart';
+import 'package:meowstro/ui/settings/sync_status.dart';
 import 'package:meowstro/ui/theme.dart';
 
 class NodesTab extends ConsumerWidget {
@@ -15,9 +16,11 @@ class NodesTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final nodes = ref.watch(nodesProvider);
+    final sync = ref.watch(syncStatusProvider).value;
     return ListView(padding: const EdgeInsets.all(16), children: [
       Row(children: [
         const Expanded(child: Text('Cat Trees', style: TextStyle(fontWeight: FontWeight.w600))),
+        if (sync != null && sync.peers.isNotEmpty) ...[const SyncNowButton(), const SizedBox(width: 8)],
         FilledButton.icon(onPressed: () => showDialog<void>(context: context, builder: (_) => const AddNodeDialog()), icon: const Icon(Icons.add, size: 16), label: const Text('Add cat tree')),
       ]),
       const SizedBox(height: 12),
@@ -32,14 +35,17 @@ class NodesTab extends ConsumerWidget {
                 leading: Icon(Icons.circle, size: 12, color: n.online ? C.ok : C.bad),
                 title: Text('${n.name}${n.isSelf ? ' (this device)' : ''}'),
                 trailing: TinyIcon(Icons.edit_outlined, 'Rename', () => _renameNode(context, ref, n)),
-                subtitle: Wrap(spacing: 6, runSpacing: 4, children: [
-                  Pill(n.url.isEmpty ? 'local' : n.url),
-                  Pill('docker: ${n.caps.dockerMode}'),
-                  if (n.caps.os.isNotEmpty) Pill('${n.caps.os}/${n.caps.arch}'),
-                  if (n.caps.inContainer) const Pill('container'),
-                  if (n.caps.gh) const Pill('gh'),
-                  if (n.caps.browser) const Pill('browser'),
-                  if (!n.online && n.lastSeenAt > 0) Pill('seen ${relTime(n.lastSeenAt)}'),
+                subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Wrap(spacing: 6, runSpacing: 4, children: [
+                    Pill(n.url.isEmpty ? 'local' : n.url),
+                    Pill('docker: ${n.caps.dockerMode}'),
+                    if (n.caps.os.isNotEmpty) Pill('${n.caps.os}/${n.caps.arch}'),
+                    if (n.caps.inContainer) const Pill('container'),
+                    if (n.caps.gh) const Pill('gh'),
+                    if (n.caps.browser) const Pill('browser'),
+                    if (!n.online && n.lastSeenAt > 0) Pill('seen ${relTime(n.lastSeenAt)}'),
+                  ]),
+                  if (sync?.peer(n.id) case final peer?) SyncPeerLine(peer),
                 ]),
               ),
             ),
