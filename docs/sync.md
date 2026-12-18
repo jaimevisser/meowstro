@@ -1,30 +1,131 @@
 # State sync and failover
 
-> **Implementation status:** design only. The node registers peers and polls their health/capabilities; oplog sync, leases/failover and checkpoints are not implemented. Purrvisors currently run on the node they were created on.
+> **Implementation status:** design only (staged plan below). Today the mesh is: `POST /nodes {url, key}` pairs a peer (stored in `node` with the peer's pairing key as `auth_token`), and `core.pollPeers` calls `GET /info` on every peer to refresh `last_seen_at`, `capabilities` and publish `node.status`. There is **no** oplog, no `/mesh/*` route, no git smart-HTTP route (the "Peer-only" lines in api.md are still design), no node key exchange; a Purrvisor runs on the node it was created on.
 
-Supersedes the "owned by the node it was created on" idea in earlier drafts: connected nodes **converge on shared state**, and work survives a node going away.
+**Goal (user):** every node in the mesh holds all data, so a node going offline never makes data unavailable. Connected nodes converge on shared state; work survives a node going away.
 
-## Data classes
+## Principles
 
-| Class | Examples | Writers | Sync strategy |
-|---|---|---|---|
-| **Owned, append-mostly** | `session`, `message`, `event`, `worktree`, agent runtime status | the node currently *owning* the agent | one-way replication of an op log; no conflicts |
-| **Shared, multi-writer** | `project`, `canvas_item`, `canvas_edge`, `agent` metadata, `feed_item` state/answers | any node / UI | per-row last-writer-wins using a **hybrid logical clock** (HLC), tombstones for deletes |
-| **Node-local** | account homes, repos, worktree contents, node key, `account_node` login state | one node | never synced (only summaries) |
-| **Secrets** | account tokens | via UI | synced only as ciphertext wrapped to each node's key |
+- **Pull, never push.** Every node pulls from every peer it can reach (cursor per peer). A peer needs no write access to another node's DB or repo; an offline node simply catches up when it (or the peer) returns. A cheap `POST /mesh/nudge` (no body) after a local write makes the peer pull now instead of at the next poll.
+- **One writer per datum, or a deterministic merge.** Owned data has one writing node (no conflicts); shared data is per-column last-writer-wins on a hybrid logical clock; memory logs are conflict-free by file layout.
+- **Idempotent and resumable.** Every apply is an upsert keyed by primary key; cursors advance only after the batch is committed; replaying any batch changes nothing.
+- **Trust model:** a paired node is fully trusted (it already has the whole API via the pairing key). Sync adds no per-row ACL. Until the Ed25519 key exchange ([auth.md](auth.md)) exists, `/mesh/*` accepts the local token or pairing key exactly like the rest of the API; afterwards signed node calls only.
+- Plain SQLite, CGO-free, no CRDT extension. Sync runs on top of the existing `pollPeers` loop (5 s tick, `online` transition triggers an immediate full round).
 
-Canvas notes are the one place where concurrent edits to the *same* field matter; v1 uses LWW per item, a text CRDT can come later.
+## Data classes (what syncs how)
 
-## Mechanism
+| Class | Tables / files | Writer | Strategy | Stage |
+|---|---|---|---|---|
+| Memory repo | `<data>/memory/**.md` (+ `knowledge_*` index, rebuilt locally) | node of the cat | git merge, append-only files | 1 |
+| Shared, multi-writer | `project`, `canvas_item`, `canvas_edge`, `agent` (metadata cols), `agent_project`, `feed_item` (state/answer), `boop`, `git_credential` (no secret), whitelisted `setting` keys | any node/UI | oplog, per-column LWW (HLC) | 2 |
+| Owned, append-mostly | `session`, `message`, `turn_usage`, `cat_message`, `cat_message_cc`, `cat_pair`, `feed_attachment`, `project_replica` (no `repo_path`), `worktree` (no `path`), `agent` runtime cols (`status`, `context_tokens`, `ended_at` ...) | the agent's owner node (`agent.node_id`) | same oplog in *pointer* mode, apply only from the owner, no clock | 3 |
+| Blobs | `attachment` by sha256 | owner | on-demand + background fetch | 3 |
+| Not synced | see stage 4 | | | 4 |
 
-- Every write to a synced table also appends to `oplog(node_id, seq, hlc, table, pk, op, cols_json)` in the same transaction (migration 0002).
-- Peers keep a cursor `(peer_node_id, last_seq)`. A connected pair exchanges ops after each other's cursor over the mesh WebSocket and applies them with LWW on `(hlc, node_id)` tie-break. Application is idempotent.
-- Blobs (`attachment`) sync by sha256 on demand.
-- Chosen over `cr-sqlite`/other CRDT extensions to stay CGO-free and keep one plain SQLite file; the oplog approach is small because most tables are single-writer.
+## Wire protocol shared by stages 2-4
 
-## Standalone → connected
+Auth: `Authorization: Bearer <pairing key>` today. All routes are peer-only (`403` for OIDC users is not needed: they have the same rights). Base `/api/v1/mesh`.
 
-A node that has run alone simply has its own rows. On first connect, op logs are exchanged and merged; IDs are ULIDs so nothing collides. Projects with the same upstream URL on both nodes are offered for merging into one project with two replicas.
+| Endpoint | Purpose |
+|---|---|
+| `GET /mesh/cursors` | `{node_id, origins: {<origin_node>: {min_seq, max_seq}}, memory_head}`; `min_seq` = oldest op still kept (below it a peer must snapshot) |
+| `GET /mesh/ops?origin=<node>&after=<seq>&limit=500&wait=25` | ops of that origin with `seq > after`, ascending, max 500 ops or 1 MiB per response; `wait` long-polls up to 25 s when empty. Returns `{ops: [...], next: <seq>, more: bool}` |
+| `GET /mesh/blob/{sha256}` | attachment bytes (`404` if absent) |
+| `GET /mesh/snapshot?table=<t>&after=<pk>&limit=500` | paged table scan for late joiners / resync (stage 4) |
+| `POST /mesh/nudge` | "I have new data, pull me" (rate limited 1/s per peer) |
+| `GET /mesh/memory/bundle?have=<sha,...>` | stage 1 |
+| `GET /sync/status`, `POST /sync/run` | for the local UI (not peer-only): per peer last success, lag, error |
+
+Op: `{origin, seq, hlc, table, pk, op: "put"|"del", cols: {col: value}|null}`; `cols` is the changed columns (lww mode) or `null` (pointer mode: the receiver fetches the row through `/mesh/snapshot?table=&after=<pk-1>&limit=1`, or the sender inlines it in the batch as `rows`, the default, to avoid round trips).
+
+Cursors live in `sync_cursor(peer_id, origin, last_seq, updated_at)`: per **origin**, not per peer, so ops relay transitively (A-B-C chain works without A-C pairing; a node also serves ops of origins it has received). Dedup is by `(origin, seq)`; a node never re-appends a remote op to its own sequence.
+
+## Stage 1: memory repo over git bundles
+
+Why bundles instead of smart HTTP: needs only the `git` binary the node already uses (`git http-backend` is missing in minimal images), read-only for the peer, auth is the existing bearer.
+
+- **Files** are already conflict-free by layout: logs are `<date>-<cat>.md`, one writer per cat (a cat lives on one node); manuals are whole files. Add `.gitattributes`: `*/log/*.md merge=union` and `general/log/*.md merge=union` (union keeps both sides' lines; both are append-only, so order is the only thing that can differ). Two writers on the same file only happen for the user's own entries (`AddUserLog`): change that cat part to `user-<node name lowercased>` so even those never collide (no migration; old files stay).
+- **Pull** (per peer, on `online` transition, on nudge, else every 60 s): `GET /mesh/memory/head` = included in `/mesh/cursors`; if it differs from `refs/peers/<node>`: `GET /mesh/memory/bundle?have=<our refs/peers/<node> tip>` (peer runs `git bundle create - HEAD ^have`, or a full bundle when no `have`; max 32 MiB, else `413` and the puller asks again with an older `have` list = incremental in chunks via `have` of several commits), `git fetch <bundle> HEAD:refs/peers/<node>`.
+- **Merge** under the existing `gitMu`: first `kCommitNow` (flush pending local writes), then `git merge --no-edit --allow-unrelated-histories refs/peers/<node>` (first sync joins two independent `git init` histories; seeded manuals must be byte-identical so add/add is clean, which holds when the seed is deterministic: fixed content, no timestamps). A real conflict can only be a manual edited on both sides: resolve with the newer commit time winning and save the loser as `manuals/.conflicts/<name>.<node>.md` (not indexed), log a feed note. Merge commit author `Meowstro`, message `sync: <peer>`.
+- **Reindex**: `git diff --name-only <old HEAD> <new HEAD>`; for each changed log file reparse it and replace its `knowledge_entry` rows (`file` column) and `knowledge_fts`; changed manual: reindex/drop. Publish `knowledge.updated`. Full rescan stays as the repair path.
+- **Push-equivalent**: `kFlush` (the existing 2 s debounce commit) ends with `POST /mesh/nudge` to every online peer.
+- **Offline node returns:** it simply pulls (peer has `have` = our last known tip), merges; its own commits made while away are pulled by the others from it. History never rewritten, so a `have` always exists; if the peer's repo was recreated (no common commit) the unrelated-history merge handles it.
+- **Limits:** bundle 32 MiB, one sync per peer at a time, 60 s timeout, memory repo `git gc --auto` weekly.
+- **Failure modes:** peer mid-commit (bundle of HEAD is consistent); merge fails -> `git merge --abort`, keep `refs/peers`, error in `sync_peer.last_error`, retry with backoff (10 s ... 10 min); disk full -> same.
+- **Migration 0018:** `sync_peer(node_id PK, memory_tip, memory_ok_at, ops_ok_at, last_error, updated_at)`.
+- **UI:** Settings -> Cat Trees: per node "memory synced 12 s ago" / error; Knowledge page shows `node` (origin) per entry later (git author of the line is the owner; not needed in v1).
+- **Tests (two in-process nodes):** helper `startNodes(t, n)` in `e2e_test.go` (own data dir + DB + `httptest.Server` each, paired via `POST /nodes`; refactor the current single-node setup, 1 commit): (a) log on A appears in B's `GET /knowledge/logs` and search; (b) both write different cats concurrently -> both see both; (c) same-file append on both sides (union merge); (d) manual edited both sides -> winner + `.conflicts`; (e) B stopped (server closed), A writes 3 entries, B returns -> catches up; (f) first sync of two independently seeded repos.
+- **Size:** ~5 commits (harness; `.gitattributes` + user-log file name + reindex-by-diff; bundle endpoint + pull loop; merge/conflict rules; status API + UI field).
+
+## Stage 2: oplog + HLC for shared tables
+
+- **Capture:** SQLite triggers, generated in Go at startup from a table/column registry (`syncSpec`: table, pk, mode lww/owned, excluded cols), so every existing write path and FK cascade is covered without touching call sites. Triggers append to `oplog(origin, seq, hlc, tbl, pk, op, cols)` in the same transaction; `UPDATE` triggers store only changed columns. A trigger guard `WHEN (SELECT applying FROM sync_state) = 0` silences them while applying remote ops. Triggers are regenerated when the registry hash (`setting sync_schema`) changes; a unit test fails if a column of a synced table is neither in the registry nor excluded (forces a decision on every new migration).
+- **HLC:** `hlc = <13-digit wall ms>-<4-digit counter>-<node id>` as text (sorts correctly). Local clock = `max(now, last)`+counter; on receive `last = max(last, remote)`. Remote hlc more than 10 min ahead of now is quarantined (op skipped, warning on `/sync/status`, cursor not advanced) so a broken clock cannot win forever.
+- **Apply (LWW, per column):** `crdt_clock(tbl, pk, col, hlc)`; a column applies iff `hlc > stored` (tie: higher node id). `put` of an unknown pk inserts. `del` writes a tombstone (`crdt_clock col='_deleted'`), wins over older puts, loses to a newer `put` (resurrect). Whole batch in one transaction with `PRAGMA defer_foreign_keys=ON`; rows whose parent is still missing stay in the batch (FK checked at commit); if the commit fails the batch is retried op by op and the failing op parked in `sync_parked` (shown in `/sync/status`) instead of blocking the cursor forever.
+- **Why per-column:** a rename on node B and a status/context update by the owner on A both survive; whole-row LWW would revert one of them. Canvas note text is one column: concurrent edits of the same note lose one side (v1; a text CRDT is later).
+- **Settings:** whitelist only (general context, attribution email, default account, ...); `node_id`, `node_name` of self, data location, pairing, `scratch_dir` and anything path-like are node-local.
+- **Secrets in shared tables:** `mcp_server.env/headers`, `git_credential_secret`, `account_secret` are *not* in this stage (stage 4b).
+- **Node rows:** `node` is not synced (it holds `auth_token`); each node pairs with its peers itself. Relay (cursor per origin) still lets a chain A-B-C converge. Optional later: `GET /nodes` of a peer to suggest pairing.
+- **Compaction:** ops of an origin are deleted once every known peer's cursor passed them and they are 7 days old; ops per `(tbl,pk,col)` older than the newest are droppable once all peers passed them. A peer silent for 30 days stops blocking compaction and will resnapshot (stage 4). `/mesh/cursors.min_seq` tells a returning peer it is behind the horizon.
+- **Migration 0019:** `oplog`, `sync_state`, `crdt_clock`, `sync_cursor`, `sync_parked`; backfill: for every row of a synced table write a `put` op with hlc = now (bootstrap) so a node that existed before sync takes part (merged by LWW; ULID pks never collide; the same git upstream in two nodes' projects is offered as a merge, not auto-merged).
+- **UI:** `sync.updated` WS event; status in Settings -> Cat Trees (`synced 3 s ago`, `N ops behind`, `needs resync`, parked count); canvas/feed update live through the existing `*.changed` events after apply (the apply publishes them).
+- **Tests:** (a) project/canvas item created on A appears on B; (b) concurrent edit of two different columns of one agent merges, same column -> higher hlc wins, deterministic on both nodes; (c) delete vs concurrent edit; (d) replay of the same batch is a no-op; (e) B offline during 100 writes, returns, converges; (f) skew: op 1 h in the future is quarantined; (g) relay A->B->C with A, C unpaired; (h) trigger-registry drift test; (i) FK order: feed_item before its agent in one batch.
+- **Size:** ~7 commits (registry + trigger generator; HLC + clock; oplog tables + migration; `/mesh/ops` + cursors + puller; LWW applier + parking; compaction; status API/UI event).
+
+## Stage 3: owned append-mostly data and blobs
+
+- Same oplog in **pointer mode**: triggers on `session`, `message`, `turn_usage`, `cat_message*`, `cat_pair`, `feed_attachment`, `project_replica`, `worktree`, runtime columns of `agent` log only `(tbl, pk, put)`; the sender inlines the current row (so an updated `session.ended_at` is re-sent, an immutable `message` is sent once; no payload duplication in `oplog`, ~80 bytes per op).
+- **Ownership rule:** apply a pointer-mode op only if its `origin` equals the owner of the agent the row belongs to (`agent.node_id`; for `project_replica`/`worktree` the row's `node_id`). Otherwise reject (counted in status). Applied as `INSERT ... ON CONFLICT DO UPDATE` (no clock). Replicas are **read-only**: the API refuses write calls (`409 replica`, `owner_node` in the error) on agents owned elsewhere, except those the owner can be asked to do (see `POST /mesh/spawn`, later); `agent.node_id` + a new `replica: true` flag in the API drive the UI.
+- **Not replicated:** `event` (per-node UI stream and audit; ids are node-local autoincrements; **open question**), `task`/`task_output` (terminal buffers, node-local), `message.delta` (transient), `account_usage` (per node: each node sees its own provider windows).
+- **message.seq** is per owner; replicas keep the owner's `(session_id, seq)`. Ownership never moves under a live session (failover starts a *new* session on the new owner, see below), so no seq collision.
+- **Blobs:** `attachment(sha256, mime, bytes)` rows are owned-mode metadata; a replica row with `blob_state = 'remote'` has no bytes until fetched: lazily on first view (`GET /mesh/blob/{sha}` from the owner, or any peer that has it) plus a background fetcher (max 2 parallel, 8 MiB each, skip > 25 MiB until viewed). Verified by sha256 before insert. Migration 0020 adds `attachment.blob_state` (`local|remote`).
+- **Volume and limits:** messages store tool results capped at 8000 chars, so a heavy day is a few MB. Backfill rate limit 2 MiB/s per peer (token bucket), batches 1 MiB / 500 ops, per-peer concurrency 1. `turn_usage` keeps its 90-day prune locally and independently (pruning does not emit `del` ops: pruning is a local retention decision; replicas that never saw old rows do not fetch them below the retention horizon). Setting `sync.history_days` (default 0 = everything) lets a small node (laptop) skip older transcripts.
+- **Failure modes:** parent agent not replicated yet (stage 2 op later in the same round) -> FK deferred, parked and retried next round; blob peer offline -> row stays `remote`, UI shows "image not available (owner offline)"; owner deleted agent -> stage-2 tombstone cascades locally.
+- **UI:** agent list shows an owner node badge on replicas (`lab-box`, greyed + "owner offline" when `node.status` is offline, transcript still readable); per-agent "replicated up to <time>"; Settings sync card shows messages/blobs pending.
+- **Tests:** (a) a Fake-provider turn on A appears in B's transcript with identical ids/seq; (b) B refuses a message POST on A's agent (`409`); (c) B rejects a forged op from C for A's agent (ownership rule); (d) A stopped mid-session, B still serves the full transcript; (e) blob lazy fetch + sha mismatch rejected; (f) replay no-op; (g) `history_days` honoured.
+- **Size:** ~5 commits (pointer mode + ownership rule + read-only guards; attachments/blob fetcher + migration; limits/token bucket/`history_days`; API `replica` flag + handoff note; UI work is the frontend's).
+
+## Stage 4: not synced, and late joiners
+
+**Never synced:** account homes / provider logins (`account_node`), worktree and repo contents (git moves those: mesh remotes + `refs/meowstro/wip/<agent>` checkpoints, below), `node.key`, pairing key, local token, `node` rows with `auth_token`, `task`/`task_output`, `local-model.pid`, `event`, `setting` outside the whitelist, `knowledge_*` (rebuilt from files), `search_index` (rebuilt after apply).
+
+**Secrets (4b, needs the Ed25519 exchange first):** `account_secret`, `git_credential_secret`, `mcp_server` env/headers sync **only as ciphertext sealed to the receiving node's public key** (X25519 derived from its Ed25519 identity; the sender opens with its `node.key`, re-seals per peer). A peer never gets plaintext in the oplog; a node without the secret cannot use the credential (already today's behaviour). Until 4b the user re-enters tokens per node.
+
+**Late joiner / node returning beyond the compaction horizon:**
+1. Pair (`POST /nodes`). `GET /mesh/cursors` from the peer; if for an origin `last_seq < min_seq` (or no cursor) -> snapshot.
+2. Record the peer's `max_seq` per origin **first**, then page `GET /mesh/snapshot?table=&after=<pk>&limit=500` over every synced table in FK order (projects, agents, sessions, messages, ...), applying rows as `put` ops with the snapshot-time hlc of their clocks (the response carries `crdt_clock` per row so LWW stays correct).
+3. Set `sync_cursor` to the recorded `max_seq` and continue with ops; ops that raced the scan are idempotent (LWW/upsert).
+4. Memory repo: a full bundle; blobs: lazy.
+A snapshot is resumable (`sync_snapshot(peer, table, last_pk)`) and runs under the backfill rate limit. Estimated first sync of a year of heavy use: tens to a few hundred MB; the UI shows a progress bar per table.
+
+**Standalone -> connected:** a node that ran alone has only its own rows; ids are ULIDs, so first connect just exchanges everything (bootstrap `put` ops from migration 0019, then snapshot both ways). Projects with the same upstream URL on both nodes are *offered* for merge (one project, two `project_replica` rows); never merged automatically.
+
+**Size:** ~5 commits (snapshot endpoint + resumable client; horizon detection + compaction interplay; 4b key exchange + sealed secret sync; joiner tests; docs/UI progress).
+
+## Open questions (need the user's decision)
+
+1. **Does a Purrvisor's session move?** Default proposal: no. Purrvisors stay on the always-on lab node (as decided); other nodes hold a read-only replica. Failover (below) would start a *new* session seeded from the replicated transcript, never continue the old one.
+2. **Who owns writes on a replica?** Proposal: the owner node only; a replica's UI actions (send message, answer feed) are forwarded to the owner through `POST /mesh/forward` (local queue when the owner is offline, delivered on return) rather than refused. Alternative: refuse with `409` in v1. Which?
+3. **Full history on every node?** Laptop disk vs "all nodes hold all data": default everything; `sync.history_days` per node and per-node opt-out of blobs. OK?
+4. **Retention/deletion:** do deletes and pruning (90-day `turn_usage`, archived agents, project delete) propagate (current proposal: project/agent deletes yes via tombstones; pruning no)? Is a right-to-forget needed (delete everywhere, even offline peers on return)?
+5. **`event` table:** replicate for a mesh-wide audit trail (new ids, `origin` column, +1 commit) or keep per-node?
+6. **Secrets:** accept sealed-ciphertext sync of tokens (stage 4b), or never sync secrets and re-enter per node?
+7. **Trust:** is "paired = fully trusted, can write any shared row and (as owner) its own agents' rows" acceptable, or do we want per-node read-only peers (a node that only receives)?
+8. **Topology:** require full-mesh pairing, or allow chains with relay (designed for relay; discovery of unpaired nodes is manual)?
+9. **Two-node failover** has no quorum (opt-in per agent with fencing epochs, unchanged below): still wanted after sync lands, or drop it?
+10. **Same-note concurrent edit:** LWW per note is fine for v1?
+
+## Staging summary
+
+| Stage | Ships | Needs | Commits | Two-node test |
+|---|---|---|---|---|
+| 0 | `startNodes` harness, `GET /sync/status` skeleton | - | 2 | pair + status |
+| 1 | memory repo sync | 0 | ~5 | logs/manuals converge, offline return |
+| 2 | oplog + HLC LWW, shared tables | 0 | ~7 | concurrent edits, relay, skew |
+| 3 | owned data, blobs, replicas read-only | 2 | ~5 | transcript on B, owner offline |
+| 4 | snapshot/late join, compaction horizon, (4b secrets) | 2, 3 | ~5 | third node joins late |
+
+Stages 1 and 2 are independent and can be built in parallel; roadmap M3's "oplog sync" line becomes stages 2-4.
 
 ## Agent ownership, leases and failover
 
