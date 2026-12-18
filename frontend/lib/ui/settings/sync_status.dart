@@ -4,17 +4,43 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/api_providers.dart';
 import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/sync_logic.dart';
 import 'package:meowstro/ui/common/toast.dart';
 import 'package:meowstro/ui/theme.dart';
 
-/// A peer's memory sync line on its Cat Trees card ("memory synced 12 s ago", errors, syncing spinner).
+/// A peer's sync lines on its Cat Trees card: the memory line ("memory synced 12 s ago", errors, syncing spinner)
+/// and the shared-table lines ("projects & canvas synced 3 min ago", changes behind, errors, needs resync).
 class SyncPeerLine extends StatelessWidget {
   const SyncPeerLine(this.peer, {super.key});
   final SyncPeer peer;
   @override
   Widget build(BuildContext context) {
-    final line = syncLineFor(peer, DateTime.now().millisecondsSinceEpoch);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final memory = syncLineFor(peer, now);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _SyncText(
+          memory,
+          'sync-line-${peer.nodeId}',
+          spinner: memory.tone == SyncTone.syncing,
+        ),
+        for (final (i, l) in opsLinesFor(peer, now).indexed)
+          _SyncText(l, 'ops-line-${peer.nodeId}-$i'),
+      ],
+    );
+  }
+}
+
+class _SyncText extends StatelessWidget {
+  const _SyncText(this.line, this.keyName, {this.spinner = false});
+  final SyncLine line;
+  final String keyName;
+  final bool spinner;
+  @override
+  Widget build(BuildContext context) {
     final color = line.dim
         ? C.dim
         : switch (line.tone) {
@@ -27,7 +53,7 @@ class SyncPeerLine extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (line.tone == SyncTone.syncing) ...[
+          if (spinner) ...[
             const SizedBox(
               width: 10,
               height: 10,
@@ -38,11 +64,70 @@ class SyncPeerLine extends StatelessWidget {
           Flexible(
             child: Text(
               line.text,
-              key: ValueKey('sync-line-${peer.nodeId}'),
+              key: ValueKey(keyName),
               style: TextStyle(color: color, fontSize: 12),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// "N changes could not be applied": tap to list them (table, row, error, from which node).
+class ParkedChangesLine extends ConsumerWidget {
+  const ParkedChangesLine(this.parked, {super.key});
+  final List<ParkedChange> parked;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final names = {
+      for (final n in ref.watch(nodesProvider).value ?? const <MNode>[])
+        n.id: n.name,
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        key: const ValueKey('parked-changes'),
+        onTap: () => showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(parkedText(parked.length)),
+            content: SizedBox(
+              width: 480,
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final c in parked)
+                    ListTile(
+                      dense: true,
+                      isThreeLine: true,
+                      title: Text('${c.table} · ${c.pk}'),
+                      subtitle: Text(
+                        '${c.error}\nfrom ${names[c.origin] ?? c.origin} · seq ${c.seq}',
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Close'),
+              ),
+            ],
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.warning_amber_outlined, size: 16, color: C.bad),
+            const SizedBox(width: 6),
+            Text(
+              parkedText(parked.length),
+              style: const TextStyle(color: C.bad, fontSize: 12),
+            ),
+          ],
+        ),
       ),
     );
   }

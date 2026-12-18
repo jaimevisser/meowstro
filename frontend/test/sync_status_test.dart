@@ -8,8 +8,10 @@ import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/sync_logic.dart';
+import 'package:meowstro/ui/common/labeled.dart';
 import 'package:meowstro/ui/home.dart';
 import 'package:meowstro/ui/settings/settings_screen.dart';
+import 'package:meowstro/ui/settings/spawn_screen.dart';
 
 const _now = 1700000000000;
 
@@ -132,6 +134,103 @@ void main() {
     });
   });
 
+  group('shared-table ops line', () {
+    SyncPeer withOps(Map<String, dynamic> ops, {String status = 'online'}) =>
+        SyncStatus.fromJson({
+          'node_id': 'n1',
+          'peers': [
+            {
+              'node_id': 'n2',
+              'name': 'lab-box',
+              'status': status,
+              'memory': {
+                'tip': '',
+                'ok_at': 0,
+                'attempt_at': 0,
+                'error': '',
+                'syncing': false,
+              },
+              'ops': ops,
+            },
+          ],
+        }).peers.single;
+
+    test('reads the synced time, changes behind and needs resync', () {
+      final lines = opsLinesFor(
+        withOps({
+          'ok_at': _now - 3 * 60000,
+          'behind': 4,
+          'needs_resync': true,
+          'error': '',
+        }),
+        _now,
+      ).map((l) => l.text).toList();
+      expect(lines, [
+        'projects & canvas synced 3 min ago',
+        '4 changes behind',
+        'needs a full resync',
+      ]);
+    });
+
+    test('never synced and caught up has no behind line', () {
+      final lines = opsLinesFor(
+        withOps({'ok_at': 0, 'behind': 0, 'needs_resync': false, 'error': ''}),
+        _now,
+      );
+      expect(lines.map((l) => l.text), ['projects & canvas not synced yet']);
+    });
+
+    test('an error shows its message, clock skew included', () {
+      final l = opsLinesFor(
+        withOps({
+          'ok_at': _now - 12000,
+          'behind': 0,
+          'needs_resync': false,
+          'error': 'op from n3 is 5 min ahead of this node\'s clock',
+        }),
+        _now,
+      ).last;
+      expect(l.tone, SyncTone.failed);
+      expect(
+        l.text,
+        'projects & canvas sync failed: op from n3 is 5 min ahead of this node\'s clock',
+      );
+    });
+
+    test(
+      'before stage 2 answers (ops null) there is no ops line; offline dims it',
+      () {
+        expect(opsLinesFor(_peer(), _now), isEmpty);
+        final l = opsLinesFor(
+          withOps({'ok_at': _now - 1000}, status: 'offline'),
+          _now,
+        ).single;
+        expect(l.dim, isTrue);
+      },
+    );
+
+    test('parked changes parse and read with the count', () {
+      final s = SyncStatus.fromJson({
+        'node_id': 'n1',
+        'peers': const [],
+        'parked': [
+          {
+            'origin': 'n2',
+            'seq': 7,
+            'table': 'canvas_item',
+            'pk': 'c1',
+            'error': 'FOREIGN KEY constraint failed',
+            'at': _now,
+          },
+        ],
+      });
+      expect(s.parked.single.table, 'canvas_item');
+      expect(s.parked.single.seq, 7);
+      expect(parkedText(1), '1 change could not be applied');
+      expect(parkedText(3), '3 changes could not be applied');
+    });
+  });
+
   testWidgets('Cat Trees shows the peer sync line and Sync now runs one pull', (
     t,
   ) async {
@@ -222,5 +321,93 @@ void main() {
     await t.pumpAndSettle();
     expect(api.reads, greaterThan(readsBefore));
     expect(find.text('peers 1 boom'), findsOneWidget);
+  });
+
+  testWidgets('Cat Trees lists parked changes on tap', (t) async {
+    final api = _Sync({
+      'node_id': 'n1',
+      'peers': const [],
+      'parked': [
+        {
+          'origin': 'n2',
+          'seq': 7,
+          'table': 'canvas_item',
+          'pk': 'c1',
+          'error': 'FOREIGN KEY constraint failed',
+          'at': 0,
+        },
+      ],
+    });
+    t.view.physicalSize = const Size(1400, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiProvider.overrideWithValue(api),
+          settingsTabProvider.overrideWith(() => _Tab(2)),
+          nodesProvider.overrideWith(
+            (_) => const [MNode(id: 'n2', name: 'lab-box', status: 'online')],
+          ),
+          accountsProvider.overrideWith((_) => const <Account>[]),
+          providerInfosProvider.overrideWith((_) => const <ProviderInfo>[]),
+          toysProvider.overrideWith((_) => const ToyCatalog([], {})),
+          usageProvider.overrideWith((_) => const <Usage>[]),
+          pairingProvider.overrideWith(
+            (_) async => {'enabled': false, 'key': ''},
+          ),
+          generalContextProvider.overrideWith((_) async => ''),
+        ],
+        child: const MaterialApp(home: Scaffold(body: SettingsScreen())),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    expect(find.text('1 change could not be applied'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('parked-changes')));
+    await t.pumpAndSettle();
+    expect(find.text('canvas_item · c1'), findsOneWidget);
+    expect(
+      find.textContaining('FOREIGN KEY constraint failed'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('from lab-box · seq 7'), findsOneWidget);
+  });
+
+  testWidgets('Spawn is disabled for a project with no replica', (t) async {
+    t.view.physicalSize = const Size(1400, 1000);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiProvider.overrideWithValue(_Sync(_statusJson())),
+          projectsProvider.overrideWith(
+            (_) => const [Project(id: 'p1', name: 'meowstro')],
+          ),
+          accountsProvider.overrideWith((_) => const <Account>[]),
+          nodesProvider.overrideWith((_) => const <MNode>[]),
+          providerInfosProvider.overrideWith((_) => const <ProviderInfo>[]),
+          toysProvider.overrideWith((_) => const ToyCatalog([], {})),
+          usageProvider.overrideWith((_) => const <Usage>[]),
+        ],
+        child: const MaterialApp(home: Scaffold(body: SpawnScreen())),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    expect(
+      t.widget<FilledButton>(find.byKey(const ValueKey('spawn-cat'))).onPressed,
+      isNotNull,
+    );
+    await t.tap(find.descendant(of: find.byType(Labeled).at(1), matching: find.byType(DropdownButtonFormField<String>)));
+    await t.pumpAndSettle();
+    await t.tap(find.text('meowstro').last);
+    await t.pumpAndSettle();
+    expect(find.text(noRepoHint), findsOneWidget);
+    expect(
+      t.widget<FilledButton>(find.byKey(const ValueKey('spawn-cat'))).onPressed,
+      isNull,
+    );
   });
 }

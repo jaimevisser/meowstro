@@ -282,7 +282,7 @@ void main() {
     await t.pumpWidget(ProviderScope(
       overrides: [
         apiProvider.overrideWithValue(_Api()),
-        projectsProvider.overrideWith((_) => const [Project(id: 'p1', name: 'Alpha')]),
+        projectsProvider.overrideWith((_) => const [Project(id: 'p1', name: 'Alpha', replicas: [Replica('n1', 'macbook', 0)])]),
         accountsProvider.overrideWith((_) => const <Account>[]),
         nodesProvider.overrideWith((_) => const <MNode>[]),
         providerInfosProvider.overrideWith((_) => const <ProviderInfo>[]),

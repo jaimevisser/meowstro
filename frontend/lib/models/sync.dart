@@ -4,10 +4,18 @@ import 'package:meowstro/models/json.dart';
 class SyncStatus {
   final String nodeId;
   final List<SyncPeer> peers;
-  const SyncStatus({this.nodeId = '', this.peers = const []});
+
+  /// Shared-table ops that could not be applied yet (retried every round).
+  final List<ParkedChange> parked;
+  const SyncStatus({
+    this.nodeId = '',
+    this.peers = const [],
+    this.parked = const [],
+  });
   factory SyncStatus.fromJson(Json j) => SyncStatus(
     nodeId: jStr(j['node_id']),
     peers: jList(j['peers'], SyncPeer.fromJson),
+    parked: jList(j['parked'], ParkedChange.fromJson),
   );
 
   /// The peer with [nodeId], or null when that node is not paired.
@@ -19,22 +27,70 @@ class SyncStatus {
   }
 }
 
-/// A paired node's memory repo sync. `ops` is reserved for stage 2 and not read.
+/// A paired node's sync: the memory repo and the shared tables (`ops`, null before stage 2 answers).
 class SyncPeer {
   final String nodeId, name;
   final bool online;
   final SyncMemory memory;
+  final SyncOps? ops;
   const SyncPeer({
     required this.nodeId,
     this.name = '',
     this.online = true,
     this.memory = const SyncMemory(),
+    this.ops,
   });
   factory SyncPeer.fromJson(Json j) => SyncPeer(
     nodeId: jStr(j['node_id']),
     name: jStr(j['name']),
     online: jStr(j['status'], 'online') == 'online',
     memory: SyncMemory.fromJson(jMap(j['memory'])),
+    ops: j['ops'] is Map ? SyncOps.fromJson(jMap(j['ops'])) : null,
+  );
+}
+
+/// Shared tables (projects, canvas, git credentials, settings) pulled from a peer.
+class SyncOps {
+  /// Unix ms of the last successful ops pull (0 = never).
+  final int okAt;
+
+  /// Ops the peer still has that this node is missing (0 = caught up).
+  final int behind;
+  final bool needsResync;
+  final String error;
+  const SyncOps({
+    this.okAt = 0,
+    this.behind = 0,
+    this.needsResync = false,
+    this.error = '',
+  });
+  factory SyncOps.fromJson(Json j) => SyncOps(
+    okAt: jInt(j['ok_at']),
+    behind: jInt(j['behind']),
+    needsResync: j['needs_resync'] == true,
+    error: jStr(j['error']),
+  );
+}
+
+/// An op that could not be applied yet; `origin` is the node that wrote it.
+class ParkedChange {
+  final String origin, table, pk, error;
+  final int seq, at;
+  const ParkedChange({
+    this.origin = '',
+    this.seq = 0,
+    this.table = '',
+    this.pk = '',
+    this.error = '',
+    this.at = 0,
+  });
+  factory ParkedChange.fromJson(Json j) => ParkedChange(
+    origin: jStr(j['origin']),
+    seq: jInt(j['seq']),
+    table: jStr(j['table']),
+    pk: jStr(j['pk']),
+    error: jStr(j['error']),
+    at: jInt(j['at']),
   );
 }
 

@@ -43,3 +43,26 @@ SyncLine syncLineFor(SyncPeer p, int nowMs) {
   }
   return SyncLine(line.text, line.tone, dim: !p.online);
 }
+
+/// The shared-table lines of a peer, in order: synced time, changes behind, error, needs resync.
+List<SyncLine> opsLinesFor(SyncPeer p, int nowMs) {
+  final o = p.ops;
+  if (o == null) return const [];
+  final lines = <SyncLine>[
+    o.okAt > 0
+        ? SyncLine(
+            'projects & canvas synced ${syncAgo(o.okAt, nowMs)}',
+            SyncTone.ok,
+          )
+        : const SyncLine('projects & canvas not synced yet', SyncTone.idle),
+    if (o.behind > 0) SyncLine('${o.behind} changes behind', SyncTone.syncing),
+    if (o.error.isNotEmpty)
+      SyncLine('projects & canvas sync failed: ${o.error}', SyncTone.failed),
+    if (o.needsResync) const SyncLine('needs a full resync', SyncTone.failed),
+  ];
+  return [for (final l in lines) SyncLine(l.text, l.tone, dim: !p.online)];
+}
+
+String parkedText(int count) => count == 1
+    ? '1 change could not be applied'
+    : '$count changes could not be applied';

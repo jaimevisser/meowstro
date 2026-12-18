@@ -24,6 +24,7 @@ class NodesTab extends ConsumerWidget {
         FilledButton.icon(onPressed: () => showDialog<void>(context: context, builder: (_) => const AddNodeDialog()), icon: const Icon(Icons.add, size: 16), label: const Text('Add cat tree')),
       ]),
       const SizedBox(height: 12),
+      if (sync != null && sync.parked.isNotEmpty) ParkedChangesLine(sync.parked),
       const PairingKeyCard(),
       nodes.when(
         loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),

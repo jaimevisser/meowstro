@@ -11,6 +11,8 @@ import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/form_helpers.dart';
 import 'package:meowstro/ui/theme.dart';
 
+const noRepoHint = 'Repo not on this node yet: a cat cannot start in this project until it syncs here.';
+
 class SpawnScreen extends ConsumerStatefulWidget {
   const SpawnScreen({super.key});
   @override
@@ -45,6 +47,7 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
     final acct = defaultAccount(accts, account, chosen);
     final nodeId = defaultNode(node, chosen);
     final info = infoFor(ref, acct);
+    final noRepo = chosen.isNotEmpty && chosen.first.replicas.isEmpty;
     return PageFrame(
       title: 'New kitten or Purrvisor',
       child: ListView(padding: const EdgeInsets.all(20), children: [
@@ -66,6 +69,7 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
                   Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     dropdownField<String>(project, [for (final p in projects) (p.id, p.name)], (v) => setState(() => project = v), none: kind == 'purrvisor' ? null : 'No project (just chat, attach one later)'),
                     if (kind == 'purrvisor' && project == null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('A Purrvisor needs a project; it works in its worktree.', style: TextStyle(color: C.bad, fontSize: 11.5))),
+                    if (noRepo) Padding(padding: const EdgeInsets.only(top: 4), child: Text(noRepoHint, style: TextStyle(color: C.bad, fontSize: 11.5))),
                   ])),
               Labeled('Account', accountDropdown(accts, acct, (v) => setState(() { account = v; model = effort = ctx = null; }))),
               modelFields(info, kind, model: model, effort: effort, ctx: ctx, onModel: (v) => setState(() => model = v), onEffort: (v) => setState(() => effort = v), onCtx: (v) => setState(() => ctx = v)),
@@ -73,8 +77,11 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
               Labeled('Node', dropdownField<String>(nodeId, [for (final n in nodes) (n.id, '${n.name}${n.online ? '' : ' (offline)'} · docker: ${n.caps.dockerMode}')], (v) => setState(() => node = v), none: 'Auto')),
               if (project != null) Labeled('Branch (optional)', TextField(controller: branch)),
               Labeled('Task', TextField(controller: task, minLines: 4, maxLines: 10, decoration: const InputDecoration(hintText: 'What should it do?'))),
-              FilledButton(
-                onPressed: kind == 'purrvisor' && project == null ? null : () async {
+              Tooltip(
+                message: noRepo ? noRepoHint : '',
+                child: FilledButton(
+                key: const ValueKey('spawn-cat'),
+                onPressed: (kind == 'purrvisor' && project == null) || noRepo ? null : () async {
                   final api = ref.read(apiProvider);
                   final nav = ref.read(selectionProvider.notifier);
                   String? id;
@@ -100,6 +107,7 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
                   if (ok && id != null) nav.go(AppView.agent, id: id!);
                 },
                 child: const Text('Spawn'),
+                ),
               ),
             ]),
           ),
