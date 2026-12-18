@@ -86,6 +86,9 @@ func (db *DB) DeleteNode(ctx context.Context, id string) error {
 	if err == nil {
 		if n, _ := res.RowsAffected(); n > 0 {
 			_, err = db.ExecContext(ctx, `DELETE FROM sync_peer WHERE node_id=?`, id)
+			if err == nil {
+				_, err = db.ExecContext(ctx, `DELETE FROM node_key WHERE node_id=?`, id)
+			}
 		}
 	}
 	return err

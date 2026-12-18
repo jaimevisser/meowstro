@@ -119,6 +119,23 @@ func (s *Server) meshRoutes(p string) {
 		_, err = io.Copy(w, f)
 		return err
 	})
+	// A node introduces itself with the pairing key; its key is pinned on first use (docs/sync.md stage 4b).
+	s.handle("POST "+p+"/mesh/register", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			NodeID   string            `json:"node_id"`
+			Identity *core.IdentityDoc `json:"identity"`
+		}
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		if in.Identity == nil {
+			return fmt.Errorf("%w: identity required", core.ErrBadRequest)
+		}
+		if err := s.M.AcceptRegistration(r.Context(), in.NodeID, *in.Identity); err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]any{"ok": true, "identity": s.M.IdentityDoc()})
+	})
 	s.handle("POST "+p+"/mesh/nudge", func(w http.ResponseWriter, r *http.Request) error {
 		var in struct {
 			NodeID string `json:"node_id"`

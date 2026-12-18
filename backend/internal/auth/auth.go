@@ -3,6 +3,7 @@ package auth
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -32,6 +33,8 @@ type Authenticator struct {
 	mu  sync.Mutex
 	ver *oidc.IDTokenVerifier
 	pk  string // current pairing key (guarded by mu)
+
+	peerKeys func(ctx context.Context, nodeID string) ed25519.PublicKey
 
 	fmu   sync.Mutex
 	fails map[string]*failure // failed attempts per client address
@@ -260,7 +263,27 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			http.Error(w, `{"error":{"code":"rate_limited","message":"too many failed attempts, try again in a minute"}}`, http.StatusTooManyRequests)
 			return
 		}
+		if strings.HasPrefix(r.Header.Get("Authorization"), sigScheme) {
+			node, err := a.verifySigned(r, time.Now().UnixMilli())
+			if err != nil {
+				a.fail(addr)
+				w.Header().Set("WWW-Authenticate", `Meowstro-Sig realm="meowstro"`)
+				http.Error(w, `{"error":{"code":"unauthorized","message":"signed call refused: `+err.Error()+`"}}`, http.StatusUnauthorized)
+				return
+			}
+			if !peerAllowed(r.URL.Path) {
+				http.Error(w, `{"error":{"code":"forbidden","message":"a node key only opens the peer routes"}}`, http.StatusForbidden)
+				return
+			}
+			ctx := context.WithValue(context.WithValue(r.Context(), kindKey{}, KindPeer), peerKey{}, node)
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
 		if k := a.Kind(r); k != KindNone {
+			if k == KindPairing && !pairingAllowed(r.URL.Path) {
+				http.Error(w, `{"error":{"code":"forbidden","message":"the pairing key only introduces a node; peer routes need a registered node key"}}`, http.StatusForbidden)
+				return
+			}
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), kindKey{}, k)))
 			return
 		}

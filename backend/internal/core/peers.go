@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -21,12 +23,18 @@ func (m *Manager) pollPeers() {
 		if n.IsSelf || n.URL == "" {
 			continue
 		}
-		req, _ := http.NewRequestWithContext(ctx, "GET", n.URL+"/api/v1/info", nil)
-		if n.AuthToken != "" {
-			req.Header.Set("Authorization", "Bearer "+n.AuthToken)
-		}
 		was := n.Status
-		resp, err := http.DefaultClient.Do(req)
+		if k, err := m.DB.GetNodeKey(ctx, n.ID); err != nil || !k.RegSent {
+			if err := m.RegisterWithPeer(ctx, n); err != nil {
+				slog.Warn("node keys", "peer", n.Name, "err", err)
+			}
+		}
+		resp, err := m.peerReq(ctx, n, "GET", "/info", nil)
+		if err == nil && resp.StatusCode == http.StatusUnauthorized {
+			resp.Body.Close()
+			m.DB.ClearNodeKeyRegSent(ctx, n.ID) // the peer forgot us (reinstalled?): introduce ourselves again
+			err = errUnauthorizedPeer
+		}
 		if err != nil {
 			if was == "online" {
 				m.Bus.Publish("node.status", "", "", map[string]string{"node_id": n.ID, "status": "offline"})
@@ -34,12 +42,19 @@ func (m *Manager) pollPeers() {
 			continue
 		}
 		var info struct {
-			Node store.Node `json:"node"`
+			Node     store.Node   `json:"node"`
+			Identity *IdentityDoc `json:"identity"`
 		}
 		ok := resp.StatusCode == 200 && json.NewDecoder(resp.Body).Decode(&info) == nil
 		resp.Body.Close()
 		if !ok {
 			continue
+		}
+		if info.Identity != nil {
+			if err := m.PinNodeKey(ctx, n.ID, *info.Identity); err != nil {
+				slog.Warn("node keys", "peer", n.Name, "err", err)
+				continue
+			}
 		}
 		n.Capabilities, n.LastSeenAt = info.Node.Capabilities, store.Now()
 		m.DB.UpsertNode(ctx, n)
@@ -49,3 +64,5 @@ func (m *Manager) pollPeers() {
 		m.maybePull(n, was != "online")
 	}
 }
+
+var errUnauthorizedPeer = errors.New("peer rejected our credentials")

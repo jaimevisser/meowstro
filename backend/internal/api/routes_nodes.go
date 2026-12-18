@@ -17,6 +17,9 @@ func (s *Server) nodeRoutes(p string) {
 		if err != nil {
 			return err
 		}
+		for i := range ns {
+			s.M.DecorateNode(r.Context(), &ns[i])
+		}
 		return writeJSON(w, ns)
 	})
 	s.handle("POST "+p+"/nodes", s.addNode)

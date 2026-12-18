@@ -113,10 +113,13 @@ func (m *Manager) MemoryBundle(ctx context.Context, have []string) ([]byte, erro
 
 // SyncPeerStatus is one peer in GET /sync/status.
 type SyncPeerStatus struct {
-	NodeID string `json:"node_id"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
-	Memory struct {
+	NodeID      string `json:"node_id"`
+	Name        string `json:"name"`
+	Status      string `json:"status"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	KeyChanged  bool   `json:"key_changed,omitempty"`
+	Registered  bool   `json:"registered"` // both sides pinned each other: signed calls work
+	Memory      struct {
 		Tip       string `json:"tip"`
 		OKAt      int64  `json:"ok_at"`
 		AttemptAt int64  `json:"attempt_at"`
@@ -148,6 +151,10 @@ func (m *Manager) SyncStatus(ctx context.Context) (map[string]any, error) {
 		}
 		var ps SyncPeerStatus
 		ps.NodeID, ps.Name, ps.Status = n.ID, n.Name, n.Status
+		ps.Fingerprint, ps.KeyChanged = m.NodeFingerprint(ctx, n.ID), m.KeyChanged(n.ID)
+		if k, err := m.DB.GetNodeKey(ctx, n.ID); err == nil {
+			ps.Registered = k.RegSent
+		}
 		ps.Memory.Tip, ps.Memory.OKAt, ps.Memory.AttemptAt, ps.Memory.Error = sp.MemoryTip, sp.MemoryOKAt, sp.AttemptAt, sp.LastError
 		m.sy.mu.Lock()
 		ps.Memory.Syncing = m.sy.running[n.ID]
@@ -298,8 +305,8 @@ func (m *Manager) peerReq(ctx context.Context, n store.Node, method, path string
 	if err != nil {
 		return nil, err
 	}
-	if n.AuthToken != "" {
-		req.Header.Set("Authorization", "Bearer "+n.AuthToken)
+	if err := m.signCall(ctx, req, n, body); err != nil {
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	return http.DefaultClient.Do(req)

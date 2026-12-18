@@ -26,6 +26,8 @@ type Node struct {
 	Capabilities json.RawMessage `json:"capabilities"`
 	LastSeenAt   int64           `json:"last_seen_at"`
 	AuthToken    string          `json:"-"`
+	Fingerprint  string          `json:"fingerprint,omitempty"` // of the pinned Ed25519 key (docs/sync.md stage 4b)
+	KeyChanged   bool            `json:"key_changed,omitempty"` // the peer now presents another key; no secrets or calls until re-paired
 }
 
 type AccountNode struct {

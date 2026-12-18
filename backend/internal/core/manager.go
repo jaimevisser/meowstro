@@ -22,6 +22,7 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel"
 	"github.com/jaimevisser/meowstro/backend/internal/provider"
+	"github.com/jaimevisser/meowstro/backend/internal/seal"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -89,6 +90,9 @@ type Manager struct {
 	logins   map[string]*Login
 	changes  map[string]changeCache
 	key      []byte
+	ident    *seal.Identity // Ed25519 + X25519 node identity (docs/sync.md stage 4b)
+	kmu      sync.Mutex
+	keyBad   map[string]bool // peers whose advertised key differs from the pinned one
 	ctx      context.Context
 	cancel   context.CancelFunc
 	Notify   func(title, body string) // optional OS notification hook
@@ -100,6 +104,9 @@ var ErrBadRequest = errors.New("bad request")
 
 // ErrConflict: the request clashes with the current state (HTTP 409).
 var ErrConflict = errors.New("conflict")
+
+// ErrKeyChanged: a peer presents a different key than the one pinned for it (HTTP 409 key_changed).
+var ErrKeyChanged = errors.New("key_changed")
 
 // ErrForbidden: the caller is authenticated but not allowed to do this.
 var ErrForbidden = errors.New("forbidden")
@@ -132,6 +139,10 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	if m.key, err = loadKey(filepath.Join(cfg.DataDir, "node.key")); err != nil {
 		return nil, err
 	}
+	if m.ident, err = seal.LoadIdentity(filepath.Join(cfg.DataDir, "node-identity")); err != nil {
+		return nil, err
+	}
+	m.keyBad = map[string]bool{}
 	id, err := db.GetSetting(ctx, "node_id")
 	if errors.Is(err, store.ErrNotFound) {
 		id = store.NewID()

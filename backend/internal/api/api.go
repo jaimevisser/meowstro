@@ -33,6 +33,7 @@ type Server struct {
 // New builds the server and its routes.
 func New(m *core.Manager, a *auth.Authenticator) *Server {
 	s := &Server{M: m, Auth: a, MCP: mcp.New(m), mux: http.NewServeMux()}
+	a.SetPeerKeys(m.PeerKeyLookup)
 	s.routes()
 	return s
 }
@@ -103,6 +104,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		return
 	}
 	switch {
+	case errors.Is(err, core.ErrKeyChanged):
+		status, code = http.StatusConflict, "key_changed"
 	case errors.Is(err, store.ErrNotFound):
 		status, code = http.StatusNotFound, "not_found"
 	case errors.Is(err, core.ErrConflict):
@@ -162,7 +165,7 @@ func (s *Server) routes() {
 			return err
 		}
 		n.Capabilities, _ = json.Marshal(s.M.Caps)
-		return writeJSON(w, map[string]any{"node": n, "version": s.M.Cfg.Version})
+		return writeJSON(w, map[string]any{"node": n, "version": s.M.Cfg.Version, "identity": s.M.IdentityDoc()})
 	})
 
 	s.nodeRoutes(p)
@@ -223,10 +226,16 @@ func (s *Server) addNode(w http.ResponseWriter, r *http.Request) error {
 	if n.ID == s.M.NodeID {
 		return errors.Join(core.ErrBadRequest, errors.New("that is this node"))
 	}
+	if err := s.M.RegisterWithPeer(r.Context(), n); errors.Is(err, core.ErrKeyChanged) {
+		return err
+	} else if err != nil {
+		slog.Warn("node keys", "peer", n.Name, "err", err) // the poll loop retries
+	}
 	if err := s.M.DB.UpsertNode(r.Context(), n); err != nil {
 		return err
 	}
 	n, _ = s.M.DB.GetNode(r.Context(), n.ID)
+	s.M.DecorateNode(r.Context(), &n)
 	s.M.Bus.Publish("node.status", "", "", n)
 	return writeJSON(w, n)
 }

@@ -60,10 +60,12 @@ func (e *env) start() {
 type syncStatus struct {
 	NodeID string `json:"node_id"`
 	Peers  []struct {
-		NodeID string `json:"node_id"`
-		Name   string `json:"name"`
-		Status string `json:"status"`
-		Memory struct {
+		NodeID      string `json:"node_id"`
+		Name        string `json:"name"`
+		Status      string `json:"status"`
+		Registered  bool   `json:"registered"`
+		Fingerprint string `json:"fingerprint"`
+		Memory      struct {
 			Tip     string `json:"tip"`
 			OKAt    int64  `json:"ok_at"`
 			Error   string `json:"error"`
