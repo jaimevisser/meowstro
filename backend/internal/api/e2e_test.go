@@ -2050,6 +2050,7 @@ func TestMain(m *testing.M) {
 		fakeollama.Main()
 		return
 	}
+	http.DefaultClient.Transport = meshTap{http.DefaultTransport}
 	os.Exit(m.Run())
 }
 

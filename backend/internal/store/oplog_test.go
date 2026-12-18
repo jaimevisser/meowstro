@@ -259,7 +259,7 @@ func TestOplogSecretsNeverSync(t *testing.T) {
 	a.SetSetting(ctx, "attribution_email", "me@example.org") // whitelisted, must sync
 	ops, _, _ := a.OpsAfter(ctx, "NODEA", 0, 1000, 1<<20)
 	for _, o := range ops {
-		if o.Table != "git_credential" && o.Table != "provider_account" && !(o.Table == "setting" && o.PK == "attribution_email") {
+		if o.Table != "git_credential" && o.Table != "provider_account" && o.Table != "mcp_server" && !(o.Table == "setting" && o.PK == "attribution_email") {
 			t.Fatalf("unexpected op %s %s", o.Table, o.PK)
 		}
 		raw, _ := json.Marshal(o)
@@ -269,14 +269,14 @@ func TestOplogSecretsNeverSync(t *testing.T) {
 			}
 		}
 	}
-	if len(ops) != 3 {
-		t.Fatalf("%d ops, want the credential row, the account row and the whitelisted setting", len(ops))
+	if len(ops) != 4 {
+		t.Fatalf("%d ops, want the credential row, the account row, the env-less mcp server and the whitelisted setting", len(ops))
 	}
 	if raw, _ := json.Marshal(ops); strings.Contains(string(raw), "API_KEY") || strings.Contains(string(raw), "SECRET") {
 		t.Fatalf("the account op leaks a secret: %s", raw)
 	}
 	var n int
-	a.QueryRow(`SELECT COUNT(*) FROM oplog WHERE tbl NOT IN ('project','canvas_item','canvas_edge','git_credential','setting','provider_account')`).Scan(&n)
+	a.QueryRow(`SELECT COUNT(*) FROM oplog WHERE tbl NOT IN ('project','canvas_item','canvas_edge','git_credential','setting','provider_account','mcp_server')`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("%d oplog rows of unsynced tables", n)
 	}

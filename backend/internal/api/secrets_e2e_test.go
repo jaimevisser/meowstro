@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,14 +37,19 @@ var allMarkers = []string{mkAcct, mkEnv, mkGit, mkMcpE, mkMcpH}
 // recorder keeps every response body of a /mesh/ call that any node makes (the nodes call each other through
 // http.DefaultClient).
 type recorder struct {
-	next   http.RoundTripper
 	mu     sync.Mutex
 	bodies map[string][]string // route -> response bodies
 }
 
-func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := r.next.RoundTrip(req)
-	if err != nil || !strings.Contains(req.URL.Path, "/api/v1/mesh/") {
+// meshTap is installed once in TestMain; it feeds the active recorder, if a test has one.
+type meshTap struct{ next http.RoundTripper }
+
+var activeRec atomic.Pointer[recorder]
+
+func (m meshTap) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := m.next.RoundTrip(req)
+	r := activeRec.Load()
+	if err != nil || r == nil || !strings.Contains(req.URL.Path, "/api/v1/mesh/") {
 		return resp, err
 	}
 	b, _ := io.ReadAll(resp.Body)
@@ -68,10 +74,9 @@ func (r *recorder) snapshot() map[string][]string {
 
 func recordMesh(t *testing.T) *recorder {
 	t.Helper()
-	rec := &recorder{next: http.DefaultTransport, bodies: map[string][]string{}}
-	old := http.DefaultClient.Transport
-	http.DefaultClient.Transport = rec
-	t.Cleanup(func() { http.DefaultClient.Transport = old })
+	rec := &recorder{bodies: map[string][]string{}}
+	activeRec.Store(rec)
+	t.Cleanup(func() { activeRec.Store(nil) })
 	return rec
 }
 

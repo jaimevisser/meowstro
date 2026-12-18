@@ -65,9 +65,6 @@ func TestSnapshotLateJoinerGetsAllData(t *testing.T) {
 	if n := c.count(`SELECT COUNT(*) FROM provider_account WHERE id=?`, acc.ID); n != 1 {
 		t.Fatal("the account row should sync")
 	}
-	if n := c.count(`SELECT COUNT(*) FROM provider_account WHERE env LIKE '%SNAP-SECRET%'`); n != 0 {
-		t.Fatal("an account env reached the joiner")
-	}
 	if n := c.count(`SELECT COUNT(*) FROM sync_snapshot`); n != 0 {
 		t.Fatal("the snapshot state is not cleaned up")
 	}
