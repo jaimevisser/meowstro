@@ -126,7 +126,7 @@ Defaults taken so the stages can start; change any of them in this file when the
 | 3 | Every node holds all history by default; `sync.history_days` and a blob opt-out are per-node settings for small nodes. |
 | 4 | Project/agent deletes propagate (tombstones); pruning does not. No right-to-forget in v1. |
 | 5 | `event` stays per node in v1. |
-| 6 | **Open, asked to the user:** sealed-ciphertext sync of secrets (stage 4b) or never sync secrets. Until decided, no secret syncs. |
+| 6 | **Decided by the user (2026-12-18):** secrets sync only as ciphertext sealed to each receiving node's key (stage 4b, after the Ed25519 key exchange). Until 4b ships, no secret syncs. |
 | 7 | A paired node is fully trusted in v1. |
 | 8 | Chains with relay are fine; no auto-discovery of unpaired nodes. |
 | 9 | Opt-in two-node failover stays as designed; revisit after stage 3. |
