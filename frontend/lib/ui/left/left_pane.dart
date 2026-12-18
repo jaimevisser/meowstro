@@ -1,3 +1,4 @@
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -131,7 +132,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                     onTap: () => nav.go(AppView.boops),
                   ),
                   LeftRow(
-                    leading: Icon(Icons.psychology, size: 20, color: C.dim),
+                    leading: SvgPicture.asset('assets/icons/brain.svg', width: 20, height: 20, colorFilter: const ColorFilter.mode(C.dim, BlendMode.srcIn)),
                     title: 'Knowledge',
                     sub: 'Logs and manuals',
                     selected: sel.view == AppView.knowledge,
