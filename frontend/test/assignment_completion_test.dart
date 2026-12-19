@@ -520,5 +520,48 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Approved'), findsOneWidget);
     });
+
+    testWidgets('no submission yet on the same assignment shows no controls and does not refetch', (t) async {
+      final api = await pump(
+        t,
+        _Api(assignmentsBody: [_asg(submission: 0)], verificationBody: _verif(submission: 0, reqs: [_req('review', 'pending')])),
+      );
+      expect(find.text('No submission yet'), findsOneWidget);
+      expect(find.byKey(const ValueKey('decision-refreshing')), findsNothing, reason: 'nothing to wait for');
+      expect(find.byKey(const ValueKey('approve-review')), findsNothing);
+      expect(find.byKey(const ValueKey('return-review')), findsNothing);
+      expect(api.assignmentCalls, 1, reason: 'no snapshot mismatch, so no refetch');
+    });
+
+    testWidgets('two checks with the same command are each classified by their own verdict entry', (t) async {
+      await pump(
+        t,
+        _Api(
+          assignmentsBody: [
+            _asg(kind: 'code', checks: [
+              {'label': 'unit', 'command': 'go test ./...'},
+              {'label': 'race', 'command': 'go test ./...'},
+            ]),
+          ],
+          verificationBody: _verif(
+            state: 'unverified',
+            reqs: [_req('unit', 'pending', type: 'check')],
+            checks: [
+              {'label': 'unit', 'command': 'go test ./...', 'state': 'missing'},
+              {'label': 'race', 'command': 'go test ./...', 'state': 'missing', 'informational': true},
+            ],
+          ),
+        ),
+      );
+      final card = find.byKey(const ValueKey('assignment-card'));
+      final required = find.descendant(of: card, matching: find.textContaining('unit  go test ./...'));
+      final reference = find.descendant(of: card, matching: find.textContaining('race  go test ./...'));
+      expect(required, findsOneWidget);
+      expect(reference, findsOneWidget);
+      expect(find.descendant(of: card, matching: find.byKey(const ValueKey('card-reference-heading'))), findsOneWidget);
+      final refY = t.getTopLeft(find.byKey(const ValueKey('card-reference-heading'))).dy;
+      expect(t.getTopLeft(required).dy, lessThan(refY), reason: 'unit is required, listed above the reference heading');
+      expect(t.getTopLeft(reference).dy, greaterThan(refY), reason: 'race is reference, listed below the heading');
+    });
   });
 }

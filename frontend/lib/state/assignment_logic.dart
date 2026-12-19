@@ -113,8 +113,14 @@ bool canDecide(Assignment? a, Verification v, RequirementState r) =>
     a != null && _decisionsOpen(a, v) && r.state == RequirementStatus.pending && _decidable(r.type, v.completion.path) && sameSnapshot(a, v);
 
 /// The requirement could be decided, but the screen's snapshot is not yet the same: the controls wait and the tab refetches.
+/// Both at submission 0 on the same assignment is "No submission yet", not a mismatch: nothing waits and nothing refetches.
 bool awaitingSnapshot(Assignment? a, Verification v, RequirementState r) =>
-    a != null && _decisionsOpen(a, v) && r.state == RequirementStatus.pending && _decidable(r.type, v.completion.path) && !sameSnapshot(a, v);
+    a != null &&
+    _decisionsOpen(a, v) &&
+    r.state == RequirementStatus.pending &&
+    _decidable(r.type, v.completion.path) &&
+    !sameSnapshot(a, v) &&
+    !(v.assignmentId == a.id && a.submission == 0 && v.completion.submission == 0);
 
 /// What the tab says after a decision. Only a plain result is success; a saved decision whose message did not reach the cat,
 /// or a repeat that recorded nothing new, is a warning.

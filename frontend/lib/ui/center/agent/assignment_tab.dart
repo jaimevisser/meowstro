@@ -46,7 +46,7 @@ class AssignmentTab extends ConsumerWidget {
                     _AssignmentCard(
                       active,
                       verdictChecks: activeVerdict?.checks ?? const [],
-                      checksRequired: active.kind == 'code' || v.completion.requirements.any((r) => r.type == 'check'),
+                      checksRequired: active.kind == 'code' || (activeVerdict ?? _noVerdict).completion.requirements.any((r) => r.type == 'check'),
                     ),
                   if (active != null) _Reported(active),
                   if (active != null) _Verified(agent, active, activeVerdict!, key: const ValueKey('verified-section')),
@@ -119,15 +119,26 @@ class _AssignmentCard extends StatelessWidget {
   final bool checksRequired;
   const _AssignmentCard(this.a, {this.verdictChecks = const [], this.checksRequired = true});
 
-  bool _required(AssignmentCheck c) {
-    final v = verdictChecks.where((x) => x.command == c.command).firstOrNull;
+  /// The verdict entry for declared check [i]. The backend keeps declaration order and always labels checks (`check N`), so the entry
+  /// at the same position is the one with the same command; otherwise the label and command must both match.
+  VerificationCheck? _verdictEntry(int i, AssignmentCheck c) {
+    if (i < verdictChecks.length && verdictChecks[i].command == c.command) return verdictChecks[i];
+    if (c.label.isEmpty) return null;
+    return verdictChecks.where((x) => x.label == c.label && x.command == c.command).firstOrNull;
+  }
+
+  bool _required(int i, AssignmentCheck c) {
+    final v = _verdictEntry(i, c);
     return v == null ? checksRequired : !v.informational;
   }
 
   @override
   Widget build(BuildContext context) {
-    final required = a.checks.where(_required).toList();
-    final reference = a.checks.where((c) => !_required(c)).toList();
+    final required = <AssignmentCheck>[];
+    final reference = <AssignmentCheck>[];
+    for (var i = 0; i < a.checks.length; i++) {
+      (_required(i, a.checks[i]) ? required : reference).add(a.checks[i]);
+    }
     return Container(
       key: const ValueKey('assignment-card'),
       margin: const EdgeInsets.symmetric(vertical: 6),
