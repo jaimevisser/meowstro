@@ -32,8 +32,8 @@ Map<String, dynamic> _asg() => {
       ],
     };
 
-Map<String, dynamic> _req(String id, String type, String state, {String by = '', String reason = ''}) =>
-    {'id': id, 'type': type, 'label': id, 'state': state, 'submission': 2, 'by': by, 'reason': reason, 'at': 0};
+Map<String, dynamic> _req(String id, String type, String state, {String by = '', String reason = '', int submission = 2}) =>
+    {'id': id, 'type': type, 'label': id, 'state': state, 'submission': submission, 'by': by, 'reason': reason, 'at': 0};
 
 Map<String, dynamic> _verif({String completion = 'incomplete', List<Map<String, dynamic>> reqs = const []}) => {
       'state': 'unverified',
@@ -104,6 +104,15 @@ void main() {
       expect(awaitingSnapshot(a, v, signoff), isTrue);
     });
 
+    test('a row that names another submission is not decidable and waits for a refetch; a row without one is not compared', () {
+      final v = Verification.fromJson(_mixed());
+      final stale = RequirementState.fromJson(_req('sign', 'human_signoff', 'pending', submission: 1));
+      expect(canDecide(a, v, stale), isFalse);
+      expect(awaitingSnapshot(a, v, stale), isTrue);
+      final unnamed = RequirementState.fromJson(_req('sign', 'human_signoff', 'pending', submission: 0));
+      expect(canDecide(a, v, unnamed), isTrue, reason: 'legacy rows without a submission are not compared');
+    });
+
     test('labels: a closed requirement, waiting states, and a stale review', () {
       expect(requirementStatusText(signoff), 'Waiting for sign-off');
       expect(requirementStatusText(peer), 'Waiting for peer review');
@@ -145,7 +154,7 @@ void main() {
       addTearDown(t.view.reset);
       final body = _asg()
         ..['evidence'] = [
-          {'kind': 'note', 'ref': 'checked by hand'},
+          {'kind': 'note', 'ref': 'checked by hand', 'note': 'only the diff was read'},
           {'kind': 'video', 'ref': 'clip.mp4'},
         ];
       final verification = {
@@ -173,6 +182,8 @@ void main() {
       expect(find.text('checked by hand'), findsOneWidget);
       expect(find.text('Unknown kind'), findsOneWidget);
       expect(find.text('clip.mp4'), findsOneWidget);
+      expect(find.text('Note: only the diff was read'), findsOneWidget);
+      expect(find.text('Claimed by the cat, not verified.'), findsOneWidget);
       expect(find.text('· only evidence was claimed; nothing is verified'), findsOneWidget);
       expect(find.text('Reviewed'), findsNothing);
       expect(find.text('Unverified'), findsOneWidget);
@@ -260,6 +271,18 @@ void main() {
       expect(find.byKey(const ValueKey('approve-sup')), findsNothing);
       expect(find.text('Closed by return'), findsNWidgets(2), reason: 'the open peer review and sign-off');
       expect(find.text('Returned for changes, waiting for resubmission'), findsOneWidget);
+    });
+
+    testWidgets('a row on another submission hides its controls and says Refreshing', (t) async {
+      final api = await pump(t, _verif(reqs: [
+        _req('ev', 'evidence', 'satisfied'),
+        _req('pr', 'peer_review', 'pending'),
+        _req('sup', 'supervisor_review', 'pending'),
+        _req('sign', 'human_signoff', 'pending', submission: 1),
+      ]));
+      expect(find.byKey(const ValueKey('approve-sign')), findsNothing);
+      expect(find.byKey(const ValueKey('decision-refreshing')), findsOneWidget);
+      expect(api.signoffs, isEmpty);
     });
   });
 }

@@ -29,7 +29,14 @@ class EvidenceList extends StatelessWidget {
               Pill(evidenceKindText(e.kind)),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(e.ref, style: mono.copyWith(fontSize: 12.5)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(e.ref, style: mono.copyWith(fontSize: 12.5)),
+                  if (e.note.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text('Note: ${e.note}', key: const ValueKey('evidence-note'), style: const TextStyle(color: C.dim, fontSize: 12)),
+                    ),
+                ]),
               ),
             ]),
           ),

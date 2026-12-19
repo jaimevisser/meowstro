@@ -166,7 +166,10 @@ bool _decisionsOpen(Assignment a, Verification v) => a.active && v.completion.st
 
 /// Approve/Return (and each G2 decision) for a pending requirement, on a snapshot that matches, while decisions are open.
 bool canDecide(Assignment? a, Verification v, RequirementState r) =>
-    a != null && _decisionsOpen(a, v) && r.state == RequirementStatus.pending && _decidable(r.type, v.completion.path) && sameSnapshot(a, v);
+    a != null && _decisionsOpen(a, v) && r.state == RequirementStatus.pending && _decidable(r.type, v.completion.path) && sameSnapshot(a, v) && _rowCurrent(r, v);
+
+/// A row that names its submission must name the completion's; a row without one (0, legacy) is not compared.
+bool _rowCurrent(RequirementState r, Verification v) => r.submission == 0 || r.submission == v.completion.submission;
 
 /// The requirement could be decided, but the screen's snapshot is not yet the same: the controls wait and the tab refetches.
 /// Both at submission 0 on the same assignment is "No submission yet", not a mismatch: nothing waits and nothing refetches.
@@ -175,7 +178,7 @@ bool awaitingSnapshot(Assignment? a, Verification v, RequirementState r) =>
     _decisionsOpen(a, v) &&
     r.state == RequirementStatus.pending &&
     _decidable(r.type, v.completion.path) &&
-    !sameSnapshot(a, v) &&
+    (!sameSnapshot(a, v) || !_rowCurrent(r, v)) &&
     !(v.assignmentId == a.id && a.submission == 0 && v.completion.submission == 0);
 
 /// What the tab says after a decision. Only a plain result is success; a saved decision whose message did not reach the cat,
