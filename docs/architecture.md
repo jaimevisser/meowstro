@@ -26,6 +26,7 @@ A **node** is one backend instance. The UI connects to one or more nodes; nodes 
 | `internal/mcp` | per-agent MCP server and tool implementations ([mcp-tools.md](mcp-tools.md)) |
 | `internal/purrvisor` | orchestration logic behind the Purrvisor-only tools (spawn trees, limits, pokes) |
 | `internal/task` | background task PTYs, output ring, wake-up triggers, poke into sessions |
+| `internal/eval` | opt-in model evaluation harness (`eval` build tag only; never in CI) ([evaluation.md](evaluation.md)) |
 | `internal/canvas` | canvas item/edge CRUD, terminal attach |
 | `internal/sandbox` | docker capability detection and per-agent container isolation |
 | `internal/feed` | Hairballs (needs-you) and Purrs (updates) feeds, attachments |
