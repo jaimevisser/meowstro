@@ -139,6 +139,9 @@ func (m *Manager) OpenAssignment(ctx context.Context, a store.Agent, s Assignmen
 	if err != nil {
 		return store.Assignment{}, err
 	}
+	if s.Requirements, err = m.resolveReviewers(ctx, a.ProjectID, a.ID, s.Requirements); err != nil {
+		return store.Assignment{}, err
+	}
 	asg, err := m.DB.CreateAssignment(ctx, store.Assignment{AgentID: a.ID, Goal: s.Goal, Scope: s.Scope, Acceptance: s.Acceptance,
 		Kind: s.Kind, Checks: s.Checks, Constraints: s.Constraints, Deliverables: s.Deliverables, Requirements: s.Requirements, BaseHead: m.observeRevision(ctx, a).Head})
 	if err != nil {
@@ -298,6 +301,18 @@ func assignmentBrief(asg store.Assignment, cwd string) string {
 		}
 		b.WriteString("\n")
 	}
+	seen := map[string]bool{}
+	for _, r := range reqs {
+		switch {
+		case r.Type == reqEvidence && !seen[r.Type]:
+			b.WriteString("Evidence: pass evidence to report_done, one entry per file, link or commit you rely on ({kind: file|link|commit, ref, note?}). It is recorded as your claim; nobody checks it.\n")
+		case r.Type == reqPeerReview:
+			fmt.Fprintf(&b, "Peer review (%s): the named cat decides it with peer_review_assignment, on the submission you report; a return keeps the assignment incomplete until you report_done again.\n", r.Label)
+		case r.Type == reqHumanSignoff && !seen[r.Type]:
+			b.WriteString("Human sign-off: only the user gives it, in the app. It grants you no permission and replaces no approval.\n")
+		}
+		seen[r.Type] = true
+	}
 	return strings.TrimRight(b.String(), "\n")
 }
 
@@ -431,11 +446,18 @@ func (m *Manager) ActiveVerification(ctx context.Context, a store.Agent) (Verifi
 
 // RecordReport stores a report_done on the assignment that was active when the cat's current turn started (the
 // active one when no turn start was recorded), so a late report cannot land on a newer assignment. It returns that
-// assignment's id ("" when the cat has none).
-func (m *Manager) RecordReport(ctx context.Context, a store.Agent, summary string) (string, error) {
+// assignment's id ("" when the cat has none). evidence is what the cat claims with the report: references, never
+// verified. Peer reviewers of a submission on an active assignment are asked to review it.
+func (m *Manager) RecordReport(ctx context.Context, a store.Agent, summary string, evidence ...store.AssignmentEvidence) (string, error) {
 	id, err := m.turnAssignmentID(ctx, a.ID)
-	if err != nil || id == "" {
+	if err != nil {
 		return "", err
+	}
+	if id == "" {
+		if len(evidence) > 0 {
+			return "", badf("evidence needs an assignment, and this cat has none")
+		}
+		return "", nil
 	}
 	rev := m.observeRevision(ctx, a)
 	head := ""
@@ -451,11 +473,14 @@ func (m *Manager) RecordReport(ctx context.Context, a store.Agent, summary strin
 		return "", err
 	}
 	unverified := checkRequirementsPending(assessAssignment(asg, rev, tasks, m.agentCwdPath(a)).Completion)
-	if err := m.DB.SetAssignmentReport(ctx, id, store.AssignmentReport{Summary: summary, At: store.Now(), Head: head, Unverified: unverified}); err != nil {
+	if err := m.DB.SetAssignmentReport(ctx, id, store.AssignmentReport{Summary: summary, At: store.Now(), Head: head, Evidence: evidence, Unverified: unverified}); err != nil {
 		return "", err
 	}
 	m.publishAssignment(ctx, a.ID, a.ProjectID, &id)
 	m.maybeEscalate(ctx, a, id)
+	if asg, err := m.DB.GetAssignment(ctx, id); err == nil && asg.State == "active" {
+		m.requestPeerReviews(ctx, asg, a)
+	}
 	return id, nil
 }
 

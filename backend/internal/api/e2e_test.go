@@ -5046,3 +5046,229 @@ func TestGeneralDelegationReviewFlow(t *testing.T) {
 		return v.Completion.State == "satisfied" && v.State == "reviewed" && len(v.Completion.Requirements) == 1 && v.Completion.Requirements[0].By == "Whiskers"
 	})
 }
+
+// G2: evidence is a claim on report_done; a peer review is decided over MCP only by its named reviewer (never the
+// assignee, never a Purrvisor); a human sign-off is the user's over REST and grants nothing the cat did not have.
+func TestGeneralDelegationG2Flow(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID, "settings": map[string]any{"max_children": 5},
+		"task": `tool spawn_agent {"project":"p1","task":"check the invoice","name":"Rev","enabled_toys":[]}`}, &pv)
+	agentNamed := func(name string) (store.Agent, bool) {
+		var all []store.Agent
+		e.must("GET", "/agents?kind=agent", nil, &all)
+		for _, a := range all {
+			if a.Name == name {
+				return a, true
+			}
+		}
+		return store.Agent{}, false
+	}
+	var rev store.Agent
+	eventually(t, "reviewer spawned", func() bool {
+		var ok bool
+		rev, ok = agentNamed("Rev")
+		return ok
+	})
+	spec := func(reviewer string) string {
+		return `tool spawn_agent {"project":"p1","task":"invoice","name":"Asg","enabled_toys":[],"assignment":{"kind":"general","goal":"invoice","requirements":[` +
+			`{"id":"ev","type":"evidence"},{"id":"pr","type":"peer_review","params":{"reviewer":"` + reviewer + `"}},{"id":"sign","type":"human_signoff","label":"Client sign-off"}]}}`
+	}
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": spec("Nobody")}, nil)
+	eventually(t, "unknown reviewer refused, nothing spawned", func() bool {
+		return strings.Contains(e.transcript(pv.ID), "not a cat in this project")
+	})
+	if _, ok := agentNamed("Asg"); ok {
+		t.Fatal("a refused spawn must create nothing")
+	}
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": spec("Rev")}, nil)
+	var kid store.Agent
+	eventually(t, "assignee spawned with requirements", func() bool {
+		var ok bool
+		kid, ok = agentNamed("Asg")
+		return ok
+	})
+	eventually(t, "brief names every requirement", func() bool {
+		return e.transcriptHas(kid.ID, "ev [evidence]", "pr [peer_review] Peer review by Rev", "sign [human_signoff] Client sign-off")
+	})
+	verification := func() core.Verification {
+		var v core.Verification
+		e.must("GET", "/agents/"+kid.ID+"/verification", nil, &v)
+		return v
+	}
+	eventually(t, "kid idle", func() bool { e.must("GET", "/agents/"+kid.ID, nil, &kid); return kid.Status == "idle" })
+	aid := verification().AssignmentID
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"invoice ready","evidence":[{"kind":"file","ref":"invoice.pdf"}]}`}, nil)
+	eventually(t, "submission counted", func() bool { return verification().Completion.Submission == 1 })
+	eventually(t, "reviewer asked to decide", func() bool {
+		return e.transcriptHas(rev.ID, "Peer review requested for Asg's assignment", aid)
+	})
+	eventually(t, "evidence labelled as a claim", func() bool {
+		return e.transcriptHas(pv.ID, "Claimed by the cat, not verified: file invoice.pdf")
+	})
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": fmt.Sprintf(`tool peer_review_assignment {"assignment":%q,"submission":1,"requirement":"pr","decision":"approve"}`, aid)}, nil)
+	eventually(t, "the assignee cannot review itself", func() bool {
+		return e.transcriptHas(kid.ID, "an agent cannot review its own work")
+	})
+	e.must("POST", "/agents/"+rev.ID+"/messages", map[string]string{"text": fmt.Sprintf(`tool peer_review_assignment {"assignment":%q,"submission":1,"requirement":"pr","decision":"approve"}`, aid)}, nil)
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": fmt.Sprintf(`tool review_assignment {"agent":"Asg","assignment":%q,"submission":1,"requirement":"sign","decision":"approve"}`, aid)}, nil)
+	eventually(t, "a Purrvisor cannot give a human sign-off", func() bool {
+		return e.transcriptHas(pv.ID, "decided by the user, with the sign-off endpoint")
+	})
+	var errOut map[string]any
+	if code := e.do("POST", "/agents/"+kid.ID+"/assignments/"+aid+"/review", map[string]any{"submission": 1, "requirement": "pr", "decision": "approve"}, &errOut); code != 400 {
+		t.Fatalf("REST must not decide a peer review: %d %v", code, errOut)
+	}
+	eventually(t, "reviewer approved over MCP", func() bool {
+		for _, r := range verification().Completion.Requirements {
+			if r.ID == "pr" && r.State == "satisfied" {
+				return true
+			}
+		}
+		return false
+	})
+	if v := verification(); v.Completion.State != "incomplete" || v.State != "unverified" {
+		t.Fatalf("the sign-off is still pending: %+v", v)
+	}
+	var errSign map[string]any
+	if code := e.do("POST", "/agents/"+kid.ID+"/assignments/"+aid+"/review", map[string]any{"submission": 1, "requirement": "sign", "decision": "approve"}, &errSign); code != 400 {
+		t.Fatalf("the supervisor-review route must not decide a sign-off: %d %v", code, errSign)
+	}
+	var signed store.AssignmentReview
+	e.must("POST", "/agents/"+kid.ID+"/assignments/"+aid+"/signoff", map[string]any{"submission": 1, "requirement": "sign", "decision": "approve"}, &signed)
+	if signed.By != "user" || signed.ByID != "" {
+		t.Fatalf("sign-off: %+v", signed)
+	}
+	if v := verification(); v.Completion.State != "satisfied" || v.State != "reviewed" {
+		t.Fatalf("after sign-off: %+v", v)
+	}
+	var list struct {
+		Assignments []store.Assignment `json:"assignments"`
+	}
+	e.must("GET", "/agents/"+kid.ID+"/assignments", nil, &list)
+	var peer store.AssignmentReview
+	for _, rv := range list.Assignments[0].Reviews {
+		if rv.RequirementID == "pr" {
+			peer = rv
+		}
+	}
+	if peer.ByID != rev.ID || peer.By != "Rev" {
+		t.Fatalf("peer review must carry the reviewer's identity: %+v", peer)
+	}
+}
+
+// Integration: evidence, a peer review and a human sign-off on one assignment. A return from one requirement closes the
+// whole submission; a resubmission makes earlier decisions stale; only the new submission's decisions complete it.
+func TestGeneralDelegationMixedRequirements(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID, "settings": map[string]any{"max_children": 5},
+		"task": `tool spawn_agent {"project":"p1","task":"check the invoice","name":"Rev","enabled_toys":[]}`}, &pv)
+	agentNamed := func(name string) (store.Agent, bool) {
+		var all []store.Agent
+		e.must("GET", "/agents?kind=agent", nil, &all)
+		for _, a := range all {
+			if a.Name == name {
+				return a, true
+			}
+		}
+		return store.Agent{}, false
+	}
+	var rev store.Agent
+	eventually(t, "reviewer spawned", func() bool {
+		var ok bool
+		rev, ok = agentNamed("Rev")
+		return ok
+	})
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool spawn_agent {"project":"p1","task":"invoice","name":"Asg","enabled_toys":[],"assignment":{"kind":"general","goal":"invoice","requirements":[` +
+		`{"id":"ev","type":"evidence"},{"id":"pr","type":"peer_review","params":{"reviewer":"Rev"}},{"id":"sign","type":"human_signoff","label":"Client sign-off"}]}}`}, nil)
+	var kid store.Agent
+	eventually(t, "assignee spawned", func() bool {
+		var ok bool
+		kid, ok = agentNamed("Asg")
+		return ok
+	})
+	eventually(t, "brief delivered", func() bool { return e.transcriptHas(kid.ID, "ev [evidence]", "sign [human_signoff]") })
+	eventually(t, "kid idle", func() bool { e.must("GET", "/agents/"+kid.ID, nil, &kid); return kid.Status == "idle" })
+	verification := func() core.Verification {
+		var v core.Verification
+		e.must("GET", "/agents/"+kid.ID+"/verification", nil, &v)
+		return v
+	}
+	req := func(id string) core.RequirementState {
+		for _, r := range verification().Completion.Requirements {
+			if r.ID == id {
+				return r
+			}
+		}
+		t.Fatalf("no requirement %s", id)
+		return core.RequirementState{}
+	}
+	aid := verification().AssignmentID
+	report := func(text string) {
+		e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": text}, nil)
+	}
+	peer := func(submission int, decision, note string) {
+		e.must("POST", "/agents/"+rev.ID+"/messages", map[string]string{"text": fmt.Sprintf(`tool peer_review_assignment {"assignment":%q,"submission":%d,"requirement":"pr","decision":%q,"note":%q}`, aid, submission, decision, note)}, nil)
+	}
+
+	// submission 1: claimed evidence, the user signs off, the peer returns: the whole submission closes
+	report(`tool report_done {"summary":"invoice v1","evidence":[{"kind":"file","ref":"invoice.pdf"}]}`)
+	eventually(t, "submission 1", func() bool { return verification().Completion.Submission == 1 })
+	eventually(t, "peer asked", func() bool { return e.transcriptHas(rev.ID, "Peer review requested for Asg's assignment") })
+	var signed core.ReviewResult
+	e.must("POST", "/agents/"+kid.ID+"/assignments/"+aid+"/signoff", map[string]any{"submission": 1, "requirement": "sign", "decision": "approve"}, &signed)
+	if !signed.Changed || signed.Submission != 1 {
+		t.Fatalf("sign-off on submission 1: %+v", signed)
+	}
+	peer(1, "return", "add the due dates")
+	eventually(t, "whole submission returned", func() bool {
+		c := verification().Completion
+		return c.State == "returned" && c.Submission == 1
+	})
+	eventually(t, "cat told of the return", func() bool { return e.transcriptHas(kid.ID, "returned for changes: add the due dates") })
+	var refused map[string]any
+	if code := e.do("POST", "/agents/"+kid.ID+"/assignments/"+aid+"/signoff", map[string]any{"submission": 1, "requirement": "sign", "decision": "return", "note": "also this"}, &refused); code != 400 {
+		t.Fatalf("a decision on a returned submission must be refused: %d %v", code, refused)
+	}
+
+	// submission 2: the earlier approval is stale, every requirement waits for the new submission
+	report(`tool report_done {"summary":"invoice v2","evidence":[{"kind":"file","ref":"invoice.pdf"},{"kind":"commit","ref":"a1b2c3d"}]}`)
+	eventually(t, "submission 2", func() bool { return verification().Completion.Submission == 2 })
+	if r := req("sign"); r.State != "pending" || r.Submission != 2 {
+		t.Fatalf("the sign-off of submission 1 must not count on submission 2: %+v", r)
+	}
+	if r := req("pr"); r.State != "pending" {
+		t.Fatalf("the peer return must not survive resubmission: %+v", r)
+	}
+	if r := req("ev"); r.State != "satisfied" {
+		t.Fatalf("evidence claimed again: %+v", r)
+	}
+	peer(1, "approve", "")
+	eventually(t, "stale peer decision refused", func() bool { return e.transcriptHas(rev.ID, "stale review") })
+
+	// all three on submission 2
+	peer(2, "approve", "")
+	eventually(t, "peer approved submission 2", func() bool { return req("pr").State == "satisfied" })
+	e.must("POST", "/agents/"+kid.ID+"/assignments/"+aid+"/signoff", map[string]any{"submission": 2, "requirement": "sign", "decision": "approve"}, &signed)
+	if !signed.Changed || signed.Submission != 2 {
+		t.Fatalf("sign-off on submission 2: %+v", signed)
+	}
+	v := verification()
+	if v.Completion.State != "satisfied" || v.State != "reviewed" || v.Completion.Submission != 2 {
+		t.Fatalf("all three on submission 2: %+v", v)
+	}
+	for _, r := range v.Completion.Requirements {
+		if r.State != "satisfied" || r.Submission != 2 {
+			t.Fatalf("requirement %s: %+v", r.ID, r)
+		}
+	}
+}

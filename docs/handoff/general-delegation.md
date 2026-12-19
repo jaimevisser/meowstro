@@ -1,6 +1,23 @@
 # General delegation (G1, G2): contract draft
 
-Status: G1 backend implemented (branch agent/gearbox-g1; contract in api.md "General delegation (G1)", `review_assignment`, `POST .../assignments/{aid}/review`); G1 UI implemented (branch agent/pixel-g1: Assignment tab completion, Approve/Return); G2 pending. Original status: draft for Miso review. Additive to assignments (docs/api.md, migration 0024+). Delete when both slices land.
+Status: G1 backend implemented (branch agent/gearbox-g1; contract in api.md "General delegation (G1)", `review_assignment`, `POST .../assignments/{aid}/review`); G1 UI implemented (branch agent/pixel-g1: Assignment tab completion, Approve/Return); G2 backend implemented on branch agent/cogs-g2 (migration 0027; contract in api.md "General delegation (G2)"); G2 UI pending (Pixel). Original status: draft for Miso review. Additive to assignments (docs/api.md, migration 0024+). Delete when both slices land.
+
+## G2 backend: what the UI needs (Pixel)
+- **Completion.** `GET /agents/{id}/verification` and `list_agents` agree: `completion.requirements[]` now has types `check | supervisor_review | evidence | peer_review | human_signoff`, state `pending | satisfied | failed | returned`, `submission` (the submission the state is about: enable a decision only when it equals `completion.submission`), `reason`, `by`, `at`. Show each `reason`; `returned` means the cat must report again. `list_agents` rows carry `pending_requirements` for the active assignment.
+- **A return closes the submission.** Once any requirement of a submission is returned, the other requirements of that submission cannot be decided (`400`): show them as closed, not as pending.
+- **Evidence list.** `GET /agents/{id}/assignments` → `assignment.evidence: [{kind: file|link|commit, ref, note?}]` is the current submission's claim. Label it "claimed by the cat, not verified"; do not link it as checked. The `evidence` requirement is satisfied by presence only.
+- **Peer review.** `requirements[].params.reviewer` is the reviewer's agent id; the review row carries `by` (name) and `by_id`. The UI shows it read-only: a peer decides over MCP only. A peer review is refused on REST (`400`).
+- **Sign-off buttons.** `POST /agents/{id}/assignments/{aid}/signoff` `{submission, requirement, decision: approve|return, note?}` is the user's path for `human_signoff` only (new in this slice; the Dart client needs a `signoffAssignment` next to `reviewAssignment`). `POST .../review` refuses it, and `signoff` refuses every other type. Send the `submission` from `completion.submission`; `400 stale review` means re-fetch. A `return` needs a note and closes the whole submission: the other requirements of it show as closed, not pending. Sign-off grants no action: the UI must not imply it unlocks merges or approvals.
+- **Result shape.** Every decision (`review`, `signoff`, `peer_review_assignment`) returns `{...review, changed, delivered?, warning?}`. `changed: false` is a repeat (nothing written, nobody told again). `delivered: false` with `warning` means the decision is saved but the cat did not get the message: show it, don't retry as if it were delivered.
+- **Stale labels.** A review whose `submission` is not `completion.submission` is stale: never shown as done (the backend already counts it as pending).
+- **Spawn/create form (optional).** `requirements` accepts the five types; `peer_review` takes `params: {reviewer: name or id}`; invalid ones are a `400` before anything is created.
+
+## G2 decisions to review
+- Evidence kinds are `file | link | commit` (Whiskers' list); `note` from the Miso draft is not a reference kind and is refused.
+- `peer_review_assignment` is a **locked** toy: a cat named as reviewer can always decide, and it is honoured only for that cat. Locking it adds it to every cat's tool list.
+- Reviewers get a notification (`review` cat message) when a submission arrives naming the assignment, submission and requirement ids. It only notifies; the decision is still the MCP call.
+- The tool-list size budget in `mcp/compact_test.go` was raised (purrvisor 17000 -> 17800, agent 11100 -> 11600) for the new tool and schema text.
+
 
 ## Model
 An assignment states what to deliver and what must be true before it counts as complete. Completion is derived on read from composable **requirements**, never stored, never inferred from the cat's report.

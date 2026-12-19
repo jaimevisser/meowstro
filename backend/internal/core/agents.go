@@ -67,6 +67,15 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 	if err != nil {
 		return store.Agent{}, err
 	}
+	if opening != nil {
+		projectID := s.ProjectID
+		if projectID == "" && len(s.ProjectIDs) > 0 {
+			projectID = s.ProjectIDs[0]
+		}
+		if opening.Requirements, err = m.resolveReviewers(ctx, projectID, "", opening.Requirements); err != nil {
+			return store.Agent{}, err
+		}
+	}
 	if s.NodeID != "" && s.NodeID != m.NodeID {
 		return store.Agent{}, badf("node %s is not this node; remote spawn is not available yet", s.NodeID)
 	}

@@ -64,14 +64,14 @@ func (db *DB) RevertAssignment(ctx context.Context, id, prevID string) error {
 	return tx.Commit()
 }
 
-const assignmentCols = `id,agent_id,seq,goal,scope,acceptance,checks,kind,base_head,state,created_at,closed_at,ack_by,ack_at,ack_note,reported_summary,reported_at,reported_head,unverified_reports,COALESCE(escalated_at,0),constraints,deliverables,requirements,submission_seq`
+const assignmentCols = `id,agent_id,seq,goal,scope,acceptance,checks,kind,base_head,state,created_at,closed_at,ack_by,ack_at,ack_note,reported_summary,reported_at,reported_head,unverified_reports,COALESCE(escalated_at,0),constraints,deliverables,requirements,submission_seq,evidence`
 
 func scanAssignment(r interface{ Scan(...any) error }) (Assignment, error) {
 	var a Assignment
-	var checks, dels, reqs string
+	var checks, dels, reqs, evid string
 	var closed, ackAt, repAt sql.NullInt64
 	var ackBy, ackNote, repSummary, repHead sql.NullString
-	err := r.Scan(&a.ID, &a.AgentID, &a.Seq, &a.Goal, &a.Scope, &a.Acceptance, &checks, &a.Kind, &a.BaseHead, &a.State, &a.CreatedAt, &closed, &ackBy, &ackAt, &ackNote, &repSummary, &repAt, &repHead, &a.SendBacks, &a.EscalatedAt, &a.Constraints, &dels, &reqs, &a.Submission)
+	err := r.Scan(&a.ID, &a.AgentID, &a.Seq, &a.Goal, &a.Scope, &a.Acceptance, &checks, &a.Kind, &a.BaseHead, &a.State, &a.CreatedAt, &closed, &ackBy, &ackAt, &ackNote, &repSummary, &repAt, &repHead, &a.SendBacks, &a.EscalatedAt, &a.Constraints, &dels, &reqs, &a.Submission, &evid)
 	if err != nil {
 		return a, notFound(err)
 	}
@@ -82,6 +82,10 @@ func scanAssignment(r interface{ Scan(...any) error }) (Assignment, error) {
 		return a, err
 	}
 	if err := json.Unmarshal([]byte(reqs), &a.Requirements); err != nil {
+		return a, err
+	}
+	a.Evidence = []AssignmentEvidence{}
+	if err := json.Unmarshal([]byte(evid), &a.Evidence); err != nil {
 		return a, err
 	}
 	a.Reviews = []AssignmentReview{}
@@ -118,7 +122,7 @@ func (db *DB) withReviews(ctx context.Context, a Assignment, err error) (Assignm
 }
 
 func (db *DB) listReviews(ctx context.Context, asgID string) ([]AssignmentReview, error) {
-	rows, err := db.QueryContext(ctx, `SELECT assignment_id,submission_seq,requirement_id,decision,by,note,head,at FROM assignment_review WHERE assignment_id=? ORDER BY at, submission_seq`, asgID)
+	rows, err := db.QueryContext(ctx, `SELECT assignment_id,submission_seq,requirement_id,decision,by,by_id,note,head,at FROM assignment_review WHERE assignment_id=? ORDER BY at, submission_seq`, asgID)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +130,7 @@ func (db *DB) listReviews(ctx context.Context, asgID string) ([]AssignmentReview
 	out := []AssignmentReview{}
 	for rows.Next() {
 		var r AssignmentReview
-		if err := rows.Scan(&r.AssignmentID, &r.Submission, &r.RequirementID, &r.Decision, &r.By, &r.Note, &r.Head, &r.At); err != nil {
+		if err := rows.Scan(&r.AssignmentID, &r.Submission, &r.RequirementID, &r.Decision, &r.By, &r.ByID, &r.Note, &r.Head, &r.At); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -190,8 +194,8 @@ func (db *DB) ReviewAssignment(ctx context.Context, agentID, asgID string, expec
 		return r, false, ErrReviewClosed
 	}
 	r.AssignmentID, r.Submission, r.Head, r.At = asgID, seq, head, Now()
-	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO assignment_review(assignment_id,submission_seq,requirement_id,decision,by,note,head,at) VALUES(?,?,?,?,?,?,?,?)`,
-		r.AssignmentID, r.Submission, r.RequirementID, r.Decision, r.By, r.Note, r.Head, r.At); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO assignment_review(assignment_id,submission_seq,requirement_id,decision,by,by_id,note,head,at) VALUES(?,?,?,?,?,?,?,?,?)`,
+		r.AssignmentID, r.Submission, r.RequirementID, r.Decision, r.By, r.ByID, r.Note, r.Head, r.At); err != nil {
 		return r, false, err
 	}
 	return r, true, tx.Commit()
@@ -231,8 +235,13 @@ func (db *DB) AckAssignment(ctx context.Context, id string, ack AssignmentAck) e
 
 // SetAssignmentReport records the cat's latest report_done on an assignment (the last one wins).
 func (db *DB) SetAssignmentReport(ctx context.Context, id string, r AssignmentReport) error {
-	_, err := db.ExecContext(ctx, `UPDATE assignment SET reported_summary=?, reported_at=?, reported_head=?, submission_seq=submission_seq+1,
-		unverified_reports=CASE WHEN ? THEN unverified_reports+1 ELSE 0 END WHERE id=?`, r.Summary, r.At, r.Head, r.Unverified, id)
+	ev := r.Evidence
+	if ev == nil {
+		ev = []AssignmentEvidence{}
+	}
+	eb, _ := json.Marshal(ev)
+	_, err := db.ExecContext(ctx, `UPDATE assignment SET reported_summary=?, reported_at=?, reported_head=?, submission_seq=submission_seq+1, evidence=?,
+		unverified_reports=CASE WHEN ? THEN unverified_reports+1 ELSE 0 END WHERE id=?`, r.Summary, r.At, r.Head, string(eb), r.Unverified, id)
 	return err
 }
 
