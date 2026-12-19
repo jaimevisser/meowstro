@@ -3387,6 +3387,10 @@ func TestReportDoneEvidence(t *testing.T) {
 	if strings.Contains(tr, "no need to review") {
 		t.Fatalf("report still says no need to review:\n%s", tr)
 	}
+	// the zero-file report is not verified and says why, with no verdict from the empty diff
+	if !strings.Contains(tr, "Verification: unverified (no check is bound to the reported revision yet; no files changed against the base") {
+		t.Fatalf("zero-file report must be unverified:\n%s", tr)
+	}
 	quiet := "Observed: 0 files changed vs base (+0 -0); branch " + byName["Quiet"].Branch + " at "
 	if !strings.Contains(tr, quiet) || !strings.Contains(tr, "0 files uncommitted") {
 		t.Fatalf("quiet report lacks observed state %q:\n%s", quiet, tr)

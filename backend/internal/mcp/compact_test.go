@@ -135,6 +135,17 @@ func TestAgentRowOmitsEmptyFields(t *testing.T) {
 	}
 }
 
+func TestAgentRowContextFields(t *testing.T) {
+	b, _ := json.Marshal(agentRow{ID: "a1", Name: "Kid", Kind: "agent", Status: "idle"})
+	if s := string(b); strings.Contains(s, "context_") {
+		t.Fatalf("unknown context (0) must be omitted from list_agents: %s", s)
+	}
+	b, _ = json.Marshal(agentRow{ID: "a1", Name: "Kid", Kind: "agent", Status: "idle", ContextTokens: 12345, ContextWindow: 200000})
+	if s := string(b); !strings.Contains(s, `"context_tokens":12345`) || !strings.Contains(s, `"context_window":200000`) {
+		t.Fatalf("known context missing: %s", s)
+	}
+}
+
 func TestCapDiffAndExcluded(t *testing.T) {
 	d := strings.Repeat("+line\n", 100)
 	if got := capDiff(d, len(d)); got != d {
