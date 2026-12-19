@@ -31,13 +31,14 @@ Map<String, dynamic> _verif({
   List<Map<String, dynamic>> reqs = const [],
   List<Map<String, dynamic>> checks = const [],
   List<String> reasons = const [],
+  String path = 'review',
 }) =>
     {
       'state': state,
       'assignment_id': 'a1',
       'reasons': reasons,
       'checks': checks,
-      'completion': {'state': completion, 'submission': submission, 'requirements': reqs, 'reasons': const []},
+      'completion': {'state': completion, 'submission': submission, 'requirements': reqs, 'reasons': const [], if (path.isNotEmpty) 'path': path},
     };
 
 class _Api extends ApiClient {
@@ -111,7 +112,7 @@ void main() {
     test('only a pending supervisor review of the current submission of an active assignment can be decided', () {
       final active = Assignment.fromJson(_asg());
       final pending = RequirementState.fromJson(_req('review', 'pending'));
-      const c = Completion(state: 'incomplete', submission: 2);
+      const c = Completion(state: 'incomplete', submission: 2, path: 'review');
       expect(canReview(active, c, pending), isTrue);
       expect(canReview(active, const Completion(submission: 0), pending), isFalse, reason: 'nothing submitted yet');
       expect(canReview(active, c, RequirementState.fromJson(_req('review', 'returned'))), isFalse);
@@ -120,12 +121,21 @@ void main() {
       expect(canReview(null, c, pending), isFalse);
     });
 
-    test('legacy ack is only for review or research without declared requirements', () {
-      const unverified = Verification(state: 'unverified');
-      expect(canAcknowledge(Assignment.fromJson(_asg(kind: 'review')), unverified), isTrue);
-      expect(canAcknowledge(Assignment.fromJson(_asg(kind: 'general')), unverified), isFalse);
-      final declared = Map<String, dynamic>.from(_asg(kind: 'review'))..['requirements'] = [{'id': 'review', 'type': 'supervisor_review'}];
-      expect(canAcknowledge(Assignment.fromJson(declared), unverified), isFalse);
+    test('the Ack is offered only on the ack path; review and absent paths never get it', () {
+      final review = Assignment.fromJson(_asg(kind: 'review'));
+      expect(canAcknowledge(review, Verification.fromJson(_verif(path: 'ack'))), isTrue);
+      expect(canAcknowledge(review, Verification.fromJson(_verif(path: 'review'))), isFalse);
+      expect(canAcknowledge(review, Verification.fromJson(_verif(path: ''))), isFalse);
+      expect(canAcknowledge(review, Verification.fromJson(_verif(path: 'ack', state: 'reviewed'))), isFalse);
+    });
+
+    test('Approve and Return need the review path; an unknown path is no path', () {
+      expect(Completion.fromJson({'path': 'review'}).path, 'review');
+      expect(Completion.fromJson({'path': 'maybe'}).path, '');
+      expect(Completion.fromJson({}).path, '');
+      final pending = RequirementState.fromJson(_req('review', 'pending'));
+      expect(canReview(Assignment.fromJson(_asg()), const Completion(submission: 1, path: 'ack'), pending), isFalse);
+      expect(canReview(Assignment.fromJson(_asg()), const Completion(submission: 1), pending), isFalse);
     });
   });
 
@@ -257,6 +267,29 @@ void main() {
       expect(find.byKey(const ValueKey('ack-button')), findsNothing);
       expect(find.byKey(const ValueKey('approve-review')), findsOneWidget);
       expect(find.byKey(const ValueKey('return-review')), findsOneWidget);
+    });
+
+    testWidgets('the ack path shows only the Ack button, never Approve or Return', (t) async {
+      await pump(
+        t,
+        _Api(
+          assignmentsBody: [_asg(kind: 'research')],
+          verificationBody: _verif(path: 'ack', reqs: [_req('review', 'pending')]),
+        ),
+      );
+      expect(find.byKey(const ValueKey('ack-button')), findsOneWidget);
+      expect(find.byKey(const ValueKey('approve-review')), findsNothing);
+      expect(find.byKey(const ValueKey('return-review')), findsNothing);
+    });
+
+    testWidgets('without a path a pending review shows neither Ack nor Approve/Return', (t) async {
+      await pump(
+        t,
+        _Api(assignmentsBody: [_asg()], verificationBody: _verif(path: '', submission: 1, reqs: [_req('review', 'pending')])),
+      );
+      expect(find.byKey(const ValueKey('ack-button')), findsNothing);
+      expect(find.byKey(const ValueKey('approve-review')), findsNothing);
+      expect(find.byKey(const ValueKey('return-review')), findsNothing);
     });
 
     testWidgets('after a return the same submission cannot be approved or returned again', (t) async {

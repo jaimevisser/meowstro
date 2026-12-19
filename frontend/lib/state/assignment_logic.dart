@@ -27,9 +27,8 @@ String checkStateText(CheckState s) => switch (s) {
       CheckState.stale => 'stale',
     };
 
-/// The supervisor may acknowledge an open review or research assignment that is not yet reviewed.
-bool canAcknowledge(Assignment? a, Verification v) =>
-    a != null && a.active && a.acknowledgeable && !a.declaresRequirements && a.ack == null && v.state != 'reviewed';
+/// The legacy Ack is offered only when the API says the supervisor_review is decided by `ack` (legacy review or research without requirements).
+bool canAcknowledge(Assignment? a, Verification v) => a != null && a.active && v.completion.path == 'ack' && v.state != 'reviewed';
 
 /// "Reviewed by user 3 min ago" with the note, when there is one.
 String ackLine(AssignmentAck ack, int nowMs) {
@@ -99,6 +98,7 @@ String requirementStatusText(RequirementState r) => switch (r.state) {
       RequirementStatus.pending => r.type == 'supervisor_review' ? 'Waiting for review' : 'Pending',
     };
 
-/// A supervisor may decide a pending supervisor_review of the current submission of an active assignment. Nothing else is decided here.
+/// A supervisor may approve or return a pending supervisor_review of the current submission, only when the path is `review`.
+/// Nothing else is decided here; the `ack` path has its own button.
 bool canReview(Assignment? a, Completion c, RequirementState r) =>
-    a != null && a.active && r.type == 'supervisor_review' && r.state == RequirementStatus.pending && c.submission > 0;
+    a != null && a.active && c.path == 'review' && r.type == 'supervisor_review' && r.state == RequirementStatus.pending && c.submission > 0;

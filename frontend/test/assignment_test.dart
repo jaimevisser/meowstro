@@ -129,12 +129,14 @@ void main() {
       expect(affectsAssignments(ev('sync.updated', 'k')), isFalse);
     });
 
-    test('only an open review or research that is not yet reviewed can be acknowledged', () {
+    test('only an open review or research on the ack path, not yet reviewed, can be acknowledged', () {
       final review = Assignment.fromJson(_assignment(kind: 'review'));
-      const unverified = Verification(state: 'unverified');
+      const unverified = Verification(state: 'unverified', completion: Completion(path: 'ack'));
       expect(canAcknowledge(review, unverified), isTrue);
-      expect(canAcknowledge(Assignment.fromJson(_assignment()), unverified), isFalse, reason: 'code verifies on checks only');
-      expect(canAcknowledge(review, const Verification(state: 'reviewed')), isFalse);
+      expect(canAcknowledge(Assignment.fromJson(_assignment()), unverified), isTrue, reason: 'the API path decides, not the kind');
+      expect(canAcknowledge(review, const Verification(state: 'unverified', completion: Completion(path: 'review'))), isFalse);
+      expect(canAcknowledge(review, const Verification(state: 'unverified')), isFalse, reason: 'no path, no Ack');
+      expect(canAcknowledge(review, const Verification(state: 'reviewed', completion: Completion(path: 'ack'))), isFalse);
       expect(canAcknowledge(Assignment.fromJson(_assignment(kind: 'review', state: 'closed')), unverified), isFalse);
       expect(canAcknowledge(null, unverified), isFalse);
     });
@@ -220,7 +222,7 @@ void main() {
     });
 
     testWidgets('a review offers Acknowledge with an optional note that is sent', (t) async {
-      final api = await pump(t, kind: 'review', verification: {'state': 'unverified'});
+      final api = await pump(t, kind: 'review', verification: {'state': 'unverified', 'completion': {'path': 'ack'}});
       await t.tap(find.byKey(const ValueKey('ack-button')));
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextField), '  reads fine  ');

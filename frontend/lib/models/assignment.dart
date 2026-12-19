@@ -25,8 +25,6 @@ class Assignment {
   final String state;
   final List<AssignmentCheck> checks;
   final List<String> deliverables;
-  /// Whether the assignment declares its own requirements. Legacy ack is refused for those; the review endpoint decides instead.
-  final bool declaresRequirements;
   final AssignmentAck? ack;
   /// The cat's last `report_done` on this assignment (a claim, never verification); empty when none.
   final String reportedSummary;
@@ -46,7 +44,6 @@ class Assignment {
     this.closedAt = 0,
     this.checks = const [],
     this.deliverables = const [],
-    this.declaresRequirements = false,
     this.ack,
     this.reportedSummary = '',
     this.reportedAt = 0,
@@ -71,7 +68,6 @@ class Assignment {
       closedAt: jInt(j['closed_at']),
       checks: jList(j['checks'], AssignmentCheck.fromJson),
       deliverables: jStrs(j['deliverables']),
-      declaresRequirements: j['requirements'] is List && (j['requirements'] as List).isNotEmpty,
       ack: j['ack'] is Map ? AssignmentAck.fromJson(jMap(j['ack'])) : null,
       reportedSummary: jStr(j['reported_summary']),
       reportedAt: jInt(j['reported_at']),
@@ -122,14 +118,18 @@ class Completion {
   final int submission;
   final List<RequirementState> requirements;
   final List<String> reasons;
-  const Completion({this.state = 'incomplete', this.submission = 0, this.requirements = const [], this.reasons = const []});
+  /// How a supervisor_review is decided: `review` (Approve/Return on a submission) or `ack` (legacy Ack only). Empty when none applies.
+  final String path;
+  const Completion({this.state = 'incomplete', this.submission = 0, this.requirements = const [], this.reasons = const [], this.path = ''});
   factory Completion.fromJson(Json j) {
     final raw = jStr(j['state'], 'incomplete');
+    final p = jStr(j['path']);
     return Completion(
       state: const {'incomplete', 'satisfied', 'returned'}.contains(raw) ? raw : 'incomplete',
       submission: jInt(j['submission']),
       requirements: jList(j['requirements'], RequirementState.fromJson),
       reasons: jStrs(j['reasons']),
+      path: p == 'review' || p == 'ack' ? p : '',
     );
   }
 }
