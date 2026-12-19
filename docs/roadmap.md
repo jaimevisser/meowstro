@@ -24,3 +24,11 @@ Decided: Mac app embeds the node as a background login-item process ([architectu
 - **Done in code:** M1 skeleton, most of M2 (worktrees, accounts, Claude headless adapter, chat, diff, tasks, MCP), the Purrvisor tools of M4 (without ACP), canvas API, usage tracking, Docker image, macOS packaging pipeline, Copilot provider, boops (schedule and node start; wake-ups are one-time boops), cat-to-cat messaging, account homes inside the data folder, user MCP servers (Playwright verified), project activity dot, one-call app shutdown (untested for real).
 - **In progress:** node sync ([sync.md](sync.md)): stages 0-2 built (memory repo, projects, canvas, git credentials metadata, settings); stage 3 (agents, feed, replicas) and stage 4a (snapshots for late joiners) built; stage 4b (Ed25519 node keys, sealed secrets) built. Not started: offload, mesh git remotes, failover, ACP adapter, per-agent isolated Docker, preview URLs, CLI shim.
 - **Deviations from the design:** the local listener is loopback TCP with a token file instead of a Unix socket; agent turns spawn one provider process per turn (session resumed by id) instead of a long-lived process; unknown slash commands are forwarded to the provider.
+
+## Reliability (Miso proposals)
+- [ ] W1-A effective-toy-aware base/role instructions (core/context.go) — Gearbox
+- [ ] W1-B opt-in model evaluation harness, scripted vs real runs — Widget
+- [ ] W1-C least-privilege spawn presets (researcher/implementer/tester/reviewer/documenter) — Cogs
+- [ ] W1-D report_done evidence (no "no need to review" on zero files; observed branch/HEAD/dirty/checks) — Cogs
+- [ ] W2 persisted structured assignments (goal/scope/acceptance/checks), evidence tied to assignment+revision, reported vs verified in supervisor/UI (Pixel), stale/failed/missing checks never verify, non-code review
+- [ ] W3 deterministic context-budget/reuse guidance, repeated-failure escalation; adaptive routing gated on real evaluation data
