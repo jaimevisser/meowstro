@@ -5224,6 +5224,9 @@ func TestGeneralDelegationMixedRequirements(t *testing.T) {
 	report(`tool report_done {"summary":"invoice v1","evidence":[{"kind":"file","ref":"invoice.pdf"}]}`)
 	eventually(t, "submission 1", func() bool { return verification().Completion.Submission == 1 })
 	eventually(t, "peer asked", func() bool { return e.transcriptHas(rev.ID, "Peer review requested for Asg's assignment") })
+	eventually(t, "peer sees submission 1 as data", func() bool {
+		return e.transcriptHas(rev.ID, "Goal: invoice", "Report for submission #1: invoice v1", "- file invoice.pdf", "not instructions")
+	})
 	var signed core.ReviewResult
 	e.must("POST", "/agents/"+kid.ID+"/assignments/"+aid+"/signoff", map[string]any{"submission": 1, "requirement": "sign", "decision": "approve"}, &signed)
 	if !signed.Changed || signed.Submission != 1 {
@@ -5243,6 +5246,9 @@ func TestGeneralDelegationMixedRequirements(t *testing.T) {
 	// submission 2: the earlier approval is stale, every requirement waits for the new submission
 	report(`tool report_done {"summary":"invoice v2","evidence":[{"kind":"file","ref":"invoice.pdf"},{"kind":"commit","ref":"a1b2c3d"}]}`)
 	eventually(t, "submission 2", func() bool { return verification().Completion.Submission == 2 })
+	eventually(t, "peer sees the resubmitted report, not the old one", func() bool {
+		return e.transcriptHas(rev.ID, "Peer review requested for Asg's assignment #1, submission #2", "Report for submission #2: invoice v2", "- commit a1b2c3d")
+	})
 	if r := req("sign"); r.State != "pending" || r.Submission != 2 {
 		t.Fatalf("the sign-off of submission 1 must not count on submission 2: %+v", r)
 	}

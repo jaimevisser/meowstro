@@ -32,7 +32,7 @@ Decided: Mac app embeds the node as a background login-item process ([architectu
 - [x] W1-D report_done evidence (no "no need to review" on zero files; observed branch/HEAD/dirty/checks) — Cogs
 - [x] W2 persisted structured assignments (goal/scope/acceptance/checks), evidence tied to assignment+revision, reported vs verified in supervisor/UI (Pixel), stale/failed/missing checks never verify, non-code review
 - [x] W3 deterministic context-budget/reuse guidance, repeated-failure escalation
-- [ ] G1 general delegation: requirement types check + supervisor_review, kind `general`, constraints/deliverables, derived completion, `review_assignment` (backend and UI done; G2 backend and UI done: evidence claims, peer review over MCP, human sign-off; box ticks on merge) — see handoff/general-delegation.md
+- [x] G1/G2 general delegation: requirement types check, supervisor_review, evidence (claims only), peer_review (MCP, designated reviewer), human_signoff (user-only `/signoff`); kind `general`, constraints/deliverables, derived completion, `review_assignment`. Contract in docs/api.md and docs/mcp-tools.md
 - [ ] Adaptive routing, gated on real evaluation data
 - Evidence acceptance (Miso): historical tasks informational only; reused kitten pass on A then edit B stays unverified; same-HEAD dirty tree, interrupted task, zero-file research deliverable never verify; verification state separate from lifecycle/approval.
 - [x] B2 eval hardening (provider-specific live caps, usage-unavailable stop, no-op/hash-error/tamper negatives) — Widget; node-level ask_user routing eval planned with W2
