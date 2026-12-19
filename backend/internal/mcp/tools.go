@@ -632,7 +632,14 @@ func allTools() []Tool {
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"review": rv, "completion": v.Completion, "verification": v.State}, nil
+			out := map[string]any{"review": rv, "completion": v.Completion, "verification": v.State}
+			if rv.Warning != "" {
+				out["warning"] = rv.Warning
+			}
+			if rv.Delivered != nil {
+				out["delivered"] = *rv.Delivered
+			}
+			return out, nil
 		}},
 		{Name: "read_agent_transcript", PurrvisorOnly: true, Description: "A child's chat, oldest first; last 30 by default. Page with before (seq). Tool results cut to 500 chars unless full.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"before":{"type":"integer","description":"older than this seq"},"since_seq":{"type":"integer","description":"after this seq"},"limit":{"type":"integer","description":"default 30"},"full":{"type":"boolean","description":"untruncated tool results"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {

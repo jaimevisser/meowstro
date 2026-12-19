@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/jaimevisser/meowstro/backend/internal/store"
@@ -329,28 +330,38 @@ func checkRequirementsPending(c Completion) bool {
 	return false
 }
 
+// ReviewResult is a decision's outcome: the stored review (its JSON fields stay flat) plus what this call did.
+// Changed is false for a repeat of an already recorded decision. Delivered is set only when this call tried to tell
+// the cat of a return: false means the decision was saved but the message did not reach the cat (Warning says so).
+type ReviewResult struct {
+	store.AssignmentReview
+	Changed   bool   `json:"changed"`
+	Delivered *bool  `json:"delivered,omitempty"`
+	Warning   string `json:"warning,omitempty"`
+}
+
 // ReviewAssignment records a supervisor's (or the user's) decision on one supervisor_review requirement of a cat's
 // assignment. The decision names the assignment and the submission it reviewed; both are compared with the current
 // ones atomically with the write, so a decision on an older submission or a closed assignment is refused. A return
 // tells the cat and keeps the assignment from completing until it submits again. from is the deciding cat (nil for
 // the user); the assignee never decides on its own work.
-func (m *Manager) ReviewAssignment(ctx context.Context, from *store.Agent, agentID, asgID string, submission int, reqID, decision, note string) (store.AssignmentReview, error) {
+func (m *Manager) ReviewAssignment(ctx context.Context, from *store.Agent, agentID, asgID string, submission int, reqID, decision, note string) (ReviewResult, error) {
 	if decision != reviewApprove && decision != reviewReturn {
-		return store.AssignmentReview{}, badf("decision must be approve or return")
+		return ReviewResult{}, badf("decision must be approve or return")
 	}
 	note = strings.TrimSpace(note)
 	if decision == reviewReturn && note == "" {
-		return store.AssignmentReview{}, badf("a return needs a note saying what to change")
+		return ReviewResult{}, badf("a return needs a note saying what to change")
 	}
 	if from != nil && from.ID == agentID {
-		return store.AssignmentReview{}, badf("an agent cannot review its own work")
+		return ReviewResult{}, badf("an agent cannot review its own work")
 	}
 	asg, err := m.DB.GetAssignment(ctx, asgID)
 	if err != nil || asg.AgentID != agentID {
-		return store.AssignmentReview{}, store.ErrNotFound
+		return ReviewResult{}, store.ErrNotFound
 	}
 	if legacyAckPath(asg) {
-		return store.AssignmentReview{}, badf("this legacy %s assignment is decided with ack, not review_assignment", asg.Kind)
+		return ReviewResult{}, badf("this legacy %s assignment is decided with ack, not review_assignment", asg.Kind)
 	}
 	reqs, _ := effectiveRequirements(asg)
 	found := false
@@ -358,10 +369,10 @@ func (m *Manager) ReviewAssignment(ctx context.Context, from *store.Agent, agent
 		found = found || (r.ID == reqID && r.Type == reqSupervisorReview)
 	}
 	if !found {
-		return store.AssignmentReview{}, badf("the assignment has no supervisor_review requirement %q", reqID)
+		return ReviewResult{}, badf("the assignment has no supervisor_review requirement %q", reqID)
 	}
 	if decision == reviewApprove && bindsChecks(asg) && (asg.Report == nil || asg.Report.Head == "") && asg.Submission == submission {
-		return store.AssignmentReview{}, badf("submission #%d was reported with uncommitted changes, so it cannot be approved: have the cat commit and report_done again", submission)
+		return ReviewResult{}, badf("submission #%d was reported with uncommitted changes, so it cannot be approved: have the cat commit and report_done again", submission)
 	}
 	by := "user"
 	if from != nil {
@@ -369,16 +380,20 @@ func (m *Manager) ReviewAssignment(ctx context.Context, from *store.Agent, agent
 	}
 	rv, changed, err := m.DB.ReviewAssignment(ctx, agentID, asgID, submission, store.AssignmentReview{RequirementID: reqID, Decision: decision, By: by, Note: note})
 	if err == store.ErrReviewClosed {
-		return rv, badf("submission #%d was already returned (the whole submission is closed): wait for the cat's next report_done before deciding again", submission)
+		return ReviewResult{AssignmentReview: rv}, badf("submission #%d was already returned (the whole submission is closed): wait for the cat's next report_done before deciding again", submission)
 	}
 	if err == store.ErrStaleReview {
-		return rv, badf("stale review: the assignment is no longer active or its current submission is #%d, not #%d", asg.Submission, submission)
+		return ReviewResult{AssignmentReview: rv}, badf("stale review: the assignment is no longer active or its current submission is #%d, not #%d", asg.Submission, submission)
 	}
 	if err != nil {
-		return rv, err
+		return ReviewResult{AssignmentReview: rv}, err
 	}
+	res := ReviewResult{AssignmentReview: rv, Changed: changed}
 	a, _ := m.DB.GetAgent(ctx, agentID)
 	m.Bus.Publish("assignment.updated", agentID, a.ProjectID, map[string]any{"id": asgID, "agent_id": agentID, "state": asg.State})
+	if decision == reviewReturn && !changed {
+		res.Warning = "already recorded; delivery not retried (if the first attempt failed, the cat has not seen this note: send it with send_message)"
+	}
 	if decision == reviewReturn && changed {
 		text := fmt.Sprintf("Your report on assignment #%d was returned for changes: %s\nFix it, then call report_done again; the assignment stays incomplete until you do.", asg.Seq, note)
 		if from != nil {
@@ -386,9 +401,12 @@ func (m *Manager) ReviewAssignment(ctx context.Context, from *store.Agent, agent
 		} else {
 			err = m.SendWithAttachments(ctx, agentID, text, nil)
 		}
+		delivered := err == nil
+		res.Delivered = &delivered
 		if err != nil {
-			return rv, err
+			res.Warning = "decision saved, message not delivered: " + err.Error()
+			slog.Warn("review return not delivered", "agent", agentID, "err", err)
 		}
 	}
-	return rv, nil
+	return res, nil
 }

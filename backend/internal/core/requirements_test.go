@@ -402,3 +402,35 @@ func TestReturnClosesWholeSubmission(t *testing.T) {
 		t.Fatalf("both approved on the resubmission: %+v", v.Completion)
 	}
 }
+
+// A return whose message cannot be delivered is still saved, and says so; a retry only returns the stored decision
+// and never claims the cat was told.
+func TestReturnDeliveryFailureIsExplicit(t *testing.T) {
+	m, _, kid, _ := newAssignmentFixture(t)
+	ctx := context.Background()
+	asg, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "p", Kind: "general"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.RecordReport(ctx, kid, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	ghost := store.Agent{ID: "ghost", Name: "Ghost", Kind: "purrvisor"} // not a known cat: delivery fails
+	res, err := m.ReviewAssignment(ctx, &ghost, kid.ID, asg.ID, 1, "review", "return", "add totals")
+	if err != nil {
+		t.Fatalf("a saved decision must not be an error: %v", err)
+	}
+	if !res.Changed || res.Delivered == nil || *res.Delivered || !strings.Contains(res.Warning, "decision saved, message not delivered") {
+		t.Fatalf("failed delivery must be explicit: %+v", res)
+	}
+	if v, _ := m.AssignmentVerification(ctx, kid.ID); v.Completion.State != completionReturned {
+		t.Fatalf("the return must be stored: %+v", v.Completion)
+	}
+	retry, err := m.ReviewAssignment(ctx, &ghost, kid.ID, asg.ID, 1, "review", "return", "add totals")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retry.Changed || retry.Delivered != nil || !strings.Contains(retry.Warning, "already recorded; delivery not retried") {
+		t.Fatalf("a retry must not claim delivery: %+v", retry)
+	}
+}
