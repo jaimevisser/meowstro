@@ -19,6 +19,8 @@ class AssignmentAck {
 class Assignment {
   final String id, agentId, goal, scope, acceptance, constraints, baseHead;
   final int seq, createdAt, closedAt;
+  /// Reports on this assignment so far (`submission`); the report shown here is submission N of it.
+  final int submission;
   /// `code`, `review`, `research` or `general`. Unknown values count as `code`, the default.
   final String kind;
   /// `active` or `closed`.
@@ -47,6 +49,7 @@ class Assignment {
     this.ack,
     this.reportedSummary = '',
     this.reportedAt = 0,
+    this.submission = 0,
   });
   bool get active => state == 'active';
   /// Review and research are acknowledged by the supervisor, never by checks.
@@ -71,6 +74,7 @@ class Assignment {
       ack: j['ack'] is Map ? AssignmentAck.fromJson(jMap(j['ack'])) : null,
       reportedSummary: jStr(j['reported_summary']),
       reportedAt: jInt(j['reported_at']),
+      submission: jInt(j['submission']),
     );
   }
 }

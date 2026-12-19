@@ -1,3 +1,4 @@
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,16 +10,37 @@ import 'package:meowstro/state/sync_logic.dart' show syncAgo;
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
 
-/// The requirements of the current submission: each state, its reason, and Approve / Return for a pending supervisor review.
-/// Only an active assignment can be decided; a superseded one shows its completion read-only.
-class CompletionSection extends ConsumerWidget {
+/// The requirements of the current submission: each state, its reason, and the decision controls for an open one.
+/// Decisions come only from one snapshot (the verdict and the assignment with the same id and submission); otherwise they wait
+/// and the tab refetches. A superseded assignment shows its completion read-only.
+class CompletionSection extends ConsumerStatefulWidget {
   final Agent agent;
   final Assignment? active;
-  final Completion completion;
-  const CompletionSection(this.agent, this.active, this.completion, {super.key});
+  final Verification verification;
+  const CompletionSection(this.agent, this.active, this.verification, {super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CompletionSection> createState() => _CompletionSectionState();
+}
+
+class _CompletionSectionState extends ConsumerState<CompletionSection> {
+  /// The snapshot the last refetch was for, so a mismatch that persists refetches once, not in a loop.
+  String? _refetchedFor;
+
+  @override
+  Widget build(BuildContext context) {
+    final completion = widget.verification.completion;
+    final a = widget.active;
+    final waiting = a != null && completion.requirements.any((r) => awaitingSnapshot(a, widget.verification, r));
+    if (waiting) {
+      final key = '${a.id}:${a.submission}:${completion.submission}:${widget.verification.assignmentId}';
+      if (_refetchedFor != key) {
+        _refetchedFor = key;
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _refresh();
+        });
+      }
+    }
     final color = completionSatisfied(completion) ? C.ok : C.warn;
     return Padding(
       key: const ValueKey('completion-section'),
@@ -35,18 +57,33 @@ class CompletionSection extends ConsumerWidget {
             style: const TextStyle(color: C.dim, fontSize: 12),
           ),
         ]),
-        for (final r in completion.requirements) _RequirementRow(agent, active, completion, r),
+        if (waiting)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(
+              'Refreshing… decisions wait until the report and the verdict show the same submission.',
+              key: ValueKey('decision-refreshing'),
+              style: TextStyle(color: C.warn, fontSize: 12),
+            ),
+          ),
+        for (final r in completion.requirements) _RequirementRow(widget.agent, a, widget.verification, r),
       ]),
     );
+  }
+
+  void _refresh() {
+    ref.invalidate(assignmentsProvider);
+    ref.invalidate(verificationProvider);
+    ref.invalidate(assignmentVerificationProvider);
   }
 }
 
 class _RequirementRow extends ConsumerWidget {
   final Agent agent;
   final Assignment? active;
-  final Completion completion;
+  final Verification verification;
   final RequirementState r;
-  const _RequirementRow(this.agent, this.active, this.completion, this.r);
+  const _RequirementRow(this.agent, this.active, this.verification, this.r);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -77,7 +114,7 @@ class _RequirementRow extends ConsumerWidget {
           Padding(padding: const EdgeInsets.only(top: 4), child: Text(r.reason, style: const TextStyle(color: C.dim, fontSize: 12.5))),
         if (by.isNotEmpty && r.state != RequirementStatus.pending)
           Padding(padding: const EdgeInsets.only(top: 4), child: Text('By $by', style: const TextStyle(color: C.dim, fontSize: 11.5))),
-        if (canReview(active, completion, r))
+        if (canDecide(active, verification, r))
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Row(children: [
@@ -104,14 +141,14 @@ class _RequirementRow extends ConsumerWidget {
     await _decide(context, ref, 'return', note: note.trim());
   }
 
-  /// Sends the submission this row was shown for. The assignment and verdict are refetched either way, so a stale
-  /// review (400) shows the current submission instead of a decision that no longer applies.
+  /// Sends the submission that the verdict and the report both show (checked by [canDecide]). The assignment and verdict are refetched
+  /// either way, so a stale review (400) shows the current submission instead of a decision that no longer applies.
   Future<void> _decide(BuildContext context, WidgetRef ref, String decision, {String note = ''}) async {
     final a = active;
     if (a == null) return;
     await guarded(
       context,
-      () => ref.read(apiProvider).reviewAssignment(agent.id, a.id, submission: completion.submission, requirement: r.id, decision: decision, note: note),
+      () => ref.read(apiProvider).reviewAssignment(agent.id, a.id, submission: verification.completion.submission, requirement: r.id, decision: decision, note: note),
       ok: decision == 'approve' ? 'Approved' : 'Returned for changes',
     );
     ref.invalidate(assignmentsProvider);

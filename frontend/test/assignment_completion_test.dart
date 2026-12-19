@@ -7,8 +7,9 @@ import 'package:meowstro/state/assignment_logic.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/ui/center/agent/assignment_tab.dart';
 
-Map<String, dynamic> _asg({String kind = 'general', List<Map<String, dynamic>> checks = const [], String constraints = ''}) => {
+Map<String, dynamic> _asg({String kind = 'general', List<Map<String, dynamic>> checks = const [], String constraints = '', int submission = 1}) => {
       'id': 'a1',
+      'submission': submission,
       'agent_id': 'k',
       'seq': 1,
       'goal': 'Draft the release notes',
@@ -32,10 +33,11 @@ Map<String, dynamic> _verif({
   List<Map<String, dynamic>> checks = const [],
   List<String> reasons = const [],
   String path = 'review',
+  String assignmentId = 'a1',
 }) =>
     {
       'state': state,
-      'assignment_id': 'a1',
+      'assignment_id': assignmentId,
       'reasons': reasons,
       'checks': checks,
       'completion': {'state': completion, 'submission': submission, 'requirements': reqs, 'reasons': const [], if (path.isNotEmpty) 'path': path},
@@ -109,16 +111,36 @@ void main() {
       expect(completionText(c), 'Returned for changes, waiting for resubmission');
     });
 
-    test('only a pending supervisor review of the current submission of an active assignment can be decided', () {
-      final active = Assignment.fromJson(_asg());
+    test('a decision needs one snapshot: the same assignment and submission on the report and the completion', () {
+      final active = Assignment.fromJson(_asg(submission: 2));
       final pending = RequirementState.fromJson(_req('review', 'pending'));
-      const c = Completion(state: 'incomplete', submission: 2, path: 'review');
-      expect(canReview(active, c, pending), isTrue);
-      expect(canReview(active, const Completion(submission: 0), pending), isFalse, reason: 'nothing submitted yet');
-      expect(canReview(active, c, RequirementState.fromJson(_req('review', 'returned'))), isFalse);
-      expect(canReview(active, c, RequirementState.fromJson(_req('unit', 'pending', type: 'check'))), isFalse);
-      expect(canReview(Assignment.fromJson(_asg()..['state'] = 'closed'), c, pending), isFalse);
-      expect(canReview(null, c, pending), isFalse);
+      final same = Verification.fromJson(_verif(submission: 2, reqs: [_req('review', 'pending')]));
+      expect(canDecide(active, same, pending), isTrue);
+      expect(awaitingSnapshot(active, same, pending), isFalse);
+
+      final newerCompletion = Verification.fromJson(_verif(submission: 3, reqs: [_req('review', 'pending')]));
+      expect(canDecide(active, newerCompletion, pending), isFalse, reason: 'the report shown is N, the completion N+1');
+      expect(awaitingSnapshot(active, newerCompletion, pending), isTrue);
+
+      final otherAssignment = Verification.fromJson({..._verif(submission: 2, reqs: [_req('review', 'pending')]), 'assignment_id': 'a9'});
+      expect(canDecide(active, otherAssignment, pending), isFalse, reason: 'a different assignment id is not this snapshot');
+
+      final noId = Verification.fromJson({..._verif(submission: 2, reqs: [_req('review', 'pending')]), 'assignment_id': ''});
+      expect(canDecide(active, noId, pending), isFalse, reason: 'an unlabelled verdict is never a decision snapshot');
+      expect(canDecide(Assignment.fromJson(_asg(submission: 0)), same, pending), isFalse, reason: 'nothing reported yet');
+    });
+
+    test('only a pending supervisor review on the review path can be decided; G2 types are not decided yet', () {
+      final active = Assignment.fromJson(_asg(submission: 2));
+      final pending = RequirementState.fromJson(_req('review', 'pending'));
+      final review = Verification.fromJson(_verif(submission: 2, reqs: [_req('review', 'pending')]));
+      expect(canDecide(active, review, RequirementState.fromJson(_req('review', 'returned'))), isFalse);
+      expect(canDecide(active, review, RequirementState.fromJson(_req('unit', 'pending', type: 'check'))), isFalse);
+      expect(canDecide(active, review, RequirementState.fromJson(_req('peer', 'pending', type: 'peer_review'))), isFalse);
+      final ack = Verification.fromJson(_verif(submission: 2, path: 'ack', reqs: [_req('review', 'pending')]));
+      expect(canDecide(active, ack, pending), isFalse, reason: 'the ack path has only the Ack button');
+      expect(canDecide(Assignment.fromJson(_asg(submission: 2)..['state'] = 'closed'), review, pending), isFalse);
+      expect(canDecide(null, review, pending), isFalse);
     });
 
     test('the Ack is offered only on the ack path; review and absent paths never get it', () {
@@ -127,15 +149,7 @@ void main() {
       expect(canAcknowledge(review, Verification.fromJson(_verif(path: 'review'))), isFalse);
       expect(canAcknowledge(review, Verification.fromJson(_verif(path: ''))), isFalse);
       expect(canAcknowledge(review, Verification.fromJson(_verif(path: 'ack', state: 'reviewed'))), isFalse);
-    });
-
-    test('Approve and Return need the review path; an unknown path is no path', () {
-      expect(Completion.fromJson({'path': 'review'}).path, 'review');
-      expect(Completion.fromJson({'path': 'maybe'}).path, '');
-      expect(Completion.fromJson({}).path, '');
-      final pending = RequirementState.fromJson(_req('review', 'pending'));
-      expect(canReview(Assignment.fromJson(_asg()), const Completion(submission: 1, path: 'ack'), pending), isFalse);
-      expect(canReview(Assignment.fromJson(_asg()), const Completion(submission: 1), pending), isFalse);
+      expect(Completion.fromJson({'path': 'maybe'}).path, '', reason: 'an unknown path is no path');
     });
   });
 
@@ -156,7 +170,7 @@ void main() {
       final api = await pump(
         t,
         _Api(
-          assignmentsBody: [_asg(constraints: 'no new dependencies')],
+          assignmentsBody: [_asg(constraints: 'no new dependencies', submission: 2)],
           // The API saying verified must not win while a requirement is open.
           verificationBody: _verif(state: 'verified', submission: 2, reqs: [_req('review', 'pending')]),
         ),
@@ -175,7 +189,7 @@ void main() {
     });
 
     testWidgets('Return needs a note; approve sends the submission the reviewer saw', (t) async {
-      final api = await pump(t, _Api(assignmentsBody: [_asg()], verificationBody: _verif(submission: 2, reqs: [_req('review', 'pending')])));
+      final api = await pump(t, _Api(assignmentsBody: [_asg(submission: 2)], verificationBody: _verif(submission: 2, reqs: [_req('review', 'pending')])));
 
       await t.tap(find.byKey(const ValueKey('return-review')));
       await t.pumpAndSettle();
@@ -238,7 +252,7 @@ void main() {
         ),
       );
       expect(find.text('Reference checks (informational, not required)'), findsOneWidget);
-      expect(find.text('Checks'), findsNothing);
+      expect(find.text('None required.'), findsOneWidget, reason: 'the card has no required check');
       expect(find.text('Reference only, not required'), findsOneWidget);
       expect(find.textContaining('missing'), findsNothing, reason: 'an informational check has no required state');
       expect(find.textContaining('go test ./parser'), findsNWidgets(2));
@@ -248,7 +262,7 @@ void main() {
       final api = await pump(
         t,
         _Api(
-          assignmentsBody: [_asg()],
+          assignmentsBody: [_asg(submission: 2)],
           verificationBody: _verif(submission: 2, reqs: [_req('review', 'pending')]),
           reviewError: ApiException('stale review: the assignment is no longer active or its current submission is #3, not #2', status: 400),
         ),
@@ -326,6 +340,67 @@ void main() {
       expect(find.text('Reference only, not required'), findsOneWidget);
       expect(find.textContaining('lint · missing'), findsNothing);
       expect(find.byKey(const ValueKey('approve-unit')), findsNothing, reason: 'a check is never approved by hand');
+    });
+
+    testWidgets('a report of N with a completion of N+1 shows no decision, says refreshing and refetches once', (t) async {
+      final api = await pump(
+        t,
+        _Api(assignmentsBody: [_asg(submission: 1)], verificationBody: _verif(submission: 2, reqs: [_req('review', 'pending')])),
+      );
+      expect(find.byKey(const ValueKey('approve-review')), findsNothing);
+      expect(find.byKey(const ValueKey('return-review')), findsNothing);
+      expect(find.byKey(const ValueKey('decision-refreshing')), findsOneWidget);
+      // A mismatch that persists refetches once for that snapshot, not in a loop.
+      expect(api.assignmentCalls, lessThan(10));
+    });
+
+    testWidgets('a verdict for another assignment id gives no decision', (t) async {
+      await pump(
+        t,
+        _Api(assignmentsBody: [_asg(submission: 2)], verificationBody: _verif(submission: 2, assignmentId: 'a9', reqs: [_req('review', 'pending')])),
+      );
+      expect(find.byKey(const ValueKey('approve-review')), findsNothing);
+      expect(find.byKey(const ValueKey('return-review')), findsNothing);
+      expect(find.byKey(const ValueKey('completion-section')), findsNothing, reason: 'another assignment completion is not shown here');
+    });
+
+    testWidgets('the card lists required checks and reference commands apart', (t) async {
+      await pump(
+        t,
+        _Api(
+          assignmentsBody: [
+            _asg(kind: 'code', checks: [
+              {'label': 'unit', 'command': 'go test ./parser'},
+              {'label': 'lint', 'command': 'golangci-lint run'},
+            ]),
+          ],
+          verificationBody: _verif(
+            state: 'unverified',
+            reqs: [_req('unit', 'pending', type: 'check')],
+            checks: [
+              {'label': 'unit', 'command': 'go test ./parser', 'state': 'missing'},
+              {'label': 'lint', 'command': 'golangci-lint run', 'state': 'missing', 'informational': true},
+            ],
+          ),
+        ),
+      );
+      final card = find.byKey(const ValueKey('assignment-card'));
+      expect(find.descendant(of: card, matching: find.byKey(const ValueKey('card-reference-heading'))), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.textContaining('lint  golangci-lint run')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.textContaining('unit  go test ./parser')), findsOneWidget);
+    });
+
+    testWidgets('a legacy card with only reference checks says none are required', (t) async {
+      await pump(
+        t,
+        _Api(
+          assignmentsBody: [_asg(kind: 'research', checks: [{'label': 'unit', 'command': 'go test ./parser'}])],
+          verificationBody: _verif(checks: [{'label': 'unit', 'command': 'go test ./parser', 'state': 'missing', 'informational': true}]),
+        ),
+      );
+      final card = find.byKey(const ValueKey('assignment-card'));
+      expect(find.descendant(of: card, matching: find.text('None required.')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.byKey(const ValueKey('card-reference-heading'))), findsOneWidget);
     });
   });
 }
