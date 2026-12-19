@@ -43,9 +43,9 @@ class AssignmentTab extends ConsumerWidget {
                     )
                   else
                     _AssignmentCard(active),
-                  if (active != null) _Reported(agent),
+                  if (active != null) _Reported(active),
                   if (active != null) _Verified(agent, active, activeVerdict!, key: const ValueKey('verified-section')),
-                  if (previous != null) _Superseded(agent, previous, verdictFor(previous, v), replacedBy: active?.seq ?? 0),
+                  if (previous != null) _Superseded(agent, previous, replacedBy: active?.seq ?? 0),
                 ]);
               },
             ),
@@ -60,14 +60,17 @@ class AssignmentTab extends ConsumerWidget {
 const _noVerdict = Verification(state: 'unverified', reasons: ['no verdict for this assignment yet']);
 
 /// A replaced or closed assignment: its goal and state, and its own verdict only. The newer assignment's verdict is never shown here.
-class _Superseded extends StatelessWidget {
+/// A replaced or closed assignment: its goal and state, its own report, and its own verdict only, fetched for this assignment
+/// (`?assignment=`). The newer assignment's verdict is never shown here.
+class _Superseded extends ConsumerWidget {
   final Agent agent;
   final Assignment a;
-  final Verification? verdict;
   final int replacedBy;
-  const _Superseded(this.agent, this.a, this.verdict, {required this.replacedBy});
+  const _Superseded(this.agent, this.a, {required this.replacedBy});
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final fetched = ref.watch(assignmentVerificationProvider((agent.id, a.id)));
+    final verdict = fetched.value == null ? null : verdictFor(a, fetched.value!);
     final head = replacedBy > 0 ? 'Assignment ${a.seq} · superseded by $replacedBy' : 'Assignment ${a.seq} · closed';
     return Container(
       key: const ValueKey('superseded-section'),
@@ -78,14 +81,26 @@ class _Superseded extends StatelessWidget {
         Text(head, style: const TextStyle(color: C.dim, fontSize: 12)),
         const SizedBox(height: 4),
         Text(a.goal, style: const TextStyle(fontSize: 13.5)),
-        const SizedBox(height: 8),
-        if (verdict == null)
-          Text(
-            replacedBy > 0 ? "No verdict kept for this assignment. The current verdict belongs to assignment $replacedBy and is not shown here." : 'No verdict kept for this assignment.',
-            style: const TextStyle(color: C.dim, fontSize: 12.5),
+        _Reported(a, key: const ValueKey('superseded-reported')),
+        if (fetched.hasError)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(apiErrorText(fetched.error!), key: const ValueKey('superseded-error'), style: const TextStyle(color: C.bad, fontSize: 12.5)),
+          )
+        else if (verdict == null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              fetched.isLoading
+                  ? "Loading this assignment's verdict…"
+                  : replacedBy > 0
+                      ? "No verdict kept for this assignment. The current verdict belongs to assignment $replacedBy and is not shown here."
+                      : 'No verdict kept for this assignment.',
+              style: const TextStyle(color: C.dim, fontSize: 12.5),
+            ),
           )
         else
-          _Verified(agent, null, verdict!, key: const ValueKey('superseded-verdict')),
+          _Verified(agent, null, verdict, key: const ValueKey('superseded-verdict')),
       ]),
     );
   }
@@ -137,24 +152,27 @@ class _Field extends StatelessWidget {
       );
 }
 
-/// What the cat says about its own work. Nothing here is checked.
+/// What the cat says about this assignment's work, from its own report. Nothing here is checked.
 class _Reported extends StatelessWidget {
-  final Agent agent;
-  const _Reported(this.agent);
+  final Assignment a;
+  const _Reported(this.a, {super.key});
   @override
-  Widget build(BuildContext context) => Container(
-        key: const ValueKey('reported-section'),
-        margin: const EdgeInsets.only(top: 10),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(border: Border.all(color: C.line), borderRadius: BorderRadius.circular(10)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('REPORTED', style: TextStyle(color: C.dim, fontSize: 11, letterSpacing: 1)),
-          const SizedBox(height: 6),
-          Text(agent.statusText.isEmpty ? agent.status : '${agent.status} · ${agent.statusText}', style: const TextStyle(fontSize: 13)),
-          const SizedBox(height: 2),
-          const Text("The cat's own account. Not checked.", style: TextStyle(color: C.dim, fontSize: 12)),
-        ]),
-      );
+  Widget build(BuildContext context) {
+    final summary = reportedSummary(a);
+    return Container(
+      key: key ?? const ValueKey('reported-section'),
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(border: Border.all(color: C.line), borderRadius: BorderRadius.circular(10)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('REPORTED', style: TextStyle(color: C.dim, fontSize: 11, letterSpacing: 1)),
+        const SizedBox(height: 6),
+        Text(summary, key: const ValueKey('reported-text'), style: TextStyle(fontSize: 13, color: summary == notReported ? C.dim : null)),
+        const SizedBox(height: 2),
+        const Text("The cat's own account. Not checked.", style: TextStyle(color: C.dim, fontSize: 12)),
+      ]),
+    );
+  }
 }
 
 /// The checked side: the chip, the reasons, each check, and the supervisor's acknowledgement.
@@ -215,6 +233,7 @@ class _Verified extends ConsumerWidget {
     await guarded(context, () => ref.read(apiProvider).ackAssignment(agent.id, a.id, note: note.trim()), ok: 'Acknowledged');
     ref.invalidate(assignmentsProvider);
     ref.invalidate(verificationProvider);
+    ref.invalidate(assignmentVerificationProvider);
   }
 }
 

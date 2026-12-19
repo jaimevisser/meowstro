@@ -65,6 +65,7 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       // the cat's own assignments and verdict, without depending on assignment.updated
       ref.invalidate(assignmentsProvider(e.agentId));
       ref.invalidate(verificationProvider(e.agentId));
+      ref.invalidate(assignmentVerificationProvider);
     }
     if (t.startsWith('agent.')) {
       ref.invalidate(agentsProvider);
@@ -95,6 +96,7 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       // created, closed or acknowledged: the cat's list and verification both change
       ref.invalidate(assignmentsProvider);
       ref.invalidate(verificationProvider);
+      ref.invalidate(assignmentVerificationProvider);
     } else if (t == 'sync.updated') {
       ref.invalidate(syncStatusProvider);
     } else if (t == 'node.status') {

@@ -53,6 +53,12 @@ Verification? verdictFor(Assignment a, Verification v) {
   return a.active ? v : null;
 }
 
+/// The shown text when an assignment has no report.
+const notReported = 'Not reported';
+
+/// The cat's report on [a], or "Not reported" when it has none (or an empty one). Never the cat's current status.
+String reportedSummary(Assignment a) => a.reportedSummary.trim().isEmpty ? notReported : a.reportedSummary;
+
 /// The newest closed assignment (the one the active assignment replaced), or null.
 Assignment? latestClosed(List<Assignment> all) {
   Assignment? best;

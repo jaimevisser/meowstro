@@ -237,8 +237,9 @@ class ApiClient {
   }
   /// The cat's assignments, newest first.
   Future<List<Assignment>> assignments(String id) async => _l(_m(await _req('GET', '/agents/$id/assignments'))['assignments'], Assignment.fromJson);
-  /// Verification of the active assignment. A cat without one answers `none`.
-  Future<Verification> verification(String id) async => Verification.fromJson(_m(await _req('GET', '/agents/$id/verification')));
+  /// Verification of the active assignment, or of [assignmentId] (`?assignment=`, its own verdict). A cat without one answers `none`.
+  Future<Verification> verification(String id, {String? assignmentId}) async =>
+      Verification.fromJson(_m(await _req('GET', '/agents/$id/verification', query: {if (assignmentId != null && assignmentId.isNotEmpty) 'assignment': assignmentId})));
   /// Acknowledges a review or research assignment (the note is optional).
   Future<void> ackAssignment(String agentId, String assignmentId, {String note = ''}) =>
       _req('POST', '/agents/$agentId/assignments/$assignmentId/ack', body: {if (note.trim().isNotEmpty) 'note': note.trim()});

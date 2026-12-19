@@ -55,6 +55,15 @@ final verificationProvider = FutureProvider.autoDispose.family<Verification, Str
     rethrow;
   }
 });
+/// The verdict of one of the cat's assignments (`?assignment=`), so a superseded card shows its own. Keyed by (cat, assignment id).
+final assignmentVerificationProvider = FutureProvider.autoDispose.family<Verification, (String, String)>((ref, key) async {
+  try {
+    return await ref.watch(apiProvider).verification(key.$1, assignmentId: key.$2);
+  } on ApiException catch (e) {
+    if (e.status == 404) return const Verification();
+    rethrow;
+  }
+});
 final attachmentProvider = FutureProvider.autoDispose.family<Uint8List, String>((ref, id) => ref.watch(apiProvider).attachment(id));
 
 class DiffQuery {

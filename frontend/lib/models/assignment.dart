@@ -25,6 +25,9 @@ class Assignment {
   final String state;
   final List<AssignmentCheck> checks;
   final AssignmentAck? ack;
+  /// The cat's last `report_done` on this assignment (a claim, never verification); empty when none.
+  final String reportedSummary;
+  final int reportedAt;
   const Assignment({
     required this.id,
     this.agentId = '',
@@ -39,6 +42,8 @@ class Assignment {
     this.closedAt = 0,
     this.checks = const [],
     this.ack,
+    this.reportedSummary = '',
+    this.reportedAt = 0,
   });
   bool get active => state == 'active';
   /// Review and research are judged by the supervisor, never by checks.
@@ -59,6 +64,8 @@ class Assignment {
       closedAt: jInt(j['closed_at']),
       checks: jList(j['checks'], AssignmentCheck.fromJson),
       ack: j['ack'] is Map ? AssignmentAck.fromJson(jMap(j['ack'])) : null,
+      reportedSummary: jStr(j['reported_summary']),
+      reportedAt: jInt(j['reported_at']),
     );
   }
 }
@@ -93,6 +100,9 @@ class Verification {
   /// `none` (no active assignment), `verified`, `unverified` or `reviewed`.
   final String state;
   final String assignmentId, kind;
+  /// The assignment's number, and whether it is no longer active (set on `?assignment=` verdicts).
+  final int assignmentSeq;
+  final bool superseded;
   final List<String> reasons;
   final List<VerificationCheck> checks;
   final bool revisionOk;
@@ -102,6 +112,8 @@ class Verification {
     this.state = 'none',
     this.assignmentId = '',
     this.kind = '',
+    this.assignmentSeq = 0,
+    this.superseded = false,
     this.reasons = const [],
     this.checks = const [],
     this.revisionOk = false,
@@ -116,6 +128,8 @@ class Verification {
       state: const {'none', 'verified', 'unverified', 'reviewed'}.contains(raw) ? raw : 'unverified',
       assignmentId: jStr(j['assignment_id']),
       kind: jStr(j['kind']),
+      assignmentSeq: jInt(j['assignment_seq']),
+      superseded: j['superseded'] == true,
       reasons: jStrs(j['reasons']),
       checks: jList(j['checks'], VerificationCheck.fromJson),
       revisionOk: rev['ok'] == true,

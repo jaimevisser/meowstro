@@ -11,7 +11,7 @@ import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/ui/center/agent/assignment_tab.dart';
 import 'package:meowstro/ui/home.dart';
 
-Map<String, dynamic> _assignment({String id = 'a1', int seq = 1, String kind = 'code', String state = 'active', Map<String, dynamic>? ack}) => {
+Map<String, dynamic> _assignment({String id = 'a1', int seq = 1, String kind = 'code', String state = 'active', Map<String, dynamic>? ack, String reportedSummary = '', int reportedAt = 0}) => {
   'id': id,
   'agent_id': 'k',
   'seq': seq,
@@ -24,6 +24,8 @@ Map<String, dynamic> _assignment({String id = 'a1', int seq = 1, String kind = '
     {'label': 'unit', 'command': 'go test ./parser'},
   ],
   'ack': ack,
+  'reported_summary': reportedSummary,
+  'reported_at': reportedAt,
 };
 
 class _FakeApi extends ApiClient {
@@ -33,6 +35,9 @@ class _FakeApi extends ApiClient {
   final Object? verificationError, assignmentsError;
   final acks = <(String, String, String)>[];
   final verificationCalls = <String>[];
+  /// Verdicts of superseded assignments, served for `?assignment=<id>`; an unknown id answers `none`.
+  final assignmentVerdicts = <String, Map<String, dynamic>>{};
+  final verificationOfCalls = <String>[];
   final assignmentCalls = <String>[];
 
   @override
@@ -43,7 +48,11 @@ class _FakeApi extends ApiClient {
   }
 
   @override
-  Future<Verification> verification(String id) async {
+  Future<Verification> verification(String id, {String? assignmentId}) async {
+    if (assignmentId != null) {
+      verificationOfCalls.add(assignmentId);
+      return Verification.fromJson(assignmentVerdicts[assignmentId] ?? {'state': 'none'});
+    }
     verificationCalls.add(id);
     if (verificationError != null) throw verificationError!;
     return Verification.fromJson(verificationBody ?? {'state': 'none'});
@@ -184,7 +193,8 @@ void main() {
       });
       expect(find.byKey(const ValueKey('reported-section')), findsOneWidget);
       expect(find.byKey(const ValueKey('verified-section')), findsOneWidget);
-      expect(find.text('idle · Done with the parser'), findsOneWidget);
+      expect(find.text('Not reported'), findsOneWidget, reason: 'the active assignment has no report yet');
+      expect(find.text('idle · Done with the parser'), findsNothing, reason: 'the cat status is not a report');
       expect(find.text('Unverified'), findsOneWidget);
       expect(find.text('Verified'), findsNothing);
       expect(find.text('· no check is bound to this revision'), findsOneWidget);
@@ -300,6 +310,81 @@ void main() {
       expect(find.descendant(of: old, matching: find.textContaining('belongs to assignment 2')), findsOneWidget);
       expect(find.byKey(const ValueKey('verified-section')), findsOneWidget);
       expect(find.text('Verified'), findsOneWidget, reason: 'only the active assignment carries the verdict');
+    });
+
+    testWidgets('after switching A to B, each assignment shows only its own report', (t) async {
+      final api = _FakeApi(
+        assignmentsBody: [
+          _assignment(id: 'a2', seq: 2),
+          _assignment(id: 'a1', seq: 1, state: 'closed', reportedSummary: 'A is done', reportedAt: 5),
+        ],
+        verificationBody: {'state': 'unverified', 'assignment_id': 'a2'},
+      );
+      await pumpLive(t, api);
+      final old = find.byKey(const ValueKey('superseded-reported'));
+      expect(find.descendant(of: old, matching: find.text('A is done')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('reported-section')), matching: find.text('Not reported')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('reported-section')), matching: find.text('A is done')), findsNothing);
+    });
+
+    testWidgets('a late report on A, arriving after B opened, stays under A', (t) async {
+      final api = _FakeApi(assignmentsBody: [_assignment()], verificationBody: {'state': 'unverified'});
+      final (_, events) = await pumpLive(t, api);
+      expect(find.text('Not reported'), findsOneWidget);
+
+      api.assignmentsBody = [
+        _assignment(id: 'a2', seq: 2),
+        _assignment(id: 'a1', seq: 1, state: 'closed'),
+      ];
+      events.add(const ApiEvent(id: '7', type: 'assignment.updated', agentId: 'k'));
+      await t.pumpAndSettle();
+      expect(find.descendant(of: find.byKey(const ValueKey('reported-section')), matching: find.text('Not reported')), findsOneWidget);
+
+      api.assignmentsBody = [
+        _assignment(id: 'a2', seq: 2),
+        _assignment(id: 'a1', seq: 1, state: 'closed', reportedSummary: 'late A report', reportedAt: 9),
+      ];
+      events.add(const ApiEvent(id: '8', type: 'cat_message.created', agentId: 'k'));
+      await t.pumpAndSettle();
+      expect(find.descendant(of: find.byKey(const ValueKey('superseded-reported')), matching: find.text('late A report')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('reported-section')), matching: find.text('late A report')), findsNothing);
+      expect(find.descendant(of: find.byKey(const ValueKey('reported-section')), matching: find.text('Not reported')), findsOneWidget);
+    });
+
+    testWidgets('a superseded card shows the verdict fetched for its own assignment, not the active one', (t) async {
+      final api = _FakeApi(
+        assignmentsBody: [
+          _assignment(id: 'a2', seq: 2),
+          _assignment(id: 'a1', seq: 1, state: 'closed'),
+        ],
+        verificationBody: {'state': 'verified', 'assignment_id': 'a2', 'checks': const []},
+      );
+      api.assignmentVerdicts['a1'] = {
+        'state': 'unverified',
+        'assignment_id': 'a1',
+        'assignment_seq': 1,
+        'superseded': true,
+        'reasons': ['uncommitted changes'],
+        'checks': const [],
+      };
+      await pumpLive(t, api);
+      final old = find.byKey(const ValueKey('superseded-section'));
+      expect(api.verificationOfCalls, contains('a1'));
+      expect(find.descendant(of: old, matching: find.byKey(const ValueKey('superseded-verdict'))), findsOneWidget);
+      expect(find.descendant(of: old, matching: find.text('Unverified')), findsOneWidget);
+      expect(find.descendant(of: old, matching: find.text('· uncommitted changes')), findsOneWidget);
+      expect(find.text('Verified'), findsOneWidget, reason: 'the active verdict stays on the active assignment');
+    });
+  });
+
+  group('reports', () {
+    test('an assignment shows its own report, or Not reported when it has none or an empty one', () {
+      final reported = Assignment.fromJson(_assignment(reportedSummary: 'done', reportedAt: 3));
+      expect(reported.reportedSummary, 'done');
+      expect(reported.reportedAt, 3);
+      expect(reportedSummary(reported), 'done');
+      expect(reportedSummary(Assignment.fromJson(_assignment())), 'Not reported');
+      expect(reportedSummary(Assignment.fromJson(_assignment(reportedSummary: '  ', reportedAt: 3))), 'Not reported');
     });
   });
 }
