@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 )
 
 // ---------- assignments ----------
@@ -27,9 +28,18 @@ func (db *DB) CreateAssignment(ctx context.Context, a Assignment) (Assignment, e
 		checks = []AssignmentCheck{}
 	}
 	b, _ := json.Marshal(checks)
+	reqs, dels := a.Requirements, a.Deliverables
+	if reqs == nil {
+		reqs = []Requirement{}
+	}
+	if dels == nil {
+		dels = []string{}
+	}
+	rb, _ := json.Marshal(reqs)
+	db2, _ := json.Marshal(dels)
 	a.ID, a.State, a.CreatedAt, a.ClosedAt = NewID(), "active", now, nil
-	if _, err := tx.ExecContext(ctx, `INSERT INTO assignment(id,agent_id,seq,goal,scope,acceptance,checks,kind,base_head,state,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		a.ID, a.AgentID, a.Seq, a.Goal, a.Scope, a.Acceptance, string(b), a.Kind, a.BaseHead, a.State, a.CreatedAt); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO assignment(id,agent_id,seq,goal,scope,acceptance,checks,kind,base_head,state,created_at,constraints,deliverables,requirements) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		a.ID, a.AgentID, a.Seq, a.Goal, a.Scope, a.Acceptance, string(b), a.Kind, a.BaseHead, a.State, a.CreatedAt, a.Constraints, string(db2), string(rb)); err != nil {
 		return a, err
 	}
 	return a, tx.Commit()
@@ -54,20 +64,27 @@ func (db *DB) RevertAssignment(ctx context.Context, id, prevID string) error {
 	return tx.Commit()
 }
 
-const assignmentCols = `id,agent_id,seq,goal,scope,acceptance,checks,kind,base_head,state,created_at,closed_at,ack_by,ack_at,ack_note,reported_summary,reported_at,reported_head,unverified_reports,COALESCE(escalated_at,0)`
+const assignmentCols = `id,agent_id,seq,goal,scope,acceptance,checks,kind,base_head,state,created_at,closed_at,ack_by,ack_at,ack_note,reported_summary,reported_at,reported_head,unverified_reports,COALESCE(escalated_at,0),constraints,deliverables,requirements,submission_seq`
 
 func scanAssignment(r interface{ Scan(...any) error }) (Assignment, error) {
 	var a Assignment
-	var checks string
+	var checks, dels, reqs string
 	var closed, ackAt, repAt sql.NullInt64
 	var ackBy, ackNote, repSummary, repHead sql.NullString
-	err := r.Scan(&a.ID, &a.AgentID, &a.Seq, &a.Goal, &a.Scope, &a.Acceptance, &checks, &a.Kind, &a.BaseHead, &a.State, &a.CreatedAt, &closed, &ackBy, &ackAt, &ackNote, &repSummary, &repAt, &repHead, &a.SendBacks, &a.EscalatedAt)
+	err := r.Scan(&a.ID, &a.AgentID, &a.Seq, &a.Goal, &a.Scope, &a.Acceptance, &checks, &a.Kind, &a.BaseHead, &a.State, &a.CreatedAt, &closed, &ackBy, &ackAt, &ackNote, &repSummary, &repAt, &repHead, &a.SendBacks, &a.EscalatedAt, &a.Constraints, &dels, &reqs, &a.Submission)
 	if err != nil {
 		return a, notFound(err)
 	}
 	if err := json.Unmarshal([]byte(checks), &a.Checks); err != nil {
 		return a, err
 	}
+	if err := json.Unmarshal([]byte(dels), &a.Deliverables); err != nil {
+		return a, err
+	}
+	if err := json.Unmarshal([]byte(reqs), &a.Requirements); err != nil {
+		return a, err
+	}
+	a.Reviews = []AssignmentReview{}
 	if closed.Valid {
 		a.ClosedAt = &closed.Int64
 	}
@@ -83,11 +100,67 @@ func scanAssignment(r interface{ Scan(...any) error }) (Assignment, error) {
 
 // ActiveAssignment returns the cat's active assignment; ErrNotFound for a legacy cat without one.
 func (db *DB) ActiveAssignment(ctx context.Context, agentID string) (Assignment, error) {
-	return scanAssignment(db.QueryRowContext(ctx, `SELECT `+assignmentCols+` FROM assignment WHERE agent_id=? AND state='active'`, agentID))
+	a, err := scanAssignment(db.QueryRowContext(ctx, `SELECT `+assignmentCols+` FROM assignment WHERE agent_id=? AND state='active'`, agentID))
+	return db.withReviews(ctx, a, err)
 }
 
 func (db *DB) GetAssignment(ctx context.Context, id string) (Assignment, error) {
-	return scanAssignment(db.QueryRowContext(ctx, `SELECT `+assignmentCols+` FROM assignment WHERE id=?`, id))
+	a, err := scanAssignment(db.QueryRowContext(ctx, `SELECT `+assignmentCols+` FROM assignment WHERE id=?`, id))
+	return db.withReviews(ctx, a, err)
+}
+
+func (db *DB) withReviews(ctx context.Context, a Assignment, err error) (Assignment, error) {
+	if err != nil {
+		return a, err
+	}
+	a.Reviews, err = db.listReviews(ctx, a.ID)
+	return a, err
+}
+
+func (db *DB) listReviews(ctx context.Context, asgID string) ([]AssignmentReview, error) {
+	rows, err := db.QueryContext(ctx, `SELECT assignment_id,submission_seq,requirement_id,decision,by,note,head,at FROM assignment_review WHERE assignment_id=? ORDER BY at, submission_seq`, asgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AssignmentReview{}
+	for rows.Next() {
+		var r AssignmentReview
+		if err := rows.Scan(&r.AssignmentID, &r.Submission, &r.RequirementID, &r.Decision, &r.By, &r.Note, &r.Head, &r.At); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ErrStaleReview is returned when a review names an assignment or submission that is no longer current.
+var ErrStaleReview = errors.New("stale review")
+
+// ReviewAssignment records a decision on one requirement of the assignment's current submission. The assignment must
+// be active and its submission seq must equal expectSeq, compared inside the same transaction as the write, so a
+// decision never lands on a newer submission or a closed assignment. Resubmitting the same requirement replaces it.
+func (db *DB) ReviewAssignment(ctx context.Context, agentID, asgID string, expectSeq int, r AssignmentReview) (AssignmentReview, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return r, err
+	}
+	defer tx.Rollback()
+	var seq int
+	var state, head string
+	err = tx.QueryRowContext(ctx, `SELECT submission_seq,state,COALESCE(reported_head,'') FROM assignment WHERE id=? AND agent_id=?`, asgID, agentID).Scan(&seq, &state, &head)
+	if err != nil {
+		return r, notFound(err)
+	}
+	if state != "active" || seq == 0 || seq != expectSeq {
+		return r, ErrStaleReview
+	}
+	r.AssignmentID, r.Submission, r.Head, r.At = asgID, seq, head, Now()
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO assignment_review(assignment_id,submission_seq,requirement_id,decision,by,note,head,at) VALUES(?,?,?,?,?,?,?,?)`,
+		r.AssignmentID, r.Submission, r.RequirementID, r.Decision, r.By, r.Note, r.Head, r.At); err != nil {
+		return r, err
+	}
+	return r, tx.Commit()
 }
 
 // ListAssignments returns the cat's assignments, newest first.
@@ -105,7 +178,15 @@ func (db *DB) ListAssignments(ctx context.Context, agentID string) ([]Assignment
 		}
 		out = append(out, a)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if out[i].Reviews, err = db.listReviews(ctx, out[i].ID); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // AckAssignment records who acknowledged an assignment and when.
@@ -116,7 +197,7 @@ func (db *DB) AckAssignment(ctx context.Context, id string, ack AssignmentAck) e
 
 // SetAssignmentReport records the cat's latest report_done on an assignment (the last one wins).
 func (db *DB) SetAssignmentReport(ctx context.Context, id string, r AssignmentReport) error {
-	_, err := db.ExecContext(ctx, `UPDATE assignment SET reported_summary=?, reported_at=?, reported_head=?,
+	_, err := db.ExecContext(ctx, `UPDATE assignment SET reported_summary=?, reported_at=?, reported_head=?, submission_seq=submission_seq+1,
 		unverified_reports=CASE WHEN ? THEN unverified_reports+1 ELSE 0 END WHERE id=?`, r.Summary, r.At, r.Head, r.Unverified, id)
 	return err
 }

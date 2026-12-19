@@ -1,6 +1,6 @@
 # General delegation (G1, G2): contract draft
 
-Status: draft for Miso review. Additive to assignments (docs/api.md, migration 0024+). Delete when both slices land.
+Status: G1 backend implemented (branch agent/gearbox-g1; contract in api.md "General delegation (G1)", `review_assignment`, `POST .../assignments/{aid}/review`); G1 UI and G2 pending. Original status: draft for Miso review. Additive to assignments (docs/api.md, migration 0024+). Delete when both slices land.
 
 ## Model
 An assignment states what to deliver and what must be true before it counts as complete. Completion is derived on read from composable **requirements**, never stored, never inferred from the cat's report.

@@ -4982,3 +4982,57 @@ func TestMCPAssignmentScopeReachesProvider(t *testing.T) {
 		return e.transcriptHas(kids[0].ID, "You said: Assignment #2 (code): second goal", "Scope: only backend/b")
 	})
 }
+
+// General delegation (G1): a proposal with a supervisor_review requirement completes only on the Purrvisor's explicit,
+// current review; stale decisions and invalid specs are refused, and a refused spawn creates no agent.
+func TestGeneralDelegationReviewFlow(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID, "settings": map[string]any{"max_children": 5},
+		"task": `tool spawn_agent {"project":"p1","task":"bad","name":"Bad","enabled_toys":[],"assignment":{"goal":"g","requirements":[{"id":"x","type":"telepathy"}]}}` + "\n" +
+			`tool spawn_agent {"project":"p1","task":"write the proposal","name":"Kid","enabled_toys":[],"assignment":{"kind":"general","goal":"proposal","constraints":"max 2 pages","deliverables":["proposal.md"],"requirements":[{"id":"rev","type":"supervisor_review","label":"Sign-off"}]}}`}, &pv)
+	var kids []store.Agent
+	eventually(t, "kid spawned, bad spec refused", func() bool {
+		e.must("GET", "/agents?kind=agent", nil, &kids)
+		return len(kids) == 1 && strings.Contains(e.transcript(pv.ID), "unknown type")
+	})
+	kid := kids[0]
+	if kid.Name != "Kid" {
+		t.Fatalf("only the valid spawn may exist: %+v", kids)
+	}
+	eventually(t, "brief delivered with requirements", func() bool {
+		return e.transcriptHas(kid.ID, "You said: Assignment #1 (general): proposal", "Constraints: max 2 pages", "- proposal.md", "rev [supervisor_review] Sign-off")
+	})
+	eventually(t, "kid idle", func() bool { e.must("GET", "/agents/"+kid.ID, nil, &kid); return kid.Status == "idle" })
+	verification := func() core.Verification {
+		var v core.Verification
+		e.must("GET", "/agents/"+kid.ID+"/verification", nil, &v)
+		return v
+	}
+	v := verification()
+	if v.Completion.State != "incomplete" || v.State != "unverified" {
+		t.Fatalf("before any submission: %+v", v)
+	}
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"proposal ready"}`}, nil)
+	eventually(t, "submission counted", func() bool { return verification().Completion.Submission == 1 })
+	eventually(t, "report names the pending review", func() bool {
+		return strings.Contains(e.transcript(pv.ID), "Pending: Sign-off [supervisor_review]")
+	})
+	// a review that names the wrong submission is refused, over REST too
+	var errOut map[string]any
+	if code := e.do("POST", "/agents/"+kid.ID+"/assignments/"+v.AssignmentID+"/review", map[string]any{"submission": 7, "requirement": "rev", "decision": "approve"}, &errOut); code != 400 {
+		t.Fatalf("stale review status %d: %v", code, errOut)
+	}
+	if verification().Completion.State != "incomplete" {
+		t.Fatal("a refused review must change nothing")
+	}
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": fmt.Sprintf(`tool review_assignment {"agent":"Kid","assignment":%q,"submission":1,"requirement":"rev","decision":"approve"}`, v.AssignmentID)}, nil)
+	eventually(t, "approved by the Purrvisor", func() bool {
+		v := verification()
+		return v.Completion.State == "satisfied" && v.State == "reviewed" && len(v.Completion.Requirements) == 1 && v.Completion.Requirements[0].By == "Whiskers"
+	})
+}

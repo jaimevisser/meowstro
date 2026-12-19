@@ -256,6 +256,27 @@ type AssignmentReport struct {
 	Unverified bool `json:"-"`
 }
 
+// Requirement is one condition of completion: type check (params.check = label of a declared check) or
+// supervisor_review. Types are validated by core.
+type Requirement struct {
+	ID     string         `json:"id"`
+	Type   string         `json:"type"`
+	Label  string         `json:"label,omitempty"`
+	Params map[string]any `json:"params,omitempty"`
+}
+
+// AssignmentReview is an explicit decision (approve | return) on one requirement of one submission.
+type AssignmentReview struct {
+	AssignmentID  string `json:"assignment_id"`
+	Submission    int    `json:"submission"`
+	RequirementID string `json:"requirement"`
+	Decision      string `json:"decision"`
+	By            string `json:"by"`
+	Note          string `json:"note,omitempty"`
+	Head          string `json:"head,omitempty"`
+	At            int64  `json:"at"`
+}
+
 // Assignment is what a cat was asked to do. Stored as written; only its state and ack change afterwards.
 type Assignment struct {
 	ID         string            `json:"id"`
@@ -265,13 +286,20 @@ type Assignment struct {
 	Scope      string            `json:"scope"`
 	Acceptance string            `json:"acceptance"`
 	Checks     []AssignmentCheck `json:"checks"`
-	Kind       string            `json:"kind"`
-	BaseHead   string            `json:"base_head"`
-	State      string            `json:"state"`
-	CreatedAt  int64             `json:"created_at"`
-	ClosedAt   *int64            `json:"closed_at,omitempty"`
-	Ack        *AssignmentAck    `json:"ack,omitempty"`
-	Report     *AssignmentReport `json:"report,omitempty"`
+	// Requirements is what was declared; empty = the defaults of Kind apply (core derives them).
+	Requirements []Requirement `json:"requirements"`
+	Constraints  string        `json:"constraints,omitempty"`
+	Deliverables []string      `json:"deliverables"`
+	// Submission counts report_dones; reviews bind to one submission.
+	Submission int                `json:"submission"`
+	Reviews    []AssignmentReview `json:"reviews"`
+	Kind       string             `json:"kind"`
+	BaseHead   string             `json:"base_head"`
+	State      string             `json:"state"`
+	CreatedAt  int64              `json:"created_at"`
+	ClosedAt   *int64             `json:"closed_at,omitempty"`
+	Ack        *AssignmentAck     `json:"ack,omitempty"`
+	Report     *AssignmentReport  `json:"report,omitempty"`
 	// ReportedSummary and ReportedAt mirror Report: the cat's last report_done on this assignment (superseded ones too).
 	ReportedSummary string `json:"reported_summary,omitempty"`
 	ReportedAt      int64  `json:"reported_at,omitempty"`

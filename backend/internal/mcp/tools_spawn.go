@@ -11,8 +11,11 @@ import (
 )
 
 // assignmentSchema is the optional structured assignment (see docs/mcp-tools.md). Checks run at the worktree root.
-const assignmentSchema = `{"type":"object","properties":{"goal":{"type":"string"},"kind":{"type":"string","enum":["code","review","research"]},` +
-	`"scope":{"type":"string","description":"what the cat may touch / is limited to; delivered in its brief"},"acceptance":{"type":"string"},"checks":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"command":{"type":"string"}},"required":["command"]}}}}`
+const assignmentSchema = `{"type":"object","properties":{"goal":{"type":"string"},"kind":{"type":"string","enum":["code","review","research","general"]},` +
+	`"scope":{"type":"string"},"constraints":{"type":"string"},"deliverables":{"type":"array","items":{"type":"string"}},"acceptance":{"type":"string"},` +
+	`"checks":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"command":{"type":"string"}},"required":["command"]}},` +
+	`"requirements":{"type":"array","description":"default: code=its checks, else supervisor_review","items":{"type":"object","properties":{` +
+	`"id":{"type":"string"},"type":{"type":"string","enum":["check","supervisor_review"]},"label":{"type":"string"},"params":{"type":"object","description":"check: {check:label}"}},"required":["id","type"]}}}}`
 
 const spawnSchema = `{"type":"object","properties":{` +
 	`"project":{"type":"string"},"task":{"type":"string"},"name":{"type":"string"},"account":{"type":"string"},"node":{"type":"string"},"branch":{"type":"string"},` +

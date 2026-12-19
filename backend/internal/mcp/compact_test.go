@@ -13,7 +13,7 @@ import (
 // The tool list is part of every cat's permanent context; this guards its size.
 func TestToolListSize(t *testing.T) {
 	s := &Server{tools: allTools()}
-	budgets := map[string]int{"purrvisor": 16000, "agent": 11100}
+	budgets := map[string]int{"purrvisor": 17000, "agent": 11100}
 	for kind := range budgets {
 		b, err := json.Marshal(map[string]any{"tools": toolEntries(s.Tools(kind))})
 		if err != nil {
@@ -233,5 +233,18 @@ func TestEvidenceTextSeparatesBoundTasks(t *testing.T) {
 	got = evidenceText(core.ReportEvidence{Checks: ev.Checks[1:2]}, core.Verification{State: "unverified", Reasons: []string{"r"}, AssignmentID: "a1"})
 	if strings.Contains(got, "Tasks bound") || !strings.Contains(got, "Verification: unverified (r).") {
 		t.Fatalf("only other tasks:\n%s", got)
+	}
+}
+
+func TestAssignmentSchemaHasGeneralFields(t *testing.T) {
+	for _, f := range []string{`"general"`, `"constraints"`, `"deliverables"`, `"requirements"`, `"supervisor_review"`} {
+		if !strings.Contains(assignmentSchema, f) || !strings.Contains(spawnSchema, f) {
+			t.Fatalf("schemas lack %s", f)
+		}
+	}
+	for _, tl := range allTools() {
+		if tl.Name == "message_agent" && !strings.Contains(tl.Schema, `"requirements"`) {
+			t.Fatal("message_agent lacks requirements")
+		}
 	}
 }
