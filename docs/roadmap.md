@@ -32,3 +32,4 @@ Decided: Mac app embeds the node as a background login-item process ([architectu
 - [ ] W1-D report_done evidence (no "no need to review" on zero files; observed branch/HEAD/dirty/checks) — Cogs
 - [ ] W2 persisted structured assignments (goal/scope/acceptance/checks), evidence tied to assignment+revision, reported vs verified in supervisor/UI (Pixel), stale/failed/missing checks never verify, non-code review
 - [ ] W3 deterministic context-budget/reuse guidance, repeated-failure escalation; adaptive routing gated on real evaluation data
+- Evidence acceptance (Miso): historical tasks informational only; reused kitten pass on A then edit B stays unverified; same-HEAD dirty tree, interrupted task, zero-file research deliverable never verify; verification state separate from lifecycle/approval.
