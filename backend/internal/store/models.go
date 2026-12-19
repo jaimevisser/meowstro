@@ -215,17 +215,60 @@ type CanvasEdge struct {
 }
 
 type Task struct {
-	ID        string          `json:"id"`
-	AgentID   string          `json:"agent_id"`
-	Name      string          `json:"name"`
-	Command   string          `json:"command"`
-	Cwd       string          `json:"cwd"`
-	State     string          `json:"state"`
-	ExitCode  *int            `json:"exit_code"`
-	WakeOn    json.RawMessage `json:"wake_on"`
-	Detached  bool            `json:"detached"`
-	StartedAt int64           `json:"started_at"`
-	EndedAt   int64           `json:"ended_at,omitempty"`
+	ID           string          `json:"id"`
+	AgentID      string          `json:"agent_id"`
+	Name         string          `json:"name"`
+	Command      string          `json:"command"`
+	Cwd          string          `json:"cwd"`
+	State        string          `json:"state"`
+	ExitCode     *int            `json:"exit_code"`
+	WakeOn       json.RawMessage `json:"wake_on"`
+	Detached     bool            `json:"detached"`
+	StartedAt    int64           `json:"started_at"`
+	EndedAt      int64           `json:"ended_at,omitempty"`
+	AssignmentID *string         `json:"assignment_id"` // nil = historical: informational only
+	HeadStart    string          `json:"head_start"`    // "" = git unknown
+	HeadEnd      string          `json:"head_end"`
+	DirtyStart   int             `json:"dirty_start"`
+	DirtyEnd     int             `json:"dirty_end"`
+}
+
+// AssignmentCheck is a command the supervisor declares; a passing run of it verifies a code assignment.
+type AssignmentCheck struct {
+	Label   string `json:"label"`
+	Command string `json:"command"`
+}
+
+// AssignmentAck is a supervisor's acknowledgement of a review or research assignment.
+type AssignmentAck struct {
+	By   string `json:"by"`
+	At   int64  `json:"at"`
+	Note string `json:"note"`
+}
+
+// AssignmentReport is the last report_done written on an assignment.
+type AssignmentReport struct {
+	Summary string `json:"summary"`
+	At      int64  `json:"at"`
+	Head    string `json:"head"`
+}
+
+// Assignment is what a cat was asked to do. Stored as written; only its state and ack change afterwards.
+type Assignment struct {
+	ID         string            `json:"id"`
+	AgentID    string            `json:"agent_id"`
+	Seq        int               `json:"seq"`
+	Goal       string            `json:"goal"`
+	Scope      string            `json:"scope"`
+	Acceptance string            `json:"acceptance"`
+	Checks     []AssignmentCheck `json:"checks"`
+	Kind       string            `json:"kind"`
+	BaseHead   string            `json:"base_head"`
+	State      string            `json:"state"`
+	CreatedAt  int64             `json:"created_at"`
+	ClosedAt   *int64            `json:"closed_at,omitempty"`
+	Ack        *AssignmentAck    `json:"ack,omitempty"`
+	Report     *AssignmentReport `json:"report,omitempty"`
 }
 
 type Event struct {

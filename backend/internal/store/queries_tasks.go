@@ -13,9 +13,15 @@ func (db *DB) CreateTask(ctx context.Context, t Task) (Task, error) {
 	t.ID = NewID()
 	t.State = "running"
 	t.StartedAt = Now()
-	_, err := db.ExecContext(ctx, `INSERT INTO task(id,agent_id,name,command,cwd,state,wake_on,detached,started_at) VALUES(?,?,?,?,?,?,?,?,?)`,
-		t.ID, t.AgentID, t.Name, t.Command, t.Cwd, t.State, string(rawOr(t.WakeOn, `{"exit":true}`)), t.Detached, t.StartedAt)
+	_, err := db.ExecContext(ctx, `INSERT INTO task(id,agent_id,name,command,cwd,state,wake_on,detached,started_at,assignment_id,head_start,dirty_start) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+		t.ID, t.AgentID, t.Name, t.Command, t.Cwd, t.State, string(rawOr(t.WakeOn, `{"exit":true}`)), t.Detached, t.StartedAt, t.AssignmentID, t.HeadStart, t.DirtyStart)
 	return t, err
+}
+
+// SetTaskEndRevision records the revision a task ended at (head "" = git unknown).
+func (db *DB) SetTaskEndRevision(ctx context.Context, id, head string, dirty int) error {
+	_, err := db.ExecContext(ctx, `UPDATE task SET head_end=?, dirty_end=? WHERE id=?`, head, dirty, id)
+	return err
 }
 
 func (db *DB) FinishTask(ctx context.Context, id, state string, exit *int) error {
@@ -27,13 +33,19 @@ func (db *DB) FinishTask(ctx context.Context, id, state string, exit *int) error
 	return err
 }
 
-const taskCols = `id,agent_id,name,command,cwd,state,exit_code,wake_on,detached,started_at,COALESCE(ended_at,0)`
+const taskCols = `id,agent_id,name,command,cwd,state,exit_code,wake_on,detached,started_at,COALESCE(ended_at,0),assignment_id,head_start,head_end,dirty_start,dirty_end`
 
 func scanTask(r interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	var code sql.NullInt64
 	var wake string
-	err := r.Scan(&t.ID, &t.AgentID, &t.Name, &t.Command, &t.Cwd, &t.State, &code, &wake, &t.Detached, &t.StartedAt, &t.EndedAt)
+	var asg sql.NullString
+	err := r.Scan(&t.ID, &t.AgentID, &t.Name, &t.Command, &t.Cwd, &t.State, &code, &wake, &t.Detached, &t.StartedAt, &t.EndedAt,
+		&asg, &t.HeadStart, &t.HeadEnd, &t.DirtyStart, &t.DirtyEnd)
+	if asg.Valid {
+		id := asg.String
+		t.AssignmentID = &id
+	}
 	if code.Valid {
 		c := int(code.Int64)
 		t.ExitCode = &c

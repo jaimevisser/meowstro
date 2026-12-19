@@ -119,7 +119,7 @@ var syncExcluded = map[string][]string{"attachment": {"data", "blob_state"}, "pr
 // syncNotSynced classifies every other table, with the reason (checked by the drift test).
 var syncNotSynced = map[string]string{
 	"node": "local: holds pairing keys (receivers create stubs)", "account_node": "local login", "account_secret": "secret: travels only as an envelope sealed to each node (4b)",
-	"account_usage": "per node", "task": "node-local", "task_output": "node-local", "event": "node-local (decision 5)", "wakeup": "gone (boops)",
+	"account_usage": "per node", "task": "node-local", "task_output": "node-local", "assignment": "node-local (task bindings and verification are per node)", "event": "node-local (decision 5)", "wakeup": "gone (boops)",
 	"git_credential_secret": "secret: travels only as an envelope sealed to each node (4b)", "secret_envelope": "local: ciphertext sealed to one peer (4b)", "secret_version": "local", "knowledge_entry": "rebuilt locally from the memory repo",
 	"node_key": "local: pinned peer identities (4b)", "sync_peer": "local", "sync_state": "local", "oplog": "local", "crdt_clock": "local", "sync_cursor": "local", "sync_ack": "local", "sync_parked": "local", "sync_snapshot": "local", "sync_backfill": "local", "oplog_horizon": "local",
 }

@@ -278,6 +278,14 @@ func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
 		`DROP TRIGGER attachment_set_size`, // 0020 ran at Open and runs again
 		`ALTER TABLE attachment DROP COLUMN size`,
 		`ALTER TABLE attachment DROP COLUMN blob_state`,
+		`DROP INDEX task_assignment`, // 0024 ran at Open and runs again
+		`ALTER TABLE task DROP COLUMN dirty_end`,
+		`ALTER TABLE task DROP COLUMN dirty_start`,
+		`ALTER TABLE task DROP COLUMN head_end`,
+		`ALTER TABLE task DROP COLUMN head_start`,
+		`ALTER TABLE task DROP COLUMN assignment_id`,
+		`DROP INDEX assignment_one_active`,
+		`DROP TABLE assignment`,
 		`DROP TABLE sync_backfill`,
 		`DROP TABLE oplog_horizon`,
 		`DROP TABLE sync_state`, // 0019 ran at Open and runs again
