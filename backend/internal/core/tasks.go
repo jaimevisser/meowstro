@@ -170,6 +170,9 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 		m.DB.FinishTask(context.Background(), t.ID, state, &code)
 		m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": state, "exit_code": code})
 		m.publishAssignment(context.Background(), agentID, a.ProjectID, t.AssignmentID)
+		if t.AssignmentID != nil && state != "exited" {
+			m.maybeEscalate(context.Background(), a, *t.AssignmentID)
+		}
 		m.mu.Lock()
 		delete(m.ptys, t.ID)
 		m.mu.Unlock()

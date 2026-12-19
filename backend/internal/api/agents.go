@@ -57,7 +57,12 @@ func (s *Server) agentRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, s.M.AgentView(r.Context(), a))
+		v := s.M.AgentView(r.Context(), a)
+		if a.EndedAt == 0 {
+			adv := s.M.ReuseAdvice(r.Context(), a)
+			v.Reuse = &adv
+		}
+		return writeJSON(w, v)
 	})
 	s.handle("PATCH "+p+"/agents/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		var in struct {

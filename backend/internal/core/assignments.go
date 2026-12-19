@@ -41,6 +41,9 @@ type Verification struct {
 	Revision   RevisionView  `json:"revision"`
 	// Reported is the cat's last report_done on this assignment: a claim, never verification. Null if none.
 	Reported *ReportedView `json:"reported"`
+	// Escalate is set once a code assignment has failed repeatedly (see escalationFor); the supervisor re-scopes.
+	Escalate       bool   `json:"escalate"`
+	EscalateReason string `json:"escalate_reason,omitempty"`
 }
 
 // ReportedView is what the cat last reported on an assignment. Head is the HEAD at report time when the tree was
@@ -347,11 +350,21 @@ func (m *Manager) RecordReport(ctx context.Context, a store.Agent, summary strin
 	if rev.OK && rev.Dirty == 0 {
 		head = rev.Head
 	}
-	err = m.DB.SetAssignmentReport(ctx, id, store.AssignmentReport{Summary: summary, At: store.Now(), Head: head})
-	if err == nil {
-		m.publishAssignment(ctx, a.ID, a.ProjectID, &id)
+	asg, err := m.DB.GetAssignment(ctx, id)
+	if err != nil {
+		return "", err
 	}
-	return id, err
+	tasks, err := m.DB.ListTasks(ctx, a.ID)
+	if err != nil {
+		return "", err
+	}
+	unverified := asg.Kind == "code" && assessAssignment(asg, rev, tasks, m.agentCwdPath(a)).State == "unverified"
+	if err := m.DB.SetAssignmentReport(ctx, id, store.AssignmentReport{Summary: summary, At: store.Now(), Head: head, Unverified: unverified}); err != nil {
+		return "", err
+	}
+	m.publishAssignment(ctx, a.ID, a.ProjectID, &id)
+	m.maybeEscalate(ctx, a, id)
+	return id, nil
 }
 
 // noteTurnAssignment remembers the cat's active assignment at the start of a turn ("" when it has none).
@@ -416,6 +429,7 @@ func assessAssignment(asg store.Assignment, rev Revision, tasks []store.Task, ro
 	if len(v.Reasons) == 0 {
 		v.State = "verified"
 	}
+	v.Escalate, v.EscalateReason = escalationFor(asg, tasks, root)
 	return v
 }
 

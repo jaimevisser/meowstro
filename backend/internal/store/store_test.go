@@ -278,6 +278,8 @@ func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
 		`DROP TRIGGER attachment_set_size`, // 0020 ran at Open and runs again
 		`ALTER TABLE attachment DROP COLUMN size`,
 		`ALTER TABLE attachment DROP COLUMN blob_state`,
+		`ALTER TABLE assignment DROP COLUMN escalated_at`, // 0025 ran at Open and runs again
+		`ALTER TABLE assignment DROP COLUMN unverified_reports`,
 		`DROP INDEX task_assignment`, // 0024 ran at Open and runs again
 		`ALTER TABLE task DROP COLUMN dirty_end`,
 		`ALTER TABLE task DROP COLUMN dirty_start`,

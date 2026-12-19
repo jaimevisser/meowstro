@@ -54,14 +54,14 @@ func (db *DB) RevertAssignment(ctx context.Context, id, prevID string) error {
 	return tx.Commit()
 }
 
-const assignmentCols = `id,agent_id,seq,goal,scope,acceptance,checks,kind,base_head,state,created_at,closed_at,ack_by,ack_at,ack_note,reported_summary,reported_at,reported_head`
+const assignmentCols = `id,agent_id,seq,goal,scope,acceptance,checks,kind,base_head,state,created_at,closed_at,ack_by,ack_at,ack_note,reported_summary,reported_at,reported_head,unverified_reports,COALESCE(escalated_at,0)`
 
 func scanAssignment(r interface{ Scan(...any) error }) (Assignment, error) {
 	var a Assignment
 	var checks string
 	var closed, ackAt, repAt sql.NullInt64
 	var ackBy, ackNote, repSummary, repHead sql.NullString
-	err := r.Scan(&a.ID, &a.AgentID, &a.Seq, &a.Goal, &a.Scope, &a.Acceptance, &checks, &a.Kind, &a.BaseHead, &a.State, &a.CreatedAt, &closed, &ackBy, &ackAt, &ackNote, &repSummary, &repAt, &repHead)
+	err := r.Scan(&a.ID, &a.AgentID, &a.Seq, &a.Goal, &a.Scope, &a.Acceptance, &checks, &a.Kind, &a.BaseHead, &a.State, &a.CreatedAt, &closed, &ackBy, &ackAt, &ackNote, &repSummary, &repAt, &repHead, &a.SendBacks, &a.EscalatedAt)
 	if err != nil {
 		return a, notFound(err)
 	}
@@ -116,6 +116,23 @@ func (db *DB) AckAssignment(ctx context.Context, id string, ack AssignmentAck) e
 
 // SetAssignmentReport records the cat's latest report_done on an assignment (the last one wins).
 func (db *DB) SetAssignmentReport(ctx context.Context, id string, r AssignmentReport) error {
-	_, err := db.ExecContext(ctx, `UPDATE assignment SET reported_summary=?, reported_at=?, reported_head=? WHERE id=?`, r.Summary, r.At, r.Head, id)
+	_, err := db.ExecContext(ctx, `UPDATE assignment SET reported_summary=?, reported_at=?, reported_head=?,
+		unverified_reports=CASE WHEN ? THEN unverified_reports+1 ELSE 0 END WHERE id=?`, r.Summary, r.At, r.Head, r.Unverified, id)
+	return err
+}
+
+// ClaimEscalation marks an assignment escalated and reports whether this call did it, so the supervisor is told once.
+func (db *DB) ClaimEscalation(ctx context.Context, id string) (bool, error) {
+	res, err := db.ExecContext(ctx, `UPDATE assignment SET escalated_at=? WHERE id=? AND escalated_at IS NULL`, Now(), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// ReleaseEscalation undoes ClaimEscalation when the message could not be sent.
+func (db *DB) ReleaseEscalation(ctx context.Context, id string) error {
+	_, err := db.ExecContext(ctx, `UPDATE assignment SET escalated_at=NULL WHERE id=?`, id)
 	return err
 }

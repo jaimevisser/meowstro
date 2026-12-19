@@ -4879,3 +4879,66 @@ func TestSupersededAssignmentVerificationOverREST(t *testing.T) {
 		t.Fatalf("unknown assignment: %d, want 404", code)
 	}
 }
+
+// Three reports in a row that leave a code assignment unverified escalate it: the verification says so and the
+// supervising Purrvisor gets one flag message, not one per further report.
+func TestEscalationMessageOnce(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID, "settings": map[string]any{"max_children": 5},
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"fix it\",\"name\":\"Kid\",\"enabled_toys\":[],\"assignment\":{\"kind\":\"code\",\"checks\":[{\"command\":\"echo ok\"}]}}"}, &pv)
+	var kids []store.Agent
+	eventually(t, "kid spawned", func() bool { e.must("GET", "/agents?kind=agent", nil, &kids); return len(kids) == 1 })
+	kid := kids[0]
+	eventually(t, "kid idle with its assignment", func() bool {
+		e.must("GET", "/agents/"+kid.ID, nil, &kid)
+		_, err := e.m.DB.ActiveAssignment(ctx, kid.ID)
+		return kid.Status == "idle" && err == nil
+	})
+	verification := func() core.Verification {
+		var v core.Verification
+		e.must("GET", "/agents/"+kid.ID+"/verification", nil, &v)
+		return v
+	}
+	flags := func() int {
+		list, err := e.m.DB.ListCatMessages(ctx, pv.ID, kid.ID, "flag", "", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+	report := func(n int) {
+		e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": "tool report_done {\"summary\":\"done\"}"}, nil)
+		defer func() {
+			if t.Failed() {
+				t.Log(e.transcript(kid.ID))
+			}
+		}()
+		eventually(t, "report recorded", func() bool {
+			asg, err := e.m.DB.ActiveAssignment(ctx, kid.ID)
+			return err == nil && asg.SendBacks == n
+		})
+	}
+	report(1)
+	report(2)
+	if v := verification(); v.Escalate || flags() != 0 {
+		t.Fatalf("two unverified reports must not escalate: %+v, flags %d", v, flags())
+	}
+	report(3)
+	if v := verification(); !v.Escalate || !strings.Contains(v.EscalateReason, "sent back 3 times") {
+		t.Fatalf("three unverified reports escalate: %+v", v)
+	}
+	report(4)
+	if n := flags(); n != 1 {
+		t.Fatalf("escalation messages: %d, want exactly 1", n)
+	}
+	list, _ := e.m.DB.ListCatMessages(ctx, pv.ID, kid.ID, "flag", "", 10)
+	if !strings.Contains(list[0].Text, "re-scope") || !strings.Contains(list[0].Text, "ask_user") {
+		t.Fatalf("escalation text: %q", list[0].Text)
+	}
+}

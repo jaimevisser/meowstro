@@ -990,6 +990,9 @@ type agentRow struct {
 	// Active assignment only: state plus its first reason. Omitted without an assignment.
 	Verification       string `json:"verification,omitempty"`
 	VerificationReason string `json:"verification_reason,omitempty"`
+	// Reuse guidance (fresh | reuse | compact | new | busy) and why. Omitted when unknown.
+	Reuse       string `json:"reuse,omitempty"`
+	ReuseReason string `json:"reuse_reason,omitempty"`
 }
 
 func toolListAgents(ctx context.Context, c *Call) (any, error) {
@@ -1013,9 +1016,16 @@ func toolListAgents(ctx context.Context, c *Call) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, agentRow{ID: x.ID, Name: x.Name, Kind: x.Kind, Status: x.Status, StatusText: clip(x.StatusText, 120), Project: x.ProjectID,
+		row := agentRow{ID: x.ID, Name: x.Name, Kind: x.Kind, Status: x.Status, StatusText: clip(x.StatusText, 120), Project: x.ProjectID,
 			Branch: v.Branch, Files: v.Changes.Files, ContextTokens: x.ContextTokens, ContextWindow: x.ContextWindow,
-			Verification: state, VerificationReason: reason})
+			Verification: state, VerificationReason: reason}
+		if adv := c.M.ReuseAdvice(ctx, x); adv.Advice != "unknown" && x.EndedAt == 0 {
+			row.Reuse = adv.Advice
+			if adv.Advice != "fresh" && adv.Advice != "reuse" {
+				row.ReuseReason = adv.Reason
+			}
+		}
+		out = append(out, row)
 	}
 	return out, nil
 }

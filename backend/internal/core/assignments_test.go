@@ -378,3 +378,104 @@ func TestAssignmentVerificationOfSupersededAndForeign(t *testing.T) {
 		t.Fatalf("another cat's assignment: %v, want not found", err)
 	}
 }
+
+func TestAdviseReuse(t *testing.T) {
+	const window = 200_000
+	cases := map[string]struct {
+		in     reuseInput
+		advice string
+		reason string
+	}{
+		"unknown size":                 {reuseInput{Status: "idle"}, "unknown", ""},
+		"small context is fresh":       {reuseInput{Tokens: 10_000, Window: window, Status: "idle"}, "fresh", ""},
+		"middle is reuse":              {reuseInput{Tokens: 60_000, Window: window, Status: "idle"}, "reuse", ""},
+		"100k tokens compacts":         {reuseInput{Tokens: 100_000, Window: 1_000_000, Status: "idle"}, "compact", ""},
+		"half the window compacts":     {reuseInput{Tokens: 90_000, Window: 150_000, Status: "done"}, "compact", ""},
+		"no window, 99k is reuse":      {reuseInput{Tokens: 99_000, Status: "idle"}, "reuse", ""},
+		"75% of the window is new":     {reuseInput{Tokens: 160_000, Window: window, Status: "idle"}, "new", ""},
+		"250k tokens is new":           {reuseInput{Tokens: 250_000, Window: 1_000_000, Status: "idle"}, "new", ""},
+		"copilot cannot compact":       {reuseInput{Tokens: 120_000, Window: window, Status: "idle", Provider: "copilot"}, "new", "cannot /compact"},
+		"claude compacts":              {reuseInput{Tokens: 120_000, Window: window, Status: "idle", Provider: "claude"}, "compact", ""},
+		"working cat is busy":          {reuseInput{Tokens: 120_000, Window: window, Status: "working"}, "busy", "idle or done"},
+		"uncommitted work is busy":     {reuseInput{Tokens: 180_000, Window: window, Status: "done", Dirty: 2}, "busy", "uncommitted"},
+		"unmerged work does not block": {reuseInput{Tokens: 180_000, Window: window, Status: "idle", Unmerged: 3}, "new", "3 files unmerged"},
+		"busy only gates compact/new":  {reuseInput{Tokens: 10_000, Window: window, Status: "working", Dirty: 1}, "fresh", ""},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := adviseReuse(tc.in)
+			if got.Advice != tc.advice || !strings.Contains(got.Reason, tc.reason) || got.Reason == "" {
+				t.Fatalf("got %+v, want %s (reason containing %q)", got, tc.advice, tc.reason)
+			}
+		})
+	}
+}
+
+func TestEscalationFor(t *testing.T) {
+	const root = "/wt"
+	zero, one := 0, 1
+	checks := []store.AssignmentCheck{{Label: "test", Command: "go test"}}
+	asg := func(kind string, sendBacks int) store.Assignment {
+		return store.Assignment{ID: "A", Kind: kind, Checks: checks, SendBacks: sendBacks}
+	}
+	id := "A"
+	other := "B"
+	run := func(state string, exit *int, at int64) store.Task {
+		return store.Task{AssignmentID: &id, Command: "go test", Cwd: root, State: state, ExitCode: exit, StartedAt: at}
+	}
+	fail := func(at int64) store.Task { return run("exited", &one, at) }
+	kill := func(at int64) store.Task { return run("killed", nil, at) }
+	pass := func(at int64) store.Task { return run("exited", &zero, at) }
+	cases := map[string]struct {
+		asg   store.Assignment
+		tasks []store.Task
+		want  bool
+	}{
+		"two failures":                {asg("code", 0), []store.Task{fail(1), fail(2)}, false},
+		"three failures":              {asg("code", 0), []store.Task{fail(1), fail(2), fail(3)}, true},
+		"failed and interrupted mix":  {asg("code", 0), []store.Task{fail(1), kill(2), fail(3)}, true},
+		"pass resets the streak":      {asg("code", 0), []store.Task{fail(1), fail(2), pass(3), fail(4)}, false},
+		"out of order input":          {asg("code", 0), []store.Task{fail(3), pass(1), fail(2), fail(4)}, true},
+		"running run is skipped":      {asg("code", 0), []store.Task{fail(1), fail(2), run("running", nil, 3), fail(4)}, true},
+		"another assignment ignored":  {asg("code", 0), []store.Task{fail(1), fail(2), {AssignmentID: &other, Command: "go test", Cwd: root, State: "exited", ExitCode: &one, StartedAt: 3}}, false},
+		"other command ignored":       {asg("code", 0), []store.Task{fail(1), fail(2), {AssignmentID: &id, Command: "ls", Cwd: root, State: "exited", ExitCode: &one, StartedAt: 3}}, false},
+		"two send-backs":              {asg("code", 2), nil, false},
+		"three send-backs":            {asg("code", 3), nil, true},
+		"review never escalates":      {asg("review", 5), []store.Task{fail(1), fail(2), fail(3)}, false},
+		"research never escalates":    {asg("research", 5), nil, false},
+		"verified assignment is fine": {asg("code", 0), []store.Task{pass(1)}, false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			got, reason := escalationFor(tc.asg, tc.tasks, root)
+			if got != tc.want || (got && reason == "") {
+				t.Fatalf("escalate %v (%q), want %v", got, reason, tc.want)
+			}
+		})
+	}
+}
+
+// Send-backs count consecutive unverified code reports, reset on a verified one, and escalate to the Purrvisor once.
+func TestReportsEscalateOnce(t *testing.T) {
+	m, db, kid, parent := newAssignmentFixture(t)
+	ctx := context.Background()
+	if _, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "fix", Checks: []store.AssignmentCheck{{Command: "go test"}}}); err != nil {
+		t.Fatal(err)
+	}
+	flags := func() int {
+		l, _ := db.ListCatMessages(ctx, parent.ID, kid.ID, "flag", "", 10)
+		return len(l)
+	}
+	for i := 1; i <= 5; i++ {
+		if _, err := m.RecordReport(ctx, kid, "done"); err != nil {
+			t.Fatal(err)
+		}
+		asg, _ := db.ActiveAssignment(ctx, kid.ID)
+		if asg.SendBacks != i {
+			t.Fatalf("report %d: send-backs %d", i, asg.SendBacks)
+		}
+		if want := map[bool]int{false: 0, true: 1}[i >= EscalateAfter]; flags() != want {
+			t.Fatalf("report %d: %d flag messages, want %d", i, flags(), want)
+		}
+	}
+}

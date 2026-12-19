@@ -135,6 +135,7 @@ type Agent struct {
 	ContextWindow  int64           `json:"context_window"`          // model context window of the current session when the provider reports it (Copilot); 0 unknown
 	TokensTotal    int64           `json:"tokens_total"`            // in+out+cache of the recorded turns (90 days)
 	CreditsTotal   *float64        `json:"credits_total,omitempty"` // AI credits of the recorded turns (90 days); omitted when no turn reported credits
+	Reuse          *ReuseAdvice    `json:"reuse,omitempty"`         // set by GET /agents/{id} only
 }
 
 type Worktree struct {
@@ -251,6 +252,8 @@ type AssignmentReport struct {
 	Summary string `json:"summary"`
 	At      int64  `json:"at"`
 	Head    string `json:"head"`
+	// Unverified is set when writing: the assignment was not verified at report time (code kind only).
+	Unverified bool `json:"-"`
 }
 
 // Assignment is what a cat was asked to do. Stored as written; only its state and ack change afterwards.
@@ -272,6 +275,17 @@ type Assignment struct {
 	// ReportedSummary and ReportedAt mirror Report: the cat's last report_done on this assignment (superseded ones too).
 	ReportedSummary string `json:"reported_summary,omitempty"`
 	ReportedAt      int64  `json:"reported_at,omitempty"`
+	// SendBacks counts consecutive reports that left the assignment unverified; EscalatedAt is when the
+	// supervising Purrvisor was told to step in (0 = not yet). Internal: surfaced through verification.
+	SendBacks   int   `json:"-"`
+	EscalatedAt int64 `json:"-"`
+}
+
+// ReuseAdvice is the deterministic guidance on what to do with a cat's context before giving it new work.
+// Advice: fresh | reuse | compact | new | unknown | busy.
+type ReuseAdvice struct {
+	Advice string `json:"advice"`
+	Reason string `json:"reason"`
 }
 
 type Event struct {
