@@ -26,11 +26,11 @@ Decided: Mac app embeds the node as a background login-item process ([architectu
 - **Deviations from the design:** the local listener is loopback TCP with a token file instead of a Unix socket; agent turns spawn one provider process per turn (session resumed by id) instead of a long-lived process; unknown slash commands are forwarded to the provider.
 
 ## Reliability (Miso proposals)
-- [ ] W1-A effective-toy-aware base/role instructions (core/context.go) — Gearbox
-- [ ] W1-B opt-in model evaluation harness, scripted vs real runs — Widget
-- [ ] W1-C least-privilege spawn presets (researcher/implementer/tester/reviewer/documenter) — Cogs
-- [ ] W1-D report_done evidence (no "no need to review" on zero files; observed branch/HEAD/dirty/checks) — Cogs
-- [ ] W2 persisted structured assignments (goal/scope/acceptance/checks), evidence tied to assignment+revision, reported vs verified in supervisor/UI (Pixel), stale/failed/missing checks never verify, non-code review
+- [x] W1-A effective-toy-aware base/role instructions (core/context.go) — Gearbox
+- [x] W1-B opt-in model evaluation harness, scripted vs real runs — Widget
+- [x] W1-C least-privilege spawn presets (researcher/implementer/tester/reviewer/documenter) — Cogs
+- [x] W1-D report_done evidence (no "no need to review" on zero files; observed branch/HEAD/dirty/checks) — Cogs
+- [x] W2 persisted structured assignments (goal/scope/acceptance/checks), evidence tied to assignment+revision, reported vs verified in supervisor/UI (Pixel), stale/failed/missing checks never verify, non-code review
 - [ ] W3 deterministic context-budget/reuse guidance, repeated-failure escalation; adaptive routing gated on real evaluation data
 - Evidence acceptance (Miso): historical tasks informational only; reused kitten pass on A then edit B stays unverified; same-HEAD dirty tree, interrupted task, zero-file research deliverable never verify; verification state separate from lifecycle/approval.
-- [ ] B2 eval hardening (provider-specific live caps, usage-unavailable stop, no-op/hash-error/tamper negatives) — Widget; node-level ask_user routing eval planned with W2
+- [x] B2 eval hardening (provider-specific live caps, usage-unavailable stop, no-op/hash-error/tamper negatives) — Widget; node-level ask_user routing eval planned with W2
