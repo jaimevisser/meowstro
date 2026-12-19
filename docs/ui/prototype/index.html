@@ -428,7 +428,7 @@ function assignmentHTML(o){
     <div class="meta"><b>${a.goal}</b></div><div class="meta">Scope: ${a.scope}</div><div class="meta">Acceptance: ${a.acc}</div>
     <div class="meta">Checks: ${a.checks.map(c=>`<code>${c.label} · ${c.cmd}</code>`).join(' ')||'none declared'}</div></div>
     <div class="scard" style="border-style:dashed"><div class="hd"><b>REPORTED</b></div><div class="meta">${a.report||'Not reported'}</div><div class="meta" style="color:var(--dim)">The cat's own account. Not checked.</div></div>
-    <div class="scard" style="border-color:${col}"><div class="hd"><b>VERIFIED</b><span class="chip" style="border-color:${col};color:${col}">${chip}</span></div>
+    <div class="scard" style="border-color:${col}"><div class="hd"><b>Verdict</b><span class="chip" style="border-color:${col};color:${col}">${chip}</span></div>
       ${v.reasons?v.reasons.map(r=>`<div class="meta" style="color:var(--dim)">· ${r}</div>`).join(''):''}
       ${(v.checks||[]).map(c=>`<div class="meta">${c.label} · ${c.state}${c.task?` · task ${c.task}`:''}</div>`).join('')}
       ${v.state==='reviewed'&&v.ack?`<div class="meta">Reviewed by ${v.ack.by} · ${v.ack.at} ${v.ack.note?`· "${v.ack.note}"`:''}</div>`:''}

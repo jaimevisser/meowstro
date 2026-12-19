@@ -193,6 +193,7 @@ void main() {
       });
       expect(find.byKey(const ValueKey('reported-section')), findsOneWidget);
       expect(find.byKey(const ValueKey('verified-section')), findsOneWidget);
+      expect(find.text('Verdict'), findsOneWidget, reason: 'the checked section is headed Verdict');
       expect(find.text('Not reported'), findsOneWidget, reason: 'the active assignment has no report yet');
       expect(find.text('idle · Done with the parser'), findsNothing, reason: 'the cat status is not a report');
       expect(find.text('Unverified'), findsOneWidget);

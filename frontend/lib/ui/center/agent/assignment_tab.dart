@@ -196,7 +196,7 @@ class _Verified extends ConsumerWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(color: C.panel, border: Border.all(color: color.withValues(alpha: .5)), borderRadius: BorderRadius.circular(10)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('VERIFIED', style: TextStyle(color: C.dim, fontSize: 11, letterSpacing: 1)),
+        const Text('Verdict', style: TextStyle(color: C.dim, fontSize: 11, letterSpacing: 1)),
         const SizedBox(height: 6),
         Row(children: [
           Pill(verificationChipText(v.state), key: const ValueKey('verification-chip'), dot: color),
