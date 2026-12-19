@@ -235,6 +235,13 @@ class ApiClient {
   Future<MergeResult> merge(String id, {String? strategy}) async {
     return MergeResult.fromBody(await _req('POST', '/agents/$id/merge', body: {'strategy': ?strategy}));
   }
+  /// The cat's assignments, newest first.
+  Future<List<Assignment>> assignments(String id) async => _l(_m(await _req('GET', '/agents/$id/assignments'))['assignments'], Assignment.fromJson);
+  /// Verification of the active assignment. A cat without one answers `none`.
+  Future<Verification> verification(String id) async => Verification.fromJson(_m(await _req('GET', '/agents/$id/verification')));
+  /// Acknowledges a review or research assignment (the note is optional).
+  Future<void> ackAssignment(String agentId, String assignmentId, {String note = ''}) =>
+      _req('POST', '/agents/$agentId/assignments/$assignmentId/ack', body: {if (note.trim().isNotEmpty) 'note': note.trim()});
   Future<void> commit(String id, {String? message}) => _req('POST', '/agents/$id/commit', body: {if (message != null && message.isNotEmpty) 'message': message});
 
   // --- tasks

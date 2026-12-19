@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 
@@ -36,6 +37,24 @@ final changesProvider = FutureProvider.autoDispose.family<List<FileChange>, Stri
 final tasksProvider = FutureProvider.autoDispose.family<List<TaskInfo>, String>((ref, id) => ref.watch(apiProvider).tasks(id));
 /// Loaded when the Context tab opens (autoDispose: leaving the tab drops it); Refresh invalidates it.
 final agentContextProvider = FutureProvider.autoDispose.family<AgentContext, String>((ref, id) => ref.watch(apiProvider).agentContext(id));
+/// A cat's assignments. 404 means the backend has no assignments for it (older backend): none, not an error.
+final assignmentsProvider = FutureProvider.autoDispose.family<List<Assignment>, String>((ref, id) async {
+  try {
+    return await ref.watch(apiProvider).assignments(id);
+  } on ApiException catch (e) {
+    if (e.status == 404) return const [];
+    rethrow;
+  }
+});
+/// Verification of a cat's active assignment, derived on the backend. 404 means no verification endpoint: `none`.
+final verificationProvider = FutureProvider.autoDispose.family<Verification, String>((ref, id) async {
+  try {
+    return await ref.watch(apiProvider).verification(id);
+  } on ApiException catch (e) {
+    if (e.status == 404) return const Verification();
+    rethrow;
+  }
+});
 final attachmentProvider = FutureProvider.autoDispose.family<Uint8List, String>((ref, id) => ref.watch(apiProvider).attachment(id));
 
 class DiffQuery {

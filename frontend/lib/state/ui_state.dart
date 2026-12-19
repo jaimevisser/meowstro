@@ -25,7 +25,7 @@ class FilesRefNotifier extends Notifier<String> {
 
 final filesRefProvider = NotifierProvider.family<FilesRefNotifier, String, String>(FilesRefNotifier.new);
 
-enum AgentTab { chat, messages, tasks, stats, context, settings }
+enum AgentTab { chat, messages, tasks, assignment, stats, context, settings }
 
 /// The selected tab of each cat screen, remembered while the app runs.
 class AgentTabsNotifier extends Notifier<Map<String, AgentTab>> {

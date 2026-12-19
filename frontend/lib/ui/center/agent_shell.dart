@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/center/agent/cat_stats_tab.dart';
+import 'package:meowstro/ui/center/agent/assignment_tab.dart';
 import 'package:meowstro/ui/center/agent/messages_tab.dart';
 import 'package:meowstro/ui/center/chat/agent_header.dart';
 import 'package:meowstro/ui/center/chat/chat_view.dart';
@@ -34,6 +35,7 @@ class AgentShell extends ConsumerWidget {
           ShellTab(icon: Icons.chat_bubble_outline, label: 'Chat', selected: tab == AgentTab.chat, onTap: () => tabs.set(agentId, AgentTab.chat)),
           ShellTab(icon: Icons.forum_outlined, label: 'Messages', selected: tab == AgentTab.messages, onTap: () => tabs.set(agentId, AgentTab.messages)),
           ShellTab(icon: Icons.terminal, label: 'Tasks', badge: agent.tasksRunning, selected: tab == AgentTab.tasks, onTap: () => tabs.set(agentId, AgentTab.tasks)),
+          ShellTab(icon: Icons.assignment_outlined, label: 'Assignment', selected: tab == AgentTab.assignment, onTap: () => tabs.set(agentId, AgentTab.assignment)),
           ShellTab(icon: Icons.bar_chart_outlined, label: 'Stats', selected: tab == AgentTab.stats, onTap: () => tabs.set(agentId, AgentTab.stats)),
           ShellTab(icon: Icons.layers_outlined, label: 'Context', selected: tab == AgentTab.context, onTap: () => tabs.set(agentId, AgentTab.context)),
           ShellTab(icon: Icons.settings_outlined, label: 'Settings', selected: tab == AgentTab.settings, onTap: () => tabs.set(agentId, AgentTab.settings)),
@@ -43,6 +45,7 @@ class AgentShell extends ConsumerWidget {
         child: switch (tab) {
           AgentTab.messages => MessagesTab(agent, key: ValueKey('messages-$agentId')),
           AgentTab.tasks => TasksTab(agent, key: ValueKey('tasks-$agentId')),
+          AgentTab.assignment => AssignmentTab(agent, key: ValueKey('assignment-$agentId')),
           AgentTab.stats => CatStatsTab(agent, key: ValueKey('stats-$agentId')),
           AgentTab.context => ContextTab(agent, key: ValueKey('context-$agentId')),
           AgentTab.settings => PurrvisorFormScreen(agentId: agentId, embedded: true, key: ValueKey('settings-$agentId')),

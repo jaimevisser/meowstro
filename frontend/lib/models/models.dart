@@ -1,6 +1,7 @@
 // Barrel for the hand-written models mirroring docs/api.md (snake_case keys). One file per domain.
 export 'package:meowstro/models/account.dart';
 export 'package:meowstro/models/agent.dart';
+export 'package:meowstro/models/assignment.dart';
 export 'package:meowstro/models/boop.dart';
 export 'package:meowstro/models/cat_message.dart';
 export 'package:meowstro/models/canvas.dart';

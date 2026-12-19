@@ -85,6 +85,10 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
         ref.read(knowledgeEventsProvider.notifier).logWritten(project);
         ref.invalidate(knowledgeCatsProvider);
       }
+    } else if (t == 'assignment.updated') {
+      // created, closed or acknowledged: the cat's list and verification both change
+      ref.invalidate(assignmentsProvider);
+      ref.invalidate(verificationProvider);
     } else if (t == 'sync.updated') {
       ref.invalidate(syncStatusProvider);
     } else if (t == 'node.status') {
