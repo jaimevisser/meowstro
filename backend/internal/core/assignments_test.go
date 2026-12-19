@@ -252,6 +252,23 @@ func TestDeliveredTextBrief(t *testing.T) {
 	if strings.Count(got, "add retries") != 1 {
 		t.Fatalf("goal repeated:\n%s", got)
 	}
+	for _, want := range []string{"Commit your work before starting the checks", "clean tree whose HEAD", "ask your supervisor with ask_user"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("checked brief lacks %q:\n%s", want, got)
+		}
+	}
+	review := deliveredText(store.Assignment{Seq: 3, Goal: "review B", Kind: "review"}, "/wt", "review B")
+	if !strings.Contains(review, "never verified automatically") || !strings.Contains(review, "supervisor's acknowledgement") || strings.Contains(review, "Commit your work") {
+		t.Fatalf("review brief:\n%s", review)
+	}
+	// an explicit goal that differs from the message is kept; an identical one is not repeated
+	goalOnly := store.Assignment{Seq: 4, Goal: "tidy the docs", Kind: "code"}
+	if got := deliveredText(goalOnly, "/wt", "please start with api.md"); got != "Assignment #4 (code): tidy the docs\n\nMessage:\nplease start with api.md" {
+		t.Fatalf("goal-only brief:\n%s", got)
+	}
+	if got := deliveredText(goalOnly, "/wt", "tidy the docs"); got != "tidy the docs" {
+		t.Fatalf("identical goal delivered %q", got)
+	}
 	if got := deliveredText(structured, "/wt", "also check logs"); !strings.Contains(got, "Message:\nalso check logs") {
 		t.Fatalf("message not appended:\n%s", got)
 	}
@@ -386,20 +403,22 @@ func TestAdviseReuse(t *testing.T) {
 		advice string
 		reason string
 	}{
-		"unknown size":                 {reuseInput{Status: "idle"}, "unknown", ""},
-		"small context is fresh":       {reuseInput{Tokens: 10_000, Window: window, Status: "idle"}, "fresh", ""},
-		"middle is reuse":              {reuseInput{Tokens: 60_000, Window: window, Status: "idle"}, "reuse", ""},
-		"100k tokens compacts":         {reuseInput{Tokens: 100_000, Window: 1_000_000, Status: "idle"}, "compact", ""},
-		"half the window compacts":     {reuseInput{Tokens: 90_000, Window: 150_000, Status: "done"}, "compact", ""},
-		"no window, 99k is reuse":      {reuseInput{Tokens: 99_000, Status: "idle"}, "reuse", ""},
-		"75% of the window is new":     {reuseInput{Tokens: 160_000, Window: window, Status: "idle"}, "new", ""},
-		"250k tokens is new":           {reuseInput{Tokens: 250_000, Window: 1_000_000, Status: "idle"}, "new", ""},
-		"copilot cannot compact":       {reuseInput{Tokens: 120_000, Window: window, Status: "idle", Provider: "copilot"}, "new", "cannot /compact"},
-		"claude compacts":              {reuseInput{Tokens: 120_000, Window: window, Status: "idle", Provider: "claude"}, "compact", ""},
-		"working cat is busy":          {reuseInput{Tokens: 120_000, Window: window, Status: "working"}, "busy", "idle or done"},
-		"uncommitted work is busy":     {reuseInput{Tokens: 180_000, Window: window, Status: "done", Dirty: 2}, "busy", "uncommitted"},
-		"unmerged work does not block": {reuseInput{Tokens: 180_000, Window: window, Status: "idle", Unmerged: 3}, "new", "3 files unmerged"},
-		"busy only gates compact/new":  {reuseInput{Tokens: 10_000, Window: window, Status: "working", Dirty: 1}, "fresh", ""},
+		"unknown size":                     {reuseInput{Status: "idle"}, "unknown", ""},
+		"small context is fresh":           {reuseInput{Tokens: 10_000, Window: window, Status: "idle"}, "fresh", ""},
+		"middle is reuse":                  {reuseInput{Tokens: 60_000, Window: window, Status: "idle"}, "reuse", ""},
+		"100k tokens compacts":             {reuseInput{Tokens: 100_000, Window: 1_000_000, Status: "idle"}, "compact", ""},
+		"half the window compacts":         {reuseInput{Tokens: 90_000, Window: 150_000, Status: "done"}, "compact", ""},
+		"no window, 99k is reuse":          {reuseInput{Tokens: 99_000, Status: "idle"}, "reuse", ""},
+		"75% of the window is new":         {reuseInput{Tokens: 160_000, Window: window, Status: "idle"}, "new", ""},
+		"250k tokens is new":               {reuseInput{Tokens: 250_000, Window: 1_000_000, Status: "idle"}, "new", ""},
+		"copilot cannot compact":           {reuseInput{Tokens: 120_000, Window: window, Status: "idle", Provider: "copilot"}, "new", "cannot /compact"},
+		"claude compacts":                  {reuseInput{Tokens: 120_000, Window: window, Status: "idle", Provider: "claude"}, "compact", ""},
+		"working cat is busy":              {reuseInput{Tokens: 120_000, Window: window, Status: "working"}, "busy", "idle or done"},
+		"uncommitted work is busy":         {reuseInput{Tokens: 180_000, Window: window, Status: "done", Dirty: 2}, "busy", "uncommitted"},
+		"unmerged work does not block":     {reuseInput{Tokens: 180_000, Window: window, Status: "idle", Unmerged: 3}, "new", "3 files unmerged"},
+		"git unreadable: no reset advice":  {reuseInput{Tokens: 180_000, Window: window, Status: "idle", GitUnknown: true}, "unknown", "git state unreadable"},
+		"git unreadable but small is fine": {reuseInput{Tokens: 10_000, Window: window, Status: "idle", GitUnknown: true}, "fresh", ""},
+		"busy only gates compact/new":      {reuseInput{Tokens: 10_000, Window: window, Status: "working", Dirty: 1}, "fresh", ""},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -452,6 +471,24 @@ func TestEscalationFor(t *testing.T) {
 				t.Fatalf("escalate %v (%q), want %v", got, reason, tc.want)
 			}
 		})
+	}
+}
+
+// Plain assignments (no declared checks) never escalate on repeated reports: nothing was ever going to pass.
+func TestPlainReportsDoNotEscalate(t *testing.T) {
+	m, db, kid, parent := newAssignmentFixture(t)
+	ctx := context.Background()
+	if _, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "just do it"}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2*EscalateAfter; i++ {
+		if _, err := m.RecordReport(ctx, kid, "done"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asg, _ := db.ActiveAssignment(ctx, kid.ID)
+	if l, _ := db.ListCatMessages(ctx, parent.ID, kid.ID, "flag", "", 10); asg.SendBacks != 0 || len(l) != 0 {
+		t.Fatalf("plain reports: counter %d, %d flags", asg.SendBacks, len(l))
 	}
 }
 

@@ -214,6 +214,10 @@ func assignmentBrief(asg store.Assignment, cwd string) string {
 		for _, c := range asg.Checks {
 			fmt.Fprintf(&b, "- %s: %s\n", c.Label, c.Command)
 		}
+		b.WriteString("Commit your work before starting the checks with task_start: 'verified' needs every check to pass on a clean tree whose HEAD is the one you report. If a check cannot be run, ask your supervisor with ask_user instead of skipping it.\n")
+	}
+	if asg.Kind != "code" {
+		b.WriteString("This is a " + asg.Kind + " assignment: it is never verified automatically. Only your supervisor's acknowledgement marks it reviewed.\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -226,7 +230,10 @@ func deliveredText(asg store.Assignment, cwd, text string) string {
 		if t == "" {
 			return asg.Goal
 		}
-		return t
+		if t == asg.Goal || strings.TrimSpace(asg.Goal) == "" {
+			return t
+		}
+		return assignmentBrief(asg, cwd) + "\n\nMessage:\n" + t // an explicit goal that differs from the message is kept
 	}
 	if t == "" || t == asg.Goal {
 		return assignmentBrief(asg, cwd)
@@ -358,7 +365,7 @@ func (m *Manager) RecordReport(ctx context.Context, a store.Agent, summary strin
 	if err != nil {
 		return "", err
 	}
-	unverified := asg.Kind == "code" && assessAssignment(asg, rev, tasks, m.agentCwdPath(a)).State == "unverified"
+	unverified := asg.Kind == "code" && len(asg.Checks) > 0 && assessAssignment(asg, rev, tasks, m.agentCwdPath(a)).State == "unverified"
 	if err := m.DB.SetAssignmentReport(ctx, id, store.AssignmentReport{Summary: summary, At: store.Now(), Head: head, Unverified: unverified}); err != nil {
 		return "", err
 	}

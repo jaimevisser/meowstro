@@ -32,8 +32,9 @@ type reuseInput struct {
 	Tokens, Window int64
 	Status         string
 	Provider       string
-	Dirty          int // uncommitted files
-	Unmerged       int // files changed against the review base (informational)
+	Dirty          int  // uncommitted files
+	Unmerged       int  // files changed against the review base (informational)
+	GitUnknown     bool // the worktree state cannot be read: no reset guidance
 }
 
 // adviseReuse says what to do with a cat's context before it gets new work: fresh, reuse, compact, new, or
@@ -68,6 +69,8 @@ func adviseReuse(in reuseInput) store.ReuseAdvice {
 	switch {
 	case in.Status != "idle" && in.Status != "done":
 		return store.ReuseAdvice{Advice: "busy", Reason: "status " + in.Status + "; " + advice + " once it is idle or done (" + size + ")"}
+	case in.GitUnknown:
+		return store.ReuseAdvice{Advice: "unknown", Reason: "git state unreadable, so uncommitted work cannot be ruled out"}
 	case in.Dirty > 0:
 		return store.ReuseAdvice{Advice: "busy", Reason: fmt.Sprintf("%d uncommitted files; commit first, then %s (%s)", in.Dirty, advice, size)}
 	}
@@ -86,6 +89,8 @@ func (m *Manager) ReuseAdvice(ctx context.Context, a store.Agent) store.ReuseAdv
 	if in.Tokens >= ReuseCompactTokens || (in.Window > 0 && float64(in.Tokens)/float64(in.Window) >= ReuseCompactFrac) {
 		if rev := m.observeRevision(ctx, a); rev.OK {
 			in.Dirty = rev.Dirty
+		} else {
+			in.GitUnknown = true
 		}
 		in.Unmerged = m.agentChanges(ctx, a).Files
 	}
@@ -128,7 +133,7 @@ func escalationFor(asg store.Assignment, tasks []store.Task, root string) (bool,
 		return true, fmt.Sprintf("%d consecutive failed or interrupted check runs", n)
 	}
 	if asg.SendBacks >= EscalateAfter {
-		return true, fmt.Sprintf("sent back %d times: %d reports in a row left it unverified", asg.SendBacks, asg.SendBacks)
+		return true, fmt.Sprintf("%d reports in a row without passing checks", asg.SendBacks)
 	}
 	return false, ""
 }

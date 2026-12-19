@@ -4764,11 +4764,27 @@ func TestStructuredBriefReachesProvider(t *testing.T) {
 		"assignment": map[string]any{"goal": "add retries", "scope": "backend/internal/http", "acceptance": "retries 3 times",
 			"checks": []map[string]string{{"label": "unit", "command": "go test ./internal/http"}}}}, &kid)
 	eventually(t, "brief echoed", func() bool { return e.transcriptHas(kid.ID, "You said: Assignment #1 (code): add retries") })
-	for _, want := range []string{"Scope: backend/internal/http", "Acceptance: retries 3 times", "Checks (run each in ", "- unit: go test ./internal/http"} {
+	for _, want := range []string{"Scope: backend/internal/http", "Acceptance: retries 3 times", "Checks (run each in ", "- unit: go test ./internal/http",
+		"Commit your work before starting the checks", "clean tree whose HEAD is the one you report", "ask your supervisor with ask_user"} {
 		if !e.transcriptHas(kid.ID, "You said: ", want) {
 			t.Fatalf("provider was not sent %q:\n%s", want, e.transcript(kid.ID))
 		}
 	}
+}
+
+// A research assignment is never auto-verified, and the kitten is told so.
+func TestResearchBriefSaysAckOnly(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var kid store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Kid", "project_id": proj.ID, "account_id": acc.ID, "task": "look into it",
+		"assignment": map[string]any{"goal": "survey the options", "kind": "research"}}, &kid)
+	eventually(t, "brief with goal and message", func() bool {
+		return e.transcriptHas(kid.ID, "You said: Assignment #1 (research): survey the options", "Message:", "look into it", "never verified automatically", "supervisor's acknowledgement")
+	})
 }
 
 // Plain work reaches the provider as its text alone: no brief, and the goal is not repeated.
@@ -4930,7 +4946,7 @@ func TestEscalationMessageOnce(t *testing.T) {
 		t.Fatalf("two unverified reports must not escalate: %+v, flags %d", v, flags())
 	}
 	report(3)
-	if v := verification(); !v.Escalate || !strings.Contains(v.EscalateReason, "sent back 3 times") {
+	if v := verification(); !v.Escalate || !strings.Contains(v.EscalateReason, "3 reports in a row without passing checks") {
 		t.Fatalf("three unverified reports escalate: %+v", v)
 	}
 	report(4)

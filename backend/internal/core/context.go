@@ -133,7 +133,7 @@ func purrvisorInstructions(has toolSet) string {
 	}
 	parts = append(parts, "Answer kitten questions; escalate with ask_user only when you are also unsure.")
 	if has("message_agent") && has("list_agents") {
-		parts = append(parts, "Big contexts are the main cost: before briefing a kitten on a new task, check its context_tokens. Unrelated task or over ~100k tokens: send /new (once its learnings are committed or in docs); next task builds on the last: /compact; small and fresh: neither. Send slash commands with message_agent only while the kitten is idle and committed.")
+		parts = append(parts, "Big contexts are the main cost: before briefing a kitten on new work, read the reuse field in list_agents (fresh, reuse, compact, new, busy) and follow it: send /compact or /new with message_agent. The field is absent when its context size or git state is unknown; then give no reset guidance.")
 	}
 	switch {
 	case has("compact_self") && has("new_self"):
