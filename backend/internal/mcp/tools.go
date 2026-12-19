@@ -536,7 +536,7 @@ func allTools() []Tool {
 			us, _ := c.M.DB.ListUsage(ctx)
 			return map[string]any{"accounts": accs, "usage": us}, err
 		}},
-		{Name: "spawn_agent", PurrvisorOnly: true, Description: "Spawn a kitten in its own worktree. enabled_toys is required (see list_toys; [] gives the essentials only). model/effort/context_size: see list_models.", Schema: spawnSchema, Run: toolSpawnAgent},
+		{Name: "spawn_agent", PurrvisorOnly: true, Description: "Spawn a kitten in its own worktree. preset (see list_toys) and/or enabled_toys ([] = essentials only). model/effort/context_size: see list_models.", Schema: spawnSchema, Run: toolSpawnAgent},
 		{Name: "shutdown_app", PurrvisorOnly: true, Description: "Quit the UI and this node (restart=true: relaunch). Refused while other cats work/wait unless force=true. Ends your own turn: post_purr first.", Schema: `{"type":"object","properties":{"restart":{"type":"boolean"},"force":{"type":"boolean"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Restart, Force bool }
 			if err := c.Bind(&a); err != nil {
@@ -552,7 +552,7 @@ func allTools() []Tool {
 			c.M.ScheduleShutdown(a.Restart)
 			return map[string]any{"status": "shutting_down", "restart": a.Restart, "note": "The UI and the node stop in about a second; your own turn ends with them."}, nil
 		}},
-		{Name: "list_toys", PurrvisorOnly: true, Description: "Tools you may give a kitten via spawn_agent enabled_toys.", Schema: noArgs, Run: toolListToys},
+		{Name: "list_toys", PurrvisorOnly: true, Description: "Toys and presets you may give a kitten via spawn_agent.", Schema: noArgs, Run: toolListToys},
 		{Name: "list_models", PurrvisorOnly: true, Description: "Models, efforts and context sizes on an account (default: yours), with the node's kitten defaults.", Schema: `{"type":"object","properties":{"account":{"type":"string"}}}`, Run: toolListModels},
 		{Name: "compact_self", PurrvisorOnly: true, Description: "Queue /compact for yourself; runs after this turn ends.", Schema: noArgs, Run: toolSelfCommand("/compact")},
 		{Name: "new_self", PurrvisorOnly: true, Description: "Queue /new for yourself; runs after this turn ends.", Schema: noArgs, Run: toolSelfCommand("/new")},
@@ -861,17 +861,14 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 	if err := c.Bind(&a); err != nil {
 		return nil, err
 	}
-	view := c.M.AgentViewFresh(ctx, c.Agent)
-	changes := view.Changes
+	changes := c.M.AgentViewFresh(ctx, c.Agent).Changes
+	ev := c.M.ReportEvidence(ctx, c.Agent, changes)
+	reported := map[string]any{"summary": a.Summary, "needs_review": a.NeedsReview}
+	evidence := evidenceText(ev)
 	if sup, ok := supervisor(ctx, c); ok {
 		c.M.DB.SetAgentStatus(ctx, c.Agent.ID, "done", firstLine(a.Summary))
 		c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, map[string]any{"status": "done"})
-		text := fmt.Sprintf("%s finished: %s", c.Agent.Name, a.Summary)
-		if changes.Files > 0 {
-			text += fmt.Sprintf(" (changes: %s, branch %s, review with get_diff)", changeSummary(changes), view.Branch)
-		} else {
-			text += " (" + nothingUnmergedText(ctx, c, c.Agent) + ", no need to review)"
-		}
+		text := fmt.Sprintf("%s finished: %s\n%s", c.Agent.Name, a.Summary, evidence)
 		summary := strings.TrimSpace(a.Summary)
 		if summary == "" {
 			summary = "(no summary)"
@@ -879,9 +876,9 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 		if _, err := c.M.SendCatMessage(ctx, core.CatSpec{From: c.Agent, To: sup, Kind: "report", Text: summary, Deliver: text, RecordOnly: !core.WouldNotifyParent(c.Agent, "done")}); err != nil {
 			return nil, err
 		}
-		return map[string]string{"note": "Reported to your Purrvisor " + sup.Name + "."}, nil
+		return map[string]any{"note": "Reported to your Purrvisor " + sup.Name + ".", "reported": reported, "observed": ev}, nil
 	}
-	f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "purr", Title: c.Agent.Name + " finished", Body: a.Summary})
+	f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "purr", Title: c.Agent.Name + " finished", Body: a.Summary + "\n\n" + evidence})
 	if err != nil {
 		return nil, err
 	}
@@ -893,7 +890,48 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 	c.M.DB.SetAgentStatus(ctx, c.Agent.ID, "done", firstLine(a.Summary))
 	c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, map[string]any{"status": "done"})
 	c.M.NotifyParent(ctx, c.Agent, "done", fmt.Sprintf("%s finished: %s", c.Agent.Name, a.Summary))
-	return map[string]string{"feed_id": f.ID}, nil
+	return map[string]any{"feed_id": f.ID, "reported": reported, "observed": ev}, nil
+}
+
+// evidenceText is the observed part of a report, labelled apart from the agent's own claims. It states what
+// was seen (branch, HEAD, dirty files, changes against the base, task exit codes) and never a verdict.
+func evidenceText(ev core.ReportEvidence) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Observed: %s changed vs base (+%d -%d)", plural(ev.ChangesVsBase.Files, "file"), ev.ChangesVsBase.Added, ev.ChangesVsBase.Removed)
+	if ev.Error != "" {
+		fmt.Fprintf(&b, "; git state unavailable (%s)", ev.Error)
+	} else {
+		head := ev.Head
+		if len(head) > 7 {
+			head = head[:7]
+		}
+		fmt.Fprintf(&b, "; branch %s at %s, %s uncommitted", ev.Branch, head, plural(ev.DirtyFiles, "file"))
+	}
+	b.WriteString(".\n")
+	if len(ev.Checks) == 0 {
+		b.WriteString("Checks: no finished background task observed.")
+		return b.String()
+	}
+	b.WriteString("Checks (observed exit codes, not a verdict):\n")
+	for _, ck := range ev.Checks {
+		state := ck.State
+		if ck.ExitCode != nil {
+			state = fmt.Sprintf("exit %d", *ck.ExitCode)
+		}
+		when := "started before HEAD commit"
+		if ck.AfterHeadCommit {
+			when = "started after HEAD commit"
+		}
+		fmt.Fprintf(&b, "- `%s`: %s (%s)\n", truncate(ck.Command, 120), state, when)
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return fmt.Sprintf("%d %ss", n, word)
 }
 
 type agentRow struct {

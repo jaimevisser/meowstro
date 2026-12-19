@@ -764,7 +764,7 @@ func TestSpawnWithEnabledToys(t *testing.T) {
 			"tool spawn_agent {\"project\":\"p1\",\"task\":\"say ok\",\"name\":\"Kid\",\"notify_on\":\"none\",\"enabled_toys\":[\"terminal_read\",\"canvas_add\"]}"}, &pv)
 	eventually(t, "all spawn attempts answered", func() bool {
 		tr := e.transcript(pv.ID)
-		return strings.Contains(tr, "enabled_toys is required") && strings.Contains(tr, "not available for kittens: terminal_send") &&
+		return strings.Contains(tr, "enabled_toys or preset is required") && strings.Contains(tr, "not available for kittens: terminal_send") &&
 			strings.Contains(tr, "not available for kittens: nope") && strings.Contains(tr, "effort is not supported") &&
 			strings.Contains(tr, "always_on") && strings.Contains(tr, "agent_id")
 	})
@@ -1221,7 +1221,7 @@ func TestSupervisedReportsGoToPurrvisor(t *testing.T) {
 	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"all done"}`}, nil)
 	eventually(t, "purrvisor told", func() bool {
 		tr := e.transcript(pv.ID)
-		return strings.Contains(tr, "Kid finished: all done") && strings.Contains(tr, "changes: 1 files")
+		return strings.Contains(tr, "Kid finished: all done") && strings.Contains(tr, "Observed: 1 file changed vs base")
 	})
 	eventually(t, "kid done", func() bool { var a store.Agent; e.must("GET", "/agents/"+kid.ID, nil, &a); return a.Status == "done" })
 	var items, purrItems []store.FeedItem
@@ -1287,7 +1287,7 @@ func TestSupervisedReportUsesFreshChanges(t *testing.T) {
 	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"edited just now"}`}, nil)
 	eventually(t, "purrvisor told the real count", func() bool {
 		tr := e.transcript(pv.ID)
-		return strings.Contains(tr, "Kid finished: edited just now") && strings.Contains(tr, "changes: 1 files")
+		return strings.Contains(tr, "Kid finished: edited just now") && strings.Contains(tr, "Observed: 1 file changed vs base")
 	})
 }
 
@@ -3288,6 +3288,134 @@ func TestGeneralContext(t *testing.T) {
 	if len(layerIDs()) != 4 {
 		t.Fatalf("cleared layer still present: %v", layerIDs())
 	}
+}
+
+// Presets are capped by the user's kitten policy and combine with enabled_toys by union; a missing preset keeps
+// the old behaviour.
+func TestKittenPresets(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	// the user switched the shell off for kittens: the implementer preset must lose it
+	e.must("PUT", "/toys/defaults", map[string]any{"kind": "agent", "disabled": []string{"builtin_shell", "terminal_send"}}, nil)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID, "settings": map[string]any{"max_children": 5},
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"say impl\",\"name\":\"Impl\",\"preset\":\"implementer\"}\n" +
+			"tool spawn_agent {\"project\":\"p1\",\"task\":\"say rev\",\"name\":\"Rev\",\"preset\":\"reviewer\",\"enabled_toys\":[\"terminal_read\"]}\n" +
+			"tool spawn_agent {\"project\":\"p1\",\"task\":\"say bad\",\"name\":\"Bad\",\"preset\":\"wizard\"}\n" +
+			"tool spawn_agent {\"project\":\"p1\",\"task\":\"say none\",\"name\":\"None\"}\n" +
+			"tool spawn_agent {\"project\":\"p1\",\"task\":\"say x\",\"name\":\"Explicit\",\"preset\":\"tester\",\"enabled_toys\":[\"terminal_send\"]}\n" +
+			"tool list_toys {}"}, &pv)
+	eventually(t, "spawn attempts answered", func() bool {
+		tr := e.transcript(pv.ID)
+		return strings.Contains(tr, "dropped_by_policy") && strings.Contains(tr, "unknown preset") &&
+			strings.Contains(tr, "enabled_toys or preset is required") && strings.Contains(tr, "not available for kittens: terminal_send")
+	})
+	kids := map[string]store.Agent{}
+	var list []store.Agent
+	e.must("GET", "/agents?kind=agent", nil, &list)
+	for _, k := range list {
+		kids[k.Name] = k
+	}
+	if len(kids) != 2 || kids["Impl"].ID == "" || kids["Rev"].ID == "" {
+		t.Fatalf("expected only Impl and Rev to be spawned: %v", kids)
+	}
+	enabledOf := func(k store.Agent) string {
+		var s struct {
+			Enabled []string `json:"enabled_toys"`
+		}
+		json.Unmarshal(k.Settings, &s)
+		return strings.Join(s.Enabled, ",")
+	}
+	if got, want := enabledOf(kids["Impl"]), "builtin_edit,builtin_read,builtin_search,checkpoint,get_diff,search,task_list,task_output,task_start,task_status,task_stop"; got != want {
+		t.Fatalf("implementer grants (read_manual is always on, so not listed):\n got %s\nwant %s", got, want)
+	}
+	if got, want := enabledOf(kids["Rev"]), "builtin_read,builtin_search,get_diff,search,terminal_read"; got != want {
+		t.Fatalf("reviewer+enabled_toys grants:\n got %s\nwant %s", got, want)
+	}
+	if tr := e.transcript(pv.ID); !strings.Contains(tr, `granted\":`) || !strings.Contains(tr, `preset_note\"`) || !strings.Contains(tr, `dropped_by_policy\":[\"builtin_shell\"]`) {
+		t.Fatalf("policy drop not reported or list_toys lacks presets:\n%s", tr)
+	}
+}
+
+// report_done states what Meowstro observed (branch, HEAD, uncommitted files, changes, task exit codes) apart from
+// the agent's summary, and never says "no need to review" or "verified".
+func TestReportDoneEvidence(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID, "settings": map[string]any{"max_children": 5},
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"say a\",\"name\":\"Quiet\",\"enabled_toys\":[]}\n" +
+			"tool spawn_agent {\"project\":\"p1\",\"task\":\"say b\",\"name\":\"Busy\",\"enabled_toys\":[]}\n" +
+			"tool spawn_agent {\"project\":\"p1\",\"task\":\"say c\",\"name\":\"Runner\",\"enabled_toys\":[\"task_start\"]}"}, &pv)
+	byName := map[string]store.Agent{}
+	eventually(t, "kids idle with worktrees", func() bool {
+		var kids []store.Agent
+		e.must("GET", "/agents?kind=agent", nil, &kids)
+		for _, k := range kids {
+			if k.Status == "idle" && k.WorktreePath != "" {
+				byName[k.Name] = k
+			}
+		}
+		return len(byName) == 3
+	})
+
+	// Runner: a background task that exits 3, finished before the report
+	e.must("POST", "/agents/"+byName["Runner"].ID+"/messages", map[string]string{"text": `tool task_start {"name":"build","command":"echo hello-task; exit 3"}`}, nil)
+	eventually(t, "runner task finished", func() bool {
+		tasks, _ := e.m.DB.ListTasks(context.Background(), byName["Runner"].ID)
+		return len(tasks) == 1 && tasks[0].State != "running"
+	})
+	e.must("POST", "/agents/"+byName["Runner"].ID+"/messages", map[string]string{"text": `tool report_done {"summary":"ran the build"}`}, nil)
+	// Busy: one new file in the worktree
+	if err := os.WriteFile(filepath.Join(byName["Busy"].WorktreePath, "b.txt"), []byte("hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.must("POST", "/agents/"+byName["Busy"].ID+"/messages", map[string]string{"text": `tool report_done {"summary":"wrote b"}`}, nil)
+	e.must("POST", "/agents/"+byName["Quiet"].ID+"/messages", map[string]string{"text": `tool report_done {"summary":"nothing to do"}`}, nil)
+
+	eventually(t, "purrvisor got all three reports", func() bool {
+		tr := e.transcript(pv.ID)
+		return strings.Contains(tr, "Quiet finished: nothing to do") && strings.Contains(tr, "Busy finished: wrote b") && strings.Contains(tr, "Runner finished: ran the build")
+	})
+	tr := e.transcript(pv.ID)
+	if strings.Contains(tr, "no need to review") {
+		t.Fatalf("report still says no need to review:\n%s", tr)
+	}
+	quiet := "Observed: 0 files changed vs base (+0 -0); branch " + byName["Quiet"].Branch + " at "
+	if !strings.Contains(tr, quiet) || !strings.Contains(tr, "0 files uncommitted") {
+		t.Fatalf("quiet report lacks observed state %q:\n%s", quiet, tr)
+	}
+	if !strings.Contains(tr, "Observed: 1 file changed vs base (+1 -0); branch "+byName["Busy"].Branch) || !strings.Contains(tr, "1 file uncommitted") {
+		t.Fatalf("busy report lacks observed changes:\n%s", tr)
+	}
+	if !strings.Contains(tr, "- `echo hello-task; exit 3`: exit 3") {
+		t.Fatalf("runner report lacks the observed task exit code:\n%s", tr)
+	}
+
+	// unsupervised: the feed purr carries the same split
+	var solo store.Agent
+	e.must("POST", "/agents", map[string]any{"name": "Solo", "project_id": proj.ID, "account_id": acc.ID, "task": "say hi"}, &solo)
+	eventually(t, "solo idle", func() bool {
+		e.must("GET", "/agents/"+solo.ID, nil, &solo)
+		return solo.Status == "idle" && solo.WorktreePath != ""
+	})
+	e.must("POST", "/agents/"+solo.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"solo done"}`}, nil)
+	eventually(t, "solo feed purr has the observed block", func() bool {
+		var purrs []store.FeedItem
+		e.must("GET", "/feed?kind=purr", nil, &purrs)
+		for _, it := range purrs {
+			if it.AgentID == solo.ID && strings.Contains(it.Body, "solo done") && strings.Contains(it.Body, "Observed: 0 files changed vs base") {
+				return !strings.Contains(it.Body, "no need to review")
+			}
+		}
+		return false
+	})
 }
 
 // New projects and cats get folders named after what the UI shows; a taken name gets -2.

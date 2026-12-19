@@ -101,6 +101,38 @@ func (m *Manager) DisabledToys(ctx context.Context, a store.Agent, catalog []str
 	return out
 }
 
+// KittenPreset is a named, least-privilege toy set a Purrvisor can give a kitten with spawn_agent preset.
+// The granted toys are the preset's toys intersected with what the user offers kittens (see Toybox).
+type KittenPreset struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Toys        []string `json:"toys"`
+}
+
+// KittenPresets are listed in list_toys in this order.
+var KittenPresets = []KittenPreset{
+	{Name: "researcher", Description: "Reads code and the web, no edits, no shell.",
+		Toys: []string{"builtin_read", "builtin_search", "builtin_web_fetch", "builtin_web_search", "search", "read_manual", "get_diff"}},
+	{Name: "implementer", Description: "Edits code and runs commands and background tasks; no web.",
+		Toys: []string{"builtin_read", "builtin_search", "builtin_edit", "builtin_shell", "checkpoint", "get_diff", "task_start", "task_status", "task_output", "task_list", "task_stop", "search", "read_manual"}},
+	{Name: "tester", Description: "Runs tests and reads results; no edits.",
+		Toys: []string{"builtin_read", "builtin_search", "builtin_shell", "get_diff", "task_start", "task_status", "task_output", "task_list", "task_wait", "task_stop", "read_manual"}},
+	{Name: "reviewer", Description: "Reads changes and code; no edits, no shell.",
+		Toys: []string{"builtin_read", "builtin_search", "get_diff", "search", "read_manual"}},
+	{Name: "documenter", Description: "Edits docs and reads code; no shell.",
+		Toys: []string{"builtin_read", "builtin_search", "builtin_edit", "get_diff", "checkpoint", "search", "read_manual"}},
+}
+
+// KittenPresetByName finds a preset by name.
+func KittenPresetByName(name string) (KittenPreset, bool) {
+	for _, p := range KittenPresets {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return KittenPreset{}, false
+}
+
 // NativeToyIDs lists the ids of the provider built-in toys.
 func NativeToyIDs() []string {
 	out := make([]string, 0, len(NativeToys))
