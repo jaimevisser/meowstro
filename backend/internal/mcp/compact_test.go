@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jaimevisser/meowstro/backend/internal/core"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -187,5 +188,17 @@ func TestCanvasIndex(t *testing.T) {
 	}
 	if got := canvasIndex(items, "note", "PLAN"); len(got) != 1 || got[0].ID != "n1" {
 		t.Fatalf("filters: %+v", got)
+	}
+}
+
+// A report on an assignment that was superseded says so, with that assignment's number and its own verdict.
+func TestEvidenceLabelsSupersededReport(t *testing.T) {
+	ver := core.Verification{State: "unverified", Reasons: []string{"no check bound"}, AssignmentSeq: 1, Superseded: true}
+	if got := evidenceText(core.ReportEvidence{}, ver); !strings.Contains(got, "Assignment #1 superseded; its verification: unverified (no check bound).") {
+		t.Fatalf("superseded label missing:\n%s", got)
+	}
+	ver.Superseded = false
+	if got := evidenceText(core.ReportEvidence{}, ver); strings.Contains(got, "superseded") {
+		t.Fatalf("active report mislabelled:\n%s", got)
 	}
 }

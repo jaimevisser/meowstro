@@ -111,7 +111,7 @@ func TestReportLandsOnTurnStartAssignment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.RecordReport(ctx, kid, "finished A"); err != nil {
+	if _, err := m.RecordReport(ctx, kid, "finished A"); err != nil {
 		t.Fatal(err)
 	}
 	gotA, _ := db.GetAssignment(ctx, a.ID)
@@ -120,7 +120,7 @@ func TestReportLandsOnTurnStartAssignment(t *testing.T) {
 		t.Fatalf("report should land on A only: A=%+v B=%+v", gotA.Report, gotB.Report)
 	}
 	m.noteTurnAssignment(ctx, kid.ID)
-	if err := m.RecordReport(ctx, kid, "finished B"); err != nil {
+	if _, err := m.RecordReport(ctx, kid, "finished B"); err != nil {
 		t.Fatal(err)
 	}
 	if gotB, _ = db.GetAssignment(ctx, b.ID); gotB.Report == nil || gotB.Report.Summary != "finished B" {
@@ -168,7 +168,7 @@ func TestUndeliveredMessageKeepsAssignment(t *testing.T) {
 	if list, _ := db.ListAssignments(ctx, kid.ID); len(list) != 1 {
 		t.Fatalf("failed delivery left %d assignments, want 1", len(list))
 	}
-	err = m.deliverWithAssignment(ctx, kid, spec, func() error { return nil })
+	err = m.deliverWithAssignment(ctx, kid, spec, func(store.Assignment) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,5 +178,138 @@ func TestUndeliveredMessageKeepsAssignment(t *testing.T) {
 	}
 	if old, _ := db.GetAssignment(ctx, a.ID); old.State != "closed" {
 		t.Fatalf("A is %s, want closed", old.State)
+	}
+}
+
+// A report's verification is that of the assignment it landed on. Once a newer one is active it is marked superseded
+// and shows its own checks, never the newer assignment's verdict.
+func TestReportVerificationStaysOnItsAssignment(t *testing.T) {
+	m, _, kid, _ := newAssignmentFixture(t)
+	ctx := context.Background()
+	a, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "A", Checks: []store.AssignmentCheck{{Command: "go test ./..."}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.noteTurnAssignment(ctx, kid.ID)
+	if _, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "B"}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := m.RecordReport(ctx, kid, "finished A")
+	if err != nil || id != a.ID {
+		t.Fatalf("report landed on %q (%v), want A %q", id, err, a.ID)
+	}
+	v, err := m.ReportVerification(ctx, kid.ID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.Superseded || v.AssignmentID != a.ID || v.AssignmentSeq != 1 || v.State != "unverified" {
+		t.Fatalf("report verification %+v, want superseded assignment #1 unverified", v)
+	}
+	if len(v.Checks) != 1 || v.Checks[0].Label != "check 1" {
+		t.Fatalf("checks %+v, want the positional label check 1", v.Checks)
+	}
+	if v.Reported == nil || v.Reported.Summary != "finished A" {
+		t.Fatalf("reported %+v, want A's own report", v.Reported)
+	}
+	active, _ := m.AssignmentVerification(ctx, kid.ID)
+	if active.Superseded || active.AssignmentSeq != 2 {
+		t.Fatalf("active verification %+v, want assignment #2 not superseded", active)
+	}
+}
+
+func TestCheckLabelIsPositional(t *testing.T) {
+	s, err := normalizeAssignment(AssignmentSpec{Goal: "g", Checks: []store.AssignmentCheck{{Command: "go test ./..."}, {Label: "vet", Command: "go vet ./..."}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Checks[0].Label != "check 1" || s.Checks[1].Label != "vet" {
+		t.Fatalf("labels %q, %q", s.Checks[0].Label, s.Checks[1].Label)
+	}
+	if _, err := normalizeAssignment(AssignmentSpec{Goal: "g", Checks: []store.AssignmentCheck{{Label: "x", Command: " "}}}); err == nil || !strings.Contains(err.Error(), "check 1 has no command") {
+		t.Fatalf("blank command: %v", err)
+	}
+}
+
+// Plain work is sent as its text alone; structured work carries the exact checks and the root they run in, and a
+// goal is never repeated.
+func TestDeliveredTextBrief(t *testing.T) {
+	plain := store.Assignment{Seq: 1, Goal: "fix the bug", Kind: "code"}
+	if got := deliveredText(plain, "/wt", "fix the bug"); got != "fix the bug" {
+		t.Fatalf("plain task delivered %q", got)
+	}
+	structured := store.Assignment{Seq: 2, Goal: "add retries", Kind: "code", Scope: "backend/internal/http",
+		Checks: []store.AssignmentCheck{{Label: "check 1", Command: "go test ./internal/http"}}}
+	got := deliveredText(structured, "/wt", "add retries")
+	for _, want := range []string{"Assignment #2 (code): add retries", "Scope: backend/internal/http",
+		"Checks (run each in /wt, exactly as written", "- check 1: go test ./internal/http"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("brief lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Count(got, "add retries") != 1 {
+		t.Fatalf("goal repeated:\n%s", got)
+	}
+	if got := deliveredText(structured, "/wt", "also check logs"); !strings.Contains(got, "Message:\nalso check logs") {
+		t.Fatalf("message not appended:\n%s", got)
+	}
+}
+
+// Structured prompts never merge with each other or with plain ones; plain prompts queued together do.
+func TestTakeBatchKeepsBriefsApart(t *testing.T) {
+	q := []queuedPrompt{{text: "p1"}, {text: "p2"}, {text: "brief A", asgID: "A"}, {text: "brief B", asgID: "B"}, {text: "p3"}}
+	batch, rest := takeBatch(q)
+	if len(batch) != 2 || batch[0].text != "p1" || batch[1].text != "p2" || len(rest) != 3 {
+		t.Fatalf("plain batch %+v rest %d", batch, len(rest))
+	}
+	batch, rest = takeBatch(rest)
+	if len(batch) != 1 || batch[0].asgID != "A" || len(rest) != 2 {
+		t.Fatalf("brief A batch %+v", batch)
+	}
+	batch, rest = takeBatch(rest)
+	if len(batch) != 1 || batch[0].asgID != "B" || len(rest) != 1 {
+		t.Fatalf("brief B batch %+v", batch)
+	}
+}
+
+// list_agents does not look at git or tasks for work whose verdict does not depend on them.
+func TestVerificationSummaryShortCircuits(t *testing.T) {
+	m, db, kid, _ := newAssignmentFixture(t)
+	ctx := context.Background()
+	if _, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "no checks"}); err != nil {
+		t.Fatal(err)
+	}
+	if state, reason, err := m.VerificationSummary(ctx, kid); err != nil || state != "unverified" || reason != "no checks declared" {
+		t.Fatalf("checkless summary %q %q %v", state, reason, err)
+	}
+	r, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "review it", Kind: "review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state, _, _ := m.VerificationSummary(ctx, kid); state != "unverified" {
+		t.Fatalf("unacknowledged review summary %q", state)
+	}
+	if _, err := db.GetAssignment(ctx, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.AckAssignment(ctx, kid.ID, r.ID, "user", ""); err != nil {
+		t.Fatal(err)
+	}
+	if state, _, _ := m.VerificationSummary(ctx, kid); state != "reviewed" {
+		t.Fatalf("acknowledged review summary %q", state)
+	}
+}
+
+// An invalid assignment is refused before the agent is created: no orphan kitten.
+func TestSpawnRefusesBadAssignmentBeforeCreating(t *testing.T) {
+	m, db, kid, _ := newAssignmentFixture(t)
+	ctx := context.Background()
+	before, _ := db.ListAgents(ctx, "", "", false)
+	_, err := m.SpawnAgent(ctx, SpawnSpec{Kind: "agent", Name: "Orphan", Task: "do it", AccountID: kid.AccountID, NodeID: m.NodeID,
+		Assignment: &AssignmentSpec{Goal: "g", Checks: []store.AssignmentCheck{{Command: " "}}}})
+	if err == nil || !strings.Contains(err.Error(), "check 1 has no command") {
+		t.Fatalf("spawn error %v, want the assignment refusal", err)
+	}
+	if after, _ := db.ListAgents(ctx, "", "", false); len(after) != len(before) {
+		t.Fatalf("a refused spawn left %d agents, had %d", len(after), len(before))
 	}
 }

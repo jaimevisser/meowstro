@@ -29,7 +29,7 @@ type CatSpec struct {
 // cat_message.created.
 func (m *Manager) SendCatMessage(ctx context.Context, s CatSpec) (store.CatMessage, error) {
 	if s.Assignment == nil {
-		return m.sendCatMessage(ctx, s)
+		return m.sendCatMessage(ctx, s, "")
 	}
 	if s.Kind != "prompt" {
 		return store.CatMessage{}, badf("an assignment needs kind prompt")
@@ -43,14 +43,18 @@ func (m *Manager) SendCatMessage(ctx context.Context, s CatSpec) (store.CatMessa
 		as.Goal = s.Text
 	}
 	var cm store.CatMessage
-	err = m.deliverWithAssignment(ctx, to, &as, func() (err error) {
-		cm, err = m.sendCatMessage(ctx, s)
+	err = m.deliverWithAssignment(ctx, to, &as, func(asg store.Assignment) (err error) {
+		if !isPlainAssignment(asg) {
+			s.Deliver = deliveredText(asg, m.agentCwd(to), s.Text)
+		}
+		cm, err = m.sendCatMessage(ctx, s, asg.ID)
 		return err
 	})
 	return cm, err
 }
 
-func (m *Manager) sendCatMessage(ctx context.Context, s CatSpec) (store.CatMessage, error) {
+// sendCatMessage delivers a message; asgID is the assignment its turn binds to ("" for none).
+func (m *Manager) sendCatMessage(ctx context.Context, s CatSpec, asgID string) (store.CatMessage, error) {
 	s.Text = strings.TrimSpace(s.Text)
 	if s.Text == "" {
 		return store.CatMessage{}, badf("empty message")
@@ -116,7 +120,7 @@ func (m *Manager) sendCatMessage(ctx context.Context, s CatSpec) (store.CatMessa
 	m.Bus.Publish("cat_message.created", to.ID, to.ProjectID, cm)
 	if !s.RecordOnly {
 		if asUser {
-			m.enqueue(to.ID, deliver)
+			m.enqueueWith(to.ID, deliver, nil, asgID)
 		} else {
 			m.enqueue(to.ID, "[meowstro notification] "+deliver)
 		}

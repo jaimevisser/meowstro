@@ -63,6 +63,10 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 	if s.Kind != "agent" && s.Kind != "purrvisor" {
 		return store.Agent{}, badf("kind must be agent or purrvisor")
 	}
+	opening, err := spawnAssignment(s)
+	if err != nil {
+		return store.Agent{}, err
+	}
 	if s.NodeID != "" && s.NodeID != m.NodeID {
 		return store.Agent{}, badf("node %s is not this node; remote spawn is not available yet", s.NodeID)
 	}
@@ -152,30 +156,56 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 	a, _ = m.DB.GetAgent(ctx, a.ID)
 	m.DB.Index(ctx, "agent", a.ID, a.Name, a.Kind+" "+s.Task+" "+s.Context)
 	m.Bus.Publish("agent.created", a.ID, a.ProjectID, a)
-	if s.Assignment != nil || strings.TrimSpace(s.Task) != "" {
-		as := AssignmentSpec{Goal: s.Task}
-		if s.Assignment != nil {
-			as = *s.Assignment
-			if strings.TrimSpace(as.Goal) == "" {
-				as.Goal = s.Task
-			}
-		}
-		if _, err := m.OpenAssignment(ctx, a, as); err != nil {
+	task := strings.TrimSpace(s.Task)
+	if opening != nil && task == "" {
+		if _, err := m.OpenAssignment(ctx, a, *opening); err != nil {
 			return a, err
 		}
 	}
-	if strings.TrimSpace(s.Task) != "" {
+	if task != "" {
 		if from, err := m.DB.GetAgent(ctx, s.TaskFrom); s.TaskFrom != "" && err == nil {
 			// the spawning Purrvisor's task is a cat message: the kitten's first chat message shows who sent it
-			text := strings.TrimSpace(s.Task)
-			if _, err := m.SendCatMessage(ctx, CatSpec{From: from, To: a, Kind: "prompt", Text: text, Deliver: text}); err != nil {
+			if _, err := m.SendCatMessage(ctx, CatSpec{From: from, To: a, Kind: "prompt", Text: task, Deliver: task, Assignment: opening}); err != nil {
 				return a, err
 			}
-		} else if err := m.Send(ctx, a.ID, s.Task, "user"); err != nil {
+		} else if opening != nil {
+			if err := m.SendAssigned(ctx, a.ID, task, nil, opening); err != nil {
+				return a, err
+			}
+		} else if err := m.Send(ctx, a.ID, task, "user"); err != nil {
 			return a, err
 		}
 	}
 	return a, nil
+}
+
+// spawnAssignment is the assignment a spawn opens: the one given, or a plain one named by the task. It is checked
+// before the agent exists, so a bad spec creates nothing. A plain slash-command task opens none and runs as a command.
+func spawnAssignment(s SpawnSpec) (*AssignmentSpec, error) {
+	task := strings.TrimSpace(s.Task)
+	var as AssignmentSpec
+	switch {
+	case s.Assignment != nil:
+		as = *s.Assignment
+		if strings.TrimSpace(as.Goal) == "" {
+			as.Goal = task
+		}
+	case task != "":
+		as = AssignmentSpec{Goal: task}
+	default:
+		return nil, nil
+	}
+	n, err := normalizeAssignment(as)
+	if err != nil {
+		return nil, err
+	}
+	if strings.HasPrefix(task, "/") || strings.HasPrefix(task, "!") {
+		if s.Assignment == nil {
+			return nil, nil
+		}
+		return nil, badf("a slash command cannot carry an assignment")
+	}
+	return &n, nil
 }
 
 // SuggestName returns a random funny cat name that no live agent uses.
@@ -426,7 +456,7 @@ func (m *Manager) runnerFor(id string) *runner {
 
 // Send records a user message and queues it for the agent (slash commands and !shell are handled first).
 func (m *Manager) Send(ctx context.Context, agentID, text, source string) error {
-	return m.send(ctx, agentID, text, nil, source)
+	return m.send(ctx, agentID, text, nil, source, "")
 }
 
 // Image limits for chat messages.
@@ -439,7 +469,7 @@ var chatImageTypes = map[string]bool{"image/png": true, "image/jpeg": true, "ima
 
 // SendWithAttachments is the user's message to an agent with optional images (attachment ids from POST /attachments).
 func (m *Manager) SendWithAttachments(ctx context.Context, agentID, text string, attachments []string) error {
-	return m.send(ctx, agentID, text, attachments, "user")
+	return m.send(ctx, agentID, text, attachments, "user", "")
 }
 
 // validateImages checks the attachments of a chat message against the limits and the agent's provider.
@@ -469,7 +499,8 @@ func (m *Manager) validateImages(ctx context.Context, a store.Agent, ids []strin
 	return nil
 }
 
-func (m *Manager) send(ctx context.Context, agentID, text string, attachments []string, source string) error {
+// send queues a user message. asgID is the assignment a structured message opens ("" for none); its turn binds to it.
+func (m *Manager) send(ctx context.Context, agentID, text string, attachments []string, source, asgID string) error {
 	text = strings.TrimSpace(text)
 	if text == "" && len(attachments) == 0 {
 		return badf("empty message")
@@ -507,7 +538,7 @@ func (m *Manager) send(ctx context.Context, agentID, text string, attachments []
 	if source == "user" {
 		m.DB.ResetCatPairs(ctx, agentID, "") // the user wrote to this cat: outside input for its loop counters
 	}
-	m.enqueueWith(agentID, text, attachments)
+	m.enqueueWith(agentID, text, attachments, asgID)
 	return nil
 }
 
@@ -555,18 +586,20 @@ func (m *Manager) addMessageFrom(ctx context.Context, a store.Agent, role string
 type queuedPrompt struct {
 	text   string
 	images []string // attachment ids
+	asgID  string   // structured assignment this prompt opens or runs under ("" for plain)
 }
 
-func (m *Manager) enqueue(agentID, prompt string) { m.enqueueWith(agentID, prompt, nil) }
+func (m *Manager) enqueue(agentID, prompt string) { m.enqueueWith(agentID, prompt, nil, "") }
 
-// enqueueWith queues a prompt with images; queued prompts keep their images when they are merged into one turn.
-func (m *Manager) enqueueWith(agentID, prompt string, images []string) {
+// enqueueWith queues a prompt with images and its assignment; plain queued prompts are merged into one turn, a
+// structured one (see takeBatch) runs alone.
+func (m *Manager) enqueueWith(agentID, prompt string, images []string, asgID string) {
 	if !m.isLocalAgent(m.ctx, agentID) { // a replica never runs here
 		return
 	}
 	r := m.runnerFor(agentID)
 	r.mu.Lock()
-	r.queue = append(r.queue, queuedPrompt{prompt, images})
+	r.queue = append(r.queue, queuedPrompt{prompt, images, asgID})
 	start := !r.running
 	r.running = true
 	r.mu.Unlock()
@@ -591,17 +624,18 @@ func (m *Manager) loop(agentID string, r *runner) {
 			}
 			return
 		}
+		batch, rest := takeBatch(r.queue)
+		r.queue = rest
 		var texts, images []string
-		for _, q := range r.queue {
+		for _, q := range batch {
 			texts = append(texts, q.text)
 			images = append(images, q.images...)
 		}
 		prompt := strings.Join(texts, "\n\n")
-		r.queue = nil
 		ctx, cancel := context.WithCancel(m.ctx)
 		r.cancel = cancel
 		r.mu.Unlock()
-		m.runTurn(ctx, agentID, prompt, images)
+		m.runTurn(ctx, agentID, prompt, images, batch[0].asgID)
 		cancel()
 	}
 }
@@ -660,13 +694,31 @@ func (m *Manager) setStatus(a store.Agent, status, text string) {
 	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"status": status, "status_text": text})
 }
 
-func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs []string) {
+// takeBatch splits the head of the queue into the next turn: a structured prompt runs alone (two briefs are never
+// merged), and plain prompts queued together run as one turn.
+func takeBatch(queue []queuedPrompt) (batch, rest []queuedPrompt) {
+	n := 1
+	if queue[0].asgID == "" {
+		for n < len(queue) && queue[n].asgID == "" {
+			n++
+		}
+	}
+	return queue[:n], queue[n:]
+}
+
+// runTurn runs one turn. asgID is the structured assignment the turn carries ("" for plain work): the turn binds to
+// it, and a fresh provider session is first given the active brief (see activeBrief).
+func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs []string, asgID string) {
 	bg := context.Background()
 	a, err := m.DB.GetAgent(bg, agentID)
 	if err != nil || a.EndedAt != 0 || a.NodeID != m.NodeID {
 		return
 	}
-	m.noteTurnAssignment(bg, a.ID)
+	if asgID != "" {
+		m.turnAsg.Store(a.ID, asgID)
+	} else {
+		m.noteTurnAssignment(bg, a.ID)
+	}
 	defer m.turnAsg.Delete(a.ID)
 	acc, err := m.DB.GetAccount(bg, a.AccountID)
 	if err != nil {
@@ -704,6 +756,11 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 	if len(images) > 0 && !provider.SupportsImages(acc.Protocol) {
 		m.SystemNote(bg, a, "This agent's provider cannot take images; they were not sent.")
 		images = nil
+	}
+	if sess.ProviderSessionID == "" && asgID == "" {
+		if brief := m.activeBrief(bg, a); brief != "" {
+			prompt = brief + "\n\n" + prompt
+		}
 	}
 	if sess.RecapPending { // the first turn after an account switch: the new provider session has no memory
 		prompt = m.recap(bg, a.ID, sess.ID) + prompt

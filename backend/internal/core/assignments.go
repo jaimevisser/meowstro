@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -29,12 +30,15 @@ type Revision struct {
 // Verification is derived on read from the active assignment, the current revision and the bound check runs.
 // State: none (no active assignment), verified (code only), unverified, reviewed (review/research acknowledged).
 type Verification struct {
-	AssignmentID string        `json:"assignment_id,omitempty"`
-	Kind         string        `json:"kind,omitempty"`
-	State        string        `json:"state"`
-	Reasons      []string      `json:"reasons"`
-	Checks       []CheckStatus `json:"checks"`
-	Revision     RevisionView  `json:"revision"`
+	AssignmentID  string `json:"assignment_id,omitempty"`
+	AssignmentSeq int    `json:"assignment_seq,omitempty"`
+	// Superseded is set on a report's verification when the assignment it was recorded on is no longer active.
+	Superseded bool          `json:"superseded,omitempty"`
+	Kind       string        `json:"kind,omitempty"`
+	State      string        `json:"state"`
+	Reasons    []string      `json:"reasons"`
+	Checks     []CheckStatus `json:"checks"`
+	Revision   RevisionView  `json:"revision"`
 	// Reported is the cat's last report_done on this assignment: a claim, never verification. Null if none.
 	Reported *ReportedView `json:"reported"`
 }
@@ -74,32 +78,43 @@ func (m *Manager) observeRevision(ctx context.Context, a store.Agent) Revision {
 	return Revision{Head: obs.Head, Dirty: obs.DirtyFiles, OK: true}
 }
 
-// OpenAssignment validates and stores the next assignment of a cat, closing the active one. Call it before the
-// work is delivered, so no run or report can attach to the wrong assignment.
-func (m *Manager) OpenAssignment(ctx context.Context, a store.Agent, s AssignmentSpec) (store.Assignment, error) {
+// normalizeAssignment checks a spec without touching the store, so a bad one is refused before anything is created.
+// A check without a label is named by its position ("check 2"), never by its command.
+func normalizeAssignment(s AssignmentSpec) (AssignmentSpec, error) {
 	s.Goal = strings.TrimSpace(s.Goal)
 	if s.Goal == "" {
-		return store.Assignment{}, badf("assignment goal is required")
+		return s, badf("assignment goal is required")
 	}
 	if s.Kind == "" {
 		s.Kind = "code"
 	}
 	if s.Kind != "code" && s.Kind != "review" && s.Kind != "research" {
-		return store.Assignment{}, badf("assignment kind must be code, review or research")
+		return s, badf("assignment kind must be code, review or research")
 	}
 	checks := []store.AssignmentCheck{}
-	for _, c := range s.Checks {
+	for i, c := range s.Checks {
 		c.Command = strings.TrimSpace(c.Command)
 		if c.Command == "" {
-			return store.Assignment{}, badf("assignment check %q has no command", c.Label)
+			return s, badf("assignment check %d has no command", i+1)
 		}
 		if strings.TrimSpace(c.Label) == "" {
-			c.Label = truncate(c.Command, 40)
+			c.Label = fmt.Sprintf("check %d", i+1)
 		}
 		checks = append(checks, c)
 	}
+	s.Checks = checks
+	return s, nil
+}
+
+// OpenAssignment validates and stores the next assignment of a cat, closing the active one. Call it before the
+// work is delivered, so no run or report can attach to the wrong assignment.
+func (m *Manager) OpenAssignment(ctx context.Context, a store.Agent, s AssignmentSpec) (store.Assignment, error) {
+	s, err := normalizeAssignment(s)
+	if err != nil {
+		return store.Assignment{}, err
+	}
 	asg, err := m.DB.CreateAssignment(ctx, store.Assignment{AgentID: a.ID, Goal: s.Goal, Scope: s.Scope, Acceptance: s.Acceptance,
-		Kind: s.Kind, Checks: checks, BaseHead: m.observeRevision(ctx, a).Head})
+		Kind: s.Kind, Checks: s.Checks, BaseHead: m.observeRevision(ctx, a).Head})
 	if err != nil {
 		return asg, err
 	}
@@ -128,12 +143,12 @@ func (m *Manager) AckAssignment(ctx context.Context, agentID, assignmentID, by, 
 	return asg, nil
 }
 
-// deliverWithAssignment opens spec (when set) as the cat's next assignment, runs deliver, and undoes the opening if
-// deliver fails, so a message that never reached the cat leaves its assignment alone. The opening happens before
-// deliver, so the turn a delivered message starts binds to the new assignment.
-func (m *Manager) deliverWithAssignment(ctx context.Context, a store.Agent, spec *AssignmentSpec, deliver func() error) error {
+// deliverWithAssignment opens spec (when set) as the cat's next assignment and runs deliver with it. If deliver fails
+// the opening is undone, so a message that never reached the cat leaves its assignment alone. The opening happens
+// before deliver, so the turn a delivered message starts binds to the new assignment.
+func (m *Manager) deliverWithAssignment(ctx context.Context, a store.Agent, spec *AssignmentSpec, deliver func(store.Assignment) error) error {
 	if spec == nil {
-		return deliver()
+		return deliver(store.Assignment{})
 	}
 	prev := ""
 	if cur, err := m.DB.ActiveAssignment(ctx, a.ID); err == nil {
@@ -143,7 +158,7 @@ func (m *Manager) deliverWithAssignment(ctx context.Context, a store.Agent, spec
 	if err != nil {
 		return err
 	}
-	if err := deliver(); err != nil {
+	if err := deliver(asg); err != nil {
 		if rerr := m.DB.RevertAssignment(ctx, asg.ID, prev); rerr != nil {
 			slog.Warn("revert assignment", "agent", a.ID, "err", rerr)
 		}
@@ -154,7 +169,7 @@ func (m *Manager) deliverWithAssignment(ctx context.Context, a store.Agent, spec
 }
 
 // SendAssigned is SendWithAttachments that also makes spec the cat's next assignment (a reused kitten's new work).
-// Follow-up prompts without a spec leave the assignment alone.
+// The cat is sent the assignment's brief with the text; follow-up prompts without a spec leave the assignment alone.
 func (m *Manager) SendAssigned(ctx context.Context, agentID, text string, attachments []string, spec *AssignmentSpec) error {
 	if spec == nil {
 		return m.SendWithAttachments(ctx, agentID, text, attachments)
@@ -170,7 +185,60 @@ func (m *Manager) SendAssigned(ctx context.Context, agentID, text string, attach
 	if strings.TrimSpace(as.Goal) == "" {
 		as.Goal = text
 	}
-	return m.deliverWithAssignment(ctx, a, &as, func() error { return m.SendWithAttachments(ctx, agentID, text, attachments) })
+	return m.deliverWithAssignment(ctx, a, &as, func(asg store.Assignment) error {
+		return m.send(ctx, agentID, deliveredText(asg, m.agentCwd(a), text), attachments, "user", asg.ID)
+	})
+}
+
+// isPlainAssignment is a code goal with nothing else: its delivery is just the goal's text.
+func isPlainAssignment(asg store.Assignment) bool {
+	return asg.Kind == "code" && asg.Scope == "" && asg.Acceptance == "" && len(asg.Checks) == 0
+}
+
+// assignmentBrief is what a cat is told about structured work: goal, scope, acceptance and the exact checks, which
+// run in cwd (the worktree root).
+func assignmentBrief(asg store.Assignment, cwd string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Assignment #%d (%s): %s\n", asg.Seq, asg.Kind, asg.Goal)
+	if asg.Scope != "" {
+		fmt.Fprintf(&b, "Scope: %s\n", asg.Scope)
+	}
+	if asg.Acceptance != "" {
+		fmt.Fprintf(&b, "Acceptance: %s\n", asg.Acceptance)
+	}
+	if len(asg.Checks) > 0 {
+		fmt.Fprintf(&b, "Checks (run each in %s, exactly as written; a passing run of every check verifies this assignment):\n", cwd)
+		for _, c := range asg.Checks {
+			fmt.Fprintf(&b, "- %s: %s\n", c.Label, c.Command)
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// deliveredText is the text a cat is sent for an assignment. Plain work is just the text. Structured work is its
+// brief, followed by the text when the text says more than the goal, so a goal is never repeated.
+func deliveredText(asg store.Assignment, cwd, text string) string {
+	t := strings.TrimSpace(text)
+	if isPlainAssignment(asg) {
+		if t == "" {
+			return asg.Goal
+		}
+		return t
+	}
+	if t == "" || t == asg.Goal {
+		return assignmentBrief(asg, cwd)
+	}
+	return assignmentBrief(asg, cwd) + "\n\nMessage:\n" + t
+}
+
+// activeBrief is the brief of the cat's active structured assignment, "" for none or plain work. A fresh provider
+// session has no memory of it, so the turn that starts one carries it again.
+func (m *Manager) activeBrief(ctx context.Context, a store.Agent) string {
+	asg, err := m.DB.ActiveAssignment(ctx, a.ID)
+	if err != nil || isPlainAssignment(asg) {
+		return ""
+	}
+	return assignmentBrief(asg, m.agentCwd(a))
 }
 
 // AssignmentVerification is the verification of a cat's active assignment, computed now.
@@ -195,6 +263,29 @@ func (m *Manager) AssignmentVerification(ctx context.Context, agentID string) (V
 	return assessAssignment(asg, rev, tasks, m.agentCwdPath(a)), nil
 }
 
+// ReportVerification is the verification of the assignment a report was recorded on. When that assignment is no
+// longer active it is marked superseded and shows its own state, never the active assignment's.
+func (m *Manager) ReportVerification(ctx context.Context, agentID, asgID string) (Verification, error) {
+	if asgID == "" {
+		return m.AssignmentVerification(ctx, agentID)
+	}
+	a, err := m.DB.GetAgent(ctx, agentID)
+	if err != nil {
+		return Verification{}, err
+	}
+	asg, err := m.DB.GetAssignment(ctx, asgID)
+	if err != nil {
+		return Verification{}, err
+	}
+	tasks, err := m.DB.ListTasks(ctx, agentID)
+	if err != nil {
+		return Verification{}, err
+	}
+	v := assessAssignment(asg, m.observeRevision(ctx, a), tasks, m.agentCwdPath(a))
+	v.Superseded = asg.State != "active"
+	return v, nil
+}
+
 // VerificationSummary is the cheap per-row view for list_agents: state and first reason of the active assignment.
 // Empty when the cat has no active assignment, so rows without one add nothing.
 func (m *Manager) VerificationSummary(ctx context.Context, a store.Agent) (state, reason string, err error) {
@@ -205,11 +296,17 @@ func (m *Manager) VerificationSummary(ctx context.Context, a store.Agent) (state
 	if err != nil {
 		return "", "", err
 	}
-	tasks, err := m.DB.ListTasks(ctx, a.ID)
-	if err != nil {
-		return "", "", err
+	// review, research and checkless work are decided by the assignment alone: no git state, no task scan
+	var v Verification
+	if asg.Kind != "code" || len(asg.Checks) == 0 {
+		v = assessAssignment(asg, Revision{}, nil, "")
+	} else {
+		tasks, err := m.DB.ListTasks(ctx, a.ID)
+		if err != nil {
+			return "", "", err
+		}
+		v = assessAssignment(asg, m.observeRevision(ctx, a), tasks, m.agentCwdPath(a))
 	}
-	v := assessAssignment(asg, m.observeRevision(ctx, a), tasks, m.agentCwdPath(a))
 	if len(v.Reasons) > 0 {
 		reason = v.Reasons[0]
 	}
@@ -217,18 +314,19 @@ func (m *Manager) VerificationSummary(ctx context.Context, a store.Agent) (state
 }
 
 // RecordReport stores a report_done on the assignment that was active when the cat's current turn started (the
-// active one when no turn start was recorded), so a late report cannot land on a newer assignment.
-func (m *Manager) RecordReport(ctx context.Context, a store.Agent, summary string) error {
+// active one when no turn start was recorded), so a late report cannot land on a newer assignment. It returns that
+// assignment's id ("" when the cat has none).
+func (m *Manager) RecordReport(ctx context.Context, a store.Agent, summary string) (string, error) {
 	id, err := m.turnAssignmentID(ctx, a.ID)
 	if err != nil || id == "" {
-		return err
+		return "", err
 	}
 	rev := m.observeRevision(ctx, a)
 	head := ""
 	if rev.OK && rev.Dirty == 0 {
 		head = rev.Head
 	}
-	return m.DB.SetAssignmentReport(ctx, id, store.AssignmentReport{Summary: summary, At: store.Now(), Head: head})
+	return id, m.DB.SetAssignmentReport(ctx, id, store.AssignmentReport{Summary: summary, At: store.Now(), Head: head})
 }
 
 // noteTurnAssignment remembers the cat's active assignment at the start of a turn ("" when it has none).
@@ -259,7 +357,7 @@ func (m *Manager) turnAssignmentID(ctx context.Context, agentID string) (string,
 // assessAssignment decides a verification from its inputs only. Verified needs every declared check to pass on
 // its latest bound run at the current clean HEAD, with a clean worktree now. Anything unknown fails closed.
 func assessAssignment(asg store.Assignment, rev Revision, tasks []store.Task, root string) Verification {
-	v := Verification{AssignmentID: asg.ID, Kind: asg.Kind, Reasons: []string{}, Checks: []CheckStatus{},
+	v := Verification{AssignmentID: asg.ID, AssignmentSeq: asg.Seq, Kind: asg.Kind, Reasons: []string{}, Checks: []CheckStatus{},
 		Revision: RevisionView{Head: rev.Head, DirtyFiles: rev.Dirty, OK: rev.OK}}
 	if asg.Report != nil {
 		v.Reported = &ReportedView{AssignmentID: asg.ID, Summary: asg.Report.Summary, At: asg.Report.At, Head: asg.Report.Head}
