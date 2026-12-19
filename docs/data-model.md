@@ -88,6 +88,10 @@ Automation that activates (pokes) an agent. `id`, `name`, `agent_id` (FK, cascad
 
 Wake-ups are one-time boops: migration 0009 converted pending `wakeup` rows into once-boops (name "Wake-up", prompt = the note) and dropped the `wakeup` table. A one-time boop (schedule `kind: once`) is deleted after it fired successfully (a failed one stays with `last_error`); a manual fire does not delete it. `cat_context` / `cat_idle` boops with `once` (default) are deleted the same way; when the watched cat is archived the boop is deleted (a `cat_idle` one fires a last time first).
 
+## Assignments and check binding
+
+**Stage W2 (migration `0024_assignments`).** `assignment(id PK, agent_id FK cascade, seq, goal, scope, acceptance, checks JSON [{label, command}], kind code|review|research, base_head, state active|closed, created_at, closed_at, ack_by, ack_at, ack_note, UNIQUE(agent_id, seq))` with a partial unique index `WHERE state='active'` so a cat has at most one active assignment. `task` gains `assignment_id` (NULL = historical, informational only), `head_start`, `head_end` (`""` = git unknown), `dirty_start`, `dirty_end` (uncommitted file counts), captured when the task starts and when it ends. Verification is derived on read (api.md `GET /agents/{id}/verification`), never stored. Assignments are only created or closed in one transaction with the message or spawn that delivers them.
+
 ## Tool-use stats
 
 No new table. `GET /stats/tools` (api.md) aggregates `message` rows with `role = 'tool_call'` (tool name in `content[0].name`, `mcp__meowstro__` prefix stripped) joined to `session` for the agent. Each call is paired with the first `tool_result` after it in the same session: the stored blocks carry no tool id, and `message.seq` is per agent, not per session. Migration `0011_tool_stats_index` adds `message(role, created_at)` so the time window is a range scan. Stored results are truncated at 8000 chars when written, so the reported result sizes are capped there too.
