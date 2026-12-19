@@ -12,11 +12,12 @@ import (
 
 const spawnSchema = `{"type":"object","properties":{` +
 	`"project":{"type":"string"},"task":{"type":"string"},"name":{"type":"string"},"account":{"type":"string"},"node":{"type":"string"},"branch":{"type":"string"},` +
+	`"preset":{"type":"string","enum":["researcher","implementer","tester","reviewer","documenter"]},` +
 	`"enabled_toys":{"type":"array","items":{"type":"string"},"description":"tools the kitten gets, from list_toys; [] = only the always-on essentials"},` +
 	`"mcp_servers":{"type":"array","items":{"type":"string"},"description":"names of the user's MCP servers (e.g. playwright) the kitten gets; unknown names are refused"},` +
 	`"model":{"type":"string"},"effort":{"type":"string"},"context_size":{"type":"string"},` +
 	`"notify_on":{"type":"string","enum":["done","question","all","none"]}},` +
-	`"required":["project","task","enabled_toys"]}`
+	`"required":["project","task"]}`
 
 // kittenToys are the toys a Purrvisor may hand to a kitten: everything a kitten can use except what the user
 // switched off for kittens in the Toybox, so a Purrvisor can never grant past the user's own policy.
@@ -53,10 +54,29 @@ func toolListToys(ctx context.Context, c *Call) (any, error) {
 		Providers   string `json:"providers,omitempty"`
 	}
 	var rows []row
+	offered := map[string]bool{}
 	for _, t := range kittenToys(ctx, c.M) {
 		rows = append(rows, row{t.Name, t.Group, t.Description, t.Providers})
+		offered[t.Name] = true
 	}
-	return map[string]any{"toys": rows, "always_on": lockedToyNames()}, nil
+	type presetRow struct {
+		Name        string   `json:"name"`
+		Description string   `json:"description"`
+		Toys        []string `json:"toys"`
+		Granted     []string `json:"granted"`
+	}
+	var presets []presetRow
+	for _, p := range core.KittenPresets {
+		pr := presetRow{Name: p.Name, Description: p.Description, Toys: p.Toys, Granted: []string{}}
+		for _, n := range p.Toys {
+			if offered[n] {
+				pr.Granted = append(pr.Granted, n)
+			}
+		}
+		presets = append(presets, pr)
+	}
+	return map[string]any{"toys": rows, "always_on": lockedToyNames(), "presets": presets,
+		"preset_note": "spawn_agent preset: granted = the preset's toys the user offers kittens (the rest are dropped and reported back); enabled_toys adds to the preset"}, nil
 }
 
 // accountArg resolves an account by id or label; empty means the caller's own account.
@@ -112,22 +132,31 @@ func toolSpawnAgent(ctx context.Context, c *Call) (any, error) {
 		Account     string
 		Node        string
 		Branch      string
-		NotifyOn    string    `json:"notify_on"`
-		Model       string    `json:"model"`
-		Effort      string    `json:"effort"`
-		ContextSize string    `json:"context_size"`
+		NotifyOn    string `json:"notify_on"`
+		Model       string `json:"model"`
+		Effort      string `json:"effort"`
+		ContextSize string `json:"context_size"`
+		Preset      string
 		EnabledToys *[]string `json:"enabled_toys"`
 		McpServers  []string  `json:"mcp_servers"`
 	}
 	if err := c.Bind(&a); err != nil {
 		return nil, err
 	}
-	if a.EnabledToys == nil {
+	if a.EnabledToys == nil && a.Preset == "" {
 		var names []string
 		for _, t := range kittenToys(ctx, c.M) {
 			names = append(names, t.Name)
 		}
-		return nil, bad("enabled_toys is required: pick the tools this kitten needs (use [] for essentials only: %s). Available: %s", strings.Join(lockedToyNames(), ", "), strings.Join(names, ", "))
+		return nil, bad("enabled_toys or preset is required: pick the tools this kitten needs (use enabled_toys [] for essentials only: %s; presets: researcher, implementer, tester, reviewer, documenter). Available: %s", strings.Join(lockedToyNames(), ", "), strings.Join(names, ", "))
+	}
+	var presetToys []string
+	if a.Preset != "" {
+		p, ok := core.KittenPresetByName(a.Preset)
+		if !ok {
+			return nil, bad("unknown preset %q: use researcher, implementer, tester, reviewer or documenter", a.Preset)
+		}
+		presetToys = p.Toys
 	}
 	ps, _ := c.M.DB.ListProjects(ctx)
 	pid := ""
@@ -154,13 +183,27 @@ func toolSpawnAgent(ctx context.Context, c *Call) (any, error) {
 		names = append(names, t.Name)
 	}
 	picked, unknown := map[string]bool{}, []string{}
-	for _, n := range *a.EnabledToys {
+	// a preset is capped by the user's policy: what kittens may not get is dropped and reported, not refused
+	dropped := []string{}
+	for _, n := range presetToys {
 		switch {
-		case core.LockedToys[n]: // always on
+		case core.LockedToys[n]:
 		case allowed[n]:
 			picked[n] = true
 		default:
-			unknown = append(unknown, n)
+			dropped = append(dropped, n)
+		}
+	}
+	// explicit enabled_toys are refused when they are not offered, as before
+	if a.EnabledToys != nil {
+		for _, n := range *a.EnabledToys {
+			switch {
+			case core.LockedToys[n]: // always on
+			case allowed[n]:
+				picked[n] = true
+			default:
+				unknown = append(unknown, n)
+			}
 		}
 	}
 	if len(unknown) > 0 {
@@ -189,5 +232,7 @@ func toolSpawnAgent(ctx context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"agent_id": na.ID, "name": na.Name, "branch": na.Branch, "enabled_toys": enabled, "always_on": lockedToyNames(), "model": c.M.AgentModel(ctx, na)}, nil
+	sort.Strings(dropped)
+	return map[string]any{"agent_id": na.ID, "name": na.Name, "branch": na.Branch, "preset": a.Preset, "enabled_toys": enabled, "dropped_by_policy": dropped,
+		"always_on": lockedToyNames(), "model": c.M.AgentModel(ctx, na)}, nil
 }
