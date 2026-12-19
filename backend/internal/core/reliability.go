@@ -98,11 +98,14 @@ func (m *Manager) ReuseAdvice(ctx context.Context, a store.Agent) store.ReuseAdv
 }
 
 // failedRuns counts the trailing run of failed or interrupted check runs of an assignment (a pass resets it;
-// running ones are skipped), across all its declared checks.
+// running ones are skipped), across its required checks (informational ones are ignored).
 func failedRuns(asg store.Assignment, tasks []store.Task, root string) int {
 	cmds := map[string]bool{}
-	for _, c := range asg.Checks {
-		cmds[c.Command] = true
+	required := requiredChecks(asg)
+	for i, c := range asg.Checks {
+		if required[i] {
+			cmds[c.Command] = true
+		}
 	}
 	var runs []store.Task
 	for _, t := range tasks {

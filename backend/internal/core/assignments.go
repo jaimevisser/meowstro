@@ -148,7 +148,8 @@ func (m *Manager) OpenAssignment(ctx context.Context, a store.Agent, s Assignmen
 	return asg, nil
 }
 
-// AckAssignment records a supervisor's or user's acknowledgement of an active review or research assignment.
+// AckAssignment records a supervisor's or user's acknowledgement of an active legacy review or research assignment
+// (one without declared requirements). Everything else is decided with review_assignment, bound to a submission.
 func (m *Manager) AckAssignment(ctx context.Context, agentID, assignmentID, by, note string) (store.Assignment, error) {
 	asg, err := m.DB.GetAssignment(ctx, assignmentID)
 	if err != nil || asg.AgentID != agentID {
@@ -159,6 +160,9 @@ func (m *Manager) AckAssignment(ctx context.Context, agentID, assignmentID, by, 
 	}
 	if asg.Kind == "code" {
 		return asg, badf("code assignments verify on their checks, not on acknowledgement")
+	}
+	if asg.Kind == "general" {
+		return asg, badf("general assignments are reviewed with review_assignment on a submission, not ack")
 	}
 	if len(asg.Requirements) > 0 {
 		return asg, badf("this assignment declares requirements: decide them with review_assignment, not ack")
@@ -257,20 +261,31 @@ func assignmentBrief(asg store.Assignment, cwd string) string {
 			fmt.Fprintf(&b, "- %s [%s] %s\n", r.ID, r.Type, r.Label)
 		}
 	}
-	if len(asg.Checks) > 0 {
-		switch {
-		case !hasCheck:
-			fmt.Fprintf(&b, "Reference commands (informational: nothing requires you to run them and no verification depends on them; they would run in %s):\n", cwd)
-		case explicit && hasReview:
-			fmt.Fprintf(&b, "Checks (run each in %s, exactly as written; every check must pass, and the other requirements must also be met, before this assignment is complete):\n", cwd)
-		default:
-			fmt.Fprintf(&b, "Checks (run each in %s, exactly as written; a passing run of every check verifies this assignment):\n", cwd)
+	required := requiredChecks(asg)
+	var req, ref []store.AssignmentCheck
+	for i, c := range asg.Checks {
+		if required[i] {
+			req = append(req, c)
+		} else {
+			ref = append(ref, c)
 		}
-		for _, c := range asg.Checks {
+	}
+	if len(req) > 0 {
+		switch {
+		case explicit && hasReview:
+			fmt.Fprintf(&b, "Required checks (run each in %s, exactly as written; every required check must pass, and the other requirements must also be met, before this assignment is complete):\n", cwd)
+		default:
+			fmt.Fprintf(&b, "Required checks (run each in %s, exactly as written; a passing run of every required check verifies this assignment):\n", cwd)
+		}
+		for _, c := range req {
 			fmt.Fprintf(&b, "- %s: %s\n", c.Label, c.Command)
 		}
-		if hasCheck {
-			b.WriteString("Commit your work before starting the checks with task_start: 'verified' needs every check to pass on a clean tree whose HEAD is the one you report. If a check cannot be run, ask your supervisor with ask_user instead of skipping it.\n")
+		b.WriteString("Commit your work before starting the checks with task_start: 'verified' needs every required check to pass on a clean tree whose HEAD is the one you report. If a check cannot be run, ask your supervisor with ask_user instead of skipping it.\n")
+	}
+	if len(ref) > 0 {
+		fmt.Fprintf(&b, "Reference commands (informational: nothing requires you to run them and no verification depends on them; they would run in %s):\n", cwd)
+		for _, c := range ref {
+			fmt.Fprintf(&b, "- %s: %s\n", c.Label, c.Command)
 		}
 	}
 	switch {
@@ -489,16 +504,7 @@ func assessAssignment(asg store.Assignment, rev Revision, tasks []store.Task, ro
 		return v
 	}
 	if asg.Kind != "code" {
-		switch {
-		case asg.Ack != nil || v.Completion.State == completionSatisfied:
-			v.State = "reviewed"
-		case v.Completion.State == completionReturned:
-			v.State = "unverified"
-			v.Reasons = append(v.Reasons, v.Completion.Reasons...)
-		default:
-			v.State = "unverified"
-			v.Reasons = append(v.Reasons, "review and research are verified only by supervisor acknowledgement")
-		}
+		v.State, v.Reasons = stateFromCompletion(asg, v.Completion)
 		return v
 	}
 	if len(asg.Checks) == 0 {

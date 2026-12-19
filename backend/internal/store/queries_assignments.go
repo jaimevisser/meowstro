@@ -137,9 +137,14 @@ func (db *DB) listReviews(ctx context.Context, asgID string) ([]AssignmentReview
 // ErrStaleReview is returned when a review names an assignment or submission that is no longer current.
 var ErrStaleReview = errors.New("stale review")
 
+// ErrReviewClosed is returned for a decision on a submission that was already returned: only a new submission reopens review.
+var ErrReviewClosed = errors.New("review closed")
+
 // ReviewAssignment records a decision on one requirement of the assignment's current submission. The assignment must
 // be active and its submission seq must equal expectSeq, compared inside the same transaction as the write, so a
-// decision never lands on a newer submission or a closed assignment. Resubmitting the same requirement replaces it.
+// decision never lands on a newer submission or a closed assignment. A return closes review of that submission:
+// any later decision on it is refused until a new report_done opens the next one. Repeating the identical decision
+// is a no-op that returns the recorded one; approve may be followed by return, never the other way round.
 func (db *DB) ReviewAssignment(ctx context.Context, agentID, asgID string, expectSeq int, r AssignmentReview) (AssignmentReview, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -154,6 +159,17 @@ func (db *DB) ReviewAssignment(ctx context.Context, agentID, asgID string, expec
 	}
 	if state != "active" || seq == 0 || seq != expectSeq {
 		return r, ErrStaleReview
+	}
+	var prev AssignmentReview
+	err = tx.QueryRowContext(ctx, `SELECT assignment_id,submission_seq,requirement_id,decision,by,note,head,at FROM assignment_review WHERE assignment_id=? AND submission_seq=? AND requirement_id=?`, asgID, seq, r.RequirementID).
+		Scan(&prev.AssignmentID, &prev.Submission, &prev.RequirementID, &prev.Decision, &prev.By, &prev.Note, &prev.Head, &prev.At)
+	switch {
+	case err == nil && prev.Decision == r.Decision:
+		return prev, nil
+	case err == nil && prev.Decision == "return":
+		return prev, ErrReviewClosed
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
+		return r, err
 	}
 	r.AssignmentID, r.Submission, r.Head, r.At = asgID, seq, head, Now()
 	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO assignment_review(assignment_id,submission_seq,requirement_id,decision,by,note,head,at) VALUES(?,?,?,?,?,?,?,?)`,

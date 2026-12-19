@@ -245,7 +245,7 @@ func TestDeliveredTextBrief(t *testing.T) {
 		Checks: []store.AssignmentCheck{{Label: "check 1", Command: "go test ./internal/http"}}}
 	got := deliveredText(structured, "/wt", "add retries")
 	for _, want := range []string{"Assignment #2 (code): add retries", "Scope: backend/internal/http",
-		"Checks (run each in /wt, exactly as written", "- check 1: go test ./internal/http"} {
+		"Required checks (run each in /wt, exactly as written", "- check 1: go test ./internal/http"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("brief lacks %q:\n%s", want, got)
 		}
