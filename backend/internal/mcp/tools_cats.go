@@ -20,7 +20,7 @@ func catTools() []Tool {
 	return []Tool{
 		{Name: "local_llm", Description: "Ask the small local model (free, slow, 4B): summarize, tag, extract, draft. Not for code or tools.",
 			Schema: `{"type":"object","properties":{"prompt":{"type":"string"},"system":{"type":"string"},"max_tokens":{"type":"integer","description":"default 512, max 2048"}},"required":["prompt"]}`, Run: toolLocalLLM},
-		{Name: "send_message", Description: "Message another cat by name or id; reach rules apply (see find_cats can_message). kind: note (default) or answer (pass reply_to). Two peers exchanging 12 messages unprompted are paused.",
+		{Name: "send_message", Description: "Message a cat by name or id (reach rules: find_cats can_message). kind: note (default) or answer (reply_to). Peers trading 12 unprompted messages are paused.",
 			Schema: `{"type":"object","properties":{"to":{"type":"string","description":"cat name or id"},"text":{"type":"string"},"kind":{"type":"string","enum":["note","answer","prompt"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"}},"required":["to","text"]}`, Run: toolSendMessage},
 		{Name: "find_cats", Description: "Live cats on this node with status, parent, projects, branch and relation to you. Filter by project or name.",
 			Schema: `{"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"}}}`, Run: toolFindCats},

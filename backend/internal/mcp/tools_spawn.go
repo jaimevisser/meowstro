@@ -17,8 +17,8 @@ const assignmentSchema = `{"type":"object","properties":{"goal":{"type":"string"
 const spawnSchema = `{"type":"object","properties":{` +
 	`"project":{"type":"string"},"task":{"type":"string"},"name":{"type":"string"},"account":{"type":"string"},"node":{"type":"string"},"branch":{"type":"string"},` +
 	`"preset":{"type":"string","enum":["researcher","implementer","tester","reviewer","documenter"]},` +
-	`"enabled_toys":{"type":"array","items":{"type":"string"},"description":"tools the kitten gets, from list_toys; [] = only the always-on essentials"},` +
-	`"mcp_servers":{"type":"array","items":{"type":"string"},"description":"names of the user's MCP servers (e.g. playwright) the kitten gets; unknown names are refused"},` +
+	`"enabled_toys":{"type":"array","items":{"type":"string"},"description":"from list_toys; [] = essentials only"},` +
+	`"mcp_servers":{"type":"array","items":{"type":"string"},"description":"user's MCP server names; unknown refused"},` +
 	`"assignment":` + assignmentSchema + `,"model":{"type":"string"},"effort":{"type":"string"},"context_size":{"type":"string"},` +
 	`"notify_on":{"type":"string","enum":["done","question","all","none"]}},` +
 	`"required":["project","task"]}`

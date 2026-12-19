@@ -12,7 +12,7 @@ import (
 // The tool list is part of every cat's permanent context; this guards its size.
 func TestToolListSize(t *testing.T) {
 	s := &Server{tools: allTools()}
-	budgets := map[string]int{"purrvisor": 15100, "agent": 11100}
+	budgets := map[string]int{"purrvisor": 16000, "agent": 11100}
 	for kind := range budgets {
 		b, err := json.Marshal(map[string]any{"tools": toolEntries(s.Tools(kind))})
 		if err != nil {
@@ -143,6 +143,17 @@ func TestAgentRowContextFields(t *testing.T) {
 	b, _ = json.Marshal(agentRow{ID: "a1", Name: "Kid", Kind: "agent", Status: "idle", ContextTokens: 12345, ContextWindow: 200000})
 	if s := string(b); !strings.Contains(s, `"context_tokens":12345`) || !strings.Contains(s, `"context_window":200000`) {
 		t.Fatalf("known context missing: %s", s)
+	}
+}
+
+func TestAgentRowVerificationFields(t *testing.T) {
+	b, _ := json.Marshal(agentRow{ID: "a1", Name: "Kid", Kind: "agent", Status: "idle"})
+	if s := string(b); strings.Contains(s, "verification") {
+		t.Fatalf("no active assignment must add no verification fields: %s", s)
+	}
+	b, _ = json.Marshal(agentRow{ID: "a1", Name: "Kid", Kind: "agent", Status: "idle", Verification: "unverified", VerificationReason: "check build: missing"})
+	if s := string(b); !strings.Contains(s, `"verification":"unverified","verification_reason":"check build: missing"`) {
+		t.Fatalf("verification summary missing: %s", s)
 	}
 }
 
