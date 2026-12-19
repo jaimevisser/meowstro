@@ -4764,7 +4764,7 @@ func TestStructuredBriefReachesProvider(t *testing.T) {
 		"assignment": map[string]any{"goal": "add retries", "scope": "backend/internal/http", "acceptance": "retries 3 times",
 			"checks": []map[string]string{{"label": "unit", "command": "go test ./internal/http"}}}}, &kid)
 	eventually(t, "brief echoed", func() bool { return e.transcriptHas(kid.ID, "You said: Assignment #1 (code): add retries") })
-	for _, want := range []string{"Scope: backend/internal/http", "Acceptance: retries 3 times", "Checks (run each in ", "- unit: go test ./internal/http",
+	for _, want := range []string{"Scope: backend/internal/http", "Acceptance: retries 3 times", "Required checks (run each in ", "- unit: go test ./internal/http",
 		"Commit your work before starting the checks", "clean tree whose HEAD is the one you report", "ask your supervisor with ask_user"} {
 		if !e.transcriptHas(kid.ID, "You said: ", want) {
 			t.Fatalf("provider was not sent %q:\n%s", want, e.transcript(kid.ID))
@@ -4827,7 +4827,7 @@ func TestReusedKittenAndFreshSessionGetBrief(t *testing.T) {
 	eventually(t, "fresh session echoed", func() bool { return e.transcriptHas(kid.ID, "You said: Assignment #2", "after new please") })
 	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": "same session please"}, nil)
 	eventually(t, "same session echoed", func() bool { return e.transcriptHas(kid.ID, "You said: same session please") })
-	if e.transcriptHas(kid.ID, "You said: ", "same session please", "Checks (run each in") {
+	if e.transcriptHas(kid.ID, "You said: ", "same session please", "Required checks (run each in") {
 		t.Fatalf("a plain turn in the same session repeated the brief:\n%s", e.transcript(kid.ID))
 	}
 }
@@ -5020,7 +5020,7 @@ func TestGeneralDelegationReviewFlow(t *testing.T) {
 	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"proposal ready"}`}, nil)
 	eventually(t, "submission counted", func() bool { return verification().Completion.Submission == 1 })
 	eventually(t, "report names the pending review", func() bool {
-		return strings.Contains(e.transcript(pv.ID), "Pending: Sign-off [supervisor_review]")
+		return strings.Contains(e.transcript(pv.ID), "Pending: Sign-off [supervisor_review id=rev]")
 	})
 	// a review that names the wrong submission is refused, over REST too
 	var errOut map[string]any
@@ -5029,6 +5029,16 @@ func TestGeneralDelegationReviewFlow(t *testing.T) {
 	}
 	if verification().Completion.State != "incomplete" {
 		t.Fatal("a refused review must change nothing")
+	}
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "list_agents", "arguments": map[string]any{}}})
+	resp, err := http.Post(e.url+"/mcp/"+e.m.AgentToken(pv.ID), "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(raw), `\"pending_requirements\":[{\"id\":\"rev\",\"type\":\"supervisor_review\",\"state\":\"pending\"}]`) {
+		t.Fatalf("list_agents lacks the pending requirement ids: %s", raw)
 	}
 	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": fmt.Sprintf(`tool review_assignment {"agent":"Kid","assignment":%q,"submission":1,"requirement":"rev","decision":"approve"}`, v.AssignmentID)}, nil)
 	eventually(t, "approved by the Purrvisor", func() bool {

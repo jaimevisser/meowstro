@@ -98,7 +98,7 @@ func effectiveRequirements(asg store.Assignment) (reqs []store.Requirement, expl
 	}
 	if asg.Kind == "code" {
 		for i, c := range asg.Checks {
-			reqs = append(reqs, store.Requirement{ID: fmt.Sprintf("check-%d", i+1), Type: reqCheck, Label: c.Label, Params: map[string]any{"check": c.Label}})
+			reqs = append(reqs, store.Requirement{ID: fmt.Sprintf("check-%d", i+1), Type: reqCheck, Label: c.Label, Params: map[string]any{"check": c.Label, "index": i}})
 		}
 		return reqs, false
 	}
@@ -116,17 +116,40 @@ func bindsChecks(asg store.Assignment) bool {
 	return false
 }
 
-func markInformational(asg store.Assignment, checks []CheckStatus) {
+// requiredChecks is the set of declared-check indexes a check requirement depends on. Legacy default requirements
+// name their check by position, so duplicate labels stay distinct; explicit ones name a unique label.
+func requiredChecks(asg store.Assignment) map[int]bool {
 	reqs, _ := effectiveRequirements(asg)
-	bound := map[string]bool{}
+	out := map[int]bool{}
 	for _, r := range reqs {
-		if r.Type == reqCheck {
-			ref, _ := r.Params["check"].(string)
-			bound[ref] = true
+		if r.Type != reqCheck {
+			continue
+		}
+		if i := checkIndex(r, asg.Checks); i >= 0 {
+			out[i] = true
 		}
 	}
+	return out
+}
+
+// checkIndex is the index in checks a check requirement refers to, -1 when there is none.
+func checkIndex(r store.Requirement, checks []store.AssignmentCheck) int {
+	if i, ok := r.Params["index"].(int); ok && i >= 0 && i < len(checks) {
+		return i
+	}
+	ref, _ := r.Params["check"].(string)
+	for i, c := range checks {
+		if c.Label == ref {
+			return i
+		}
+	}
+	return -1
+}
+
+func markInformational(asg store.Assignment, checks []CheckStatus) {
+	required := requiredChecks(asg)
 	for i := range checks {
-		checks[i].Informational = !bound[checks[i].Label]
+		checks[i].Informational = !required[i]
 	}
 }
 
@@ -146,17 +169,17 @@ func deriveCompletion(asg store.Assignment, rev Revision, checks []CheckStatus) 
 	if asg.Report != nil {
 		submittedHead = asg.Report.Head
 	}
-	byLabel := map[string]CheckStatus{}
-	for _, cs := range checks {
-		byLabel[cs.Label] = cs
-	}
 	all, returned := true, false
 	for _, r := range reqs {
 		rs := RequirementState{ID: r.ID, Type: r.Type, Label: r.Label, State: "pending"}
 		switch r.Type {
 		case reqCheck:
-			ref, _ := r.Params["check"].(string)
-			cs, ok := byLabel[ref]
+			i := checkIndex(r, asg.Checks)
+			ok := i >= 0 && i < len(checks)
+			var cs CheckStatus
+			if ok {
+				cs = checks[i]
+			}
 			switch {
 			case !ok:
 				rs.State, rs.Reason = "failed", "declared check not found"
@@ -210,11 +233,17 @@ func requirementReason(rs RequirementState) string {
 }
 
 func reviewRequirement(rs *RequirementState, asg store.Assignment, explicit, hasCheck bool, submittedHead string, rev Revision) {
-	if !explicit && asg.Ack != nil {
-		rs.State, rs.By, rs.At = "satisfied", asg.Ack.By, asg.Ack.At
-		return
-	}
+	legacyAck := !explicit && asg.Ack != nil && (asg.Kind == "review" || asg.Kind == "research")
+	legacyKind := !explicit && (asg.Kind == "review" || asg.Kind == "research")
 	if asg.Submission == 0 {
+		if legacyKind && !legacyAck {
+			rs.Reason = "awaiting supervisor acknowledgement"
+			return
+		}
+		if legacyAck {
+			rs.State, rs.By, rs.At = "satisfied", asg.Ack.By, asg.Ack.At
+			return
+		}
 		rs.Reason = "nothing submitted yet: waiting for report_done"
 		return
 	}
@@ -230,6 +259,10 @@ func reviewRequirement(rs *RequirementState, asg store.Assignment, explicit, has
 		} else if rv.Submission > stale {
 			stale = rv.Submission
 		}
+	}
+	if cur == nil && legacyAck {
+		rs.State, rs.By, rs.At = "satisfied", asg.Ack.By, asg.Ack.At
+		return
 	}
 	if cur == nil {
 		rs.Reason = fmt.Sprintf("awaiting review of submission #%d", asg.Submission)
@@ -316,11 +349,18 @@ func (m *Manager) ReviewAssignment(ctx context.Context, from *store.Agent, agent
 	if decision == reviewApprove && bindsChecks(asg) && (asg.Report == nil || asg.Report.Head == "") && asg.Submission == submission {
 		return store.AssignmentReview{}, badf("submission #%d was reported with uncommitted changes, so it cannot be approved: have the cat commit and report_done again", submission)
 	}
+	repeat := false
+	for _, r := range asg.Reviews {
+		repeat = repeat || (r.Submission == submission && r.RequirementID == reqID && r.Decision == decision)
+	}
 	by := "user"
 	if from != nil {
 		by = from.Name
 	}
 	rv, err := m.DB.ReviewAssignment(ctx, agentID, asgID, submission, store.AssignmentReview{RequirementID: reqID, Decision: decision, By: by, Note: note})
+	if err == store.ErrReviewClosed {
+		return rv, badf("submission #%d was already returned: wait for the cat's next report_done before deciding again", submission)
+	}
 	if err == store.ErrStaleReview {
 		return rv, badf("stale review: the assignment is no longer active or its current submission is #%d, not #%d", asg.Submission, submission)
 	}
@@ -329,7 +369,7 @@ func (m *Manager) ReviewAssignment(ctx context.Context, from *store.Agent, agent
 	}
 	a, _ := m.DB.GetAgent(ctx, agentID)
 	m.Bus.Publish("assignment.updated", agentID, a.ProjectID, map[string]any{"id": asgID, "agent_id": agentID, "state": asg.State})
-	if decision == reviewReturn {
+	if decision == reviewReturn && !repeat {
 		text := fmt.Sprintf("Your report on assignment #%d was returned for changes: %s\nFix it, then call report_done again; the assignment stays incomplete until you do.", asg.Seq, note)
 		if from != nil {
 			_, err = m.SendCatMessage(ctx, CatSpec{From: *from, To: a, Kind: "prompt", Text: text, Deliver: text})

@@ -137,7 +137,7 @@ func TestLegacyNonCodeChecksAreInformational(t *testing.T) {
 		t.Fatalf("checks must be informational: %+v", v)
 	}
 	b := assignmentBrief(asg, "/wt")
-	for _, bad := range []string{"Commit your work", "verifies this assignment", "Checks (run each"} {
+	for _, bad := range []string{"Commit your work", "verifies this assignment", "hecks (run each"} {
 		if strings.Contains(b, bad) {
 			t.Fatalf("brief has imperative %q:\n%s", bad, b)
 		}
@@ -204,14 +204,32 @@ func TestReviewAssignmentLifecycle(t *testing.T) {
 	if v, _ := m.AssignmentVerification(ctx, kid.ID); v.Completion.State != "returned" || v.State != "unverified" {
 		t.Fatalf("after return: %+v", v)
 	}
-	if err := review(2, "approve", ""); err != nil { // the supervisor may change their mind on the same submission
+	if err := review(2, "approve", ""); err == nil || !strings.Contains(err.Error(), "already returned") {
+		t.Fatalf("approve after return on the same submission must be refused: %v", err)
+	}
+	if err := review(2, "return", "add totals"); err != nil { // repeating the decision is a no-op
 		t.Fatal(err)
+	}
+	if v, _ := m.AssignmentVerification(ctx, kid.ID); v.Completion.State != "returned" {
+		t.Fatalf("a refused or repeated decision must leave the return: %+v", v.Completion)
+	}
+	if _, err := m.RecordReport(ctx, kid, "v3"); err != nil {
+		t.Fatal(err)
+	}
+	if err := review(2, "approve", ""); err == nil {
+		t.Fatal("old submission is stale after resubmission")
+	}
+	if err := review(3, "approve", ""); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := m.AssignmentVerification(ctx, kid.ID); v.Completion.State != "satisfied" {
+		t.Fatalf("approve on the resubmission: %+v", v.Completion)
 	}
 	next, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "next"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := review(2, "approve", ""); err == nil {
+	if err := review(3, "approve", ""); err == nil {
 		t.Fatalf("closed assignment (next %s) must refuse a review", next.ID)
 	}
 	if _, err := m.ReviewAssignment(ctx, &parent, kid.ID, "nope", 1, "rev", "approve", ""); err == nil {
@@ -230,5 +248,86 @@ func TestAckRefusedWithRequirements(t *testing.T) {
 	}
 	if _, err := m.AckAssignment(ctx, kid.ID, asg.ID, "W", ""); err == nil {
 		t.Fatal("ack must be refused")
+	}
+}
+
+// Ack belongs to legacy review/research only: never to the default general assignment, and never over a return.
+func TestAckOnlyForLegacyReviewResearch(t *testing.T) {
+	m, _, kid, parent := newAssignmentFixture(t)
+	ctx := context.Background()
+	gen, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "p", Kind: "general"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.AckAssignment(ctx, kid.ID, gen.ID, "W", ""); err == nil || !strings.Contains(err.Error(), "review_assignment") {
+		t.Fatalf("ack on default general must be refused: %v", err)
+	}
+	acked := store.Assignment{ID: "G", Kind: "general", Submission: 1, Ack: &store.AssignmentAck{By: "W"}}
+	if c := deriveCompletion(acked, Revision{}, nil); c.State != completionIncomplete {
+		t.Fatalf("a stray ack must not satisfy general: %+v", c)
+	}
+	acked.Submission = 0
+	if c := deriveCompletion(acked, Revision{}, nil); c.State != completionIncomplete {
+		t.Fatalf("a stray ack must not satisfy general before any report: %+v", c)
+	}
+	res, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "look", Kind: "research"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.RecordReport(ctx, kid, "found"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.ReviewAssignment(ctx, &parent, kid.ID, res.ID, 1, "review", "return", "dig deeper"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.AckAssignment(ctx, kid.ID, res.ID, "W", ""); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := m.AssignmentVerification(ctx, kid.ID); v.Completion.State != completionReturned || v.State != "unverified" {
+		t.Fatalf("ack must not override a return: %+v", v)
+	}
+}
+
+// Only required checks are ordered in the brief and only they count toward escalation.
+func TestExplicitSubsetOfChecks(t *testing.T) {
+	asg := store.Assignment{ID: "A", Seq: 1, Kind: "code", Goal: "g",
+		Checks:       []store.AssignmentCheck{{Label: "unit", Command: "go test"}, {Label: "lint", Command: "golangci-lint run"}},
+		Requirements: []store.Requirement{checkReq("unit")}}
+	b := assignmentBrief(asg, "/wt")
+	req, ref, _ := strings.Cut(b, "Reference commands")
+	if !strings.Contains(req, "Required checks") || !strings.Contains(req, "- unit: go test") || strings.Contains(req, "golangci-lint") {
+		t.Fatalf("required section wrong:\n%s", b)
+	}
+	if !strings.Contains(ref, "informational") || !strings.Contains(ref, "- lint: golangci-lint run") {
+		t.Fatalf("reference section wrong:\n%s", b)
+	}
+	fail := 1
+	var tasks []store.Task
+	for i := 0; i < EscalateAfter; i++ {
+		tasks = append(tasks, store.Task{AssignmentID: &asg.ID, Command: "golangci-lint run", Cwd: "/wt", State: "failed", ExitCode: &fail, StartedAt: int64(i + 1)})
+	}
+	if esc, _ := escalationFor(asg, tasks, "/wt"); esc {
+		t.Fatal("failed informational runs must not escalate")
+	}
+	for i := range tasks {
+		tasks[i].Command = "go test"
+	}
+	if esc, _ := escalationFor(asg, tasks, "/wt"); !esc {
+		t.Fatal("failed required runs must escalate")
+	}
+}
+
+// Legacy default requirements bind by position, so two checks sharing a label stay distinct.
+func TestLegacyDuplicateLabelsStayDistinct(t *testing.T) {
+	root := "/wt"
+	zero := 0
+	asg := store.Assignment{ID: "A", Kind: "code", Checks: []store.AssignmentCheck{{Label: "check", Command: "go test"}, {Label: "check", Command: "go vet"}}}
+	tasks := []store.Task{{AssignmentID: &asg.ID, Command: "go test", Cwd: root, State: "exited", ExitCode: &zero, HeadStart: "h", HeadEnd: "h", StartedAt: 1}}
+	v := assessAssignment(asg, Revision{OK: true, Head: "h"}, tasks, root)
+	if v.State != "unverified" || v.Completion.State == completionSatisfied {
+		t.Fatalf("one of two same-labelled checks missing: state %s, completion %+v", v.State, v.Completion)
+	}
+	if len(v.Completion.Requirements) != 2 || v.Completion.Requirements[0].State != "satisfied" || v.Completion.Requirements[1].State == "satisfied" {
+		t.Fatalf("requirements %+v", v.Completion.Requirements)
 	}
 }

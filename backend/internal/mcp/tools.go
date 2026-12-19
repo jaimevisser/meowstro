@@ -978,7 +978,7 @@ func evidenceText(ev core.ReportEvidence, ver core.Verification) string {
 		fmt.Fprintf(&b, "Completion: %s (submission #%d).", ver.Completion.State, ver.Completion.Submission)
 		for _, r := range ver.Completion.Requirements {
 			if r.State != "satisfied" {
-				fmt.Fprintf(&b, " Pending: %s [%s] %s", r.Label, r.Type, r.State)
+				fmt.Fprintf(&b, " Pending: %s [%s id=%s] %s", r.Label, r.Type, r.ID, r.State)
 				if r.Reason != "" {
 					fmt.Fprintf(&b, " (%s)", r.Reason)
 				}
@@ -1051,9 +1051,17 @@ type agentRow struct {
 	Completion   string `json:"completion,omitempty"`
 	AssignmentID string `json:"assignment_id,omitempty"`
 	Submission   int    `json:"submission,omitempty"`
+	// Requirements not yet satisfied, compact: the ids review_assignment and the cat's brief refer to.
+	PendingRequirements []pendingReq `json:"pending_requirements,omitempty"`
 	// Reuse guidance (fresh | reuse | compact | new | busy) and why. Omitted when unknown.
 	Reuse       string `json:"reuse,omitempty"`
 	ReuseReason string `json:"reuse_reason,omitempty"`
+}
+
+type pendingReq struct {
+	ID    string `json:"id"`
+	Type  string `json:"type"`
+	State string `json:"state"`
 }
 
 func toolListAgents(ctx context.Context, c *Call) (any, error) {
@@ -1086,6 +1094,11 @@ func toolListAgents(ctx context.Context, c *Call) (any, error) {
 			Verification: state, VerificationReason: reason}
 		if hasAsg {
 			row.Completion, row.AssignmentID, row.Submission = ver.Completion.State, ver.AssignmentID, ver.Completion.Submission
+			for _, r := range ver.Completion.Requirements {
+				if r.State != "satisfied" {
+					row.PendingRequirements = append(row.PendingRequirements, pendingReq{r.ID, r.Type, r.State})
+				}
+			}
 		}
 		if adv := c.M.ReuseAdvice(ctx, x); adv.Advice != "unknown" && x.EndedAt == 0 {
 			row.Reuse = adv.Advice
