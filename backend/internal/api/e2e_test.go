@@ -4737,3 +4737,103 @@ func TestAssignmentReportAndListSummary(t *testing.T) {
 		t.Fatalf("a cat without an assignment gets no verification field: %v", otherRow)
 	}
 }
+
+// transcriptHas reports whether one transcript row contains all parts (a row is one line: its content is JSON).
+func (e *env) transcriptHas(agentID string, parts ...string) bool {
+	for _, l := range strings.Split(e.transcript(agentID), "\n") {
+		ok := true
+		for _, p := range parts {
+			ok = ok && strings.Contains(l, p)
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
+}
+
+// provider.Fake echoes the prompt it was given ("You said: ..."), so these assert what the provider received.
+func TestStructuredBriefReachesProvider(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var kid store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Kid", "project_id": proj.ID, "account_id": acc.ID, "task": "add retries",
+		"assignment": map[string]any{"goal": "add retries", "scope": "backend/internal/http", "acceptance": "retries 3 times",
+			"checks": []map[string]string{{"label": "unit", "command": "go test ./internal/http"}}}}, &kid)
+	eventually(t, "brief echoed", func() bool { return e.transcriptHas(kid.ID, "You said: Assignment #1 (code): add retries") })
+	for _, want := range []string{"Scope: backend/internal/http", "Acceptance: retries 3 times", "Checks (run each in ", "- unit: go test ./internal/http"} {
+		if !e.transcriptHas(kid.ID, "You said: ", want) {
+			t.Fatalf("provider was not sent %q:\n%s", want, e.transcript(kid.ID))
+		}
+	}
+}
+
+// Plain work reaches the provider as its text alone: no brief, and the goal is not repeated.
+func TestPlainTaskIsSentAsText(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var kid store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Kid", "project_id": proj.ID, "account_id": acc.ID, "task": "fix the bug"}, &kid)
+	eventually(t, "task echoed", func() bool { return e.transcriptHas(kid.ID, "You said: fix the bug") })
+	if tr := e.transcript(kid.ID); strings.Contains(tr, "Assignment #") {
+		t.Fatalf("a plain task got a brief:\n%s", tr)
+	}
+}
+
+// A reused kitten gets the new brief; a fresh session (/new) gets the active brief again on its first turn; later
+// plain turns in the same session do not repeat it.
+func TestReusedKittenAndFreshSessionGetBrief(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var kid store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Kid", "project_id": proj.ID, "account_id": acc.ID, "task": "first"}, &kid)
+	eventually(t, "first echoed", func() bool { return e.transcriptHas(kid.ID, "You said: first") })
+
+	checks := []map[string]string{{"label": "build", "command": "go build ./..."}}
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]any{"text": "second", "assignment": map[string]any{"goal": "second", "checks": checks}}, nil)
+	eventually(t, "second brief echoed", func() bool { return e.transcriptHas(kid.ID, "You said: Assignment #2 (code): second") })
+	if !e.transcriptHas(kid.ID, "You said: ", "- build: go build ./...") {
+		t.Fatalf("reused kitten was not sent its checks:\n%s", e.transcript(kid.ID))
+	}
+
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": "/new"}, nil)
+	eventually(t, "idle after /new", func() bool { return e.status(kid.ID) == "idle" })
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": "after new please"}, nil)
+	eventually(t, "fresh session echoed", func() bool { return e.transcriptHas(kid.ID, "You said: Assignment #2", "after new please") })
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": "same session please"}, nil)
+	eventually(t, "same session echoed", func() bool { return e.transcriptHas(kid.ID, "You said: same session please") })
+	if e.transcriptHas(kid.ID, "You said: ", "same session please", "Checks (run each in") {
+		t.Fatalf("a plain turn in the same session repeated the brief:\n%s", e.transcript(kid.ID))
+	}
+}
+
+// A bad assignment is a 400 before anything is created: no kitten, no worktree.
+func TestBadAssignmentCreatesNothing(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var eb struct{ Error struct{ Message string } }
+	code := e.do("POST", "/agents", map[string]any{"kind": "agent", "name": "Orphan", "project_id": proj.ID, "account_id": acc.ID, "task": "do it",
+		"assignment": map[string]any{"goal": "g", "checks": []map[string]string{{"label": "x", "command": " "}}}}, &eb)
+	if code != 400 || !strings.Contains(eb.Error.Message, "check 1 has no command") {
+		t.Fatalf("spawn: %d %q", code, eb.Error.Message)
+	}
+	var agents []store.Agent
+	e.must("GET", "/agents", nil, &agents)
+	for _, a := range agents {
+		if a.Name == "Orphan" {
+			t.Fatal("a refused spawn left an agent behind")
+		}
+	}
+}
