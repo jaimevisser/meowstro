@@ -119,6 +119,14 @@ void main() {
       expect(canReview(Assignment.fromJson(_asg()..['state'] = 'closed'), c, pending), isFalse);
       expect(canReview(null, c, pending), isFalse);
     });
+
+    test('legacy ack is only for review or research without declared requirements', () {
+      const unverified = Verification(state: 'unverified');
+      expect(canAcknowledge(Assignment.fromJson(_asg(kind: 'review')), unverified), isTrue);
+      expect(canAcknowledge(Assignment.fromJson(_asg(kind: 'general')), unverified), isFalse);
+      final declared = Map<String, dynamic>.from(_asg(kind: 'review'))..['requirements'] = [{'id': 'review', 'type': 'supervisor_review'}];
+      expect(canAcknowledge(Assignment.fromJson(declared), unverified), isFalse);
+    });
   });
 
   group('assignment tab', () {
@@ -242,6 +250,49 @@ void main() {
       expect(api.assignmentCalls, greaterThan(assignmentsBefore));
       expect(api.verificationCalls, greaterThan(verificationBefore));
       expect(find.textContaining('stale review'), findsOneWidget);
+    });
+
+    testWidgets('a general assignment has no Ack button; Approve and Return decide it', (t) async {
+      await pump(t, _Api(assignmentsBody: [_asg()], verificationBody: _verif(submission: 1, reqs: [_req('review', 'pending')])));
+      expect(find.byKey(const ValueKey('ack-button')), findsNothing);
+      expect(find.byKey(const ValueKey('approve-review')), findsOneWidget);
+      expect(find.byKey(const ValueKey('return-review')), findsOneWidget);
+    });
+
+    testWidgets('after a return the same submission cannot be approved or returned again', (t) async {
+      await pump(
+        t,
+        _Api(
+          assignmentsBody: [_asg()],
+          verificationBody: _verif(completion: 'returned', submission: 1, reqs: [_req('review', 'returned', reason: 'fix it')]),
+        ),
+      );
+      expect(find.byKey(const ValueKey('approve-review')), findsNothing);
+      expect(find.byKey(const ValueKey('return-review')), findsNothing);
+      expect(find.text('Returned for changes, waiting for resubmission'), findsOneWidget);
+    });
+
+    testWidgets('required checks and reference commands are separate lists', (t) async {
+      await pump(
+        t,
+        _Api(
+          assignmentsBody: [_asg(kind: 'code', checks: [{'label': 'unit', 'command': 'go test ./parser'}, {'label': 'lint', 'command': 'golangci-lint run'}])],
+          verificationBody: _verif(
+            state: 'unverified',
+            completion: 'incomplete',
+            reqs: [_req('unit', 'pending', type: 'check')],
+            checks: [
+              {'label': 'unit', 'command': 'go test ./parser', 'state': 'failed'},
+              {'label': 'lint', 'command': 'golangci-lint run', 'state': 'missing', 'informational': true},
+            ],
+          ),
+        ),
+      );
+      expect(find.text('unit · failed'), findsOneWidget, reason: 'the required check shows its state');
+      expect(find.textContaining('lint'), findsNWidgets(2), reason: 'the card and the reference list show it; neither as required');
+      expect(find.text('Reference only, not required'), findsOneWidget);
+      expect(find.textContaining('lint · missing'), findsNothing);
+      expect(find.byKey(const ValueKey('approve-unit')), findsNothing, reason: 'a check is never approved by hand');
     });
   });
 }

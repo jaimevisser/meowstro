@@ -25,6 +25,8 @@ class Assignment {
   final String state;
   final List<AssignmentCheck> checks;
   final List<String> deliverables;
+  /// Whether the assignment declares its own requirements. Legacy ack is refused for those; the review endpoint decides instead.
+  final bool declaresRequirements;
   final AssignmentAck? ack;
   /// The cat's last `report_done` on this assignment (a claim, never verification); empty when none.
   final String reportedSummary;
@@ -44,6 +46,7 @@ class Assignment {
     this.closedAt = 0,
     this.checks = const [],
     this.deliverables = const [],
+    this.declaresRequirements = false,
     this.ack,
     this.reportedSummary = '',
     this.reportedAt = 0,
@@ -68,6 +71,7 @@ class Assignment {
       closedAt: jInt(j['closed_at']),
       checks: jList(j['checks'], AssignmentCheck.fromJson),
       deliverables: jStrs(j['deliverables']),
+      declaresRequirements: j['requirements'] is List && (j['requirements'] as List).isNotEmpty,
       ack: j['ack'] is Map ? AssignmentAck.fromJson(jMap(j['ack'])) : null,
       reportedSummary: jStr(j['reported_summary']),
       reportedAt: jInt(j['reported_at']),

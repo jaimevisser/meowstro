@@ -28,7 +28,8 @@ String checkStateText(CheckState s) => switch (s) {
     };
 
 /// The supervisor may acknowledge an open review or research assignment that is not yet reviewed.
-bool canAcknowledge(Assignment? a, Verification v) => a != null && a.active && a.acknowledgeable && a.ack == null && v.state != 'reviewed';
+bool canAcknowledge(Assignment? a, Verification v) =>
+    a != null && a.active && a.acknowledgeable && !a.declaresRequirements && a.ack == null && v.state != 'reviewed';
 
 /// "Reviewed by user 3 min ago" with the note, when there is one.
 String ackLine(AssignmentAck ack, int nowMs) {
