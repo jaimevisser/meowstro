@@ -43,7 +43,11 @@ class AssignmentTab extends ConsumerWidget {
                       child: Text('No active assignment. Plain tasks are not checked; a supervisor gives an assignment with checks to get a verdict.', textAlign: TextAlign.center, style: TextStyle(color: C.dim, height: 1.5)),
                     )
                   else
-                    _AssignmentCard(active, checksRequired: active.kind == 'code' || v.completion.requirements.any((r) => r.type == 'check')),
+                    _AssignmentCard(
+                      active,
+                      verdictChecks: activeVerdict?.checks ?? const [],
+                      checksRequired: active.kind == 'code' || v.completion.requirements.any((r) => r.type == 'check'),
+                    ),
                   if (active != null) _Reported(active),
                   if (active != null) _Verified(agent, active, activeVerdict!, key: const ValueKey('verified-section')),
                   if (previous != null) _Superseded(agent, previous, replacedBy: active?.seq ?? 0),
@@ -109,42 +113,62 @@ class _Superseded extends ConsumerWidget {
 
 class _AssignmentCard extends StatelessWidget {
   final Assignment a;
-  /// False for a non-code assignment whose checks no requirement depends on: they are reference commands only.
+  /// The verdict's checks, matched by command. An informational one is a reference command, never required.
+  final List<VerificationCheck> verdictChecks;
+  /// The fallback when the verdict does not list a command: false for a non-code assignment, whose checks are reference commands.
   final bool checksRequired;
-  const _AssignmentCard(this.a, {this.checksRequired = true});
+  const _AssignmentCard(this.a, {this.verdictChecks = const [], this.checksRequired = true});
+
+  bool _required(AssignmentCheck c) {
+    final v = verdictChecks.where((x) => x.command == c.command).firstOrNull;
+    return v == null ? checksRequired : !v.informational;
+  }
+
   @override
-  Widget build(BuildContext context) => Container(
-        key: const ValueKey('assignment-card'),
-        margin: const EdgeInsets.symmetric(vertical: 6),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: C.panel, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(10)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Text('Assignment ${a.seq}', style: const TextStyle(color: C.dim, fontSize: 12)),
-            const SizedBox(width: 8),
-            Pill(a.kind),
-          ]),
-          const SizedBox(height: 6),
-          Text(a.goal, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-          if (a.scope.isNotEmpty) _Field('Scope', a.scope),
-          if (a.constraints.isNotEmpty) _Field('Constraints', a.constraints),
-          if (a.deliverables.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            const Text('Deliverables', style: TextStyle(color: C.dim, fontSize: 12)),
-            for (final d in a.deliverables) Padding(padding: const EdgeInsets.only(top: 4), child: Text('· $d', style: const TextStyle(fontSize: 13))),
-          ],
-          if (a.acceptance.isNotEmpty) _Field('Acceptance', a.acceptance),
-          const SizedBox(height: 8),
-          Text(checksRequired ? 'Checks' : 'Reference checks (informational, not required)', style: const TextStyle(color: C.dim, fontSize: 12)),
-          if (a.checks.isEmpty)
-            const Padding(padding: EdgeInsets.only(top: 4), child: Text('No checks declared.', style: TextStyle(color: C.dim, fontSize: 12.5)))
-          else
-            for (final c in a.checks)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text('${c.label.isEmpty ? c.command : c.label}  ${c.command}', style: mono.copyWith(fontSize: 12)),
-              ),
+  Widget build(BuildContext context) {
+    final required = a.checks.where(_required).toList();
+    final reference = a.checks.where((c) => !_required(c)).toList();
+    return Container(
+      key: const ValueKey('assignment-card'),
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: C.panel, border: Border.all(color: C.line), borderRadius: BorderRadius.circular(10)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('Assignment ${a.seq}', style: const TextStyle(color: C.dim, fontSize: 12)),
+          const SizedBox(width: 8),
+          Pill(a.kind),
         ]),
+        const SizedBox(height: 6),
+        Text(a.goal, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+        if (a.scope.isNotEmpty) _Field('Scope', a.scope),
+        if (a.constraints.isNotEmpty) _Field('Constraints', a.constraints),
+        if (a.deliverables.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          const Text('Deliverables', style: TextStyle(color: C.dim, fontSize: 12)),
+          for (final d in a.deliverables) Padding(padding: const EdgeInsets.only(top: 4), child: Text('· $d', style: const TextStyle(fontSize: 13))),
+        ],
+        if (a.acceptance.isNotEmpty) _Field('Acceptance', a.acceptance),
+        const SizedBox(height: 8),
+        const Text('Checks', key: ValueKey('card-required-heading'), style: TextStyle(color: C.dim, fontSize: 12)),
+        if (a.checks.isEmpty)
+          const Padding(padding: EdgeInsets.only(top: 4), child: Text('No checks declared.', style: TextStyle(color: C.dim, fontSize: 12.5)))
+        else if (required.isEmpty)
+          const Padding(padding: EdgeInsets.only(top: 4), child: Text('None required.', style: TextStyle(color: C.dim, fontSize: 12.5)))
+        else
+          for (final c in required) _commandLine(c, const TextStyle(fontSize: 12)),
+        if (reference.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          const Text('Reference checks (informational, not required)', key: ValueKey('card-reference-heading'), style: TextStyle(color: C.dim, fontSize: 12)),
+          for (final c in reference) _commandLine(c, mono.copyWith(fontSize: 12, color: C.dim)),
+        ],
+      ]),
+    );
+  }
+
+  Widget _commandLine(AssignmentCheck c, TextStyle style) => Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text('${c.label.isEmpty ? c.command : c.label}  ${c.command}', style: style),
       );
 }
 
@@ -215,7 +239,7 @@ class _Verified extends ConsumerWidget {
         ]),
         for (final r in v.reasons)
           Padding(padding: const EdgeInsets.only(top: 4), child: Text('· $r', style: const TextStyle(color: C.dim, fontSize: 12.5))),
-        if (v.completion.requirements.isNotEmpty) CompletionSection(agent, active, v.completion),
+        if (v.completion.requirements.isNotEmpty) CompletionSection(agent, active, v),
         if (required.isNotEmpty) ...[
           const SizedBox(height: 8),
           for (final c in required) _CheckRow(c),

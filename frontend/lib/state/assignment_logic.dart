@@ -98,7 +98,17 @@ String requirementStatusText(RequirementState r) => switch (r.state) {
       RequirementStatus.pending => r.type == 'supervisor_review' ? 'Waiting for review' : 'Pending',
     };
 
-/// A supervisor may approve or return a pending supervisor_review of the current submission, only when the path is `review`.
-/// Nothing else is decided here; the `ack` path has its own button.
-bool canReview(Assignment? a, Completion c, RequirementState r) =>
-    a != null && a.active && c.path == 'review' && r.type == 'supervisor_review' && r.state == RequirementStatus.pending && c.submission > 0;
+/// A decision (Approve/Return) is offered only when the report on screen, the completion and the assignment id are one snapshot:
+/// the same assignment, and the same submission number on the assignment and on its completion.
+bool sameSnapshot(Assignment a, Verification v) => v.assignmentId.isNotEmpty && v.assignmentId == a.id && a.submission > 0 && a.submission == v.completion.submission;
+
+/// Which requirement types take a decision on the current completion path. G1: supervisor_review on `review`. G2 adds peer_review and human_signoff here.
+bool _decidable(String type, String path) => type == 'supervisor_review' && path == 'review';
+
+/// Approve/Return for a pending requirement, on a snapshot that matches.
+bool canDecide(Assignment? a, Verification v, RequirementState r) =>
+    a != null && a.active && r.state == RequirementStatus.pending && _decidable(r.type, v.completion.path) && sameSnapshot(a, v);
+
+/// The requirement could be decided, but the screen's snapshot is not yet the same: the controls wait and the tab refetches.
+bool awaitingSnapshot(Assignment? a, Verification v, RequirementState r) =>
+    a != null && a.active && r.state == RequirementStatus.pending && _decidable(r.type, v.completion.path) && !sameSnapshot(a, v);
