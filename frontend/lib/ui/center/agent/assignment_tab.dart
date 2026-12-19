@@ -31,7 +31,9 @@ class AssignmentTab extends ConsumerWidget {
               error: (e, _) => Padding(padding: const EdgeInsets.all(12), child: Text(apiErrorText(e), style: const TextStyle(color: C.bad))),
               data: (all) {
                 final active = activeAssignment(all);
+                final previous = latestClosed(all);
                 final v = verification.value ?? const Verification();
+                final activeVerdict = active == null ? null : verdictFor(active, v) ?? _noVerdict;
                 return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   if (active == null)
                     const Padding(
@@ -42,13 +44,49 @@ class AssignmentTab extends ConsumerWidget {
                   else
                     _AssignmentCard(active),
                   if (active != null) _Reported(agent),
-                  if (active != null || v.state != 'none') _Verified(agent, active, v),
+                  if (active != null) _Verified(agent, active, activeVerdict!, key: const ValueKey('verified-section')),
+                  if (previous != null) _Superseded(agent, previous, verdictFor(previous, v), replacedBy: active?.seq ?? 0),
                 ]);
               },
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Used when the verdict the API sent is not for this assignment (or none is sent yet): never verified.
+const _noVerdict = Verification(state: 'unverified', reasons: ['no verdict for this assignment yet']);
+
+/// A replaced or closed assignment: its goal and state, and its own verdict only. The newer assignment's verdict is never shown here.
+class _Superseded extends StatelessWidget {
+  final Agent agent;
+  final Assignment a;
+  final Verification? verdict;
+  final int replacedBy;
+  const _Superseded(this.agent, this.a, this.verdict, {required this.replacedBy});
+  @override
+  Widget build(BuildContext context) {
+    final head = replacedBy > 0 ? 'Assignment ${a.seq} · superseded by $replacedBy' : 'Assignment ${a.seq} · closed';
+    return Container(
+      key: const ValueKey('superseded-section'),
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(border: Border.all(color: C.line), borderRadius: BorderRadius.circular(10)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(head, style: const TextStyle(color: C.dim, fontSize: 12)),
+        const SizedBox(height: 4),
+        Text(a.goal, style: const TextStyle(fontSize: 13.5)),
+        const SizedBox(height: 8),
+        if (verdict == null)
+          Text(
+            replacedBy > 0 ? "No verdict kept for this assignment. The current verdict belongs to assignment $replacedBy and is not shown here." : 'No verdict kept for this assignment.',
+            style: const TextStyle(color: C.dim, fontSize: 12.5),
+          )
+        else
+          _Verified(agent, null, verdict!, key: const ValueKey('superseded-verdict')),
+      ]),
     );
   }
 }
@@ -124,7 +162,7 @@ class _Verified extends ConsumerWidget {
   final Agent agent;
   final Assignment? active;
   final Verification v;
-  const _Verified(this.agent, this.active, this.v);
+  const _Verified(this.agent, this.active, this.v, {super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -136,7 +174,6 @@ class _Verified extends ConsumerWidget {
       _ => C.dim,
     };
     return Container(
-      key: const ValueKey('verified-section'),
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(color: C.panel, border: Border.all(color: color.withValues(alpha: .5)), borderRadius: BorderRadius.circular(10)),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +9,7 @@ import 'package:meowstro/state/api_providers.dart';
 import 'package:meowstro/state/assignment_logic.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/ui/center/agent/assignment_tab.dart';
+import 'package:meowstro/ui/home.dart';
 
 Map<String, dynamic> _assignment({String id = 'a1', int seq = 1, String kind = 'code', String state = 'active', Map<String, dynamic>? ack}) => {
   'id': id,
@@ -25,19 +28,23 @@ Map<String, dynamic> _assignment({String id = 'a1', int seq = 1, String kind = '
 
 class _FakeApi extends ApiClient {
   _FakeApi({this.assignmentsBody, this.verificationBody, this.verificationError, this.assignmentsError}) : super('http://127.0.0.1:1', 'x');
-  final List<Map<String, dynamic>>? assignmentsBody;
-  final Map<String, dynamic>? verificationBody;
+  List<Map<String, dynamic>>? assignmentsBody;
+  Map<String, dynamic>? verificationBody;
   final Object? verificationError, assignmentsError;
   final acks = <(String, String, String)>[];
+  final verificationCalls = <String>[];
+  final assignmentCalls = <String>[];
 
   @override
   Future<List<Assignment>> assignments(String id) async {
+    assignmentCalls.add(id);
     if (assignmentsError != null) throw assignmentsError!;
     return (assignmentsBody ?? const []).map(Assignment.fromJson).toList();
   }
 
   @override
   Future<Verification> verification(String id) async {
+    verificationCalls.add(id);
     if (verificationError != null) throw verificationError!;
     return Verification.fromJson(verificationBody ?? {'state': 'none'});
   }
@@ -88,6 +95,29 @@ void main() {
       expect(verificationChipText('unverified'), 'Unverified');
       expect(verificationChipText('none'), 'No assignment');
       expect(verificationChipText('garbage'), 'Unverified');
+    });
+
+    test('a verdict belongs only to the assignment the API labels it with', () {
+      final a1 = Assignment.fromJson(_assignment(id: 'a1', seq: 1, state: 'closed'));
+      final a2 = Assignment.fromJson(_assignment(id: 'a2', seq: 2));
+      const labelledA2 = Verification(state: 'verified', assignmentId: 'a2');
+      expect(verdictFor(a2, labelledA2), same(labelledA2));
+      expect(verdictFor(a1, labelledA2), isNull, reason: 'a superseded assignment never shows the newer verdict');
+      expect(verdictFor(a1, const Verification(state: 'unverified', assignmentId: 'a1')), isNotNull);
+      expect(verdictFor(a2, const Verification(state: 'unverified')), isNotNull, reason: 'unlabelled (older API) belongs to the active one');
+      expect(verdictFor(a1, const Verification(state: 'unverified')), isNull, reason: 'unlabelled is not for a closed one');
+      expect(verdictFor(a2, const Verification()), isNull, reason: 'none is not a verdict');
+      expect(latestClosed([a1, a2])!.id, 'a1');
+    });
+
+    test('only events of one cat that can change its work refresh its assignments', () {
+      ApiEvent ev(String type, [String agent = 'k']) => ApiEvent(id: '1', type: type, agentId: agent);
+      expect(affectsAssignments(ev('task.updated')), isTrue);
+      expect(affectsAssignments(ev('agent.updated')), isTrue);
+      expect(affectsAssignments(ev('cat_message.created')), isTrue);
+      expect(affectsAssignments(ev('assignment.updated')), isTrue);
+      expect(affectsAssignments(ev('task.updated', '')), isFalse, reason: 'no cat, nothing to refetch');
+      expect(affectsAssignments(ev('sync.updated', 'k')), isFalse);
     });
 
     test('only an open review or research that is not yet reviewed can be acknowledged', () {
@@ -191,6 +221,85 @@ void main() {
     testWidgets('code assignments have no Acknowledge button', (t) async {
       await pump(t, verification: {'state': 'unverified'});
       expect(find.byKey(const ValueKey('ack-button')), findsNothing);
+    });
+  });
+
+  group('events while the tab is open', () {
+    Future<(_FakeApi, StreamController<ApiEvent>)> pumpLive(WidgetTester t, _FakeApi api) async {
+      final events = StreamController<ApiEvent>.broadcast();
+      final status = StreamController<bool>.broadcast();
+      addTearDown(() {
+        events.close();
+        status.close();
+      });
+      t.view.physicalSize = const Size(1000, 900);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          apiProvider.overrideWithValue(api),
+          eventStreamProvider.overrideWithValue(events.stream),
+          wsStatusProvider.overrideWithValue(status.stream),
+        ],
+        child: MaterialApp(
+          home: LiveSync(child: const Scaffold(body: AssignmentTab(Agent(id: 'k', name: 'Kit', status: 'working')))),
+        ),
+      ));
+      await t.pumpAndSettle();
+      return (api, events);
+    }
+
+    testWidgets('a task event updates the verdict without reopening the tab', (t) async {
+      final api = _FakeApi(assignmentsBody: [_assignment()], verificationBody: {'state': 'unverified', 'reasons': ['no check is bound to this revision']});
+      final (_, events) = await pumpLive(t, api);
+      expect(find.text('Unverified'), findsOneWidget);
+      expect(find.text('Verified'), findsNothing);
+
+      api.verificationBody = {
+        'state': 'verified',
+        'checks': [
+          {'label': 'unit', 'command': 'go test ./parser', 'state': 'passed', 'task_id': 'task-42'},
+        ],
+      };
+      events.add(const ApiEvent(id: '2', type: 'task.updated', agentId: 'k'));
+      await t.pumpAndSettle();
+      expect(find.text('Verified'), findsOneWidget);
+      expect(find.text('Unverified'), findsNothing);
+    });
+
+    testWidgets('a cat message (its report) and an agent update refresh that cat only', (t) async {
+      final api = _FakeApi(assignmentsBody: [_assignment()], verificationBody: {'state': 'unverified'});
+      final (_, events) = await pumpLive(t, api);
+      final before = api.verificationCalls.length;
+
+      events.add(const ApiEvent(id: '3', type: 'cat_message.created', agentId: 'k'));
+      events.add(const ApiEvent(id: '4', type: 'agent.updated', agentId: 'k'));
+      await t.pumpAndSettle();
+      expect(api.verificationCalls.length, greaterThan(before));
+      expect(api.assignmentCalls, everyElement('k'));
+
+      final after = api.verificationCalls.length;
+      events.add(const ApiEvent(id: '5', type: 'task.updated', agentId: 'other'));
+      events.add(const ApiEvent(id: '6', type: 'sync.updated', agentId: 'k'));
+      await t.pumpAndSettle();
+      expect(api.verificationCalls.length, after, reason: 'another cat or an unrelated event does not refetch');
+    });
+
+    testWidgets('a superseded assignment shows its own state, never the newer verdict', (t) async {
+      final api = _FakeApi(
+        assignmentsBody: [
+          _assignment(id: 'a2', seq: 2),
+          _assignment(id: 'a1', seq: 1, state: 'closed'),
+        ],
+        verificationBody: {'state': 'verified', 'assignment_id': 'a2', 'checks': const []},
+      );
+      await pumpLive(t, api);
+      final old = find.byKey(const ValueKey('superseded-section'));
+      expect(old, findsOneWidget);
+      expect(find.descendant(of: old, matching: find.text('Verified')), findsNothing);
+      expect(find.descendant(of: old, matching: find.textContaining('belongs to assignment 2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('verified-section')), findsOneWidget);
+      expect(find.text('Verified'), findsOneWidget, reason: 'only the active assignment carries the verdict');
     });
   });
 }

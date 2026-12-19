@@ -432,7 +432,8 @@ function assignmentHTML(o){
       ${v.reasons?v.reasons.map(r=>`<div class="meta" style="color:var(--dim)">· ${r}</div>`).join(''):''}
       ${(v.checks||[]).map(c=>`<div class="meta">${c.label} · ${c.state}${c.task?` · task ${c.task}`:''}</div>`).join('')}
       ${v.state==='reviewed'&&v.ack?`<div class="meta">Reviewed by ${v.ack.by} · ${v.ack.at} ${v.ack.note?`· "${v.ack.note}"`:''}</div>`:''}
-      ${ack?`<div style="margin-top:8px">${ack}</div>`:''}</div></div>`;
+      ${ack?`<div style="margin-top:8px">${ack}</div>`:''}</div>
+    <div class="scard" style="opacity:.75"><div class="hd"><b>Assignment ${a.seq-1} · superseded by ${a.seq}</b></div><div class="meta">Closed. Its own verdict only: none is kept for it, the verdict above is for assignment ${a.seq}.</div></div>${a.seq>1?`<div class="scard" style="opacity:.75"><div class="hd"><b>Assignment ${a.seq-1} · superseded by ${a.seq}</b></div><div class="meta">Closed. Its own verdict only: none is kept for it, the verdict above is for assignment ${a.seq}.</div></div>`:''}</div>`;
 }
 function tasksHTML(o){
   const n=o.tasks||0;

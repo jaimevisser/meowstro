@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/assignment_logic.dart';
 import 'package:meowstro/state/feed_alerts.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/center/project_shell.dart';
@@ -60,6 +61,11 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
   void _on(ApiEvent e) {
     if (!mounted) return;
     final t = e.type;
+    if (affectsAssignments(e)) {
+      // the cat's own assignments and verdict, without depending on assignment.updated
+      ref.invalidate(assignmentsProvider(e.agentId));
+      ref.invalidate(verificationProvider(e.agentId));
+    }
     if (t.startsWith('agent.')) {
       ref.invalidate(agentsProvider);
       ref.invalidate(projectsProvider);

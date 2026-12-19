@@ -36,3 +36,28 @@ String ackLine(AssignmentAck ack, int nowMs) {
   final when = ack.at > 0 ? ' ${syncAgo(ack.at, nowMs)}' : '';
   return 'Reviewed by $by$when${ack.note.isEmpty ? '' : ' · "${ack.note}"'}';
 }
+
+/// Events of one cat that can change its assignments or verdict: a report, a task or revision change, a turn, a message.
+/// The open Assignment tab refetches that cat only, so it does not depend on `assignment.updated` being published.
+bool affectsAssignments(ApiEvent e) {
+  if (e.agentId.isEmpty) return false;
+  const prefixes = ['assignment.', 'agent.', 'task.', 'message.', 'cat_message.', 'feed.'];
+  return prefixes.any(e.type.startsWith) || e.type.contains('revision') || e.type.contains('report');
+}
+
+/// The verdict that belongs to [a]. The API labels a verdict with its assignment; an unlabelled one (older API) belongs to the active
+/// assignment. Anything else, and `none`, is not a verdict for [a]: null.
+Verification? verdictFor(Assignment a, Verification v) {
+  if (v.state == 'none') return null;
+  if (v.assignmentId.isNotEmpty) return v.assignmentId == a.id ? v : null;
+  return a.active ? v : null;
+}
+
+/// The newest closed assignment (the one the active assignment replaced), or null.
+Assignment? latestClosed(List<Assignment> all) {
+  Assignment? best;
+  for (final a in all) {
+    if (!a.active && (best == null || a.seq > best.seq)) best = a;
+  }
+  return best;
+}

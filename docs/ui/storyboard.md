@@ -123,7 +123,11 @@ The cat screen has an **Assignment** tab (after Tasks). It shows the active assi
 - **Verified**: a chip from the API's verification state: *Verified*, *Reviewed*, *Unverified* or *No assignment*. The reasons are listed under it (for example "no check is bound to this revision", "uncommitted changes", "stale: HEAD moved after the check"), then each check with its state (passed, failed, interrupted, running, missing, stale) and the task **ID** it was bound to. *Verified* appears only when the API says `verified`. Any unknown state reads as *Unverified*; a missing verification endpoint (404) reads as *No assignment*.
 - **Acknowledge** (review and research only, and only while open and not yet reviewed) opens a dialog with an optional note; the result shows as "Reviewed by <who> <when> · note". Code assignments are never acknowledged; they verify on checks only.
 
-Refetched on `assignment.updated`. The cat list stays cheap: it shows no verification state (per-check detail is fetched only on this tab). A plain task without an assignment shows "No active assignment".
+A verdict belongs only to the assignment the API labels it with (`assignment_id`); an unlabelled verdict belongs to the active one. When an assignment was **superseded** by a newer one, a grey card *Assignment N · superseded by M* shows its goal, its state (closed) and its own verdict only. If the API has none for it, the card says "No verdict kept for this assignment. The current verdict belongs to assignment M and is not shown here." The newer assignment's verdict never appears on the older card.
+
+The open tab stays live without being reopened. For the cat it shows, a `task.*`, `agent.*`, `message.*`, `cat_message.*`, `feed.*` or `assignment.*` event (any event that can carry a report, a task or a revision change) refetches its assignments and verdict; `assignment.updated` also does, but the tab does not depend on it. Events for other cats do not refetch it.
+
+The cat list stays cheap: it shows no verification state (per-check detail is fetched only on this tab). A plain task without an assignment shows "No active assignment".
 
 ### 6. Chat with a Purrvisor
 Same chat, but `spawn_agent` calls render as orange cards that link to the spawned agent. Questions use option buttons and may include images (rendered app screenshots) inline.
