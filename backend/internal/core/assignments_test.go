@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -538,3 +539,48 @@ func TestMissingCheckIsNotFailed(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+// A task started in the cat's own worktree, by default or by naming that directory (".", absolute, trailing
+// slash), binds to the declared check; it is never "missing". A subdirectory is a different cwd and does not.
+func TestTaskInWorktreeBindsToDeclaredCheck(t *testing.T) {
+	m, db, kid, _ := newAssignmentFixture(t)
+	ctx := context.Background()
+	proj, err := db.CreateProject(ctx, store.Project{Name: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetAccountNode(ctx, kid.AccountID, m.NodeID, t.TempDir(), "ok"); err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(t.TempDir(), "wt")
+	if err := os.MkdirAll(filepath.Join(wt, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateWorktree(ctx, store.Worktree{ProjectID: proj.ID, AgentID: kid.ID, NodeID: m.NodeID, Path: wt, Branch: "b", BaseRef: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, cwd := range map[string]string{"default": "", "dot": ".", "absolute": wt, "trailing slash": wt + "/", "subdir": "sub"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "g", Checks: []store.AssignmentCheck{{Label: "ok", Command: "true"}}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.StartTask(ctx, kid.ID, TaskSpec{Command: "true", Cwd: cwd}); err != nil {
+				t.Fatal(err)
+			}
+			var v Verification
+			deadline := time.Now().Add(10 * time.Second)
+			for time.Now().Before(deadline) {
+				if v, err = m.AssignmentVerification(ctx, kid.ID); err != nil {
+					t.Fatal(err)
+				}
+				if v.Checks[0].State != "running" {
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			if got, want := v.Checks[0].State != "missing", name != "subdir"; got != want {
+				t.Fatalf("cwd %q: check %+v", cwd, v.Checks[0])
+			}
+		})
+	}
+}
