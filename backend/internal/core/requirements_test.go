@@ -277,14 +277,38 @@ func TestAckOnlyForLegacyReviewResearch(t *testing.T) {
 	if _, err := m.RecordReport(ctx, kid, "found"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.ReviewAssignment(ctx, &parent, kid.ID, res.ID, 1, "review", "return", "dig deeper"); err != nil {
-		t.Fatal(err)
+	if _, err := m.ReviewAssignment(ctx, &parent, kid.ID, res.ID, 1, "review", "return", "dig deeper"); err == nil || !strings.Contains(err.Error(), "ack") {
+		t.Fatalf("review on a legacy research assignment must be refused and point to ack: %v", err)
+	}
+	if v, _ := m.AssignmentVerification(ctx, kid.ID); v.Completion.Path != "ack" || v.Completion.State != completionIncomplete {
+		t.Fatalf("legacy path: %+v", v.Completion)
+	} else if r := v.Completion.Requirements[0].Reason; !strings.Contains(r, "ack") {
+		t.Fatalf("reason must name the ack path: %q", r)
 	}
 	if _, err := m.AckAssignment(ctx, kid.ID, res.ID, "W", ""); err != nil {
 		t.Fatal(err)
 	}
-	if v, _ := m.AssignmentVerification(ctx, kid.ID); v.Completion.State != completionReturned || v.State != "unverified" {
-		t.Fatalf("ack must not override a return: %+v", v)
+	if v, _ := m.AssignmentVerification(ctx, kid.ID); v.Completion.State != completionSatisfied || v.State != "reviewed" {
+		t.Fatalf("ack satisfies legacy research: %+v", v)
+	}
+}
+
+// completion.path tells the UI which buttons apply.
+func TestCompletionPath(t *testing.T) {
+	for name, tc := range map[string]struct {
+		asg  store.Assignment
+		path string
+	}{
+		"default general":       {store.Assignment{Kind: "general"}, "review"},
+		"explicit review":       {store.Assignment{Kind: "code", Requirements: []store.Requirement{reviewReq()}}, "review"},
+		"legacy research":       {store.Assignment{Kind: "research"}, "ack"},
+		"legacy review":         {store.Assignment{Kind: "review"}, "ack"},
+		"explicit on review":    {store.Assignment{Kind: "review", Requirements: []store.Requirement{reviewReq()}}, "review"},
+		"code with only checks": {store.Assignment{Kind: "code", Checks: []store.AssignmentCheck{{Label: "a", Command: "x"}}}, ""},
+	} {
+		if got := deriveCompletion(tc.asg, Revision{}, nil).Path; got != tc.path {
+			t.Errorf("%s: path %q, want %q", name, got, tc.path)
+		}
 	}
 }
 

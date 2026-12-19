@@ -40,6 +40,9 @@ type Completion struct {
 	Submission   int                `json:"submission"`
 	Requirements []RequirementState `json:"requirements"`
 	Reasons      []string           `json:"reasons"`
+	// Path is how a supervisor_review is decided: "review" (approve/return on a submission) or "ack" (legacy
+	// review/research without requirements). Empty when no supervisor_review applies.
+	Path string `json:"path,omitempty"`
 }
 
 // normalizeRequirements validates declared requirements against the declared checks, before anything is created.
@@ -165,6 +168,14 @@ func deriveCompletion(asg store.Assignment, rev Revision, checks []CheckStatus) 
 		return c
 	}
 	hasCheck := bindsChecks(asg)
+	for _, r := range reqs {
+		if r.Type == reqSupervisorReview {
+			c.Path = "review"
+			if legacyAckPath(asg) {
+				c.Path = "ack"
+			}
+		}
+	}
 	submittedHead := ""
 	if asg.Report != nil {
 		submittedHead = asg.Report.Head
@@ -232,18 +243,22 @@ func requirementReason(rs RequirementState) string {
 	return r
 }
 
+// legacyAckPath is whether the assignment is decided with the legacy ack: a review or research assignment without
+// declared requirements. Every other assignment with a supervisor_review is decided with review_assignment, never ack.
+func legacyAckPath(asg store.Assignment) bool {
+	return len(asg.Requirements) == 0 && (asg.Kind == "review" || asg.Kind == "research")
+}
+
 func reviewRequirement(rs *RequirementState, asg store.Assignment, explicit, hasCheck bool, submittedHead string, rev Revision) {
-	legacyAck := !explicit && asg.Ack != nil && (asg.Kind == "review" || asg.Kind == "research")
-	legacyKind := !explicit && (asg.Kind == "review" || asg.Kind == "research")
-	if asg.Submission == 0 {
-		if legacyKind && !legacyAck {
-			rs.Reason = "awaiting supervisor acknowledgement"
-			return
-		}
-		if legacyAck {
+	if legacyAckPath(asg) {
+		if asg.Ack != nil {
 			rs.State, rs.By, rs.At = "satisfied", asg.Ack.By, asg.Ack.At
-			return
+		} else {
+			rs.Reason = "awaiting supervisor acknowledgement (ack): this legacy assignment is decided with ack, not review"
 		}
+		return
+	}
+	if asg.Submission == 0 {
 		rs.Reason = "nothing submitted yet: waiting for report_done"
 		return
 	}
@@ -259,10 +274,6 @@ func reviewRequirement(rs *RequirementState, asg store.Assignment, explicit, has
 		} else if rv.Submission > stale {
 			stale = rv.Submission
 		}
-	}
-	if cur == nil && legacyAck {
-		rs.State, rs.By, rs.At = "satisfied", asg.Ack.By, asg.Ack.At
-		return
 	}
 	if cur == nil {
 		rs.Reason = fmt.Sprintf("awaiting review of submission #%d", asg.Submission)
@@ -337,6 +348,9 @@ func (m *Manager) ReviewAssignment(ctx context.Context, from *store.Agent, agent
 	asg, err := m.DB.GetAssignment(ctx, asgID)
 	if err != nil || asg.AgentID != agentID {
 		return store.AssignmentReview{}, store.ErrNotFound
+	}
+	if legacyAckPath(asg) {
+		return store.AssignmentReview{}, badf("this legacy %s assignment is decided with ack, not review_assignment", asg.Kind)
 	}
 	reqs, _ := effectiveRequirements(asg)
 	found := false
