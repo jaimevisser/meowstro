@@ -52,7 +52,21 @@ type Server struct {
 func New(m *core.Manager) *Server {
 	s := &Server{M: m}
 	s.tools = allTools()
+	m.ToolsOn = s.toolsOn
 	return s
+}
+
+// toolsOn is the set of toy names an agent can use: the tools toolsFor offers plus its enabled built-ins.
+func (s *Server) toolsOn(ctx context.Context, a store.Agent) map[string]bool {
+	out := map[string]bool{}
+	for _, t := range s.toolsFor(ctx, a) {
+		out[t.Name] = true
+	}
+	off := s.M.DisabledToys(ctx, a, core.NativeToyIDs())
+	for _, id := range core.NativeToyIDs() {
+		out[id] = !off[id]
+	}
+	return out
 }
 
 // Tools returns the tool definitions visible to an agent kind.

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/auth"
+	"github.com/jaimevisser/meowstro/backend/internal/core"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -415,5 +416,28 @@ func TestUnpairedNodeGetsNoMoreSecrets(t *testing.T) {
 	eventually(t, "B gets the rotated token", func() bool { return b.accountToken(f.acct.ID) == "MARK-ROTATED-TOKEN-bb22" })
 	if got := c.accountToken(f.acct.ID); got != mkAcct {
 		t.Fatalf("the unpaired node got %q", got)
+	}
+}
+
+// The base instructions and the context preview follow the toys the MCP server actually offers the cat.
+func TestContextFollowsEnabledToys(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var p store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &p)
+	cat := e.spawnCat(p.ID, acc.ID, "Biscuit", "say hi")
+	base := func() string {
+		var v core.ContextView
+		e.must("GET", "/agents/"+cat.ID+"/context", nil, &v)
+		return v.Layers[0].Text
+	}
+	e.must("PATCH", "/agents/"+cat.ID, map[string]any{"settings": map[string]any{"enabled_toys": []string{}}}, nil)
+	if b := base(); strings.Contains(b, "task_start") || strings.Contains(b, "post_purr") || !strings.Contains(b, "cannot start background tasks") {
+		t.Fatalf("essentials-only base: %s", b)
+	}
+	e.must("PATCH", "/agents/"+cat.ID, map[string]any{"settings": map[string]any{"enabled_toys": []string{"task_start", "task_output", "post_purr"}}}, nil)
+	if b := base(); !strings.Contains(b, "task_start") || !strings.Contains(b, "post_purr") || strings.Contains(b, "checkpoint") {
+		t.Fatalf("task toys base: %s", b)
 	}
 }

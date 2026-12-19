@@ -75,6 +75,10 @@ type Manager struct {
 	NodeID string
 	Caps   store.Capabilities
 
+	// ToolsOn returns the names of the toys (Meowstro tools and built-ins) an agent can use right now; the MCP
+	// server sets it so instructions are built from the same list it offers.
+	ToolsOn func(ctx context.Context, a store.Agent) map[string]bool
+
 	usageState
 	kn       knowledgeState
 	sy       syncState

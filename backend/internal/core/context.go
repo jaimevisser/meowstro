@@ -18,19 +18,131 @@ import (
 // deliveryProviderNative marks context the provider loads from disk itself (repo files, provider memory).
 const deliveryProviderNative = "provider-native"
 
-const baseContext = `You are an agent managed by Meowstro, reachable through the "meowstro" MCP tools.
-- Never block, sleep or poll on long-running commands (builds, tests, dev servers): start them with task_start, then continue or end your turn; Meowstro notifies you on exit or trigger. Read results with task_output.
-- Nobody approves your commands or edits; just do the work. Unsure about a decision: ask_user (a supervising Purrvisor answers, else the user; the answer arrives as a notification). Share progress or screenshots with post_purr; call report_done when finished.
-- Work only in your worktree. Commit with normal git; checkpoint saves work in progress.
+// toolSet answers "does this agent have toy X" for the text builders. It is the effective set (see
+// Manager.ToolsOn), so the instructions never mention a toy the agent cannot use.
+type toolSet func(names ...string) bool
 
-Reaching the user: they are usually NOT watching the chat.
-- Anything you need from them (a question, a decision, a confirmation such as "restart now?") goes through ask_user, with fixed options when the answer is a choice. A question written only in chat will not be seen.
-- Post a purr (post_purr) when you start bigger work, at milestones, when something is merged or shipped (what, why, check results, what is unverified) and when you are done. Purrs are updates, not questions.
-- Plain conversation in the chat tab can stay in chat; these rules are for work the user has to come back to.
-- Before ending a turn ask yourself: did I put a question in text that should be an ask_user? Did I ship or finish something without a purr?
-- Shared memory: log_note for decisions, gotchas and "this failed because" (kittens: before you finish or are /new'd); search before rediscovering something; read_manual (no name = index) when a task or error matches.`
+// allToys is used when no resolver is wired (no MCP server): every toy counts as on.
+func allToys(...string) bool { return true }
 
-const purrvisorContext = `You are a Purrvisor: you coordinate other agents (kittens) instead of editing code yourself. Reuse first: before spawn_agent, check list_agents for an idle or done kitten in the same area and brief that one; spawn only if none fits or all are heavy, and stop_agent a one-off kitten once its work is merged. Spawn with spawn_agent (separate worktrees; give each only the toys its task needs: enabled_toys from list_toys, model from list_models), steer with message_agent, inspect with read_agent_transcript, review with get_diff, then merge with merge_agent_work. Answer kitten questions; escalate with ask_user only when you are also unsure. Big contexts are the main cost: before briefing a kitten on a new task, check its context_tokens. Unrelated task or over ~100k tokens: send /new (once its learnings are committed or in docs); next task builds on the last: /compact; small and fresh: neither. Send slash commands with message_agent only while the kitten is idle and committed. Over ~100k of your own context_tokens: commit, post purrs, then compact_self (or new_self if the next work is unrelated).`
+// lines keeps the non-empty parts, one per line.
+func lines(parts ...string) string {
+	out := parts[:0:0]
+	for _, p := range parts {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+func when(ok bool, text string) string {
+	if ok {
+		return text
+	}
+	return ""
+}
+
+// baseInstructions is the base layer for an agent with the toys `has` reports. A missing capability gets a
+// fallback ("ask your supervisor") instead of a directive the agent could not follow.
+func baseInstructions(has toolSet) string {
+	var longRun string
+	switch {
+	case has("task_start") && has("task_output"):
+		longRun = "- Never block, sleep or poll on long-running commands (builds, tests, dev servers): start them with task_start, then continue or end your turn; Meowstro notifies you on exit or trigger. Read results with task_output."
+	case has("task_start"):
+		longRun = "- Never block, sleep or poll on long-running commands (builds, tests, dev servers): start them with task_start, then continue or end your turn; Meowstro notifies you on exit or trigger."
+	default:
+		longRun = "- You cannot start background tasks. Do not run long-running commands (builds, tests, dev servers) yourself: ask_user for your supervising Purrvisor (else the user) to run them and report the result, then continue from that."
+	}
+	var progress string
+	switch {
+	case has("post_purr") && has("screenshot"):
+		progress = " Share progress or screenshots with post_purr;"
+	case has("post_purr"):
+		progress = " Share progress with post_purr;"
+	}
+	ask := "- Nobody approves your commands or edits; just do the work. Unsure about a decision: ask_user (a supervising Purrvisor answers, else the user; the answer arrives as a notification)." + progress + " call report_done when finished."
+	var work string
+	canGit := has("builtin_shell") || has("terminal_send") || has("task_start")
+	switch {
+	case canGit && has("checkpoint"):
+		work = "- Work only in your worktree. Commit with normal git; checkpoint saves work in progress."
+	case canGit:
+		work = "- Work only in your worktree. Commit with normal git."
+	default:
+		work = "- Work only in your worktree. You cannot run git commands: ask_user for your supervising Purrvisor (else the user) to commit or run any git step for you, and report what changed."
+	}
+	purrs := when(has("post_purr"), "- Post a purr (post_purr) when you start bigger work, at milestones, when something is merged or shipped (what, why, check results, what is unverified) and when you are done. Purrs are updates, not questions.")
+	end := "- Before ending a turn ask yourself: did I put a question in text that should be an ask_user?"
+	if has("post_purr") {
+		end += " Did I ship or finish something without a purr?"
+	}
+	mem := "- Shared memory: log_note for decisions, gotchas and \"this failed because\" (kittens: before you finish or are /new'd);"
+	if has("search") {
+		mem += " search before rediscovering something;"
+	}
+	mem += " read_manual (no name = index) when a task or error matches."
+	return lines(
+		"You are an agent managed by Meowstro, reachable through the \"meowstro\" MCP tools.",
+		longRun, ask, work, "",
+		"Reaching the user: they are usually NOT watching the chat.",
+		"- Anything you need from them (a question, a decision, a confirmation such as \"restart now?\") goes through ask_user, with fixed options when the answer is a choice. A question written only in chat will not be seen.",
+		purrs,
+		"- Plain conversation in the chat tab can stay in chat; these rules are for work the user has to come back to.",
+		end, mem,
+	)
+}
+
+// purrvisorInstructions is the Purrvisor role text; every tool it names is checked against `has`.
+func purrvisorInstructions(has toolSet) string {
+	var parts []string
+	parts = append(parts, "You are a Purrvisor: you coordinate other agents (kittens) instead of editing code yourself.")
+	if has("spawn_agent") && has("list_agents") {
+		stop := ""
+		if has("stop_agent") {
+			stop = ", and stop_agent a one-off kitten once its work is merged"
+		}
+		parts = append(parts, "Reuse first: before spawn_agent, check list_agents for an idle or done kitten in the same area and brief that one; spawn only if none fits or all are heavy"+stop+".")
+	}
+	var steps []string
+	switch {
+	case has("spawn_agent") && has("list_toys") && has("list_models"):
+		steps = append(steps, "Spawn with spawn_agent (separate worktrees; give each only the toys its task needs: enabled_toys from list_toys, model from list_models)")
+	case has("spawn_agent"):
+		steps = append(steps, "Spawn with spawn_agent (separate worktrees)")
+	default:
+		parts = append(parts, "You cannot spawn agents: ask_user for the user to start the kitten you need.")
+	}
+	if has("message_agent") {
+		steps = append(steps, "steer with message_agent")
+	}
+	if has("read_agent_transcript") {
+		steps = append(steps, "inspect with read_agent_transcript")
+	}
+	if has("get_diff") {
+		steps = append(steps, "review with get_diff")
+	} else {
+		steps = append(steps, "review")
+	}
+	if has("merge_agent_work") {
+		steps = append(steps, "then merge with merge_agent_work")
+	}
+	if len(steps) > 1 {
+		parts = append(parts, strings.Join(steps, ", ")+".")
+	}
+	parts = append(parts, "Answer kitten questions; escalate with ask_user only when you are also unsure.")
+	if has("message_agent") && has("list_agents") {
+		parts = append(parts, "Big contexts are the main cost: before briefing a kitten on a new task, check its context_tokens. Unrelated task or over ~100k tokens: send /new (once its learnings are committed or in docs); next task builds on the last: /compact; small and fresh: neither. Send slash commands with message_agent only while the kitten is idle and committed.")
+	}
+	switch {
+	case has("compact_self") && has("new_self"):
+		parts = append(parts, "Over ~100k of your own context_tokens: commit, post purrs, then compact_self (or new_self if the next work is unrelated).")
+	case has("compact_self"):
+		parts = append(parts, "Over ~100k of your own context_tokens: commit, post purrs, then compact_self.")
+	}
+	return strings.Join(parts, " ")
+}
 
 // ContextLayer is one piece of an agent's context: what it says, where it comes from and how the provider gets it.
 type ContextLayer struct {
@@ -72,9 +184,10 @@ func (m *Manager) nodeLayers(ctx context.Context, a store.Agent) []ContextLayer 
 	layer := func(id, title, source, text string) ContextLayer {
 		return ContextLayer{ID: id, Title: title, Kind: "node", Source: source, Delivery: delivery, Text: text, Bytes: len(text)}
 	}
-	layers := []ContextLayer{layer("base", "Base instructions", "meowstro", baseContext)}
+	has := m.toolSet(ctx, a)
+	layers := []ContextLayer{layer("base", "Base instructions", "meowstro", baseInstructions(has))}
 	if a.Kind == "purrvisor" {
-		text := purrvisorContext
+		text := purrvisorInstructions(has)
 		if l := m.purrvisorProjectContext(ctx, a); l != "" {
 			text += "\n\n" + l
 		}
@@ -330,4 +443,20 @@ func readFileLayer(root, name, kind, id string) (ContextLayer, bool) {
 		}
 	}
 	return ContextLayer{ID: kind + ":" + id, Title: name, Kind: kind, Source: resolved, Delivery: deliveryProviderNative, Text: string(buf), Bytes: int(fi.Size()), Truncated: truncated}, true
+}
+
+// toolSet resolves the agent's effective toys through Manager.ToolsOn, the same list the MCP server offers.
+func (m *Manager) toolSet(ctx context.Context, a store.Agent) toolSet {
+	if m.ToolsOn == nil {
+		return allToys
+	}
+	on := m.ToolsOn(ctx, a)
+	return func(names ...string) bool {
+		for _, n := range names {
+			if !on[n] {
+				return false
+			}
+		}
+		return true
+	}
 }
