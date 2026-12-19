@@ -68,8 +68,8 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 	}
 	wake, _ := json.Marshal(spec.WakeOn)
 	var asgID *string
-	if asg, err := m.DB.ActiveAssignment(ctx, agentID); err == nil {
-		asgID = &asg.ID
+	if id, err := m.turnAssignmentID(ctx, agentID); err == nil && id != "" {
+		asgID = &id
 	}
 	startHead, startDirty := m.revisionNow(ctx, a)
 	t, err := m.DB.CreateTask(ctx, store.Task{AgentID: agentID, Name: spec.Name, Command: spec.Command, Cwd: cwd, WakeOn: wake, Detached: spec.Detached,

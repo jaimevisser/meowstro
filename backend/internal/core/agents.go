@@ -666,6 +666,8 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 	if err != nil || a.EndedAt != 0 || a.NodeID != m.NodeID {
 		return
 	}
+	m.noteTurnAssignment(bg, a.ID)
+	defer m.turnAsg.Delete(a.ID)
 	acc, err := m.DB.GetAccount(bg, a.AccountID)
 	if err != nil {
 		m.fail(a, "account missing: "+err.Error())

@@ -1,10 +1,13 @@
 package core
 
 import (
+	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -63,5 +66,117 @@ func TestAssessAssignmentTransitions(t *testing.T) {
 				t.Fatalf("reasons %v lack %q", v.Reasons, tc.reason)
 			}
 		})
+	}
+}
+
+// newAssignmentFixture is a Purrvisor (parent) with one kitten on a fake provider, no turns running.
+func newAssignmentFixture(t *testing.T) (*Manager, *store.DB, store.Agent, store.Agent) {
+	t.Helper()
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "m.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	ctx := context.Background()
+	m, err := New(Config{DataDir: dir, NodeName: "test", Version: "test"}, db, events.New(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc, err := db.CreateAccount(ctx, store.Account{Provider: "fake", Protocol: "fake", Label: "fake", Command: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := db.CreateAgent(ctx, store.Agent{Name: "Pur", Kind: "purrvisor", NodeID: m.NodeID, AccountID: acc.ID, Status: "idle"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kid, err := db.CreateAgent(ctx, store.Agent{Name: "Kid", Kind: "agent", ParentID: parent.ID, NodeID: m.NodeID, AccountID: acc.ID, Status: "idle"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m, db, kid, parent
+}
+
+// A report lands on the assignment active when its turn started, even if a newer one was opened mid-turn.
+func TestReportLandsOnTurnStartAssignment(t *testing.T) {
+	m, db, kid, _ := newAssignmentFixture(t)
+	ctx := context.Background()
+	a, err := db.CreateAssignment(ctx, store.Assignment{AgentID: kid.ID, Goal: "A", Kind: "research"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.noteTurnAssignment(ctx, kid.ID)
+	b, err := db.CreateAssignment(ctx, store.Assignment{AgentID: kid.ID, Goal: "B", Kind: "research"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RecordReport(ctx, kid, "finished A"); err != nil {
+		t.Fatal(err)
+	}
+	gotA, _ := db.GetAssignment(ctx, a.ID)
+	gotB, _ := db.GetAssignment(ctx, b.ID)
+	if gotA.Report == nil || gotA.Report.Summary != "finished A" || gotB.Report != nil {
+		t.Fatalf("report should land on A only: A=%+v B=%+v", gotA.Report, gotB.Report)
+	}
+	m.noteTurnAssignment(ctx, kid.ID)
+	if err := m.RecordReport(ctx, kid, "finished B"); err != nil {
+		t.Fatal(err)
+	}
+	if gotB, _ = db.GetAssignment(ctx, b.ID); gotB.Report == nil || gotB.Report.Summary != "finished B" {
+		t.Fatalf("next turn's report should land on B: %+v", gotB.Report)
+	}
+}
+
+// Between turns, runs and reports bind to the active assignment; during a turn, to the one it started with.
+func TestTurnBindingFollowsTheTurn(t *testing.T) {
+	m, _, kid, _ := newAssignmentFixture(t)
+	ctx := context.Background()
+	a, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.noteTurnAssignment(ctx, kid.ID)
+	b, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := m.turnAssignmentID(ctx, kid.ID); id != a.ID {
+		t.Fatalf("mid-turn binds to %s, want the turn's assignment A", id)
+	}
+	m.turnAsg.Delete(kid.ID) // the turn ended (runTurn does this)
+	if id, _ := m.turnAssignmentID(ctx, kid.ID); id != b.ID {
+		t.Fatalf("idle binds to %s, want the active assignment B", id)
+	}
+}
+
+// A message that fails before delivery leaves the cat's assignment as it was; a delivered one opens its own.
+func TestUndeliveredMessageKeepsAssignment(t *testing.T) {
+	m, db, kid, parent := newAssignmentFixture(t)
+	ctx := context.Background()
+	a, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := &AssignmentSpec{Goal: "B"}
+	if _, err := m.SendCatMessage(ctx, CatSpec{From: parent, To: kid, Kind: "prompt", Text: "   ", Assignment: spec}); err == nil {
+		t.Fatal("an empty message should fail")
+	}
+	if cur, _ := db.ActiveAssignment(ctx, kid.ID); cur.ID != a.ID {
+		t.Fatalf("failed delivery left %s active, want A", cur.ID)
+	}
+	if list, _ := db.ListAssignments(ctx, kid.ID); len(list) != 1 {
+		t.Fatalf("failed delivery left %d assignments, want 1", len(list))
+	}
+	err = m.deliverWithAssignment(ctx, kid, spec, func() error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur, _ := db.ActiveAssignment(ctx, kid.ID)
+	if cur.Goal != "B" {
+		t.Fatalf("delivered assignment %q active, want B", cur.Goal)
+	}
+	if old, _ := db.GetAssignment(ctx, a.ID); old.State != "closed" {
+		t.Fatalf("A is %s, want closed", old.State)
 	}
 }

@@ -20,12 +20,37 @@ type CatSpec struct {
 	// RecordOnly stores the record (and publishes the event) without delivering anything to the recipient,
 	// e.g. a report the recipient asked not to be notified about (notify_on).
 	RecordOnly bool
+	// Assignment (prompt only) makes the message open the recipient's next assignment; see deliverWithAssignment.
+	Assignment *AssignmentSpec
 }
 
 // SendCatMessage is the one way a cat messages another: it validates, writes the cat_message record, delivers it
 // to the recipient (transcript row attributed to the sender, then queued like any prompt) and publishes
 // cat_message.created.
 func (m *Manager) SendCatMessage(ctx context.Context, s CatSpec) (store.CatMessage, error) {
+	if s.Assignment == nil {
+		return m.sendCatMessage(ctx, s)
+	}
+	if s.Kind != "prompt" {
+		return store.CatMessage{}, badf("an assignment needs kind prompt")
+	}
+	to, err := m.DB.GetAgent(ctx, s.To.ID)
+	if err != nil {
+		return store.CatMessage{}, err
+	}
+	as := *s.Assignment
+	if strings.TrimSpace(as.Goal) == "" {
+		as.Goal = s.Text
+	}
+	var cm store.CatMessage
+	err = m.deliverWithAssignment(ctx, to, &as, func() (err error) {
+		cm, err = m.sendCatMessage(ctx, s)
+		return err
+	})
+	return cm, err
+}
+
+func (m *Manager) sendCatMessage(ctx context.Context, s CatSpec) (store.CatMessage, error) {
 	s.Text = strings.TrimSpace(s.Text)
 	if s.Text == "" {
 		return store.CatMessage{}, badf("empty message")

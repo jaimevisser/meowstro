@@ -86,6 +86,7 @@ type Manager struct {
 	turns    sync.WaitGroup // one per running agent turn loop (see loop); Close waits for them
 	closed   bool           // guarded by mu: no turn loop starts after Close begins
 	runners  map[string]*runner
+	turnAsg  sync.Map          // agent id -> assignment id active when its current turn started ("" = none)
 	tokens   map[string]string // mcp token -> agent id
 	agentTok map[string]string // agent id -> mcp token
 	catMu    sync.Mutex        // serialises the rate/loop checks and counters of cat messages

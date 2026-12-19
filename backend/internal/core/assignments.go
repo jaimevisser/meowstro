@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"log/slog"
 	"path/filepath"
 	"strings"
 
@@ -34,6 +35,17 @@ type Verification struct {
 	Reasons      []string      `json:"reasons"`
 	Checks       []CheckStatus `json:"checks"`
 	Revision     RevisionView  `json:"revision"`
+	// Reported is the cat's last report_done on this assignment: a claim, never verification. Null if none.
+	Reported *ReportedView `json:"reported"`
+}
+
+// ReportedView is what the cat last reported on an assignment. Head is the HEAD at report time when the tree was
+// clean, "" otherwise.
+type ReportedView struct {
+	AssignmentID string `json:"assignment_id"`
+	Summary      string `json:"summary"`
+	At           int64  `json:"at"`
+	Head         string `json:"head"`
 }
 
 // CheckStatus is the latest bound run of one declared check: passed, failed, interrupted, running, missing or stale.
@@ -116,6 +128,51 @@ func (m *Manager) AckAssignment(ctx context.Context, agentID, assignmentID, by, 
 	return asg, nil
 }
 
+// deliverWithAssignment opens spec (when set) as the cat's next assignment, runs deliver, and undoes the opening if
+// deliver fails, so a message that never reached the cat leaves its assignment alone. The opening happens before
+// deliver, so the turn a delivered message starts binds to the new assignment.
+func (m *Manager) deliverWithAssignment(ctx context.Context, a store.Agent, spec *AssignmentSpec, deliver func() error) error {
+	if spec == nil {
+		return deliver()
+	}
+	prev := ""
+	if cur, err := m.DB.ActiveAssignment(ctx, a.ID); err == nil {
+		prev = cur.ID
+	}
+	asg, err := m.OpenAssignment(ctx, a, *spec)
+	if err != nil {
+		return err
+	}
+	if err := deliver(); err != nil {
+		if rerr := m.DB.RevertAssignment(ctx, asg.ID, prev); rerr != nil {
+			slog.Warn("revert assignment", "agent", a.ID, "err", rerr)
+		}
+		m.Bus.Publish("assignment.updated", a.ID, a.ProjectID, map[string]any{"agent_id": a.ID, "state": "reverted"})
+		return err
+	}
+	return nil
+}
+
+// SendAssigned is SendWithAttachments that also makes spec the cat's next assignment (a reused kitten's new work).
+// Follow-up prompts without a spec leave the assignment alone.
+func (m *Manager) SendAssigned(ctx context.Context, agentID, text string, attachments []string, spec *AssignmentSpec) error {
+	if spec == nil {
+		return m.SendWithAttachments(ctx, agentID, text, attachments)
+	}
+	if t := strings.TrimSpace(text); strings.HasPrefix(t, "/") || strings.HasPrefix(t, "!") {
+		return badf("a slash command cannot carry an assignment")
+	}
+	a, err := m.DB.GetAgent(ctx, agentID)
+	if err != nil {
+		return err
+	}
+	as := *spec
+	if strings.TrimSpace(as.Goal) == "" {
+		as.Goal = text
+	}
+	return m.deliverWithAssignment(ctx, a, &as, func() error { return m.SendWithAttachments(ctx, agentID, text, attachments) })
+}
+
 // AssignmentVerification is the verification of a cat's active assignment, computed now.
 func (m *Manager) AssignmentVerification(ctx context.Context, agentID string) (Verification, error) {
 	a, err := m.DB.GetAgent(ctx, agentID)
@@ -138,11 +195,75 @@ func (m *Manager) AssignmentVerification(ctx context.Context, agentID string) (V
 	return assessAssignment(asg, rev, tasks, m.agentCwdPath(a)), nil
 }
 
+// VerificationSummary is the cheap per-row view for list_agents: state and first reason of the active assignment.
+// Empty when the cat has no active assignment, so rows without one add nothing.
+func (m *Manager) VerificationSummary(ctx context.Context, a store.Agent) (state, reason string, err error) {
+	asg, err := m.DB.ActiveAssignment(ctx, a.ID)
+	if err == store.ErrNotFound {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	tasks, err := m.DB.ListTasks(ctx, a.ID)
+	if err != nil {
+		return "", "", err
+	}
+	v := assessAssignment(asg, m.observeRevision(ctx, a), tasks, m.agentCwdPath(a))
+	if len(v.Reasons) > 0 {
+		reason = v.Reasons[0]
+	}
+	return v.State, reason, nil
+}
+
+// RecordReport stores a report_done on the assignment that was active when the cat's current turn started (the
+// active one when no turn start was recorded), so a late report cannot land on a newer assignment.
+func (m *Manager) RecordReport(ctx context.Context, a store.Agent, summary string) error {
+	id, err := m.turnAssignmentID(ctx, a.ID)
+	if err != nil || id == "" {
+		return err
+	}
+	rev := m.observeRevision(ctx, a)
+	head := ""
+	if rev.OK && rev.Dirty == 0 {
+		head = rev.Head
+	}
+	return m.DB.SetAssignmentReport(ctx, id, store.AssignmentReport{Summary: summary, At: store.Now(), Head: head})
+}
+
+// noteTurnAssignment remembers the cat's active assignment at the start of a turn ("" when it has none).
+func (m *Manager) noteTurnAssignment(ctx context.Context, agentID string) {
+	id := ""
+	asg, err := m.DB.ActiveAssignment(ctx, agentID)
+	switch {
+	case err == nil:
+		id = asg.ID
+	case err != store.ErrNotFound:
+		slog.Warn("turn assignment", "agent", agentID, "err", err)
+	}
+	m.turnAsg.Store(agentID, id)
+}
+
+// turnAssignmentID is the assignment recorded at the current turn's start; without a record, the active one.
+func (m *Manager) turnAssignmentID(ctx context.Context, agentID string) (string, error) {
+	if v, ok := m.turnAsg.Load(agentID); ok {
+		return v.(string), nil
+	}
+	asg, err := m.DB.ActiveAssignment(ctx, agentID)
+	if err == store.ErrNotFound {
+		return "", nil
+	}
+	return asg.ID, err
+}
+
 // assessAssignment decides a verification from its inputs only. Verified needs every declared check to pass on
 // its latest bound run at the current clean HEAD, with a clean worktree now. Anything unknown fails closed.
 func assessAssignment(asg store.Assignment, rev Revision, tasks []store.Task, root string) Verification {
 	v := Verification{AssignmentID: asg.ID, Kind: asg.Kind, Reasons: []string{}, Checks: []CheckStatus{},
 		Revision: RevisionView{Head: rev.Head, DirtyFiles: rev.Dirty, OK: rev.OK}}
+	if asg.Report != nil {
+		v.Reported = &ReportedView{AssignmentID: asg.ID, Summary: asg.Report.Summary, At: asg.Report.At, Head: asg.Report.Head}
+	}
 	for _, c := range asg.Checks {
 		v.Checks = append(v.Checks, checkStatus(asg, c, rev, tasks, root))
 	}
