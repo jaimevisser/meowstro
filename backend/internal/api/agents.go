@@ -201,20 +201,7 @@ func (s *Server) agentRoutes(p string) {
 		if err := bind(r, &in); err != nil {
 			return err
 		}
-		if in.Assignment != nil {
-			a, err := s.M.DB.GetAgent(r.Context(), r.PathValue("id"))
-			if err != nil {
-				return err
-			}
-			as := *in.Assignment
-			if as.Goal == "" {
-				as.Goal = in.Text
-			}
-			if _, err := s.M.OpenAssignment(r.Context(), a, as); err != nil {
-				return err
-			}
-		}
-		if err := s.M.SendWithAttachments(r.Context(), r.PathValue("id"), in.Text, in.Attachments); err != nil {
+		if err := s.M.SendAssigned(r.Context(), r.PathValue("id"), in.Text, in.Attachments, in.Assignment); err != nil {
 			return err
 		}
 		return writeJSON(w, map[string]bool{"ok": true})

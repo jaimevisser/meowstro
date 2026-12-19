@@ -167,7 +167,7 @@ func allTools() []Tool {
 		{Name: "screenshot", Description: "Screenshot a URL (needs a headless browser on this node); returns attachment_id.", Schema: `{"type":"object","properties":{"url":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"}},"required":["url"]}`, Run: toolScreenshot},
 
 		// ---- background tasks ----
-		{Name: "task_start", Description: "Run a long command in a background terminal in your worktree; returns at once and you are notified when it exits. Don't sleep or poll.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"command":{"type":"string"},"cwd":{"type":"string"},"wake_on":{"type":"object","properties":{"exit":{"type":"boolean"},"match":{"type":"string","description":"regex on output"},"idle_secs":{"type":"integer"},"timeout_secs":{"type":"integer"}}},"detached":{"type":"boolean","description":"keep running after you finish"}},"required":["command"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "task_start", Description: "Run a long command in a background terminal in your worktree; returns at once, you're notified on exit. Don't poll.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"command":{"type":"string"},"cwd":{"type":"string"},"wake_on":{"type":"object","properties":{"exit":{"type":"boolean"},"match":{"type":"string","description":"regex on output"},"idle_secs":{"type":"integer"},"timeout_secs":{"type":"integer"}}},"detached":{"type":"boolean","description":"keep running after you finish"}},"required":["command"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var s core.TaskSpec
 			if err := c.Bind(&s); err != nil {
 				return nil, err
@@ -178,7 +178,7 @@ func allTools() []Tool {
 			}
 			return map[string]any{"task_id": t.ID, "name": t.Name, "state": t.State}, nil
 		}},
-		{Name: "terminal_send", Description: "Type into your shared canvas terminal (the user sees it too) and return the output once it is quiet. Use enter=false for raw input such as Ctrl-C.", Schema: `{"type":"object","properties":{"text":{"type":"string"},"enter":{"type":"boolean"},"wait_secs":{"type":"integer"},"item_id":{"type":"string","description":"canvas terminal item (default: your own)"}},"required":["text"]}`, Run: toolTerminalSend},
+		{Name: "terminal_send", Description: "Type into your shared canvas terminal (the user sees it) and return output once quiet. enter=false sends raw keys (Ctrl-C).", Schema: `{"type":"object","properties":{"text":{"type":"string"},"enter":{"type":"boolean"},"wait_secs":{"type":"integer"},"item_id":{"type":"string","description":"canvas terminal item (default: your own)"}},"required":["text"]}`, Run: toolTerminalSend},
 		{Name: "terminal_read", Description: "Recent output of your shared canvas terminal, including what the user typed.", Schema: `{"type":"object","properties":{"lines":{"type":"integer","description":"default 60"},"item_id":{"type":"string"}}}`, Run: toolTerminalRead},
 		{Name: "task_list", Description: "Your background tasks.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			return c.M.DB.ListTasks(ctx, c.Agent.ID)
@@ -212,7 +212,7 @@ func allTools() []Tool {
 			}
 			return "stopping", c.M.StopTask(t.ID)
 		}},
-		{Name: "task_wait", Description: "Wait (max 60s) for a task to finish. Discouraged: prefer ending your turn and waiting for the notification.", Schema: `{"type":"object","properties":{"task_id":{"type":"string"},"timeout_secs":{"type":"integer"}},"required":["task_id"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "task_wait", Description: "Wait up to 60s for a task. Discouraged: end your turn and wait for the notification.", Schema: `{"type":"object","properties":{"task_id":{"type":"string"},"timeout_secs":{"type":"integer"}},"required":["task_id"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				TaskID      string `json:"task_id"`
 				TimeoutSecs int    `json:"timeout_secs"`
@@ -247,7 +247,7 @@ func allTools() []Tool {
 			ok, err := c.M.CommitAgent(ctx, c.Agent.ID, ifEmpty(a.Message, "", "WIP checkpoint"))
 			return map[string]bool{"committed": ok}, err
 		}},
-		{Name: "get_diff", Description: "Worktree diff vs base: the patch if small, else stat + hint. path: one file/dir; patch: all (20 KB cap); stat: files only.", Schema: `{"type":"object","properties":{"agent_id":{"type":"string","description":"Purrvisors: a child agent"},"path":{"type":"string","description":"A file or directory."},"stat":{"type":"boolean","description":"Files with +/- counts only."},"patch":{"type":"boolean","description":"Whole patch."},"exclude":{"type":"array","items":{"type":"string"}}}}`, Run: toolGetDiff},
+		{Name: "get_diff", Description: "Worktree diff vs base: patch if small, else stat + hint. path: one file/dir; patch: all (20 KB cap); stat: files only.", Schema: `{"type":"object","properties":{"agent_id":{"type":"string","description":"Purrvisors: a child agent"},"path":{"type":"string","description":"A file or directory."},"stat":{"type":"boolean","description":"Files with +/- counts only."},"patch":{"type":"boolean","description":"Whole patch."},"exclude":{"type":"array","items":{"type":"string"}}}}`, Run: toolGetDiff},
 		{Name: "sync_upstream", Description: "Fetch the project's upstream into this node's replica.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			return "synced", c.M.SyncProject(ctx, c.Agent.ProjectID)
 		}},
@@ -431,7 +431,7 @@ func allTools() []Tool {
 			}
 			return c.M.DB.Search(ctx, a.Query, 20)
 		}},
-		{Name: "create_boop", Description: "Poke yourself later: in_secs = one-time wake-up; else standing: node_start, schedule + config, cat_context {agent,tokens} / cat_idle {agent,once?} (that cat hits N context tokens / ends its turn with no tasks; yourself or your children). Cancel with delete_boop.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"in_secs":{"type":"integer"},"source":{"type":"string","enum":["node_start","schedule","cat_context","cat_idle"]},"config":{"type":"object"},"prompt":{"type":"string"}},"required":["prompt"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "create_boop", Description: "Wake yourself later: in_secs for one-time, else standing via source: node_start, schedule (config), cat_context {agent,tokens}, cat_idle {agent,once?}. Cancel: delete_boop.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"in_secs":{"type":"integer"},"source":{"type":"string","enum":["node_start","schedule","cat_context","cat_idle"]},"config":{"type":"object"},"prompt":{"type":"string"}},"required":["prompt"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Name   string
 				InSecs int `json:"in_secs"`
@@ -536,7 +536,7 @@ func allTools() []Tool {
 			us, _ := c.M.DB.ListUsage(ctx)
 			return map[string]any{"accounts": accs, "usage": us}, err
 		}},
-		{Name: "spawn_agent", PurrvisorOnly: true, Description: "Spawn a kitten in its own worktree. preset (see list_toys) and/or enabled_toys ([] = essentials only). model/effort/context_size: see list_models.", Schema: spawnSchema, Run: toolSpawnAgent},
+		{Name: "spawn_agent", PurrvisorOnly: true, Description: "Spawn a kitten in its own worktree. preset and/or enabled_toys (list_toys). model/effort/context_size: list_models.", Schema: spawnSchema, Run: toolSpawnAgent},
 		{Name: "shutdown_app", PurrvisorOnly: true, Description: "Quit the UI and this node (restart=true: relaunch). Refused while other cats work/wait unless force=true. Ends your own turn: post_purr first.", Schema: `{"type":"object","properties":{"restart":{"type":"boolean"},"force":{"type":"boolean"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Restart, Force bool }
 			if err := c.Bind(&a); err != nil {
@@ -556,7 +556,7 @@ func allTools() []Tool {
 		{Name: "list_models", PurrvisorOnly: true, Description: "Models, efforts and context sizes on an account (default: yours), with the node's kitten defaults.", Schema: `{"type":"object","properties":{"account":{"type":"string"}}}`, Run: toolListModels},
 		{Name: "compact_self", PurrvisorOnly: true, Description: "Queue /compact for yourself; runs after this turn ends.", Schema: noArgs, Run: toolSelfCommand("/compact")},
 		{Name: "new_self", PurrvisorOnly: true, Description: "Queue /new for yourself; runs after this turn ends.", Schema: noArgs, Run: toolSelfCommand("/new")},
-		{Name: "message_agent", PurrvisorOnly: true, Description: "Message a child you spawned (recorded as from you). kind: prompt (default), answer (pass reply_to) or note. A known slash command (/new, /compact, ...) runs as a command in the child.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"text":{"type":"string"},"kind":{"type":"string","enum":["prompt","answer","note"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"},"assignment":` + assignmentSchema + `},"required":["agent","text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "message_agent", PurrvisorOnly: true, Description: "Message a child you spawned. kind: prompt (default), answer (reply_to) or note. Slash commands (/new, /compact) run in the child.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"text":{"type":"string"},"kind":{"type":"string","enum":["prompt","answer","note"]},"reply_to":{"type":"string","description":"message id replied to"},"assignment":` + assignmentSchema + `},"required":["agent","text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Agent, Text, Kind string
 				ReplyTo           string               `json:"reply_to"`
@@ -578,28 +578,22 @@ func allTools() []Tool {
 			if err != nil {
 				return nil, err
 			}
+			if a.Assignment != nil && isSlashCommand(t.Kind, strings.TrimSpace(a.Text)) {
+				return nil, bad("a slash command cannot carry an assignment")
+			}
 			if text := strings.TrimSpace(a.Text); isSlashCommand(t.Kind, text) {
 				if err := c.M.Send(ctx, t.ID, text, "user"); err != nil {
 					return nil, err
 				}
 				return map[string]string{"status": "command", "text": text}, nil
 			}
-			if a.Assignment != nil {
-				as := *a.Assignment
-				if strings.TrimSpace(as.Goal) == "" {
-					as.Goal = a.Text
-				}
-				if _, err := c.M.OpenAssignment(ctx, t, as); err != nil {
-					return nil, err
-				}
-			}
-			cm, err := c.M.SendCatMessage(ctx, core.CatSpec{From: c.Agent, To: t, Kind: a.Kind, Text: a.Text, ReplyTo: a.ReplyTo})
+			cm, err := c.M.SendCatMessage(ctx, core.CatSpec{From: c.Agent, To: t, Kind: a.Kind, Text: a.Text, ReplyTo: a.ReplyTo, Assignment: a.Assignment})
 			if err != nil {
 				return nil, err
 			}
 			return map[string]string{"status": "sent", "message_id": cm.ID}, nil
 		}},
-		{Name: "ack_assignment", PurrvisorOnly: true, Description: "Acknowledge a child's active review or research assignment after reading its result (never verifies code).", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"note":{"type":"string"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "ack_assignment", PurrvisorOnly: true, Description: "Ack a child's review/research assignment after reading its result (never verifies code).", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"note":{"type":"string"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Agent, Note string }
 			if err := c.Bind(&a); err != nil {
 				return nil, err
@@ -618,7 +612,7 @@ func allTools() []Tool {
 			}
 			return map[string]any{"assignment_id": ack.ID, "state": ack.State, "ack": ack.Ack}, nil
 		}},
-		{Name: "read_agent_transcript", PurrvisorOnly: true, Description: "A child's chat, oldest first: the last 30 messages by default. Page with before (a seq); tool results are cut to 500 chars unless full.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"before":{"type":"integer","description":"only messages older than this seq"},"since_seq":{"type":"integer","description":"only messages after this seq"},"limit":{"type":"integer","description":"default 30"},"full":{"type":"boolean","description":"no truncation of tool results"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "read_agent_transcript", PurrvisorOnly: true, Description: "A child's chat, oldest first; last 30 by default. Page with before (seq). Tool results cut to 500 chars unless full.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"before":{"type":"integer","description":"older than this seq"},"since_seq":{"type":"integer","description":"after this seq"},"limit":{"type":"integer","description":"default 30"},"full":{"type":"boolean","description":"untruncated tool results"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Agent    string
 				Before   *int
@@ -896,6 +890,9 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 	changes := c.M.AgentViewFresh(ctx, c.Agent).Changes
 	ev := c.M.ReportEvidence(ctx, c.Agent, changes)
 	reported := map[string]any{"summary": a.Summary, "needs_review": a.NeedsReview}
+	if err := c.M.RecordReport(ctx, c.Agent, a.Summary); err != nil {
+		return nil, err
+	}
 	ver, err := c.M.AssignmentVerification(ctx, c.Agent.ID)
 	if err != nil {
 		return nil, err
@@ -983,6 +980,9 @@ type agentRow struct {
 	// 0 = unknown and omitted. Stored values only: whoami's model-name fallback for the window is not applied here.
 	ContextTokens int64 `json:"context_tokens,omitempty"`
 	ContextWindow int64 `json:"context_window,omitempty"`
+	// Active assignment only: state plus its first reason. Omitted without an assignment.
+	Verification       string `json:"verification,omitempty"`
+	VerificationReason string `json:"verification_reason,omitempty"`
 }
 
 func toolListAgents(ctx context.Context, c *Call) (any, error) {
@@ -1002,8 +1002,13 @@ func toolListAgents(ctx context.Context, c *Call) (any, error) {
 			continue
 		}
 		v := c.M.AgentView(ctx, x)
+		state, reason, err := c.M.VerificationSummary(ctx, x)
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, agentRow{ID: x.ID, Name: x.Name, Kind: x.Kind, Status: x.Status, StatusText: clip(x.StatusText, 120), Project: x.ProjectID,
-			Branch: v.Branch, Files: v.Changes.Files, ContextTokens: x.ContextTokens, ContextWindow: x.ContextWindow})
+			Branch: v.Branch, Files: v.Changes.Files, ContextTokens: x.ContextTokens, ContextWindow: x.ContextWindow,
+			Verification: state, VerificationReason: reason})
 	}
 	return out, nil
 }

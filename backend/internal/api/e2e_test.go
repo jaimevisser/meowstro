@@ -4650,3 +4650,90 @@ func TestPurrvisorAssignmentTools(t *testing.T) {
 		return strings.Contains(e.transcript(pv.ID), "an assignment needs kind prompt")
 	})
 }
+
+// report_done records the cat's summary on its assignment (reported, never verification), and list_agents shows
+// each row's verification only when the cat has an active assignment.
+func TestAssignmentReportAndListSummary(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var kid, peer, other store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Kid", "project_id": proj.ID, "account_id": acc.ID, "task": "say hi",
+		"assignment": map[string]any{"goal": "make it pass", "kind": "code", "checks": []map[string]string{{"label": "check", "command": "echo ok"}}}}, &kid)
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Peer", "project_id": proj.ID, "account_id": acc.ID, "task": "say hi"}, &peer)
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Other", "project_id": proj.ID, "account_id": acc.ID}, &other) // no task, no assignment
+	eventually(t, "both idle", func() bool {
+		e.must("GET", "/agents/"+kid.ID, nil, &kid)
+		e.must("GET", "/agents/"+peer.ID, nil, &peer)
+		e.must("GET", "/agents/"+other.ID, nil, &other)
+		return kid.Status == "idle" && peer.Status == "idle" && other.Status == "idle" && kid.WorktreePath != ""
+	})
+	verification := func() core.Verification {
+		var v core.Verification
+		e.must("GET", "/agents/"+kid.ID+"/verification", nil, &v)
+		return v
+	}
+	if v := verification(); v.Reported != nil {
+		t.Fatalf("nothing reported yet: %+v", v)
+	}
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": "tool task_start {\"name\":\"check\",\"command\":\"echo ok\"}"}, nil)
+	eventually(t, "check finished", func() bool {
+		tasks, _ := e.m.DB.ListTasks(ctx, kid.ID)
+		return len(tasks) == 1 && tasks[0].State != "running"
+	})
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"all done"}`}, nil)
+	eventually(t, "report recorded", func() bool { return verification().Reported != nil })
+	v := verification()
+	if v.Reported.Summary != "all done" || v.Reported.AssignmentID != v.AssignmentID || v.State != "verified" {
+		t.Fatalf("report should sit beside the verification: %+v", v)
+	}
+	wantHead := ""
+	if v.Revision.DirtyFiles == 0 {
+		wantHead = v.Revision.Head
+	}
+	if v.Reported.Head != wantHead {
+		t.Fatalf("reported head %q, want %q (clean tree only)", v.Reported.Head, wantHead)
+	}
+
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "list_agents", "arguments": map[string]any{}}})
+	resp, err := http.Post(e.url+"/mcp/"+e.m.AgentToken(peer.ID), "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Result struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || len(out.Result.Content) != 1 {
+		t.Fatalf("list_agents over MCP: %v %+v", err, out)
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(out.Result.Content[0].Text), &rows); err != nil {
+		t.Fatal(err)
+	}
+	var kidRow, otherRow map[string]any
+	for _, r := range rows {
+		switch r["Name"] {
+		case "Kid":
+			kidRow = r
+		case "Other":
+			otherRow = r
+		}
+	}
+	if kidRow == nil || otherRow == nil {
+		t.Fatalf("rows: %s", out.Result.Content[0].Text)
+	}
+	if kidRow["verification"] != "verified" || kidRow["verification_reason"] != nil {
+		t.Fatalf("kid row should carry state only when verified: %v", kidRow)
+	}
+	if _, ok := otherRow["verification"]; ok {
+		t.Fatalf("a cat without an assignment gets no verification field: %v", otherRow)
+	}
+}
