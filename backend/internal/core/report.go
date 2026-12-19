@@ -64,11 +64,10 @@ func AssessVerification(ev ReportEvidence) Verification {
 	return v
 }
 
-// CheckRun is a finished background task of the agent: identified by id and name only, never by its command
-// (commands can carry secrets, and truncating them is not redaction).
+// CheckRun is a finished background task of the agent, identified by its id only. Neither its command nor its name
+// is carried: names are often derived from commands, and truncating a command is not redaction.
 type CheckRun struct {
 	TaskID    string `json:"task_id"`
-	Name      string `json:"name"`
 	State     string `json:"state"`
 	ExitCode  *int   `json:"exit_code"`
 	StartedAt int64  `json:"started_at"` // unix ms
@@ -86,7 +85,7 @@ func observedChecks(tasks []store.Task, err error) ([]CheckRun, string) {
 		if t.State == "running" {
 			continue
 		}
-		checks = append(checks, CheckRun{TaskID: t.ID, Name: t.Name, State: t.State, ExitCode: t.ExitCode, StartedAt: t.StartedAt})
+		checks = append(checks, CheckRun{TaskID: t.ID, State: t.State, ExitCode: t.ExitCode, StartedAt: t.StartedAt})
 	}
 	return checks, ""
 }

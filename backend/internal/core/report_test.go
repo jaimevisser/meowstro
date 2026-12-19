@@ -12,8 +12,8 @@ import (
 
 func TestAssessVerificationNeverVerifies(t *testing.T) {
 	zero := 0
-	passed := CheckRun{TaskID: "t1", Name: "test", State: "exited", ExitCode: &zero, StartedAt: 1}
-	killed := CheckRun{TaskID: "t2", Name: "test", State: "killed", StartedAt: 2}
+	passed := CheckRun{TaskID: "t1", State: "exited", ExitCode: &zero, StartedAt: 1}
+	killed := CheckRun{TaskID: "t2", State: "killed", StartedAt: 2}
 	cases := map[string]struct {
 		ev   ReportEvidence
 		want string
@@ -81,8 +81,8 @@ func TestObservedChecks(t *testing.T) {
 		t.Fatalf("read error: checks %#v unavailable %q", checks, unavailable)
 	}
 	// a check's JSON carries no command text, so a secret in one cannot leak through evidence
-	b, _ := json.Marshal(CheckRun{TaskID: "t", Name: "n", State: "exited"})
-	if strings.Contains(string(b), "command") {
+	b, _ := json.Marshal(CheckRun{TaskID: "t", State: "exited"})
+	if strings.Contains(string(b), "command") || strings.Contains(string(b), "name") {
 		t.Fatalf("check exposes a command: %s", b)
 	}
 }

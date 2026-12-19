@@ -924,7 +924,7 @@ func evidenceText(ev core.ReportEvidence, ver core.Verification) string {
 		if ck.ExitCode != nil {
 			state = fmt.Sprintf("exit %d", *ck.ExitCode)
 		}
-		fmt.Fprintf(&b, "- `%s` (task %s): %s, started %s\n", truncate(ck.Name, 60), ck.TaskID, state, time.UnixMilli(ck.StartedAt).UTC().Format(time.RFC3339))
+		fmt.Fprintf(&b, "- task %s: %s, started %s\n", ck.TaskID, state, time.UnixMilli(ck.StartedAt).UTC().Format(time.RFC3339))
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

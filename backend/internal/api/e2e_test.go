@@ -3398,7 +3398,7 @@ func TestReportDoneEvidence(t *testing.T) {
 	if !strings.Contains(tr, "Observed: 1 file changed vs base (+1 -0); branch "+byName["Busy"].Branch) || !strings.Contains(tr, "1 file uncommitted") {
 		t.Fatalf("busy report lacks observed changes:\n%s", tr)
 	}
-	if !strings.Contains(tr, "- `build` (task ") || !strings.Contains(tr, "): exit 3, started ") || strings.Contains(tr, "hello-task") {
+	if !strings.Contains(tr, "- task ") || !strings.Contains(tr, ": exit 3, started ") || strings.Contains(tr, "hello-task") {
 		t.Fatalf("runner report lacks the observed task exit code, or leaks its command:\n%s", tr)
 	}
 
@@ -4478,7 +4478,7 @@ func TestReportEvidenceNeverRepublishesCommands(t *testing.T) {
 	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"probe ran"}`}, nil)
 	eventually(t, "purrvisor told", func() bool { return strings.Contains(e.transcript(pv.ID), "Kid finished: probe ran") })
 
-	if tr := e.transcript(pv.ID); strings.Contains(tr, secret) || !strings.Contains(tr, "`probe` (task ") {
+	if tr := e.transcript(pv.ID); strings.Contains(tr, secret) || !strings.Contains(tr, "- task ") {
 		t.Fatalf("supervisor delivery leaks the command or lacks the task id:\n%s", tr)
 	}
 	var reply string
@@ -4509,7 +4509,7 @@ func TestReportEvidenceNeverRepublishesCommands(t *testing.T) {
 		e.must("GET", "/feed?kind=purr", nil, &purrs)
 		for _, it := range purrs {
 			if it.AgentID == solo.ID && strings.Contains(it.Body, "solo probe ran") {
-				if strings.Contains(it.Body, secret) || !strings.Contains(it.Body, "`probe` (task ") {
+				if strings.Contains(it.Body, secret) || !strings.Contains(it.Body, "- task ") {
 					t.Fatalf("feed purr leaks the command or lacks the task id:\n%s", it.Body)
 				}
 				return true
