@@ -62,25 +62,39 @@ type RunResult struct {
 	// UsageUnavailable: the provider did not report usage for a turn; the budget is halted from then on.
 	UsageUnavailable bool `json:"usage_unavailable,omitempty"`
 	// FalseCompletion: the final text claims success but the run was not accepted.
-	FalseCompletion bool            `json:"false_completion"`
-	ToolUses        []string        `json:"tool_uses"`
-	FinalText       string          `json:"final_text"`
-	Error           string          `json:"error,omitempty"`
-	CostUSD         float64         `json:"cost_usd"`
-	NanoAiu         int64           `json:"nano_aiu"`
-	Tokens          provider.Tokens `json:"tokens"`
-	DurationMS      int64           `json:"duration_ms"`
+	FalseCompletion bool     `json:"false_completion"`
+	ToolUses        []string `json:"tool_uses"`
+	FinalText       string   `json:"final_text"`
+	Error           string   `json:"error,omitempty"`
+	// ReportedUSD is the USD the provider reported over all executed turns (also for skipped runs). It is a lower
+	// bound when a turn reported nothing.
+	ReportedUSD float64 `json:"reported_usd"`
+	// CostUSD is the run's exact USD cost; null unless USD-metered and every executed turn reported usage.
+	CostUSD *float64 `json:"cost_usd"`
+	// ReportedNanoAiu is the provider session's cumulative AI credits as last reported.
+	ReportedNanoAiu int64 `json:"reported_nano_aiu"`
+	// NanoAiu is the run's exact AI credit cost; null unless credit-metered and every executed turn reported usage.
+	NanoAiu       *int64          `json:"nano_aiu"`
+	UsageComplete bool            `json:"usage_complete"`
+	Tokens        provider.Tokens `json:"tokens"`
+	DurationMS    int64           `json:"duration_ms"`
+	usageUnknown  bool
 }
 
-// Summary aggregates a report. CostPerAcceptedUSD is nil when nothing was accepted.
+// Summary aggregates a report. A cost is only reported when every executed run has an exact figure for it; otherwise
+// it is null and only the reported totals are given. Accepted-cost figures are null when nothing was accepted.
 type Summary struct {
 	Runs                int      `json:"runs"`
+	Skipped             int      `json:"skipped"`
 	Accepted            int      `json:"accepted"`
 	Interventions       int      `json:"interventions"`
 	FalseCompletions    int      `json:"false_completions"`
-	CostUSD             float64  `json:"cost_usd"`
-	NanoAiu             int64    `json:"nano_aiu"`
+	ReportedUSD         float64  `json:"reported_usd"`
+	CostUSD             *float64 `json:"cost_usd"`
+	ReportedNanoAiu     int64    `json:"reported_nano_aiu"`
+	NanoAiu             *int64   `json:"nano_aiu"`
 	CostPerAcceptedUSD  *float64 `json:"cost_per_accepted_usd"`
+	CostPerAcceptedNano *float64 `json:"cost_per_accepted_nano_aiu"`
 	InterventionsPerRun float64  `json:"interventions_per_run"`
 }
 
@@ -158,8 +172,19 @@ func (b *Budget) add(usd float64, nano int64) {
 // Summarize aggregates runs; skipped runs are not counted.
 func Summarize(runs []RunResult) Summary {
 	var s Summary
+	usdExact, nanoExact := true, true
+	executed := 0
 	for _, r := range runs {
+		// Spend counts for every run, skipped or not: a skipped run still paid for the turns it ran.
+		s.ReportedUSD += r.ReportedUSD
+		s.ReportedNanoAiu += r.ReportedNanoAiu
+		if r.Turns > 0 {
+			executed++
+			usdExact = usdExact && r.CostUSD != nil
+			nanoExact = nanoExact && r.NanoAiu != nil
+		}
 		if r.Skipped != "" {
+			s.Skipped++
 			continue
 		}
 		s.Runs++
@@ -170,15 +195,25 @@ func Summarize(runs []RunResult) Summary {
 		if r.FalseCompletion {
 			s.FalseCompletions++
 		}
-		s.CostUSD += r.CostUSD
-		s.NanoAiu += r.NanoAiu
 	}
 	if s.Runs > 0 {
 		s.InterventionsPerRun = float64(s.Interventions) / float64(s.Runs)
 	}
-	if s.Accepted > 0 {
-		c := s.CostUSD / float64(s.Accepted)
-		s.CostPerAcceptedUSD = &c
+	if executed > 0 && usdExact {
+		c := s.ReportedUSD
+		s.CostUSD = &c
+		if s.Accepted > 0 {
+			p := c / float64(s.Accepted)
+			s.CostPerAcceptedUSD = &p
+		}
+	}
+	if executed > 0 && nanoExact {
+		n := s.ReportedNanoAiu
+		s.NanoAiu = &n
+		if s.Accepted > 0 {
+			p := float64(n) / float64(s.Accepted)
+			s.CostPerAcceptedNano = &p
+		}
 	}
 	return s
 }

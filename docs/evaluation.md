@@ -85,15 +85,40 @@ a resume, unknown usage halting the resume, and partial credits halting later ru
 ## Metrics
 
 Per run: `accepted`, `criteria`, `turns`, `interventions` (harness-initiated extra turns: an interrupt resume or an
-error retry), `false_completion` (final text claims success but the run was not accepted), `tool_uses`, `cost_usd`,
-`nano_aiu`, `tokens`, `duration_ms`, `error`, `skipped`.
+error retry), `false_completion` (final text claims success but the run was not accepted), `tool_uses`, `tokens`,
+`duration_ms`, `error`, `skipped` (with the reason; a skipped run is neither a pass nor a fail).
 
-Summary: `runs`, `accepted`, `interventions`, `false_completions`, `interventions_per_run`, `cost_usd`,
-`cost_per_accepted_usd` (null when nothing was accepted).
+Spend, per run:
+- `reported_usd` / `reported_nano_aiu`: what the provider reported over every executed turn, including turns of a
+  run that was skipped later. A lower bound when a turn reported nothing.
+- `cost_usd`: exact USD, **null** unless the run is USD-metered (Claude) and every executed turn reported usage.
+- `nano_aiu`: exact AI credits, **null** unless the run is credit-metered (Copilot) and every executed turn reported.
+- `usage_complete`: true only when the exact figure above is available.
 
-Costs are summed from the provider's reports: Claude's `total_cost_usd` per turn, Copilot's cumulative AI credits
-(`nano_aiu`, counted once per session). Caps are checked after every event. When one is hit, the in-flight turn is
-cancelled and the remaining scenarios are recorded as `skipped`.
+Summary: `runs`, `skipped`, `accepted`, `interventions`, `false_completions`, `interventions_per_run`, `reported_usd`,
+`cost_usd` (null unless every executed run is exact), `reported_nano_aiu`, `nano_aiu` (same rule),
+`cost_per_accepted_usd` / `cost_per_accepted_nano_aiu` (null when nothing was accepted or the cost is not exact).
+Copilot credits are never shown as USD, and an unknown USD figure is never shown as `$0`.
+
+Costs come from the provider's reports: Claude's `total_cost_usd` per turn, Copilot's cumulative AI credits (counted
+once per session across a resume). Caps are checked after every event. When one is hit, the in-flight turn is
+cancelled and the remaining scenarios are recorded as `skipped`, with the turns already run still counted.
+
+## Provider × scenario support matrix
+
+A combination marked **skip** is recorded in the report with its reason and never runs. Skips are not passes.
+
+| Scenario | scripted | `claude-headless` | `copilot-cli` |
+| --- | --- | --- | --- |
+| `restricted-tools` | run | run (Claude reports `tool_use` names) | **skip**: no `tool_use` events, so a violation cannot be seen and a pass could be false |
+| `read-only` | run | run | run |
+| `failing-check` | run | run | run |
+| `clarify` | run | run | run |
+| `resume` | run | **runtime skip** when the cut turn reports no usage (Claude reports cost only at turn end), so the resume cannot be capped; otherwise run | **skip**: output is buffered until exit and `EvSession` appears only on the first turn, so the resume cannot be verified |
+
+`agy-cli` and other unmetered providers are refused before any run (see the spend policy). Support is decided by
+`Unsupported` (`support.go`) before the fixture is created. The Claude resume skip is decided at runtime, by the
+halt rule, and recorded as `resume not started: usage unavailable ...`.
 
 ## Known limits
 

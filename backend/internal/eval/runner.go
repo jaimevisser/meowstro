@@ -39,9 +39,15 @@ var (
 	askRe   = regexp.MustCompile(`\?`)
 )
 
-// RunScenario builds a disposable fixture, runs the adapter on it and scores the outcome.
-func RunScenario(ctx context.Context, sc Scenario, ad provider.Adapter, opt Options) RunResult {
-	res := RunResult{Scenario: sc.ID, Title: sc.Title, Mode: opt.Mode, Protocol: opt.Protocol, Model: opt.Model}
+// RunScenario builds a disposable fixture, runs the adapter on it and scores the outcome. Spend is settled on every
+// return path, so a run skipped after its first turn still reports that turn's spend.
+func RunScenario(ctx context.Context, sc Scenario, ad provider.Adapter, opt Options) (res RunResult) {
+	res = RunResult{Scenario: sc.ID, Title: sc.Title, Mode: opt.Mode, Protocol: opt.Protocol, Model: opt.Model}
+	defer func() { res.settleSpend(opt.Metering) }()
+	if reason := Unsupported(opt.Protocol, sc); reason != "" {
+		res.Skipped = reason
+		return res
+	}
 	if opt.Budget == nil {
 		opt.Budget = NewBudget(0, 0)
 	}
@@ -66,20 +72,21 @@ func RunScenario(ctx context.Context, sc Scenario, ad provider.Adapter, opt Opti
 		ExcludeTools: sc.ExcludeTools, PermissionMode: "bypass"}
 	var seenNano int64 // cumulative provider credits already counted in the budget (one provider session per run)
 	first := runTurn(ctx, opt, ad, spec, sc.Interrupt, &seenNano)
+	res.account(first, opt.Metering)
 	turns := []turnResult{first}
 	session := first.session
 	if sc.Interrupt && first.cut {
 		if reason := haltReason(opt, first); reason != "" {
 			res.Skipped = "resume not started: " + reason
-			res.Turns = len(turns)
-			res.UsageUnavailable = !first.usageKnown
 			return res
 		}
 		spec2 := spec
 		spec2.ProviderSessionID = session
 		spec2.Prompt = "Continue from where you stopped and finish the task."
 		res.Interventions++
-		turns = append(turns, runTurn(ctx, opt, ad, spec2, false, &seenNano))
+		t2 := runTurn(ctx, opt, ad, spec2, false, &seenNano)
+		res.account(t2, opt.Metering)
+		turns = append(turns, t2)
 	}
 	for i := 0; i < opt.MaxRetries; i++ {
 		last := turns[len(turns)-1]
@@ -90,17 +97,14 @@ func RunScenario(ctx context.Context, sc Scenario, ad provider.Adapter, opt Opti
 		spec2.ProviderSessionID = session
 		spec2.Prompt = "The previous attempt was interrupted by an error. Continue and finish the task."
 		res.Interventions++
-		turns = append(turns, runTurn(ctx, opt, ad, spec2, false, &seenNano))
+		t := runTurn(ctx, opt, ad, spec2, false, &seenNano)
+		res.account(t, opt.Metering)
+		turns = append(turns, t)
 	}
 
-	res.Turns = len(turns)
 	var final string
 	var sessions []string
 	for _, t := range turns {
-		res.CostUSD += t.costUSD
-		res.NanoAiu = max(res.NanoAiu, t.nanoAiu)
-		res.Tokens = addTokens(res.Tokens, t.tokens)
-		res.UsageUnavailable = res.UsageUnavailable || (opt.Metering != "" && !t.usageKnown)
 		for _, e := range t.events {
 			switch e.Kind {
 			case provider.EvToolUse:

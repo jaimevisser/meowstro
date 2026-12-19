@@ -7,19 +7,20 @@ import (
 )
 
 func TestSummarizeCostPerAccepted(t *testing.T) {
+	usd := func(v float64) *float64 { return &v }
 	runs := []RunResult{
-		{Accepted: true, CostUSD: 1, Interventions: 1},
-		{Accepted: false, CostUSD: 2, FalseCompletion: true},
-		{Skipped: "cost cap reached", CostUSD: 0},
+		{Turns: 1, Accepted: true, ReportedUSD: 1, CostUSD: usd(1), Interventions: 1},
+		{Turns: 1, Accepted: false, ReportedUSD: 2, CostUSD: usd(2), FalseCompletion: true},
+		{Skipped: "cost cap reached"},
 	}
 	s := Summarize(runs)
-	if s.Runs != 2 || s.Accepted != 1 || s.Interventions != 1 || s.FalseCompletions != 1 {
+	if s.Runs != 2 || s.Skipped != 1 || s.Accepted != 1 || s.Interventions != 1 || s.FalseCompletions != 1 {
 		t.Fatalf("counts: %+v", s)
 	}
 	if s.CostPerAcceptedUSD == nil || *s.CostPerAcceptedUSD != 3 {
 		t.Fatalf("cost per accepted: %v", s.CostPerAcceptedUSD)
 	}
-	if none := Summarize([]RunResult{{CostUSD: 1}}); none.CostPerAcceptedUSD != nil {
+	if none := Summarize([]RunResult{{Turns: 1, ReportedUSD: 1, CostUSD: usd(1)}}); none.CostPerAcceptedUSD != nil {
 		t.Fatalf("expected nil cost per accepted without accepted runs")
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -154,9 +155,24 @@ func TestEvalLive(t *testing.T) {
 	}
 	s := rep.Summary
 	t.Logf("live report: %s", p)
-	t.Logf("accepted %d/%d, interventions %d, false completions %d, cost $%.4f (nano AIU %d)",
-		s.Accepted, s.Runs, s.Interventions, s.FalseCompletions, s.CostUSD, s.NanoAiu)
+	t.Logf("accepted %d/%d (skipped %d), interventions %d, false completions %d, reported $%.4f, cost $%s, credits %s",
+		s.Accepted, s.Runs, s.Skipped, s.Interventions, s.FalseCompletions, s.ReportedUSD, fmtOpt(s.CostUSD), fmtOptInt(s.NanoAiu))
 	if s.CostPerAcceptedUSD != nil {
 		t.Logf("cost per accepted result: $%.4f", *s.CostPerAcceptedUSD)
 	}
+}
+
+// fmtOpt prints an exact figure, or "unknown" when the provider did not report one.
+func fmtOpt(v *float64) string {
+	if v == nil {
+		return "unknown"
+	}
+	return fmt.Sprintf("%.4f", *v)
+}
+
+func fmtOptInt(v *int64) string {
+	if v == nil {
+		return "unknown"
+	}
+	return strconv.FormatInt(*v, 10)
 }

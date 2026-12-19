@@ -73,8 +73,8 @@ func TestCumulativeCreditsNotDoubleCounted(t *testing.T) {
 	if r.Turns != 2 || !r.Accepted {
 		t.Fatalf("expected resumed run to be accepted: turns=%d criteria=%+v", r.Turns, r.Criteria)
 	}
-	if _, nano := budget.Spent(); nano != 150 || r.NanoAiu != 150 {
-		t.Fatalf("credits double counted: budget=%d run=%d, want 150", nano, r.NanoAiu)
+	if _, nano := budget.Spent(); nano != 150 || r.ReportedNanoAiu != 150 {
+		t.Fatalf("credits double counted: budget=%d run=%d, want 150", nano, r.ReportedNanoAiu)
 	}
 }
 
