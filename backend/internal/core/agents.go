@@ -38,6 +38,8 @@ type SpawnSpec struct {
 	Branch     string          `json:"branch"`
 	AvatarSeed string          `json:"avatar_seed"`
 	Model      string          `json:"model"`
+	// Assignment, when set, is opened before the task is delivered; its goal defaults to Task.
+	Assignment *AssignmentSpec `json:"-"`
 }
 
 type runner struct {
@@ -150,6 +152,18 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 	a, _ = m.DB.GetAgent(ctx, a.ID)
 	m.DB.Index(ctx, "agent", a.ID, a.Name, a.Kind+" "+s.Task+" "+s.Context)
 	m.Bus.Publish("agent.created", a.ID, a.ProjectID, a)
+	if s.Assignment != nil || strings.TrimSpace(s.Task) != "" {
+		as := AssignmentSpec{Goal: s.Task}
+		if s.Assignment != nil {
+			as = *s.Assignment
+			if strings.TrimSpace(as.Goal) == "" {
+				as.Goal = s.Task
+			}
+		}
+		if _, err := m.OpenAssignment(ctx, a, as); err != nil {
+			return a, err
+		}
+	}
 	if strings.TrimSpace(s.Task) != "" {
 		if from, err := m.DB.GetAgent(ctx, s.TaskFrom); s.TaskFrom != "" && err == nil {
 			// the spawning Purrvisor's task is a cat message: the kitten's first chat message shows who sent it

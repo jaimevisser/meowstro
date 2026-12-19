@@ -67,7 +67,13 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 		return store.Task{}, err
 	}
 	wake, _ := json.Marshal(spec.WakeOn)
-	t, err := m.DB.CreateTask(ctx, store.Task{AgentID: agentID, Name: spec.Name, Command: spec.Command, Cwd: cwd, WakeOn: wake, Detached: spec.Detached})
+	var asgID *string
+	if asg, err := m.DB.ActiveAssignment(ctx, agentID); err == nil {
+		asgID = &asg.ID
+	}
+	startHead, startDirty := m.revisionNow(ctx, a)
+	t, err := m.DB.CreateTask(ctx, store.Task{AgentID: agentID, Name: spec.Name, Command: spec.Command, Cwd: cwd, WakeOn: wake, Detached: spec.Detached,
+		AssignmentID: asgID, HeadStart: startHead, DirtyStart: startDirty})
 	if err != nil {
 		return t, err
 	}
@@ -159,6 +165,8 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 		case code != 0:
 			state = "failed"
 		}
+		endHead, endDirty := m.revisionNow(context.Background(), a)
+		m.DB.SetTaskEndRevision(context.Background(), t.ID, endHead, endDirty)
 		m.DB.FinishTask(context.Background(), t.ID, state, &code)
 		m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": state, "exit_code": code})
 		m.mu.Lock()

@@ -864,7 +864,10 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 	changes := c.M.AgentViewFresh(ctx, c.Agent).Changes
 	ev := c.M.ReportEvidence(ctx, c.Agent, changes)
 	reported := map[string]any{"summary": a.Summary, "needs_review": a.NeedsReview}
-	ver := core.AssessVerification(ev)
+	ver, err := c.M.AssignmentVerification(ctx, c.Agent.ID)
+	if err != nil {
+		return nil, err
+	}
 	evidence := evidenceText(ev, ver)
 	if sup, ok := supervisor(ctx, c); ok {
 		c.M.DB.SetAgentStatus(ctx, c.Agent.ID, "done", firstLine(a.Summary))

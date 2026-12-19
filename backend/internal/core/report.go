@@ -24,46 +24,6 @@ type ReportEvidence struct {
 	ChecksUnavailable string        `json:"checks_unavailable,omitempty"`
 }
 
-// Verification states. Wave 1 has no binding of checks to the reported revision, so nothing is ever "verified";
-// Wave 2 (assignment and revision binding) adds the verified state without changing the reasons' meaning.
-const (
-	VerificationUnverified = "unverified"
-)
-
-// Verification says whether the reported work is verified. It is separate from the agent's status and approvals.
-type Verification struct {
-	State   string   `json:"state"`
-	Reasons []string `json:"reasons"`
-}
-
-// AssessVerification explains why the observed evidence does not verify the work. Checks are historical: they
-// ran somewhere in the worktree, not against this assignment or revision, so they are never counted as proof.
-func AssessVerification(ev ReportEvidence) Verification {
-	v := Verification{State: VerificationUnverified, Reasons: []string{"no check is bound to the reported revision yet"}}
-	if ev.GitUnavailable != "" {
-		v.Reasons = append(v.Reasons, "git state unavailable")
-	}
-	if ev.ChecksUnavailable != "" {
-		v.Reasons = append(v.Reasons, "checks unavailable: background tasks could not be read")
-	}
-	if ev.ChangesVsBase.Files == 0 {
-		v.Reasons = append(v.Reasons, "no files changed against the base, so there is nothing to verify")
-	}
-	if ev.DirtyFiles > 0 {
-		v.Reasons = append(v.Reasons, "uncommitted changes are not covered by any check")
-	}
-	if len(ev.Checks) == 0 && ev.ChecksUnavailable == "" {
-		v.Reasons = append(v.Reasons, "no finished background check observed")
-	}
-	for _, ck := range ev.Checks {
-		if ck.State == "killed" || ck.State == "failed" {
-			v.Reasons = append(v.Reasons, "an observed check was interrupted")
-			break
-		}
-	}
-	return v
-}
-
 // CheckRun is a finished background task of the agent, identified by its id only. Neither its command nor its name
 // is carried: names are often derived from commands, and truncating a command is not redaction.
 type CheckRun struct {
