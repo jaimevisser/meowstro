@@ -7,6 +7,7 @@ import 'package:meowstro/state/api_providers.dart';
 import 'package:meowstro/state/assignment_logic.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/sync_logic.dart' show syncAgo;
+import 'package:meowstro/ui/center/agent/review_history.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
 
@@ -67,6 +68,7 @@ class _CompletionSectionState extends ConsumerState<CompletionSection> {
             ),
           ),
         for (final r in completion.requirements) _RequirementRow(widget.agent, a, widget.verification, r),
+        if (a != null) ReviewHistory(a, completion),
       ]),
     );
   }
@@ -95,6 +97,8 @@ class _RequirementRow extends ConsumerWidget {
     };
     final by = r.by.isEmpty ? '' : '${r.by}${r.at > 0 ? ' ${syncAgo(r.at, DateTime.now().millisecondsSinceEpoch)}' : ''}';
     final label = r.label.isEmpty ? r.id : r.label;
+    final closed = verification.completion.state == 'returned' && r.state == RequirementStatus.pending;
+    final reviewer = r.type == 'peer_review' ? reviewerLabel(designatedReviewer(active, r.id), ref.watch(agentsProvider).value ?? const []) : '';
     return Container(
       key: ValueKey('requirement-${r.id}'),
       margin: const EdgeInsets.only(top: 6),
@@ -108,12 +112,22 @@ class _RequirementRow extends ConsumerWidget {
               TextSpan(text: '  ${requirementTypeText(r.type)}', style: const TextStyle(color: C.dim, fontSize: 11.5)),
             ]), style: const TextStyle(fontSize: 13)),
           ),
-          Pill(requirementStatusText(r), key: ValueKey('requirement-state-${r.id}'), dot: color),
+          Pill(requirementStatusText(r, closed: closed), key: ValueKey('requirement-state-${r.id}'), dot: closed ? C.dim : color),
         ]),
         if (r.reason.isNotEmpty)
           Padding(padding: const EdgeInsets.only(top: 4), child: Text(r.reason, style: const TextStyle(color: C.dim, fontSize: 12.5))),
         if (by.isNotEmpty && r.state != RequirementStatus.pending)
           Padding(padding: const EdgeInsets.only(top: 4), child: Text('By $by', style: const TextStyle(color: C.dim, fontSize: 11.5))),
+        if (reviewer.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('Designated reviewer: $reviewer. Decided by the reviewer over MCP only.', key: ValueKey('reviewer-${r.id}'), style: const TextStyle(color: C.dim, fontSize: 11.5)),
+          ),
+        if (r.type == 'human_signoff' && r.state == RequirementStatus.pending && !closed)
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text('Your sign-off records this requirement only. It grants no action and approves nothing else.', style: TextStyle(color: C.dim, fontSize: 11.5)),
+          ),
         if (canDecide(active, verification, r))
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -121,7 +135,7 @@ class _RequirementRow extends ConsumerWidget {
               FilledButton(
                 key: ValueKey('approve-${r.id}'),
                 onPressed: () => _decide(context, ref, 'approve'),
-                child: const Text('Approve'),
+                child: Text(isSignoff(r.type) ? 'Sign off' : 'Approve'),
               ),
               const SizedBox(width: 8),
               OutlinedButton(
@@ -141,20 +155,17 @@ class _RequirementRow extends ConsumerWidget {
     await _decide(context, ref, 'return', note: note.trim());
   }
 
-  /// Sends the submission that the verdict and the report both show (checked by [canDecide]). The result is shown as it is: only a plain
-  /// result reads as success. The assignment and verdict are refetched either way, so a stale review (400) shows the current submission.
+  /// Sends the submission that the verdict and the report both show (checked by [canDecide]). A sign-off goes to its own endpoint.
+  /// The result is shown as it is: only a plain result reads as success. The assignment and verdict are refetched either way, so a stale review (400) shows the current submission.
   Future<void> _decide(BuildContext context, WidgetRef ref, String decision, {String note = ''}) async {
     final a = active;
     if (a == null) return;
     try {
-      final result = await ref.read(apiProvider).reviewAssignment(
-            agent.id,
-            a.id,
-            submission: verification.completion.submission,
-            requirement: r.id,
-            decision: decision,
-            note: note,
-          );
+      final api = ref.read(apiProvider);
+      final submission = verification.completion.submission;
+      final result = isSignoff(r.type)
+          ? await api.signoffAssignment(agent.id, a.id, submission: submission, requirement: r.id, decision: decision, note: note)
+          : await api.reviewAssignment(agent.id, a.id, submission: submission, requirement: r.id, decision: decision, note: note);
       if (context.mounted) {
         final o = reviewOutcome(result, decision);
         toast(context, o.text, warn: o.warning);

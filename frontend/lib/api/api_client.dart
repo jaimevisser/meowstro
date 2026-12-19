@@ -252,6 +252,15 @@ class ApiClient {
         'decision': decision,
         if (note.trim().isNotEmpty) 'note': note.trim(),
       })));
+  /// The user's sign-off of one `human_signoff` requirement of the current submission (the only decider of that type; `/review` refuses it).
+  /// Same rules and result as [reviewAssignment]: a stale submission is `400`; a `return` needs a note.
+  Future<ReviewResult> signoffAssignment(String agentId, String assignmentId, {required int submission, required String requirement, required String decision, String note = ''}) async =>
+      ReviewResult.fromJson(_m(await _req('POST', '/agents/$agentId/assignments/$assignmentId/signoff', body: {
+        'submission': submission,
+        'requirement': requirement,
+        'decision': decision,
+        if (note.trim().isNotEmpty) 'note': note.trim(),
+      })));
   Future<void> commit(String id, {String? message}) => _req('POST', '/agents/$id/commit', body: {if (message != null && message.isNotEmpty) 'message': message});
 
   // --- tasks

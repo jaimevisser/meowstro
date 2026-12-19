@@ -8,6 +8,7 @@ import 'package:meowstro/state/assignment_logic.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/center/agent/completion_section.dart';
+import 'package:meowstro/ui/center/agent/evidence_list.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
 
@@ -214,6 +215,7 @@ class _Reported extends StatelessWidget {
         Text(summary, key: const ValueKey('reported-text'), style: TextStyle(fontSize: 13, color: summary == notReported ? C.dim : null)),
         const SizedBox(height: 2),
         const Text("The cat's own account. Not checked.", style: TextStyle(color: C.dim, fontSize: 12)),
+        EvidenceList(a.evidence),
       ]),
     );
   }

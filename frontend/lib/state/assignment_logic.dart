@@ -78,6 +78,13 @@ String displayVerificationState(Verification v) {
 /// Complete only when the API says satisfied, there is at least one requirement and every one is satisfied. An empty set is never complete.
 bool completionSatisfied(Completion c) => c.state == 'satisfied' && c.requirements.isNotEmpty && c.requirements.every((r) => r.state == RequirementStatus.satisfied);
 
+/// The decision as read in the history: approve is Approved, return is Returned for changes.
+String reviewDecisionText(AssignmentReview r) => switch (r.decision) {
+      'approve' => 'Approved',
+      'return' => 'Returned for changes',
+      _ => r.decision,
+    };
+
 /// The completion line. A returned submission reads as waiting for the cat to resubmit.
 String completionText(Completion c) {
   if (completionSatisfied(c)) return 'Complete';
@@ -88,22 +95,66 @@ String completionText(Completion c) {
 String requirementTypeText(String type) => switch (type) {
       'check' => 'Check',
       'supervisor_review' => 'Supervisor review',
+      'evidence' => 'Evidence',
+      'peer_review' => 'Peer review',
+      'human_signoff' => 'Sign-off',
       _ => type,
     };
 
-String requirementStatusText(RequirementState r) => switch (r.state) {
+/// The label of a claimed reference. Claims are shown as claims: the kind is a label, never a verified check.
+String evidenceKindText(String kind) => switch (kind) {
+      'file' => 'File',
+      'link' => 'Link',
+      'commit' => 'Commit',
+      _ => kind,
+    };
+
+/// A review on an older submission than the completion's: it shows as stale and never counts.
+bool isStaleReview(AssignmentReview r, Completion c) => r.submission != c.submission;
+
+/// The state text of a requirement. A pending one on a returned submission is closed, not waiting: nothing can decide it until the cat reports again.
+String requirementStatusText(RequirementState r, {bool closed = false}) => switch (r.state) {
       RequirementStatus.satisfied => 'Satisfied',
       RequirementStatus.failed => 'Failed',
       RequirementStatus.returned => 'Returned for changes',
-      RequirementStatus.pending => r.type == 'supervisor_review' ? 'Waiting for review' : 'Pending',
+      RequirementStatus.pending when closed => 'Closed by return',
+      RequirementStatus.pending => switch (r.type) {
+          'supervisor_review' => 'Waiting for review',
+          'peer_review' => 'Waiting for peer review',
+          'human_signoff' => 'Waiting for sign-off',
+          'evidence' => 'Waiting for evidence',
+          _ => 'Pending',
+        },
     };
 
 /// A decision (Approve/Return) is offered only when the report on screen, the completion and the assignment id are one snapshot:
 /// the same assignment, and the same submission number on the assignment and on its completion.
 bool sameSnapshot(Assignment a, Verification v) => v.assignmentId.isNotEmpty && v.assignmentId == a.id && a.submission > 0 && a.submission == v.completion.submission;
 
-/// Which requirement types take a decision on the current completion path. G1: supervisor_review on `review`. G2 adds peer_review and human_signoff here.
-bool _decidable(String type, String path) => type == 'supervisor_review' && path == 'review';
+/// Which requirement types the user decides on the current completion. supervisor_review only on the `review` path; human_signoff always
+/// (through /signoff, never /review). peer_review is decided only over MCP by its reviewer, so it is never decidable here.
+bool _decidable(String type, String path) => type == 'human_signoff' || (type == 'supervisor_review' && path == 'review');
+
+/// A sign-off goes to its own endpoint; every other decision goes to /review.
+bool isSignoff(String type) => type == 'human_signoff';
+
+/// The reviewer a requirement names in the assignment as declared (`params.reviewer`), or empty.
+String designatedReviewer(Assignment? a, String requirementId) {
+  if (a == null) return '';
+  for (final d in a.requirements) {
+    if (d.id == requirementId) return d.reviewer;
+  }
+  return '';
+}
+
+/// The reviewer as shown: the name of the cat it refers to (by id or name), else the reference itself.
+String reviewerLabel(String reviewer, List<Agent> agents) {
+  if (reviewer.isEmpty) return 'not named';
+  for (final g in agents) {
+    if (g.id == reviewer || g.name == reviewer) return g.name;
+  }
+  return reviewer;
+}
 
 /// A return closes every decision on the submission: no control shows until the cat resubmits (the completion is no longer `returned`).
 bool _decisionsOpen(Assignment a, Verification v) => a.active && v.completion.state != 'returned';

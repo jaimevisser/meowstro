@@ -1,16 +1,6 @@
 # General delegation (G1, G2): contract draft
 
-Status: G1 backend implemented (branch agent/gearbox-g1; contract in api.md "General delegation (G1)", `review_assignment`, `POST .../assignments/{aid}/review`); G1 UI implemented (branch agent/pixel-g1: Assignment tab completion, Approve/Return); G2 backend implemented on branch agent/cogs-g2 (migration 0027; contract in api.md "General delegation (G2)"); G2 UI pending (Pixel). Original status: draft for Miso review. Additive to assignments (docs/api.md, migration 0024+). Delete when both slices land.
-
-## G2 backend: what the UI needs (Pixel)
-- **Completion.** `GET /agents/{id}/verification` and `list_agents` agree: `completion.requirements[]` now has types `check | supervisor_review | evidence | peer_review | human_signoff`, state `pending | satisfied | failed | returned`, `submission` (the submission the state is about: enable a decision only when it equals `completion.submission`), `reason`, `by`, `at`. Show each `reason`; `returned` means the cat must report again. `list_agents` rows carry `pending_requirements` for the active assignment.
-- **A return closes the submission.** Once any requirement of a submission is returned, the other requirements of that submission cannot be decided (`400`): show them as closed, not as pending.
-- **Evidence list.** `GET /agents/{id}/assignments` → `assignment.evidence: [{kind: file|link|commit, ref, note?}]` is the current submission's claim. Label it "claimed by the cat, not verified"; do not link it as checked. The `evidence` requirement is satisfied by presence only.
-- **Peer review.** `requirements[].params.reviewer` is the reviewer's agent id; the review row carries `by` (name) and `by_id`. The UI shows it read-only: a peer decides over MCP only. A peer review is refused on REST (`400`).
-- **Sign-off buttons.** `POST /agents/{id}/assignments/{aid}/signoff` `{submission, requirement, decision: approve|return, note?}` is the user's path for `human_signoff` only (new in this slice; the Dart client needs a `signoffAssignment` next to `reviewAssignment`). `POST .../review` refuses it, and `signoff` refuses every other type. Send the `submission` from `completion.submission`; `400 stale review` means re-fetch. A `return` needs a note and closes the whole submission: the other requirements of it show as closed, not pending. Sign-off grants no action: the UI must not imply it unlocks merges or approvals.
-- **Result shape.** Every decision (`review`, `signoff`, `peer_review_assignment`) returns `{...review, changed, delivered?, warning?}`. `changed: false` is a repeat (nothing written, nobody told again). `delivered: false` with `warning` means the decision is saved but the cat did not get the message: show it, don't retry as if it were delivered.
-- **Stale labels.** A review whose `submission` is not `completion.submission` is stale: never shown as done (the backend already counts it as pending).
-- **Spawn/create form (optional).** `requirements` accepts the five types; `peer_review` takes `params: {reviewer: name or id}`; invalid ones are a `400` before anything is created.
+Status: G1 backend implemented (branch agent/gearbox-g1; contract in api.md "General delegation (G1)", `review_assignment`, `POST .../assignments/{aid}/review`); G1 UI implemented (branch agent/pixel-g1: Assignment tab completion, Approve/Return); G2 backend implemented on branch agent/cogs-g2 (migration 0027; contract in api.md "General delegation (G2)"); G2 UI implemented (branch agent/pixel-g1: evidence claims, read-only peer review, sign-off, stale labels). Original status: draft for Miso review. Additive to assignments (docs/api.md, migration 0024+). Delete when both slices land.
 
 ## G2 decisions to review
 - Evidence kinds are `file | link | commit` (Whiskers' list); `note` from the Miso draft is not a reference kind and is refused.
@@ -41,7 +31,6 @@ Fields (all optional except `goal`; plain-text spawn/message stays a legacy assi
 1. **G1 backend** (Gearbox): migration, store, `core/assignments.go`, requirement derivation, legacy-informational fix, REST + MCP spawn/message schemas, brief text, tests (code compat, legacy non-code with checks, proposal = general + supervisor_review, hybrid invoice = checks + supervisor_review). docs/api.md, mcp-tools.md, data-model.md.
 2. **G1 UI** (Pixel): typed model, requirement list in Assignment tab, create-spec fields if a form exists; storyboard/prototype.
 3. **G2 backend** (Cogs after /new): evidence, peer review + return, human sign-off endpoints (REST only for user), bind/stale rules, tests incl. self/stale denial and "sign-off grants no action".
-4. **G2 UI** (Pixel): evidence list, return/sign-off buttons, stale labels.
 Each slice: separate branch off main, gate on merged result, merge, notify Miso with SHAs and checks.
 
 ## Risky decisions flagged to Miso

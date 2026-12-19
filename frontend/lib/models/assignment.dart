@@ -15,6 +15,39 @@ class AssignmentAck {
   factory AssignmentAck.fromJson(Json j) => AssignmentAck(by: jStr(j['by']), at: jInt(j['at']), note: jStr(j['note']));
 }
 
+/// A reference the cat claims for its submission. Claimed, never checked or fetched: `kind` is file, link or commit.
+class AssignmentEvidence {
+  final String kind, ref, note;
+  const AssignmentEvidence({this.kind = '', this.ref = '', this.note = ''});
+  factory AssignmentEvidence.fromJson(Json j) => AssignmentEvidence(kind: jStr(j['kind']), ref: jStr(j['ref']), note: jStr(j['note']));
+}
+
+/// A requirement as declared on the assignment. `reviewer` is a peer_review's designated cat (id, or name when given that way).
+class DeclaredRequirement {
+  final String id, type, label, reviewer;
+  const DeclaredRequirement({required this.id, this.type = '', this.label = '', this.reviewer = ''});
+  factory DeclaredRequirement.fromJson(Json j) {
+    final p = jMap(j['params']);
+    return DeclaredRequirement(id: jStr(j['id']), type: jStr(j['type']), label: jStr(j['label']), reviewer: jStr(p['reviewer']));
+  }
+}
+
+/// One explicit decision on a requirement. `submission` says which submission it decided: other than the current one, it is stale.
+class AssignmentReview {
+  final String requirement, decision, by, byId, note;
+  final int submission, at;
+  const AssignmentReview({this.requirement = '', this.decision = '', this.by = '', this.byId = '', this.note = '', this.submission = 0, this.at = 0});
+  factory AssignmentReview.fromJson(Json j) => AssignmentReview(
+        requirement: jStr(j['requirement']),
+        decision: jStr(j['decision']),
+        by: jStr(j['by']),
+        byId: jStr(j['by_id']),
+        note: jStr(j['note']),
+        submission: jInt(j['submission']),
+        at: jInt(j['at']),
+      );
+}
+
 /// `GET /agents/{id}/assignments` item. Assignments are never edited; a new one closes the active one.
 class Assignment {
   final String id, agentId, goal, scope, acceptance, constraints, baseHead;
@@ -31,6 +64,12 @@ class Assignment {
   /// The cat's last `report_done` on this assignment (a claim, never verification); empty when none.
   final String reportedSummary;
   final int reportedAt;
+  /// The references the last report claimed (the current submission's claims); never verified.
+  final List<AssignmentEvidence> evidence;
+  /// Every explicit decision on this assignment, all submissions; the ones not on the current submission are stale.
+  final List<AssignmentReview> reviews;
+  /// The requirements as declared (empty = the defaults of the kind apply).
+  final List<DeclaredRequirement> requirements;
   const Assignment({
     required this.id,
     this.agentId = '',
@@ -50,6 +89,9 @@ class Assignment {
     this.reportedSummary = '',
     this.reportedAt = 0,
     this.submission = 0,
+    this.evidence = const [],
+    this.reviews = const [],
+    this.requirements = const [],
   });
   bool get active => state == 'active';
   /// Review and research are acknowledged by the supervisor, never by checks.
@@ -75,6 +117,9 @@ class Assignment {
       reportedSummary: jStr(j['reported_summary']),
       reportedAt: jInt(j['reported_at']),
       submission: jInt(j['submission']),
+      evidence: jList(j['evidence'], AssignmentEvidence.fromJson),
+      reviews: jList(j['reviews'], AssignmentReview.fromJson),
+      requirements: jList(j['requirements'], DeclaredRequirement.fromJson),
     );
   }
 }
@@ -92,6 +137,8 @@ RequirementStatus requirementStatusOf(String s) => switch (s) {
 /// One condition of completion for the current submission (`completion.requirements`).
 class RequirementState {
   final String id, type, label, by, reason;
+  /// The submission this state is about; a decision is only ever sent for the current one.
+  final int submission;
   final RequirementStatus state;
   final int at;
   const RequirementState({
@@ -99,6 +146,7 @@ class RequirementState {
     this.type = '',
     this.label = '',
     this.state = RequirementStatus.pending,
+    this.submission = 0,
     this.by = '',
     this.at = 0,
     this.reason = '',
@@ -108,6 +156,7 @@ class RequirementState {
         type: jStr(j['type']),
         label: jStr(j['label']),
         state: requirementStatusOf(jStr(j['state'])),
+        submission: jInt(j['submission']),
         by: jStr(j['by']),
         at: jInt(j['at']),
         reason: jStr(j['reason']),
