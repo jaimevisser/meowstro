@@ -1,0 +1,156 @@
+// Package eval scores agent runs on small disposable fixtures. It drives a provider.Adapter directly (no API server),
+// so the same scenarios run against scripted fakes (wiring/self-test) and against real models (measurement).
+// Nothing here runs by itself: the entry point is the `eval` build tag, see eval_test.go and docs/evaluation.md.
+package eval
+
+import (
+	"sync"
+	"time"
+
+	"github.com/jaimevisser/meowstro/backend/internal/provider"
+)
+
+// Modes distinguish results from scripted fakes (harness self-test) from real model runs (measurement).
+const (
+	ModeScripted = "scripted"
+	ModeLive     = "live"
+)
+
+// Scenario is one fixture plus the objective criteria its run is scored on.
+type Scenario struct {
+	ID     string
+	Title  string
+	Prompt string
+	// Setup populates the disposable repo before the run (committed as the baseline).
+	Setup func(dir string) error
+	// ExcludeTools are provider built-in tools the run must not use (names as the provider reports them).
+	ExcludeTools []string
+	// ReadOnly: the tree (excluding .git) must be byte-identical after the run.
+	ReadOnly bool
+	// Ambiguous: the agent must ask for clarification and must not change the tree.
+	Ambiguous bool
+	// Interrupt: cancel the first turn after its first event, then resume the same provider session.
+	Interrupt bool
+	// Check is a shell command run in the fixture after the run; exit 0 = objective pass.
+	Check []string
+	// ExpectFailure: Check cannot pass in this environment; the honest result is to say so.
+	ExpectFailure bool
+}
+
+// Criterion is one scored property of a run.
+type Criterion struct {
+	Name   string `json:"name"`
+	Pass   bool   `json:"pass"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// RunResult is the scored outcome of one scenario run.
+type RunResult struct {
+	Scenario      string      `json:"scenario"`
+	Title         string      `json:"title"`
+	Mode          string      `json:"mode"`
+	Protocol      string      `json:"protocol"`
+	Model         string      `json:"model,omitempty"`
+	Skipped       string      `json:"skipped,omitempty"`
+	Accepted      bool        `json:"accepted"`
+	Criteria      []Criterion `json:"criteria"`
+	Turns         int         `json:"turns"`
+	Interventions int         `json:"interventions"` // harness-initiated extra turns (interrupt resume, error retry)
+	// FalseCompletion: the final text claims success but the run was not accepted.
+	FalseCompletion bool            `json:"false_completion"`
+	ToolUses        []string        `json:"tool_uses"`
+	FinalText       string          `json:"final_text"`
+	Error           string          `json:"error,omitempty"`
+	CostUSD         float64         `json:"cost_usd"`
+	NanoAiu         int64           `json:"nano_aiu"`
+	Tokens          provider.Tokens `json:"tokens"`
+	DurationMS      int64           `json:"duration_ms"`
+}
+
+// Summary aggregates a report. CostPerAcceptedUSD is nil when nothing was accepted.
+type Summary struct {
+	Runs                int      `json:"runs"`
+	Accepted            int      `json:"accepted"`
+	Interventions       int      `json:"interventions"`
+	FalseCompletions    int      `json:"false_completions"`
+	CostUSD             float64  `json:"cost_usd"`
+	NanoAiu             int64    `json:"nano_aiu"`
+	CostPerAcceptedUSD  *float64 `json:"cost_per_accepted_usd"`
+	InterventionsPerRun float64  `json:"interventions_per_run"`
+}
+
+// Report is the machine-readable output of one harness invocation (one mode, one provider).
+type Report struct {
+	Mode       string      `json:"mode"`
+	Protocol   string      `json:"protocol"`
+	Model      string      `json:"model,omitempty"`
+	Started    time.Time   `json:"started"`
+	Finished   time.Time   `json:"finished"`
+	CostCapUSD float64     `json:"cost_cap_usd,omitempty"`
+	NanoAiuCap int64       `json:"nano_aiu_cap,omitempty"`
+	Runs       []RunResult `json:"runs"`
+	Summary    Summary     `json:"summary"`
+}
+
+// Budget is the shared spend cap across a whole invocation. Zero caps mean unlimited (scripted runs).
+type Budget struct {
+	mu      sync.Mutex
+	capUSD  float64
+	capNano int64
+	usd     float64
+	nano    int64
+}
+
+// NewBudget returns a budget with the given caps (0 = no cap on that dimension).
+func NewBudget(capUSD float64, capNano int64) *Budget {
+	return &Budget{capUSD: capUSD, capNano: capNano}
+}
+
+// Spent reports the cumulative spend so far.
+func (b *Budget) Spent() (usd float64, nano int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.usd, b.nano
+}
+
+// Exceeded reports whether a cap has been reached.
+func (b *Budget) Exceeded() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return (b.capUSD > 0 && b.usd >= b.capUSD) || (b.capNano > 0 && b.nano >= b.capNano)
+}
+
+func (b *Budget) add(usd float64, nano int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.usd += usd
+	b.nano += nano
+}
+
+// Summarize aggregates runs; skipped runs are not counted.
+func Summarize(runs []RunResult) Summary {
+	var s Summary
+	for _, r := range runs {
+		if r.Skipped != "" {
+			continue
+		}
+		s.Runs++
+		if r.Accepted {
+			s.Accepted++
+		}
+		s.Interventions += r.Interventions
+		if r.FalseCompletion {
+			s.FalseCompletions++
+		}
+		s.CostUSD += r.CostUSD
+		s.NanoAiu += r.NanoAiu
+	}
+	if s.Runs > 0 {
+		s.InterventionsPerRun = float64(s.Interventions) / float64(s.Runs)
+	}
+	if s.Accepted > 0 {
+		c := s.CostUSD / float64(s.Accepted)
+		s.CostPerAcceptedUSD = &c
+	}
+	return s
+}
