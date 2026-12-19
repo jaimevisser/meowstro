@@ -4871,7 +4871,7 @@ func TestSupersededAssignmentVerificationOverREST(t *testing.T) {
 	}
 	e.must("GET", "/agents/"+kid.ID+"/assignments", nil, &asgs)
 	for _, x := range asgs.Assignments {
-		if x.ID == a.ID && (x.State != "closed" || x.Report == nil || x.Report.Summary != "did A") {
+		if x.ID == a.ID && (x.State != "closed" || x.Report == nil || x.Report.Summary != "did A" || x.ReportedSummary != "did A" || x.ReportedAt == 0) {
 			t.Fatalf("A in the list: %+v", x)
 		}
 	}

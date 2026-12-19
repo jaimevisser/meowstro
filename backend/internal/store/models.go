@@ -269,6 +269,9 @@ type Assignment struct {
 	ClosedAt   *int64            `json:"closed_at,omitempty"`
 	Ack        *AssignmentAck    `json:"ack,omitempty"`
 	Report     *AssignmentReport `json:"report,omitempty"`
+	// ReportedSummary and ReportedAt mirror Report: the cat's last report_done on this assignment (superseded ones too).
+	ReportedSummary string `json:"reported_summary,omitempty"`
+	ReportedAt      int64  `json:"reported_at,omitempty"`
 }
 
 type Event struct {

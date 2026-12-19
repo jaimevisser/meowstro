@@ -76,6 +76,7 @@ func scanAssignment(r interface{ Scan(...any) error }) (Assignment, error) {
 	}
 	if repSummary.Valid {
 		a.Report = &AssignmentReport{Summary: repSummary.String, At: repAt.Int64, Head: repHead.String}
+		a.ReportedSummary, a.ReportedAt = repSummary.String, repAt.Int64
 	}
 	return a, nil
 }
