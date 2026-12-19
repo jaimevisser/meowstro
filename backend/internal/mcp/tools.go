@@ -49,7 +49,7 @@ func allTools() []Tool {
 			c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, map[string]any{"status_text": a.Text})
 			return "ok", nil
 		}},
-		{Name: "report_done", Description: "Declare your work finished; your Purrvisor is told, or the user's feed gets the summary.", Schema: `{"type":"object","properties":{"summary":{"type":"string"},"needs_review":{"type":"boolean"}},"required":["summary"]}`, Run: toolReportDone},
+		{Name: "report_done", Description: "Declare your work finished; your Purrvisor is told, or the user's feed gets the summary. evidence: refs you claim (not checked).", Schema: `{"type":"object","properties":{"summary":{"type":"string"},"needs_review":{"type":"boolean"},"evidence":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["file","link","commit"]},"ref":{"type":"string"},"note":{"type":"string"}},"required":["kind","ref"]}}},"required":["summary"]}`, Run: toolReportDone},
 		{Name: "list_agents", Description: "Agents on your projects, to avoid collisions.", Schema: `{"type":"object","properties":{"project":{"type":"string"}}}`, Run: toolListAgents},
 
 		// ---- talking to the user ----
@@ -641,6 +641,28 @@ func allTools() []Tool {
 			}
 			return out, nil
 		}},
+		{Name: "peer_review_assignment", Description: "Decide a peer review that names you: approve, or return with a note.", Schema: `{"type":"object","properties":{"assignment":{"type":"string"},"submission":{"type":"integer"},"requirement":{"type":"string"},"decision":{"type":"string","enum":["approve","return"]},"note":{"type":"string"}},"required":["assignment","submission","requirement","decision"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct {
+				Assignment, Requirement, Decision, Note string
+				Submission                              int
+			}
+			if err := c.Bind(&a); err != nil {
+				return nil, err
+			}
+			rv, err := c.M.PeerReviewAssignment(ctx, c.Agent, a.Assignment, a.Submission, a.Requirement, a.Decision, a.Note)
+			if err != nil {
+				return nil, err
+			}
+			asg, err := c.M.DB.GetAssignment(ctx, rv.AssignmentID)
+			if err != nil {
+				return nil, err
+			}
+			v, err := c.M.AssignmentVerificationOf(ctx, asg.AgentID, asg.ID)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"review": rv, "completion": v.Completion, "verification": v.State}, nil
+		}},
 		{Name: "read_agent_transcript", PurrvisorOnly: true, Description: "A child's chat, oldest first; last 30 by default. Page with before (seq). Tool results cut to 500 chars unless full.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"before":{"type":"integer","description":"older than this seq"},"since_seq":{"type":"integer","description":"after this seq"},"limit":{"type":"integer","description":"default 30"},"full":{"type":"boolean","description":"untruncated tool results"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Agent    string
@@ -912,14 +934,22 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 	var a struct {
 		Summary     string
 		NeedsReview *bool `json:"needs_review"`
+		Evidence    []store.AssignmentEvidence
 	}
 	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	claims, err := core.NormalizeEvidence(a.Evidence)
+	if err != nil {
 		return nil, err
 	}
 	changes := c.M.AgentViewFresh(ctx, c.Agent).Changes
 	ev := c.M.ReportEvidence(ctx, c.Agent, changes)
 	reported := map[string]any{"summary": a.Summary, "needs_review": a.NeedsReview}
-	asgID, err := c.M.RecordReport(ctx, c.Agent, a.Summary)
+	if len(claims) > 0 {
+		reported["evidence"] = claims
+	}
+	asgID, err := c.M.RecordReport(ctx, c.Agent, a.Summary, claims...)
 	if err != nil {
 		return nil, err
 	}
@@ -929,6 +959,9 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 		return nil, err
 	}
 	evidence := evidenceText(ev, ver)
+	if cl := claimedText(claims); cl != "" {
+		evidence += "\n" + cl
+	}
 	if sup, ok := supervisor(ctx, c); ok {
 		c.M.DB.SetAgentStatus(ctx, c.Agent.ID, "done", firstLine(a.Summary))
 		c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, map[string]any{"status": "done"})
@@ -955,6 +988,22 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 	c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, map[string]any{"status": "done"})
 	c.M.NotifyParent(ctx, c.Agent, "done", fmt.Sprintf("%s finished: %s", c.Agent.Name, a.Summary))
 	return map[string]any{"feed_id": f.ID, "reported": reported, "observed": ev, "verification": ver}, nil
+}
+
+// claimedText lists the references a report claims. They are labelled as claims: nothing fetched or checked them.
+func claimedText(claims []store.AssignmentEvidence) string {
+	if len(claims) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(claims))
+	for _, c := range claims {
+		p := c.Kind + " " + c.Ref
+		if c.Note != "" {
+			p += " (" + c.Note + ")"
+		}
+		parts = append(parts, p)
+	}
+	return "Claimed by the cat, not verified: " + strings.Join(parts, "; ") + "."
 }
 
 // evidenceText is the observed part of a report, labelled apart from the agent's own claims. It states what
@@ -1055,10 +1104,9 @@ type agentRow struct {
 	VerificationReason string `json:"verification_reason,omitempty"`
 	// Completion of the active assignment's requirements (incomplete | satisfied | returned), with the assignment id
 	// and its current submission number: what review_assignment names. Omitted without an assignment.
-	Completion   string `json:"completion,omitempty"`
-	AssignmentID string `json:"assignment_id,omitempty"`
-	Submission   int    `json:"submission,omitempty"`
-	// Requirements not yet satisfied, compact: the ids review_assignment and the cat's brief refer to.
+	Completion          string       `json:"completion,omitempty"`
+	AssignmentID        string       `json:"assignment_id,omitempty"`
+	Submission          int          `json:"submission,omitempty"`
 	PendingRequirements []pendingReq `json:"pending_requirements,omitempty"`
 	// Reuse guidance (fresh | reuse | compact | new | busy) and why. Omitted when unknown.
 	Reuse       string `json:"reuse,omitempty"`

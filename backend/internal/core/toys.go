@@ -13,8 +13,9 @@ import (
 
 const toyDefaultsKey = "toy_defaults"
 
-// LockedToys can never be turned off: without them an agent cannot report, ask or be identified.
-var LockedToys = map[string]bool{"whoami": true, "set_status": true, "report_done": true, "ask_user": true, "approve": true, "log_note": true, "read_manual": true}
+// LockedToys can never be turned off: without them an agent cannot report, ask or be identified. peer_review_assignment
+// is locked too, so a cat named as a peer reviewer can always decide, and it is only ever honoured for that cat.
+var LockedToys = map[string]bool{"whoami": true, "set_status": true, "report_done": true, "ask_user": true, "approve": true, "log_note": true, "read_manual": true, "peer_review_assignment": true}
 
 // ToyDefaults returns the disabled toys per kind ("agent", "purrvisor").
 func (m *Manager) ToyDefaults(ctx context.Context) map[string][]string {

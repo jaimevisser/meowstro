@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -22,13 +23,14 @@ func TestNormalizeRejectsBadRequirements(t *testing.T) {
 		reqs []store.Requirement
 		want string
 	}{
-		"unknown type":       {[]store.Requirement{{ID: "a", Type: "telepathy"}}, "unknown type"},
-		"later-slice type":   {[]store.Requirement{{ID: "a", Type: "peer_review"}}, "unknown type"},
-		"missing id":         {[]store.Requirement{{Type: "supervisor_review"}}, "no id"},
-		"duplicate id":       {[]store.Requirement{reviewReq(), reviewReq()}, "duplicate requirement id"},
-		"undeclared check":   {[]store.Requirement{checkReq("lint")}, "not declared"},
-		"check without ref":  {[]store.Requirement{{ID: "a", Type: "check"}}, "params.check"},
-		"duplicate check id": {[]store.Requirement{checkReq("unit"), checkReq("unit")}, "duplicate requirement id"},
+		"unknown type":          {[]store.Requirement{{ID: "a", Type: "telepathy"}}, "unknown type"},
+		"typo of later type":    {[]store.Requirement{{ID: "a", Type: "peer"}}, "unknown type"},
+		"peer without reviewer": {[]store.Requirement{{ID: "a", Type: "peer_review"}}, "params.reviewer"},
+		"missing id":            {[]store.Requirement{{Type: "supervisor_review"}}, "no id"},
+		"duplicate id":          {[]store.Requirement{reviewReq(), reviewReq()}, "duplicate requirement id"},
+		"undeclared check":      {[]store.Requirement{checkReq("lint")}, "not declared"},
+		"check without ref":     {[]store.Requirement{{ID: "a", Type: "check"}}, "params.check"},
+		"duplicate check id":    {[]store.Requirement{checkReq("unit"), checkReq("unit")}, "duplicate requirement id"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := normalizeAssignment(AssignmentSpec{Goal: "g", Kind: "general", Checks: checks, Requirements: tc.reqs})
@@ -312,47 +314,43 @@ func TestCompletionPath(t *testing.T) {
 	}
 }
 
-// Only required checks are ordered in the brief and only they count toward escalation.
-func TestExplicitSubsetOfChecks(t *testing.T) {
-	asg := store.Assignment{ID: "A", Seq: 1, Kind: "code", Goal: "g",
-		Checks:       []store.AssignmentCheck{{Label: "unit", Command: "go test"}, {Label: "lint", Command: "golangci-lint run"}},
-		Requirements: []store.Requirement{checkReq("unit")}}
-	b := assignmentBrief(asg, "/wt")
-	req, ref, _ := strings.Cut(b, "Reference commands")
-	if !strings.Contains(req, "Required checks") || !strings.Contains(req, "- unit: go test") || strings.Contains(req, "golangci-lint") {
-		t.Fatalf("required section wrong:\n%s", b)
+// A return on one requirement closes the whole submission across review types: a peer's decision on another requirement
+// of it is refused in the same transaction, and a repeat of the return changes nothing and says so.
+func TestReturnClosesAcrossReviewTypes(t *testing.T) {
+	c := g2Fixture(t)
+	ctx := context.Background()
+	asg, err := c.m.OpenAssignment(ctx, c.kid, AssignmentSpec{Goal: "g", Kind: "general", Requirements: []store.Requirement{
+		{ID: "sup", Type: "supervisor_review"},
+		{ID: "pr", Type: "peer_review", Params: map[string]any{"reviewer": "Rev"}}}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(ref, "informational") || !strings.Contains(ref, "- lint: golangci-lint run") {
-		t.Fatalf("reference section wrong:\n%s", b)
+	if _, err := c.m.RecordReport(ctx, c.kid, "v1"); err != nil {
+		t.Fatal(err)
 	}
-	fail := 1
-	var tasks []store.Task
-	for i := 0; i < EscalateAfter; i++ {
-		tasks = append(tasks, store.Task{AssignmentID: &asg.ID, Command: "golangci-lint run", Cwd: "/wt", State: "failed", ExitCode: &fail, StartedAt: int64(i + 1)})
+	first, err := c.m.ReviewAssignment(ctx, &c.parent, c.kid.ID, asg.ID, 1, "sup", "return", "fix the totals")
+	if err != nil || !first.Changed {
+		t.Fatalf("return A: %+v %v", first, err)
 	}
-	if esc, _ := escalationFor(asg, tasks, "/wt"); esc {
-		t.Fatal("failed informational runs must not escalate")
+	if _, err := c.m.PeerReviewAssignment(ctx, c.peer, asg.ID, 1, "pr", "approve", ""); err == nil || !strings.Contains(err.Error(), "already returned") {
+		t.Fatalf("approve B after return A must be refused: %v", err)
 	}
-	for i := range tasks {
-		tasks[i].Command = "go test"
+	if _, err := c.m.PeerReviewAssignment(ctx, c.peer, asg.ID, 1, "pr", "return", "and the dates"); err == nil || !strings.Contains(err.Error(), "already returned") {
+		t.Fatalf("return B after return A must be refused: %v", err)
 	}
-	if esc, _ := escalationFor(asg, tasks, "/wt"); !esc {
-		t.Fatal("failed required runs must escalate")
+	again, err := c.m.ReviewAssignment(ctx, &c.parent, c.kid.ID, asg.ID, 1, "sup", "return", "fix the totals")
+	if err != nil || again.Changed || again.At != first.At {
+		t.Fatalf("repeat return must be a no-op: %+v %v", again, err)
 	}
-}
-
-// Legacy default requirements bind by position, so two checks sharing a label stay distinct.
-func TestLegacyDuplicateLabelsStayDistinct(t *testing.T) {
-	root := "/wt"
-	zero := 0
-	asg := store.Assignment{ID: "A", Kind: "code", Checks: []store.AssignmentCheck{{Label: "check", Command: "go test"}, {Label: "check", Command: "go vet"}}}
-	tasks := []store.Task{{AssignmentID: &asg.ID, Command: "go test", Cwd: root, State: "exited", ExitCode: &zero, HeadStart: "h", HeadEnd: "h", StartedAt: 1}}
-	v := assessAssignment(asg, Revision{OK: true, Head: "h"}, tasks, root)
-	if v.State != "unverified" || v.Completion.State == completionSatisfied {
-		t.Fatalf("one of two same-labelled checks missing: state %s, completion %+v", v.State, v.Completion)
+	v, _ := c.m.AssignmentVerification(ctx, c.kid.ID)
+	if v.Completion.State != "returned" || v.Completion.Requirements[1].State == "satisfied" {
+		t.Fatalf("completion after refused decisions: %+v", v.Completion)
 	}
-	if len(v.Completion.Requirements) != 2 || v.Completion.Requirements[0].State != "satisfied" || v.Completion.Requirements[1].State == "satisfied" {
-		t.Fatalf("requirements %+v", v.Completion.Requirements)
+	if _, err := c.m.RecordReport(ctx, c.kid, "v2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.m.PeerReviewAssignment(ctx, c.peer, asg.ID, 2, "pr", "approve", ""); err != nil {
+		t.Fatalf("a new submission reopens review: %v", err)
 	}
 }
 
@@ -432,5 +430,389 @@ func TestReturnDeliveryFailureIsExplicit(t *testing.T) {
 	}
 	if retry.Changed || retry.Delivered != nil || !strings.Contains(retry.Warning, "already recorded; delivery not retried") {
 		t.Fatalf("a retry must not claim delivery: %+v", retry)
+	}
+}
+
+// A peer's return closes the submission for every review type: the supervisor's approval and the user's sign-off of other
+// requirements are refused, a repeat of the return is a no-op, and no decision crosses between types.
+func TestPeerReturnClosesSupervisorAndSignOff(t *testing.T) {
+	c := g2Fixture(t)
+	ctx := context.Background()
+	asg, err := c.m.OpenAssignment(ctx, c.kid, AssignmentSpec{Goal: "g", Kind: "general", Requirements: []store.Requirement{
+		{ID: "pr", Type: "peer_review", Params: map[string]any{"reviewer": "Rev"}},
+		{ID: "sup", Type: "supervisor_review"},
+		{ID: "sign", Type: "human_signoff"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.m.RecordReport(ctx, c.kid, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.m.PeerReviewAssignment(ctx, c.peer, asg.ID, 1, "pr", "return", "fix it"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.m.ReviewAssignment(ctx, &c.parent, c.kid.ID, asg.ID, 1, "sup", "approve", ""); err == nil || !strings.Contains(err.Error(), "already returned") {
+		t.Fatalf("supervisor approve after a peer return: %v", err)
+	}
+	if _, err := c.m.SignOffAssignment(ctx, c.kid.ID, asg.ID, 1, "sign", "approve", ""); err == nil || !strings.Contains(err.Error(), "already returned") {
+		t.Fatalf("sign-off after a peer return: %v", err)
+	}
+	again, err := c.m.PeerReviewAssignment(ctx, c.peer, asg.ID, 1, "pr", "return", "fix it")
+	if err != nil || again.Changed || again.Delivered != nil {
+		t.Fatalf("repeat peer return must change nothing and tell nobody again: %+v %v", again, err)
+	}
+	if _, err := c.m.ReviewAssignment(ctx, &c.parent, c.kid.ID, asg.ID, 1, "sign", "approve", ""); err == nil {
+		t.Fatal("a supervisor decision must never reach the sign-off")
+	}
+	if _, err := c.m.SignOffAssignment(ctx, c.kid.ID, asg.ID, 1, "sup", "approve", ""); err == nil {
+		t.Fatal("a sign-off must never reach the supervisor review")
+	}
+	if _, err := c.m.PeerReviewAssignment(ctx, c.peer, asg.ID, 1, "sup", "approve", ""); err == nil {
+		t.Fatal("a peer decision must never reach the supervisor review")
+	}
+	v, _ := c.m.AssignmentVerification(ctx, c.kid.ID)
+	if v.Completion.State != "returned" {
+		t.Fatalf("completion: %+v", v.Completion)
+	}
+	for _, r := range v.Completion.Requirements {
+		if r.State == "satisfied" {
+			t.Fatalf("no requirement may be satisfied on a returned submission: %+v", r)
+		}
+	}
+}
+
+// not the reviewer, and a cat of another project.
+type g2Cast struct {
+	m                                         *Manager
+	db                                        *store.DB
+	parent, kid, peer, other, outsider, alone store.Agent
+}
+
+func g2Fixture(t *testing.T) g2Cast {
+	t.Helper()
+	m, db, _, parent := newAssignmentFixture(t)
+	ctx := context.Background()
+	p1, err := db.CreateProject(ctx, store.Project{Name: "p1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := db.CreateProject(ctx, store.Project{Name: "p2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(name, projectID string) store.Agent {
+		a, err := db.CreateAgent(ctx, store.Agent{Name: name, Kind: "agent", ParentID: parent.ID, ProjectID: projectID, NodeID: m.NodeID, AccountID: parent.AccountID, Status: "idle"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	return g2Cast{m: m, db: db, parent: parent, kid: mk("Asg", p1.ID), peer: mk("Rev", p1.ID), other: mk("Third", p1.ID),
+		outsider: mk("Out", p2.ID), alone: mk("Lone", "")}
+}
+
+func peerReq(reviewer string) []store.Requirement {
+	return []store.Requirement{{ID: "pr", Type: "peer_review", Params: map[string]any{"reviewer": reviewer}}}
+}
+
+// A peer decision names the assignment and submission; self, wrong, outside, stale and closed are refused, and the
+// same refusals hold over REST, where a peer review is never decided.
+func TestPeerReviewRefusals(t *testing.T) {
+	c := g2Fixture(t)
+	ctx := context.Background()
+	for name, ref := range map[string]string{"unknown reviewer": "Nobody", "assignee names itself": "Asg", "reviewer of another project": "Out"} {
+		if _, err := c.m.OpenAssignment(ctx, c.kid, AssignmentSpec{Goal: "g", Kind: "general", Requirements: peerReq(ref)}); err == nil {
+			t.Fatalf("%s: assignment opened", name)
+		}
+	}
+	asg, err := c.m.OpenAssignment(ctx, c.kid, AssignmentSpec{Goal: "g", Kind: "general", Requirements: peerReq("Rev")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.m.RecordReport(ctx, c.kid, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	decide := func(from store.Agent, seq int) error {
+		_, err := c.m.PeerReviewAssignment(ctx, from, asg.ID, seq, "pr", "approve", "")
+		return err
+	}
+	if err := decide(c.kid, 1); err == nil || !strings.Contains(err.Error(), "own work") {
+		t.Fatalf("self review: %v", err)
+	}
+	if err := decide(c.other, 1); err == nil || !strings.Contains(err.Error(), "not the reviewer") {
+		t.Fatalf("wrong reviewer: %v", err)
+	}
+	if err := decide(c.outsider, 1); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("cat of another project: %v", err)
+	}
+	if err := decide(c.peer, 2); err == nil || !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("stale submission: %v", err)
+	}
+	if _, err := c.m.ReviewAssignment(ctx, nil, c.kid.ID, asg.ID, 1, "pr", "approve", ""); err == nil || !strings.Contains(err.Error(), "peer_review") {
+		t.Fatalf("user REST must not decide a peer review: %v", err)
+	}
+	if v, _ := c.m.AssignmentVerification(ctx, c.kid.ID); v.Completion.State != "incomplete" {
+		t.Fatalf("refused decisions changed completion: %+v", v.Completion)
+	}
+	if err := decide(c.peer, 1); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := c.m.AssignmentVerification(ctx, c.kid.ID); v.Completion.State != "satisfied" || v.State != "reviewed" {
+		t.Fatalf("after peer approval: %+v", v)
+	}
+	if _, err := c.m.OpenAssignment(ctx, c.kid, AssignmentSpec{Goal: "next"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := decide(c.peer, 1); err == nil || !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("closed assignment: %v", err)
+	}
+}
+
+// A return holds completion until the cat submits again; the old review then counts as stale and the peer must decide the
+// new submission.
+func TestPeerReturnThenResubmit(t *testing.T) {
+	c := g2Fixture(t)
+	ctx := context.Background()
+	asg, err := c.m.OpenAssignment(ctx, c.kid, AssignmentSpec{Goal: "g", Kind: "general", Requirements: peerReq("Rev")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.m.RecordReport(ctx, c.kid, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.m.PeerReviewAssignment(ctx, c.peer, asg.ID, 1, "pr", "return", " "); err == nil {
+		t.Fatal("a return needs a note")
+	}
+	if _, err := c.m.PeerReviewAssignment(ctx, c.peer, asg.ID, 1, "pr", "return", "add the totals"); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := c.m.AssignmentVerification(ctx, c.kid.ID); v.Completion.State != "returned" || v.State != "unverified" {
+		t.Fatalf("after return: %+v", v)
+	}
+	if _, err := c.m.RecordReport(ctx, c.kid, "v2"); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := c.m.AssignmentVerification(ctx, c.kid.ID)
+	if v.Completion.State != "incomplete" || v.Completion.Submission != 2 || v.Completion.Requirements[0].State != "pending" {
+		t.Fatalf("after resubmit: %+v", v.Completion)
+	}
+	if _, err := c.m.PeerReviewAssignment(ctx, c.peer, asg.ID, 1, "pr", "approve", ""); err == nil || !strings.Contains(err.Error(), "stale") {
+		t.Fatalf("the returned submission cannot be approved: %v", err)
+	}
+	if _, err := c.m.PeerReviewAssignment(ctx, c.peer, asg.ID, 2, "pr", "approve", ""); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := c.m.AssignmentVerification(ctx, c.kid.ID); v.Completion.State != "satisfied" {
+		t.Fatalf("after second approval: %+v", v.Completion)
+	}
+}
+
+// A human sign-off is the user's alone and grants nothing: no agent may give it, it replaces no supervisor review, and
+// the cat gets no merge permission or approval from it.
+func TestSignOffGrantsNoAction(t *testing.T) {
+	c := g2Fixture(t)
+	ctx := context.Background()
+	asg, err := c.m.OpenAssignment(ctx, c.kid, AssignmentSpec{Goal: "g", Kind: "general", Requirements: []store.Requirement{
+		{ID: "sup", Type: "supervisor_review"}, {ID: "sign", Type: "human_signoff", Label: "Client sign-off"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.m.RecordReport(ctx, c.kid, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, from := range []*store.Agent{&c.parent, &c.kid} {
+		if _, err := c.m.ReviewAssignment(ctx, from, c.kid.ID, asg.ID, 1, "sign", "approve", ""); err == nil {
+			t.Fatalf("agent %s gave a human sign-off", from.Name)
+		}
+	}
+	before, _ := c.db.GetAgent(ctx, c.kid.ID)
+	if _, err := c.m.SignOffAssignment(ctx, c.kid.ID, asg.ID, 1, "sign", "approve", ""); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := c.m.AssignmentVerification(ctx, c.kid.ID)
+	if v.Completion.State != "incomplete" || v.State != "unverified" {
+		t.Fatalf("sign-off must not satisfy the supervisor review: %+v", v)
+	}
+	if got := v.Completion.Requirements; got[0].State != "pending" || got[1].State != "satisfied" {
+		t.Fatalf("requirements: %+v", got)
+	}
+	after, _ := c.db.GetAgent(ctx, c.kid.ID)
+	if agentSettingBool(after, "can_merge") || agentSettingBool(before, "can_merge") || string(after.Settings) != string(before.Settings) {
+		t.Fatalf("sign-off changed the cat's settings: %s -> %s", before.Settings, after.Settings)
+	}
+	if a, _ := c.db.GetAssignment(ctx, asg.ID); a.Ack != nil {
+		t.Fatal("sign-off recorded a legacy acknowledgement")
+	}
+	if _, err := c.m.ReviewAssignment(ctx, &c.parent, c.kid.ID, asg.ID, 1, "sup", "approve", ""); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := c.m.AssignmentVerification(ctx, c.kid.ID); v.Completion.State != "satisfied" || v.State != "reviewed" {
+		t.Fatalf("both decisions given: %+v", v)
+	}
+}
+
+// Evidence is a claim: any well-formed reference satisfies it, nothing is fetched or checked, and each submission
+// carries its own claims.
+func TestEvidenceIsClaimedNotChecked(t *testing.T) {
+	c := g2Fixture(t)
+	ctx := context.Background()
+	for name, bad := range map[string]store.AssignmentEvidence{"unknown kind": {Kind: "note", Ref: "x"}, "empty ref": {Kind: "file", Ref: "  "}} {
+		if _, err := NormalizeEvidence([]store.AssignmentEvidence{bad}); err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+	claims, err := NormalizeEvidence([]store.AssignmentEvidence{{Kind: " link ", Ref: " https://example.invalid/never-fetched "}})
+	if err != nil || claims[0].Kind != "link" || claims[0].Ref != "https://example.invalid/never-fetched" {
+		t.Fatalf("normalized: %+v %v", claims, err)
+	}
+	if _, err := c.m.OpenAssignment(ctx, c.kid, AssignmentSpec{Goal: "g", Kind: "general", Requirements: []store.Requirement{{ID: "ev", Type: "evidence"}}}); err != nil {
+		t.Fatal(err)
+	}
+	state := func() RequirementState {
+		v, _ := c.m.AssignmentVerification(ctx, c.kid.ID)
+		return v.Completion.Requirements[0]
+	}
+	if _, err := c.m.RecordReport(ctx, c.kid, "no refs"); err != nil {
+		t.Fatal(err)
+	}
+	if rs := state(); rs.State != "pending" || !strings.Contains(rs.Reason, "no evidence claimed") {
+		t.Fatalf("no refs: %+v", rs)
+	}
+	if _, err := c.m.RecordReport(ctx, c.kid, "with refs", claims...); err != nil {
+		t.Fatal(err)
+	}
+	if rs := state(); rs.State != "satisfied" || !strings.Contains(rs.Reason, "not verified") {
+		t.Fatalf("with refs: %+v", rs)
+	}
+	if _, err := c.m.RecordReport(ctx, c.kid, "resubmitted without refs"); err != nil {
+		t.Fatal(err)
+	}
+	if rs := state(); rs.State != "pending" {
+		t.Fatalf("a new submission carries its own claims: %+v", rs)
+	}
+	if _, err := c.m.RecordReport(ctx, c.alone, "no assignment", claims...); err == nil {
+		t.Fatal("evidence without an assignment must be refused")
+	}
+}
+
+// Checks, supervisor, peer and sign-off requirements together: verified only when all four hold, every pending one
+// named by the derived completion, and the brief names each requirement.
+func TestHybridRequirementsReconcile(t *testing.T) {
+	checks := []store.AssignmentCheck{{Label: "unit", Command: "go test"}}
+	reqs := []store.Requirement{checkReq("unit"), {ID: "ev", Type: "evidence", Label: "Invoice refs"},
+		{ID: "pr", Type: "peer_review", Label: "Peer review by Rev", Params: map[string]any{"reviewer": "R1"}},
+		{ID: "hs", Type: "human_signoff", Label: "Client sign-off"}}
+	aid, zero := "A", 0
+	base := store.Assignment{ID: "A", Seq: 1, Kind: "general", Goal: "invoice", Checks: checks, Requirements: reqs}
+	clean := Revision{Head: "h2", OK: true}
+	pass := store.Task{ID: "t", AssignmentID: &aid, Command: "go test", Cwd: "/wt", State: "exited", ExitCode: &zero, HeadStart: "h2", HeadEnd: "h2", StartedAt: 1}
+	rv := func(req string) store.AssignmentReview {
+		return store.AssignmentReview{AssignmentID: "A", Submission: 1, RequirementID: req, Decision: "approve", By: "x", Head: "h2"}
+	}
+	submitted := with(base, 1, &store.AssignmentReport{Summary: "invoice", Head: "h2"}, []store.AssignmentReview{rv("pr"), rv("hs")})
+	submitted.Evidence = []store.AssignmentEvidence{{Kind: "file", Ref: "invoice.pdf"}}
+
+	done := assessAssignment(submitted, clean, []store.Task{pass}, "/wt")
+	if done.State != "verified" || done.Completion.State != "satisfied" || len(done.Completion.Reasons) != 0 {
+		t.Fatalf("all four hold: %+v", done)
+	}
+	noEvidence := submitted
+	noEvidence.Evidence = nil
+	noPeer := with(base, 1, submitted.Report, []store.AssignmentReview{rv("hs")})
+	noPeer.Evidence = submitted.Evidence
+	for name, tc := range map[string]struct {
+		asg    store.Assignment
+		reason string
+	}{
+		"no evidence": {noEvidence, "no evidence claimed"},
+		"no peer":     {noPeer, "awaiting review of submission #1"},
+		"no sign-off": {with(base, 1, submitted.Report, []store.AssignmentReview{rv("pr")}), "Client sign-off"},
+	} {
+		v := assessAssignment(tc.asg, clean, []store.Task{pass}, "/wt")
+		if v.State == "verified" || v.Completion.State != "incomplete" || !strings.Contains(strings.Join(v.Completion.Reasons, ";"), tc.reason) {
+			t.Fatalf("%s: %+v", name, v)
+		}
+		pending := 0
+		for _, r := range v.Completion.Requirements {
+			if r.State != "satisfied" {
+				pending++
+			}
+		}
+		if pending != len(v.Completion.Reasons) {
+			t.Fatalf("%s: %d pending but reasons %v", name, pending, v.Completion.Reasons)
+		}
+	}
+	b := assignmentBrief(submitted, "/wt")
+	for _, want := range []string{"c-unit [check]", "ev [evidence]", "pr [peer_review] Peer review by Rev", "hs [human_signoff] Client sign-off", "Evidence: pass evidence to report_done", "Peer review (Peer review by Rev)", "Human sign-off:"} {
+		if !strings.Contains(b, want) {
+			t.Fatalf("brief lacks %q:\n%s", want, b)
+		}
+	}
+}
+
+// Only required checks are ordered in the brief and only they count toward escalation.
+func TestExplicitSubsetOfChecks(t *testing.T) {
+	asg := store.Assignment{ID: "A", Seq: 1, Kind: "code", Goal: "g",
+		Checks:       []store.AssignmentCheck{{Label: "unit", Command: "go test"}, {Label: "lint", Command: "golangci-lint run"}},
+		Requirements: []store.Requirement{checkReq("unit")}}
+	b := assignmentBrief(asg, "/wt")
+	req, ref, _ := strings.Cut(b, "Reference commands")
+	if !strings.Contains(req, "Required checks") || !strings.Contains(req, "- unit: go test") || strings.Contains(req, "golangci-lint") {
+		t.Fatalf("required section wrong:\n%s", b)
+	}
+	if !strings.Contains(ref, "informational") || !strings.Contains(ref, "- lint: golangci-lint run") {
+		t.Fatalf("reference section wrong:\n%s", b)
+	}
+	fail := 1
+	var tasks []store.Task
+	for i := 0; i < EscalateAfter; i++ {
+		tasks = append(tasks, store.Task{AssignmentID: &asg.ID, Command: "golangci-lint run", Cwd: "/wt", State: "failed", ExitCode: &fail, StartedAt: int64(i + 1)})
+	}
+	if esc, _ := escalationFor(asg, tasks, "/wt"); esc {
+		t.Fatal("failed informational runs must not escalate")
+	}
+	for i := range tasks {
+		tasks[i].Command = "go test"
+	}
+	if esc, _ := escalationFor(asg, tasks, "/wt"); !esc {
+		t.Fatal("failed required runs must escalate")
+	}
+}
+
+// Legacy default requirements bind by position, so two checks sharing a label stay distinct.
+func TestLegacyDuplicateLabelsStayDistinct(t *testing.T) {
+	root := "/wt"
+	zero := 0
+	asg := store.Assignment{ID: "A", Kind: "code", Checks: []store.AssignmentCheck{{Label: "check", Command: "go test"}, {Label: "check", Command: "go vet"}}}
+	tasks := []store.Task{{AssignmentID: &asg.ID, Command: "go test", Cwd: root, State: "exited", ExitCode: &zero, HeadStart: "h", HeadEnd: "h", StartedAt: 1}}
+	v := assessAssignment(asg, Revision{OK: true, Head: "h"}, tasks, root)
+	if v.State != "unverified" || v.Completion.State == completionSatisfied {
+		t.Fatalf("one of two same-labelled checks missing: state %s, completion %+v", v.State, v.Completion)
+	}
+	if len(v.Completion.Requirements) != 2 || v.Completion.Requirements[0].State != "satisfied" || v.Completion.Requirements[1].State == "satisfied" {
+		t.Fatalf("requirements %+v", v.Completion.Requirements)
+	}
+}
+
+// A code assignment without declared requirements still derives its checks, as before G2.
+func TestCodeDefaultsUnchanged(t *testing.T) {
+	reqs, explicit := effectiveRequirements(store.Assignment{Kind: "code", Checks: []store.AssignmentCheck{{Label: "unit", Command: "go test"}}})
+	if explicit || len(reqs) != 1 || reqs[0].Type != "check" || reqs[0].Params["check"] != "unit" {
+		t.Fatalf("code defaults: %+v explicit=%v", reqs, explicit)
+	}
+}
+
+// A peer reviewer that is not a cat of the project refuses the spawn before any cat exists.
+func TestSpawnRefusesUnknownPeerReviewer(t *testing.T) {
+	c := g2Fixture(t)
+	ctx := context.Background()
+	before, _ := c.db.ListAgents(ctx, "", "", false)
+	_, err := c.m.SpawnAgent(ctx, SpawnSpec{Name: "New", Kind: "agent", ProjectID: c.outsider.ProjectID, Task: "t",
+		Assignment: &AssignmentSpec{Goal: "g", Kind: "general", Requirements: peerReq("Rev")}})
+	if err == nil || !strings.Contains(err.Error(), "not a cat in this project") {
+		t.Fatalf("err %v", err)
+	}
+	if after, _ := c.db.ListAgents(ctx, "", "", false); len(after) != len(before) {
+		t.Fatalf("agents created: %d -> %d", len(before), len(after))
 	}
 }

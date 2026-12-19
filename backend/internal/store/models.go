@@ -252,12 +252,22 @@ type AssignmentReport struct {
 	Summary string `json:"summary"`
 	At      int64  `json:"at"`
 	Head    string `json:"head"`
+	// Evidence is what the cat claimed with this report: references, never verified.
+	Evidence []AssignmentEvidence `json:"-"`
 	// Unverified is set when writing: the assignment was not verified at report time (code kind only).
 	Unverified bool `json:"-"`
 }
 
-// Requirement is one condition of completion: type check (params.check = label of a declared check) or
-// supervisor_review. Types are validated by core.
+// AssignmentEvidence is one reference a cat claims for a submission: a file, a link or a commit. It is a claim,
+// labelled as such, and is never fetched or validated.
+type AssignmentEvidence struct {
+	Kind string `json:"kind"`
+	Ref  string `json:"ref"`
+	Note string `json:"note,omitempty"`
+}
+
+// Requirement is one condition of completion: check (params.check = label of a declared check), supervisor_review,
+// evidence, peer_review (params.reviewer = agent id) or human_signoff. Types are validated by core.
 type Requirement struct {
 	ID     string         `json:"id"`
 	Type   string         `json:"type"`
@@ -272,9 +282,11 @@ type AssignmentReview struct {
 	RequirementID string `json:"requirement"`
 	Decision      string `json:"decision"`
 	By            string `json:"by"`
-	Note          string `json:"note,omitempty"`
-	Head          string `json:"head,omitempty"`
-	At            int64  `json:"at"`
+	// ByID is the authenticated agent that decided a peer review; empty for a supervisor or the user.
+	ByID string `json:"by_id,omitempty"`
+	Note string `json:"note,omitempty"`
+	Head string `json:"head,omitempty"`
+	At   int64  `json:"at"`
 }
 
 // Assignment is what a cat was asked to do. Stored as written; only its state and ack change afterwards.
@@ -290,16 +302,17 @@ type Assignment struct {
 	Requirements []Requirement `json:"requirements"`
 	Constraints  string        `json:"constraints,omitempty"`
 	Deliverables []string      `json:"deliverables"`
-	// Submission counts report_dones; reviews bind to one submission.
-	Submission int                `json:"submission"`
-	Reviews    []AssignmentReview `json:"reviews"`
-	Kind       string             `json:"kind"`
-	BaseHead   string             `json:"base_head"`
-	State      string             `json:"state"`
-	CreatedAt  int64              `json:"created_at"`
-	ClosedAt   *int64             `json:"closed_at,omitempty"`
-	Ack        *AssignmentAck     `json:"ack,omitempty"`
-	Report     *AssignmentReport  `json:"report,omitempty"`
+	// Submission counts report_dones; reviews bind to one submission. Evidence is what the last report claimed.
+	Submission int                  `json:"submission"`
+	Evidence   []AssignmentEvidence `json:"evidence"`
+	Reviews    []AssignmentReview   `json:"reviews"`
+	Kind       string               `json:"kind"`
+	BaseHead   string               `json:"base_head"`
+	State      string               `json:"state"`
+	CreatedAt  int64                `json:"created_at"`
+	ClosedAt   *int64               `json:"closed_at,omitempty"`
+	Ack        *AssignmentAck       `json:"ack,omitempty"`
+	Report     *AssignmentReport    `json:"report,omitempty"`
 	// ReportedSummary and ReportedAt mirror Report: the cat's last report_done on this assignment (superseded ones too).
 	ReportedSummary string `json:"reported_summary,omitempty"`
 	ReportedAt      int64  `json:"reported_at,omitempty"`

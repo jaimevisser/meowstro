@@ -56,4 +56,20 @@ func (s *Server) assignmentRoutes(p string) {
 		}
 		return writeJSON(w, rv)
 	})
+	s.handle("POST "+p+"/agents/{id}/assignments/{aid}/signoff", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			Submission  int    `json:"submission"`
+			Requirement string `json:"requirement"`
+			Decision    string `json:"decision"`
+			Note        string `json:"note"`
+		}
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		rv, err := s.M.SignOffAssignment(r.Context(), r.PathValue("id"), r.PathValue("aid"), in.Submission, in.Requirement, in.Decision, in.Note)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, rv)
+	})
 }

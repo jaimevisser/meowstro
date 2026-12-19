@@ -306,7 +306,7 @@ type Toy struct {
 }
 
 var toyGroups = map[string]string{
-	"whoami": "Basics", "set_status": "Basics", "report_done": "Basics", "list_agents": "Basics", "project_info": "Basics",
+	"whoami": "Basics", "set_status": "Basics", "report_done": "Basics", "list_agents": "Basics", "project_info": "Basics", "peer_review_assignment": "Basics",
 	"ask_user": "Talking", "send_message": "Talking", "find_cats": "Basics", "local_llm": "Basics", "post_purr": "Talking", "request_review": "Talking", "attach_file": "Talking", "screenshot": "Talking",
 	"terminal_send": "Terminals", "terminal_read": "Terminals", "task_start": "Terminals", "task_list": "Terminals", "task_status": "Terminals", "task_output": "Terminals", "task_send_input": "Terminals", "task_stop": "Terminals", "task_wait": "Terminals",
 	"checkpoint": "Git", "get_diff": "Git", "sync_upstream": "Git", "push_branch": "Git", "open_pr": "Git", "rebase_onto": "Git",
