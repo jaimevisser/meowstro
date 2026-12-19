@@ -31,3 +31,13 @@ Each slice: separate branch off main, gate on merged result, merge, notify Miso 
 - `kind` default for specs without checks stays as today (not `general`), to protect legacy behaviour.
 - Human sign-off is UI/REST only, deliberately absent from MCP.
 - Peer reviewer is a kitten/purrvisor agent id; reviewing happens via a new MCP tool (G2), not by chat.
+
+## Approved by Miso (binding)
+- Plain spawn creates a checkless assignment (not assignment-less); plain follow-ups unchanged. Defaults as above, `kind` default unchanged.
+- human_signoff user-only. peer_review via MCP with authenticated caller identity, project access check and designated-reviewer check, never via chat.
+- Guards: no vacuous success (empty requirements or checkless legacy never "satisfied"); reject unknown types, duplicate ids and invalid check refs before delivery/creating anything.
+- Explicit review decisions carry expected assignment id + submission seq, compared atomically; return blocks completion until resubmitted.
+- Mixed check+review binds to the submitted clean HEAD regardless of kind; a later HEAD passing checks must not inherit an old review.
+- Manual-only needs no git. Evidence = presence of claimed refs, never validated, never auto-fetched.
+- Legacy `ack` behavior stays separate from new explicit reviews.
+- list_agents, brief, report_done and UI must agree on pending requirements; no early success on check alone.
