@@ -612,6 +612,28 @@ func allTools() []Tool {
 			}
 			return map[string]any{"assignment_id": ack.ID, "state": ack.State, "ack": ack.Ack}, nil
 		}},
+		{Name: "review_assignment", PurrvisorOnly: true, Description: "Approve or return (note required) a child's current submission for a supervisor_review requirement. Name assignment id and submission from list_agents; stale pairs are refused.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"assignment":{"type":"string"},"submission":{"type":"integer"},"requirement":{"type":"string"},"decision":{"type":"string","enum":["approve","return"]},"note":{"type":"string"}},"required":["agent","assignment","submission","requirement","decision"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct {
+				Agent, Assignment, Requirement, Decision, Note string
+				Submission                                     int
+			}
+			if err := c.Bind(&a); err != nil {
+				return nil, err
+			}
+			t, err := child(ctx, c, a.Agent)
+			if err != nil {
+				return nil, err
+			}
+			rv, err := c.M.ReviewAssignment(ctx, &c.Agent, t.ID, a.Assignment, a.Submission, a.Requirement, a.Decision, a.Note)
+			if err != nil {
+				return nil, err
+			}
+			v, err := c.M.AssignmentVerificationOf(ctx, t.ID, a.Assignment)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"review": rv, "completion": v.Completion, "verification": v.State}, nil
+		}},
 		{Name: "read_agent_transcript", PurrvisorOnly: true, Description: "A child's chat, oldest first; last 30 by default. Page with before (seq). Tool results cut to 500 chars unless full.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"before":{"type":"integer","description":"older than this seq"},"since_seq":{"type":"integer","description":"after this seq"},"limit":{"type":"integer","description":"default 30"},"full":{"type":"boolean","description":"untruncated tool results"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Agent    string
@@ -952,6 +974,22 @@ func evidenceText(ev core.ReportEvidence, ver core.Verification) string {
 	} else {
 		fmt.Fprintf(&b, "Verification: %s%s.\n", ver.State, reasons)
 	}
+	if ver.Completion.State != "" {
+		fmt.Fprintf(&b, "Completion: %s (submission #%d).", ver.Completion.State, ver.Completion.Submission)
+		for _, r := range ver.Completion.Requirements {
+			if r.State != "satisfied" {
+				fmt.Fprintf(&b, " Pending: %s [%s] %s", r.Label, r.Type, r.State)
+				if r.Reason != "" {
+					fmt.Fprintf(&b, " (%s)", r.Reason)
+				}
+				b.WriteString(";")
+			}
+		}
+		if len(ver.Completion.Reasons) > 0 && len(ver.Completion.Requirements) == 0 {
+			fmt.Fprintf(&b, " %s.", strings.Join(ver.Completion.Reasons, "; "))
+		}
+		b.WriteString("\n")
+	}
 	if ev.ChecksUnavailable != "" {
 		fmt.Fprintf(&b, "Checks: unavailable (%s).", ev.ChecksUnavailable)
 		return b.String()
@@ -1008,6 +1046,11 @@ type agentRow struct {
 	// Active assignment only: state plus its first reason. Omitted without an assignment.
 	Verification       string `json:"verification,omitempty"`
 	VerificationReason string `json:"verification_reason,omitempty"`
+	// Completion of the active assignment's requirements (incomplete | satisfied | returned), with the assignment id
+	// and its current submission number: what review_assignment names. Omitted without an assignment.
+	Completion   string `json:"completion,omitempty"`
+	AssignmentID string `json:"assignment_id,omitempty"`
+	Submission   int    `json:"submission,omitempty"`
 	// Reuse guidance (fresh | reuse | compact | new | busy) and why. Omitted when unknown.
 	Reuse       string `json:"reuse,omitempty"`
 	ReuseReason string `json:"reuse_reason,omitempty"`
@@ -1030,13 +1073,20 @@ func toolListAgents(ctx context.Context, c *Call) (any, error) {
 			continue
 		}
 		v := c.M.AgentView(ctx, x)
-		state, reason, err := c.M.VerificationSummary(ctx, x)
+		ver, hasAsg, err := c.M.ActiveVerification(ctx, x)
 		if err != nil {
 			return nil, err
+		}
+		state, reason := ver.State, ""
+		if len(ver.Reasons) > 0 {
+			reason = ver.Reasons[0]
 		}
 		row := agentRow{ID: x.ID, Name: x.Name, Kind: x.Kind, Status: x.Status, StatusText: clip(x.StatusText, 120), Project: x.ProjectID,
 			Branch: v.Branch, Files: v.Changes.Files, ContextTokens: x.ContextTokens, ContextWindow: x.ContextWindow,
 			Verification: state, VerificationReason: reason}
+		if hasAsg {
+			row.Completion, row.AssignmentID, row.Submission = ver.Completion.State, ver.AssignmentID, ver.Completion.Submission
+		}
 		if adv := c.M.ReuseAdvice(ctx, x); adv.Advice != "unknown" && x.EndedAt == 0 {
 			row.Reuse = adv.Advice
 			if adv.Advice != "fresh" && adv.Advice != "reuse" {

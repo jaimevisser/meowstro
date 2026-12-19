@@ -13,11 +13,15 @@ import (
 
 // AssignmentSpec is an assignment as the supervisor or user wrote it. Kind is code (default), review or research.
 type AssignmentSpec struct {
-	Goal       string
-	Scope      string
-	Acceptance string
-	Kind       string
-	Checks     []store.AssignmentCheck
+	Goal         string
+	Scope        string
+	Constraints  string
+	Deliverables []string
+	Acceptance   string
+	Kind         string
+	Checks       []store.AssignmentCheck
+	// Requirements are what must be true before the work is complete (see requirements.go). Empty: the defaults of Kind.
+	Requirements []store.Requirement
 }
 
 // Revision is a worktree's clean-HEAD state. OK is false when git cannot tell, which never verifies.
@@ -41,6 +45,8 @@ type Verification struct {
 	Revision   RevisionView  `json:"revision"`
 	// Reported is the cat's last report_done on this assignment: a claim, never verification. Null if none.
 	Reported *ReportedView `json:"reported"`
+	// Completion is the derived state of the assignment's requirements (requirements.go); State agrees with it.
+	Completion Completion `json:"completion"`
 	// Escalate is set once a code assignment has failed repeatedly (see escalationFor); the supervisor re-scopes.
 	Escalate       bool   `json:"escalate"`
 	EscalateReason string `json:"escalate_reason,omitempty"`
@@ -62,6 +68,8 @@ type CheckStatus struct {
 	State   string `json:"state"`
 	TaskID  string `json:"task_id,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+	// Informational is set on a declared check no requirement depends on: shown, never required or counted.
+	Informational bool `json:"informational,omitempty"`
 }
 
 // RevisionView is the current revision as reported to clients.
@@ -93,9 +101,17 @@ func normalizeAssignment(s AssignmentSpec) (AssignmentSpec, error) {
 	if s.Kind == "" {
 		s.Kind = "code"
 	}
-	if s.Kind != "code" && s.Kind != "review" && s.Kind != "research" {
-		return s, badf("assignment kind must be code, review or research")
+	if s.Kind != "code" && s.Kind != "review" && s.Kind != "research" && s.Kind != "general" {
+		return s, badf("assignment kind must be code, review, research or general")
 	}
+	s.Constraints = strings.TrimSpace(s.Constraints)
+	dels := []string{}
+	for _, d := range s.Deliverables {
+		if d = strings.TrimSpace(d); d != "" {
+			dels = append(dels, d)
+		}
+	}
+	s.Deliverables = dels
 	checks := []store.AssignmentCheck{}
 	for i, c := range s.Checks {
 		c.Command = strings.TrimSpace(c.Command)
@@ -108,6 +124,11 @@ func normalizeAssignment(s AssignmentSpec) (AssignmentSpec, error) {
 		checks = append(checks, c)
 	}
 	s.Checks = checks
+	reqs, err := normalizeRequirements(s.Requirements, checks)
+	if err != nil {
+		return s, err
+	}
+	s.Requirements = reqs
 	return s, nil
 }
 
@@ -119,7 +140,7 @@ func (m *Manager) OpenAssignment(ctx context.Context, a store.Agent, s Assignmen
 		return store.Assignment{}, err
 	}
 	asg, err := m.DB.CreateAssignment(ctx, store.Assignment{AgentID: a.ID, Goal: s.Goal, Scope: s.Scope, Acceptance: s.Acceptance,
-		Kind: s.Kind, Checks: s.Checks, BaseHead: m.observeRevision(ctx, a).Head})
+		Kind: s.Kind, Checks: s.Checks, Constraints: s.Constraints, Deliverables: s.Deliverables, Requirements: s.Requirements, BaseHead: m.observeRevision(ctx, a).Head})
 	if err != nil {
 		return asg, err
 	}
@@ -138,6 +159,9 @@ func (m *Manager) AckAssignment(ctx context.Context, agentID, assignmentID, by, 
 	}
 	if asg.Kind == "code" {
 		return asg, badf("code assignments verify on their checks, not on acknowledgement")
+	}
+	if len(asg.Requirements) > 0 {
+		return asg, badf("this assignment declares requirements: decide them with review_assignment, not ack")
 	}
 	if err := m.DB.AckAssignment(ctx, asg.ID, store.AssignmentAck{By: by, At: store.Now(), Note: strings.TrimSpace(note)}); err != nil {
 		return asg, err
@@ -197,29 +221,67 @@ func (m *Manager) SendAssigned(ctx context.Context, agentID, text string, attach
 
 // isPlainAssignment is a code goal with nothing else: its delivery is just the goal's text.
 func isPlainAssignment(asg store.Assignment) bool {
-	return asg.Kind == "code" && asg.Scope == "" && asg.Acceptance == "" && len(asg.Checks) == 0
+	return asg.Kind == "code" && asg.Scope == "" && asg.Acceptance == "" && asg.Constraints == "" && len(asg.Deliverables) == 0 &&
+		len(asg.Checks) == 0 && len(asg.Requirements) == 0
 }
 
-// assignmentBrief is what a cat is told about structured work: goal, scope, acceptance and the exact checks, which
-// run in cwd (the worktree root).
+// assignmentBrief is what a cat is told about structured work: goal, scope, constraints, deliverables, acceptance,
+// the requirements that make it complete and the exact checks, which run in cwd (the worktree root).
 func assignmentBrief(asg store.Assignment, cwd string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Assignment #%d (%s): %s\n", asg.Seq, asg.Kind, asg.Goal)
 	if asg.Scope != "" {
 		fmt.Fprintf(&b, "Scope: %s\n", asg.Scope)
 	}
+	if asg.Constraints != "" {
+		fmt.Fprintf(&b, "Constraints: %s\n", asg.Constraints)
+	}
+	if len(asg.Deliverables) > 0 {
+		b.WriteString("Deliverables:\n")
+		for _, d := range asg.Deliverables {
+			fmt.Fprintf(&b, "- %s\n", d)
+		}
+	}
 	if asg.Acceptance != "" {
 		fmt.Fprintf(&b, "Acceptance: %s\n", asg.Acceptance)
 	}
+	reqs, explicit := effectiveRequirements(asg)
+	hasCheck, hasReview := false, false
+	for _, r := range reqs {
+		hasCheck = hasCheck || r.Type == reqCheck
+		hasReview = hasReview || r.Type == reqSupervisorReview
+	}
+	if explicit {
+		b.WriteString("Requirements (all must be satisfied before this assignment is complete; report_done alone satisfies none of them):\n")
+		for _, r := range reqs {
+			fmt.Fprintf(&b, "- %s [%s] %s\n", r.ID, r.Type, r.Label)
+		}
+	}
 	if len(asg.Checks) > 0 {
-		fmt.Fprintf(&b, "Checks (run each in %s, exactly as written; a passing run of every check verifies this assignment):\n", cwd)
+		switch {
+		case !hasCheck:
+			fmt.Fprintf(&b, "Reference commands (informational: nothing requires you to run them and no verification depends on them; they would run in %s):\n", cwd)
+		case explicit && hasReview:
+			fmt.Fprintf(&b, "Checks (run each in %s, exactly as written; every check must pass, and the other requirements must also be met, before this assignment is complete):\n", cwd)
+		default:
+			fmt.Fprintf(&b, "Checks (run each in %s, exactly as written; a passing run of every check verifies this assignment):\n", cwd)
+		}
 		for _, c := range asg.Checks {
 			fmt.Fprintf(&b, "- %s: %s\n", c.Label, c.Command)
 		}
-		b.WriteString("Commit your work before starting the checks with task_start: 'verified' needs every check to pass on a clean tree whose HEAD is the one you report. If a check cannot be run, ask your supervisor with ask_user instead of skipping it.\n")
+		if hasCheck {
+			b.WriteString("Commit your work before starting the checks with task_start: 'verified' needs every check to pass on a clean tree whose HEAD is the one you report. If a check cannot be run, ask your supervisor with ask_user instead of skipping it.\n")
+		}
 	}
-	if asg.Kind != "code" {
+	switch {
+	case !explicit && (asg.Kind == "review" || asg.Kind == "research"):
 		b.WriteString("This is a " + asg.Kind + " assignment: it is never verified automatically. Only your supervisor's acknowledgement marks it reviewed.\n")
+	case hasReview:
+		b.WriteString("Your supervisor reviews what you submit with report_done. They may approve it or return it with notes; a returned assignment stays incomplete until you fix it and report_done again.")
+		if hasCheck {
+			b.WriteString(" The review applies to the clean commit you report: commit before reporting, and do not change HEAD afterwards without reporting again.")
+		}
+		b.WriteString("\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -322,28 +384,34 @@ func (m *Manager) AssignmentVerificationOf(ctx context.Context, agentID, asgID s
 // VerificationSummary is the cheap per-row view for list_agents: state and first reason of the active assignment.
 // Empty when the cat has no active assignment, so rows without one add nothing.
 func (m *Manager) VerificationSummary(ctx context.Context, a store.Agent) (state, reason string, err error) {
-	asg, err := m.DB.ActiveAssignment(ctx, a.ID)
-	if err == store.ErrNotFound {
-		return "", "", nil
-	}
-	if err != nil {
+	v, ok, err := m.ActiveVerification(ctx, a)
+	if err != nil || !ok {
 		return "", "", err
-	}
-	// review, research and checkless work are decided by the assignment alone: no git state, no task scan
-	var v Verification
-	if asg.Kind != "code" || len(asg.Checks) == 0 {
-		v = assessAssignment(asg, Revision{}, nil, "")
-	} else {
-		tasks, err := m.DB.ListTasks(ctx, a.ID)
-		if err != nil {
-			return "", "", err
-		}
-		v = assessAssignment(asg, m.observeRevision(ctx, a), tasks, m.agentCwdPath(a))
 	}
 	if len(v.Reasons) > 0 {
 		reason = v.Reasons[0]
 	}
 	return v.State, reason, nil
+}
+
+// ActiveVerification is the verification of the cat's active assignment (ok false without one), reading git state
+// and tasks only when a check requirement needs them: manual-only requirements need no git.
+func (m *Manager) ActiveVerification(ctx context.Context, a store.Agent) (Verification, bool, error) {
+	asg, err := m.DB.ActiveAssignment(ctx, a.ID)
+	if err == store.ErrNotFound {
+		return Verification{}, false, nil
+	}
+	if err != nil {
+		return Verification{}, false, err
+	}
+	if !bindsChecks(asg) {
+		return assessAssignment(asg, Revision{}, nil, ""), true, nil
+	}
+	tasks, err := m.DB.ListTasks(ctx, a.ID)
+	if err != nil {
+		return Verification{}, false, err
+	}
+	return assessAssignment(asg, m.observeRevision(ctx, a), tasks, m.agentCwdPath(a)), true, nil
 }
 
 // RecordReport stores a report_done on the assignment that was active when the cat's current turn started (the
@@ -367,7 +435,7 @@ func (m *Manager) RecordReport(ctx context.Context, a store.Agent, summary strin
 	if err != nil {
 		return "", err
 	}
-	unverified := asg.Kind == "code" && len(asg.Checks) > 0 && assessAssignment(asg, rev, tasks, m.agentCwdPath(a)).State == "unverified"
+	unverified := checkRequirementsPending(assessAssignment(asg, rev, tasks, m.agentCwdPath(a)).Completion)
 	if err := m.DB.SetAssignmentReport(ctx, id, store.AssignmentReport{Summary: summary, At: store.Now(), Head: head, Unverified: unverified}); err != nil {
 		return "", err
 	}
@@ -412,13 +480,25 @@ func assessAssignment(asg store.Assignment, rev Revision, tasks []store.Task, ro
 	for _, c := range asg.Checks {
 		v.Checks = append(v.Checks, checkStatus(asg, c, rev, tasks, root))
 	}
+	v.Completion = deriveCompletion(asg, rev, v.Checks)
+	markInformational(asg, v.Checks)
+	_, explicit := effectiveRequirements(asg)
+	if explicit {
+		v.State, v.Reasons = stateFromCompletion(asg, v.Completion)
+		v.Escalate, v.EscalateReason = escalationFor(asg, tasks, root)
+		return v
+	}
 	if asg.Kind != "code" {
-		if asg.Ack != nil {
+		switch {
+		case asg.Ack != nil || v.Completion.State == completionSatisfied:
 			v.State = "reviewed"
-			return v
+		case v.Completion.State == completionReturned:
+			v.State = "unverified"
+			v.Reasons = append(v.Reasons, v.Completion.Reasons...)
+		default:
+			v.State = "unverified"
+			v.Reasons = append(v.Reasons, "review and research are verified only by supervisor acknowledgement")
 		}
-		v.State = "unverified"
-		v.Reasons = append(v.Reasons, "review and research are verified only by supervisor acknowledgement")
 		return v
 	}
 	if len(asg.Checks) == 0 {
@@ -435,7 +515,7 @@ func assessAssignment(asg store.Assignment, rev Revision, tasks []store.Task, ro
 		}
 	}
 	v.State = "unverified"
-	if len(v.Reasons) == 0 {
+	if len(v.Reasons) == 0 && v.Completion.State == completionSatisfied {
 		v.State = "verified"
 	}
 	v.Escalate, v.EscalateReason = escalationFor(asg, tasks, root)
