@@ -890,10 +890,12 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 	changes := c.M.AgentViewFresh(ctx, c.Agent).Changes
 	ev := c.M.ReportEvidence(ctx, c.Agent, changes)
 	reported := map[string]any{"summary": a.Summary, "needs_review": a.NeedsReview}
-	if err := c.M.RecordReport(ctx, c.Agent, a.Summary); err != nil {
+	asgID, err := c.M.RecordReport(ctx, c.Agent, a.Summary)
+	if err != nil {
 		return nil, err
 	}
-	ver, err := c.M.AssignmentVerification(ctx, c.Agent.ID)
+	// the verification is that of the assignment the report landed on, even if a newer one is active now
+	ver, err := c.M.ReportVerification(ctx, c.Agent.ID, asgID)
 	if err != nil {
 		return nil, err
 	}
@@ -941,7 +943,12 @@ func evidenceText(ev core.ReportEvidence, ver core.Verification) string {
 		fmt.Fprintf(&b, "; branch %s at %s, %s uncommitted", ev.Branch, head, plural(ev.DirtyFiles, "file"))
 	}
 	b.WriteString(".\n")
-	fmt.Fprintf(&b, "Verification: %s (%s).\n", ver.State, strings.Join(ver.Reasons, "; "))
+	switch {
+	case ver.Superseded:
+		fmt.Fprintf(&b, "Assignment #%d superseded; its verification: %s (%s).\n", ver.AssignmentSeq, ver.State, strings.Join(ver.Reasons, "; "))
+	default:
+		fmt.Fprintf(&b, "Verification: %s (%s).\n", ver.State, strings.Join(ver.Reasons, "; "))
+	}
 	if ev.ChecksUnavailable != "" {
 		fmt.Fprintf(&b, "Checks: unavailable (%s).", ev.ChecksUnavailable)
 		return b.String()
