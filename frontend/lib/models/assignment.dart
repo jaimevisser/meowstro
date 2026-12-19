@@ -17,13 +17,14 @@ class AssignmentAck {
 
 /// `GET /agents/{id}/assignments` item. Assignments are never edited; a new one closes the active one.
 class Assignment {
-  final String id, agentId, goal, scope, acceptance, baseHead;
+  final String id, agentId, goal, scope, acceptance, constraints, baseHead;
   final int seq, createdAt, closedAt;
-  /// `code`, `review` or `research`. Unknown values count as `code`, the default.
+  /// `code`, `review`, `research` or `general`. Unknown values count as `code`, the default.
   final String kind;
   /// `active` or `closed`.
   final String state;
   final List<AssignmentCheck> checks;
+  final List<String> deliverables;
   final AssignmentAck? ack;
   /// The cat's last `report_done` on this assignment (a claim, never verification); empty when none.
   final String reportedSummary;
@@ -35,18 +36,20 @@ class Assignment {
     this.goal = '',
     this.scope = '',
     this.acceptance = '',
+    this.constraints = '',
     this.kind = 'code',
     this.baseHead = '',
     this.state = 'active',
     this.createdAt = 0,
     this.closedAt = 0,
     this.checks = const [],
+    this.deliverables = const [],
     this.ack,
     this.reportedSummary = '',
     this.reportedAt = 0,
   });
   bool get active => state == 'active';
-  /// Review and research are judged by the supervisor, never by checks.
+  /// Review and research are acknowledged by the supervisor, never by checks.
   bool get acknowledgeable => kind == 'review' || kind == 'research';
   factory Assignment.fromJson(Json j) {
     final k = jStr(j['kind'], 'code');
@@ -57,15 +60,72 @@ class Assignment {
       goal: jStr(j['goal']),
       scope: jStr(j['scope']),
       acceptance: jStr(j['acceptance']),
-      kind: k == 'review' || k == 'research' ? k : 'code',
+      constraints: jStr(j['constraints']),
+      kind: const {'review', 'research', 'general'}.contains(k) ? k : 'code',
       baseHead: jStr(j['base_head']),
       state: jStr(j['state'], 'active'),
       createdAt: jInt(j['created_at']),
       closedAt: jInt(j['closed_at']),
       checks: jList(j['checks'], AssignmentCheck.fromJson),
+      deliverables: jStrs(j['deliverables']),
       ack: j['ack'] is Map ? AssignmentAck.fromJson(jMap(j['ack'])) : null,
       reportedSummary: jStr(j['reported_summary']),
       reportedAt: jInt(j['reported_at']),
+    );
+  }
+}
+
+/// Per-requirement state. Anything the client does not know counts as [pending], never as satisfied.
+enum RequirementStatus { pending, satisfied, failed, returned }
+
+RequirementStatus requirementStatusOf(String s) => switch (s) {
+      'satisfied' => RequirementStatus.satisfied,
+      'failed' => RequirementStatus.failed,
+      'returned' => RequirementStatus.returned,
+      _ => RequirementStatus.pending,
+    };
+
+/// One condition of completion for the current submission (`completion.requirements`).
+class RequirementState {
+  final String id, type, label, by, reason;
+  final RequirementStatus state;
+  final int at;
+  const RequirementState({
+    required this.id,
+    this.type = '',
+    this.label = '',
+    this.state = RequirementStatus.pending,
+    this.by = '',
+    this.at = 0,
+    this.reason = '',
+  });
+  factory RequirementState.fromJson(Json j) => RequirementState(
+        id: jStr(j['id']),
+        type: jStr(j['type']),
+        label: jStr(j['label']),
+        state: requirementStatusOf(jStr(j['state'])),
+        by: jStr(j['by']),
+        at: jInt(j['at']),
+        reason: jStr(j['reason']),
+      );
+}
+
+/// `verification.completion`, derived on the backend. Unknown states count as `incomplete`.
+class Completion {
+  /// `incomplete`, `satisfied` or `returned`.
+  final String state;
+  /// The current submission number (0 when nothing was reported yet).
+  final int submission;
+  final List<RequirementState> requirements;
+  final List<String> reasons;
+  const Completion({this.state = 'incomplete', this.submission = 0, this.requirements = const [], this.reasons = const []});
+  factory Completion.fromJson(Json j) {
+    final raw = jStr(j['state'], 'incomplete');
+    return Completion(
+      state: const {'incomplete', 'satisfied', 'returned'}.contains(raw) ? raw : 'incomplete',
+      submission: jInt(j['submission']),
+      requirements: jList(j['requirements'], RequirementState.fromJson),
+      reasons: jStrs(j['reasons']),
     );
   }
 }
@@ -85,13 +145,16 @@ CheckState checkStateOf(String s) => switch (s) {
 class VerificationCheck {
   final String label, command, taskId, reason;
   final CheckState state;
-  const VerificationCheck({this.label = '', this.command = '', this.state = CheckState.missing, this.taskId = '', this.reason = ''});
+  /// Reference only: no requirement depends on it, so it neither counts nor is required.
+  final bool informational;
+  const VerificationCheck({this.label = '', this.command = '', this.state = CheckState.missing, this.taskId = '', this.reason = '', this.informational = false});
   factory VerificationCheck.fromJson(Json j) => VerificationCheck(
         label: jStr(j['label']),
         command: jStr(j['command']),
         state: checkStateOf(jStr(j['state'])),
         taskId: jStr(j['task_id']),
         reason: jStr(j['reason']),
+        informational: j['informational'] == true,
       );
 }
 
@@ -108,6 +171,7 @@ class Verification {
   final bool revisionOk;
   final String revisionHead;
   final int dirtyFiles;
+  final Completion completion;
   const Verification({
     this.state = 'none',
     this.assignmentId = '',
@@ -119,6 +183,7 @@ class Verification {
     this.revisionOk = false,
     this.revisionHead = '',
     this.dirtyFiles = 0,
+    this.completion = const Completion(),
   });
   /// Only the states the API names pass through; anything else is `unverified` (fail closed).
   factory Verification.fromJson(Json j) {
@@ -135,6 +200,7 @@ class Verification {
       revisionOk: rev['ok'] == true,
       revisionHead: jStr(rev['head']),
       dirtyFiles: jInt(rev['dirty_files']),
+      completion: j['completion'] is Map ? Completion.fromJson(jMap(j['completion'])) : const Completion(),
     );
   }
 }

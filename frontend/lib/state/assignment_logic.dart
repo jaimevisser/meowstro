@@ -67,3 +67,37 @@ Assignment? latestClosed(List<Assignment> all) {
   }
   return best;
 }
+
+/// The verdict state as shown. While any requirement is open (pending, failed or returned) nothing reads as verified or reviewed.
+String displayVerificationState(Verification v) {
+  if (v.state == 'none') return v.state;
+  final open = v.completion.requirements.any((r) => r.state != RequirementStatus.satisfied);
+  return open ? 'unverified' : v.state;
+}
+
+/// Complete only when the API says satisfied, there is at least one requirement and every one is satisfied. An empty set is never complete.
+bool completionSatisfied(Completion c) => c.state == 'satisfied' && c.requirements.isNotEmpty && c.requirements.every((r) => r.state == RequirementStatus.satisfied);
+
+/// The completion line. A returned submission reads as waiting for the cat to resubmit.
+String completionText(Completion c) {
+  if (completionSatisfied(c)) return 'Complete';
+  if (c.state == 'returned') return 'Returned for changes, waiting for resubmission';
+  return 'Incomplete';
+}
+
+String requirementTypeText(String type) => switch (type) {
+      'check' => 'Check',
+      'supervisor_review' => 'Supervisor review',
+      _ => type,
+    };
+
+String requirementStatusText(RequirementState r) => switch (r.state) {
+      RequirementStatus.satisfied => 'Satisfied',
+      RequirementStatus.failed => 'Failed',
+      RequirementStatus.returned => 'Returned for changes',
+      RequirementStatus.pending => r.type == 'supervisor_review' ? 'Waiting for review' : 'Pending',
+    };
+
+/// A supervisor may decide a pending supervisor_review of the current submission of an active assignment. Nothing else is decided here.
+bool canReview(Assignment? a, Completion c, RequirementState r) =>
+    a != null && a.active && r.type == 'supervisor_review' && r.state == RequirementStatus.pending && c.submission > 0;

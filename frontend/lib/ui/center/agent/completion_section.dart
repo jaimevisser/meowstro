@@ -1,0 +1,164 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/api_providers.dart';
+import 'package:meowstro/state/assignment_logic.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/sync_logic.dart' show syncAgo;
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/theme.dart';
+
+/// The requirements of the current submission: each state, its reason, and Approve / Return for a pending supervisor review.
+/// Only an active assignment can be decided; a superseded one shows its completion read-only.
+class CompletionSection extends ConsumerWidget {
+  final Agent agent;
+  final Assignment? active;
+  final Completion completion;
+  const CompletionSection(this.agent, this.active, this.completion, {super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final color = completionSatisfied(completion) ? C.ok : C.warn;
+    return Padding(
+      key: const ValueKey('completion-section'),
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('COMPLETION', style: TextStyle(color: C.dim, fontSize: 11, letterSpacing: 1)),
+        const SizedBox(height: 6),
+        Row(children: [
+          Pill(completionText(completion), key: const ValueKey('completion-chip'), dot: color),
+          const SizedBox(width: 8),
+          Text(
+            completion.submission > 0 ? 'Submission #${completion.submission}' : 'No submission yet',
+            key: const ValueKey('completion-submission'),
+            style: const TextStyle(color: C.dim, fontSize: 12),
+          ),
+        ]),
+        for (final r in completion.requirements) _RequirementRow(agent, active, completion, r),
+      ]),
+    );
+  }
+}
+
+class _RequirementRow extends ConsumerWidget {
+  final Agent agent;
+  final Assignment? active;
+  final Completion completion;
+  final RequirementState r;
+  const _RequirementRow(this.agent, this.active, this.completion, this.r);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final color = switch (r.state) {
+      RequirementStatus.satisfied => C.ok,
+      RequirementStatus.failed => C.bad,
+      RequirementStatus.returned => C.warn,
+      RequirementStatus.pending => C.accent,
+    };
+    final by = r.by.isEmpty ? '' : '${r.by}${r.at > 0 ? ' ${syncAgo(r.at, DateTime.now().millisecondsSinceEpoch)}' : ''}';
+    final label = r.label.isEmpty ? r.id : r.label;
+    return Container(
+      key: ValueKey('requirement-${r.id}'),
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(border: Border.all(color: C.line), borderRadius: BorderRadius.circular(8)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Text.rich(TextSpan(children: [
+              TextSpan(text: label, style: const TextStyle(fontWeight: FontWeight.w600)),
+              TextSpan(text: '  ${requirementTypeText(r.type)}', style: const TextStyle(color: C.dim, fontSize: 11.5)),
+            ]), style: const TextStyle(fontSize: 13)),
+          ),
+          Pill(requirementStatusText(r), key: ValueKey('requirement-state-${r.id}'), dot: color),
+        ]),
+        if (r.reason.isNotEmpty)
+          Padding(padding: const EdgeInsets.only(top: 4), child: Text(r.reason, style: const TextStyle(color: C.dim, fontSize: 12.5))),
+        if (by.isNotEmpty && r.state != RequirementStatus.pending)
+          Padding(padding: const EdgeInsets.only(top: 4), child: Text('By $by', style: const TextStyle(color: C.dim, fontSize: 11.5))),
+        if (canReview(active, completion, r))
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(children: [
+              FilledButton(
+                key: ValueKey('approve-${r.id}'),
+                onPressed: () => _decide(context, ref, 'approve'),
+                child: const Text('Approve'),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                key: ValueKey('return-${r.id}'),
+                onPressed: () => _return(context, ref),
+                child: const Text('Return'),
+              ),
+            ]),
+          ),
+      ]),
+    );
+  }
+
+  Future<void> _return(BuildContext context, WidgetRef ref) async {
+    final note = await showDialog<String>(context: context, builder: (ctx) => const _ReturnDialog());
+    if (note == null || !context.mounted) return;
+    await _decide(context, ref, 'return', note: note.trim());
+  }
+
+  /// Sends the submission this row was shown for. The assignment and verdict are refetched either way, so a stale
+  /// review (400) shows the current submission instead of a decision that no longer applies.
+  Future<void> _decide(BuildContext context, WidgetRef ref, String decision, {String note = ''}) async {
+    final a = active;
+    if (a == null) return;
+    await guarded(
+      context,
+      () => ref.read(apiProvider).reviewAssignment(agent.id, a.id, submission: completion.submission, requirement: r.id, decision: decision, note: note),
+      ok: decision == 'approve' ? 'Approved' : 'Returned for changes',
+    );
+    ref.invalidate(assignmentsProvider);
+    ref.invalidate(verificationProvider);
+    ref.invalidate(assignmentVerificationProvider);
+  }
+}
+
+/// A return needs a note: the cat is told why and must resubmit.
+class _ReturnDialog extends StatefulWidget {
+  const _ReturnDialog();
+  @override
+  State<_ReturnDialog> createState() => _ReturnDialogState();
+}
+
+class _ReturnDialogState extends State<_ReturnDialog> {
+  final _note = TextEditingController();
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final empty = _note.text.trim().isEmpty;
+    return AlertDialog(
+      title: const Text('Return for changes'),
+      content: SizedBox(
+        width: 420,
+        child: TextField(
+          controller: _note,
+          autofocus: true,
+          minLines: 1,
+          maxLines: 4,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(labelText: 'What must change (required)'),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          key: const ValueKey('return-confirm'),
+          onPressed: empty ? null : () => Navigator.pop(context, _note.text),
+          child: const Text('Return'),
+        ),
+      ],
+    );
+  }
+}

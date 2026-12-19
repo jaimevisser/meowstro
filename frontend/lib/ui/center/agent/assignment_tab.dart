@@ -7,6 +7,7 @@ import 'package:meowstro/state/api_providers.dart';
 import 'package:meowstro/state/assignment_logic.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/center/agent/completion_section.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
 
@@ -42,7 +43,7 @@ class AssignmentTab extends ConsumerWidget {
                       child: Text('No active assignment. Plain tasks are not checked; a supervisor gives an assignment with checks to get a verdict.', textAlign: TextAlign.center, style: TextStyle(color: C.dim, height: 1.5)),
                     )
                   else
-                    _AssignmentCard(active),
+                    _AssignmentCard(active, checksRequired: active.kind == 'code' || v.completion.requirements.any((r) => r.type == 'check')),
                   if (active != null) _Reported(active),
                   if (active != null) _Verified(agent, active, activeVerdict!, key: const ValueKey('verified-section')),
                   if (previous != null) _Superseded(agent, previous, replacedBy: active?.seq ?? 0),
@@ -108,7 +109,9 @@ class _Superseded extends ConsumerWidget {
 
 class _AssignmentCard extends StatelessWidget {
   final Assignment a;
-  const _AssignmentCard(this.a);
+  /// False for a non-code assignment whose checks no requirement depends on: they are reference commands only.
+  final bool checksRequired;
+  const _AssignmentCard(this.a, {this.checksRequired = true});
   @override
   Widget build(BuildContext context) => Container(
         key: const ValueKey('assignment-card'),
@@ -124,9 +127,15 @@ class _AssignmentCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(a.goal, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
           if (a.scope.isNotEmpty) _Field('Scope', a.scope),
+          if (a.constraints.isNotEmpty) _Field('Constraints', a.constraints),
+          if (a.deliverables.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text('Deliverables', style: TextStyle(color: C.dim, fontSize: 12)),
+            for (final d in a.deliverables) Padding(padding: const EdgeInsets.only(top: 4), child: Text('· $d', style: const TextStyle(fontSize: 13))),
+          ],
           if (a.acceptance.isNotEmpty) _Field('Acceptance', a.acceptance),
           const SizedBox(height: 8),
-          const Text('Checks', style: TextStyle(color: C.dim, fontSize: 12)),
+          Text(checksRequired ? 'Checks' : 'Reference checks (informational, not required)', style: const TextStyle(color: C.dim, fontSize: 12)),
           if (a.checks.isEmpty)
             const Padding(padding: EdgeInsets.only(top: 4), child: Text('No checks declared.', style: TextStyle(color: C.dim, fontSize: 12.5)))
           else
@@ -185,12 +194,15 @@ class _Verified extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ack = active?.ack;
-    final color = switch (v.state) {
+    final state = displayVerificationState(v);
+    final color = switch (state) {
       'verified' => C.ok,
       'reviewed' => C.accent,
       'unverified' => C.warn,
       _ => C.dim,
     };
+    final required = v.checks.where((c) => !c.informational).toList();
+    final reference = v.checks.where((c) => c.informational).toList();
     return Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(14),
@@ -199,15 +211,21 @@ class _Verified extends ConsumerWidget {
         const Text('Verdict', style: TextStyle(color: C.dim, fontSize: 11, letterSpacing: 1)),
         const SizedBox(height: 6),
         Row(children: [
-          Pill(verificationChipText(v.state), key: const ValueKey('verification-chip'), dot: color),
+          Pill(verificationChipText(state), key: const ValueKey('verification-chip'), dot: color),
         ]),
         for (final r in v.reasons)
           Padding(padding: const EdgeInsets.only(top: 4), child: Text('· $r', style: const TextStyle(color: C.dim, fontSize: 12.5))),
-        if (v.checks.isNotEmpty) ...[
+        if (v.completion.requirements.isNotEmpty) CompletionSection(agent, active, v.completion),
+        if (required.isNotEmpty) ...[
           const SizedBox(height: 8),
-          for (final c in v.checks) _CheckRow(c),
+          for (final c in required) _CheckRow(c),
         ],
-        if (ack != null && v.state == 'reviewed')
+        if (reference.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          const Text('Reference only, not required', key: ValueKey('informational-heading'), style: TextStyle(color: C.dim, fontSize: 12)),
+          for (final c in reference) _CheckRow(c, informational: true),
+        ],
+        if (ack != null && state == 'reviewed')
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(ackLine(ack, DateTime.now().millisecondsSinceEpoch), key: const ValueKey('ack-line'), style: const TextStyle(fontSize: 12.5)),
@@ -239,9 +257,17 @@ class _Verified extends ConsumerWidget {
 
 class _CheckRow extends StatelessWidget {
   final VerificationCheck c;
-  const _CheckRow(this.c);
+  /// A reference command: shown with its name and command only, never with a state that could read as required.
+  final bool informational;
+  const _CheckRow(this.c, {this.informational = false});
   @override
   Widget build(BuildContext context) {
+    if (informational) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text('${c.label.isEmpty ? c.command : c.label}  ${c.command}', style: mono.copyWith(fontSize: 12, color: C.dim)),
+      );
+    }
     final (icon, color) = switch (c.state) {
       CheckState.passed => (Icons.check, C.ok),
       CheckState.failed => (Icons.close, C.bad),

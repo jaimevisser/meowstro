@@ -243,6 +243,15 @@ class ApiClient {
   /// Acknowledges a review or research assignment (the note is optional).
   Future<void> ackAssignment(String agentId, String assignmentId, {String note = ''}) =>
       _req('POST', '/agents/$agentId/assignments/$assignmentId/ack', body: {if (note.trim().isNotEmpty) 'note': note.trim()});
+  /// Approves or returns (`return`, with a note) one supervisor_review requirement. [submission] is the submission the reviewer saw;
+  /// a stale one is refused with `400`.
+  Future<void> reviewAssignment(String agentId, String assignmentId, {required int submission, required String requirement, required String decision, String note = ''}) =>
+      _req('POST', '/agents/$agentId/assignments/$assignmentId/review', body: {
+        'submission': submission,
+        'requirement': requirement,
+        'decision': decision,
+        if (note.trim().isNotEmpty) 'note': note.trim(),
+      });
   Future<void> commit(String id, {String? message}) => _req('POST', '/agents/$id/commit', body: {if (message != null && message.isNotEmpty) 'message': message});
 
   // --- tasks

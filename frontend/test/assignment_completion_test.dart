@@ -1,0 +1,247 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:meowstro/api/api_client.dart';
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/assignment_logic.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/ui/center/agent/assignment_tab.dart';
+
+Map<String, dynamic> _asg({String kind = 'general', List<Map<String, dynamic>> checks = const [], String constraints = ''}) => {
+      'id': 'a1',
+      'agent_id': 'k',
+      'seq': 1,
+      'goal': 'Draft the release notes',
+      'scope': 'docs/',
+      'acceptance': 'reviewed by the supervisor',
+      'constraints': constraints,
+      'deliverables': ['RELEASE.md', 'CHANGELOG entry'],
+      'kind': kind,
+      'state': 'active',
+      'checks': checks,
+    };
+
+Map<String, dynamic> _req(String id, String state, {String type = 'supervisor_review', String reason = '', String by = '', int at = 0}) =>
+    {'id': id, 'type': type, 'label': id == 'review' ? 'Supervisor review' : id, 'state': state, 'reason': reason, 'by': by, 'at': at};
+
+Map<String, dynamic> _verif({
+  String state = 'unverified',
+  String completion = 'incomplete',
+  int submission = 1,
+  List<Map<String, dynamic>> reqs = const [],
+  List<Map<String, dynamic>> checks = const [],
+  List<String> reasons = const [],
+}) =>
+    {
+      'state': state,
+      'assignment_id': 'a1',
+      'reasons': reasons,
+      'checks': checks,
+      'completion': {'state': completion, 'submission': submission, 'requirements': reqs, 'reasons': const []},
+    };
+
+class _Api extends ApiClient {
+  _Api({required this.assignmentsBody, required this.verificationBody, this.reviewError}) : super('http://127.0.0.1:1', 'x');
+  List<Map<String, dynamic>> assignmentsBody;
+  Map<String, dynamic> verificationBody;
+  final Object? reviewError;
+  final reviews = <(String, String, int, String, String, String)>[];
+  int assignmentCalls = 0, verificationCalls = 0;
+
+  @override
+  Future<List<Assignment>> assignments(String id) async {
+    assignmentCalls++;
+    return assignmentsBody.map(Assignment.fromJson).toList();
+  }
+
+  @override
+  Future<Verification> verification(String id, {String? assignmentId}) async {
+    if (assignmentId != null) return Verification.fromJson({'state': 'none'});
+    verificationCalls++;
+    return Verification.fromJson(verificationBody);
+  }
+
+  @override
+  Future<void> reviewAssignment(String agentId, String assignmentId, {required int submission, required String requirement, required String decision, String note = ''}) async {
+    reviews.add((agentId, assignmentId, submission, requirement, decision, note));
+    if (reviewError != null) throw reviewError!;
+  }
+}
+
+void main() {
+  group('models and logic', () {
+    test('general is a kind, constraints and deliverables are read, and unknown kinds count as code', () {
+      final a = Assignment.fromJson(_asg());
+      expect(a.kind, 'general');
+      expect(a.acknowledgeable, isFalse, reason: 'general is decided by requirements, not by ack');
+      expect(a.constraints, '');
+      expect(a.deliverables, ['RELEASE.md', 'CHANGELOG entry']);
+      expect(Assignment.fromJson(_asg(kind: 'weird')).kind, 'code');
+    });
+
+    test('an unknown requirement state reads as pending, never as satisfied', () {
+      expect(RequirementState.fromJson({'id': 'r', 'state': 'approved?'}).state, RequirementStatus.pending);
+      expect(RequirementState.fromJson({'id': 'r', 'state': 'returned'}).state, RequirementStatus.returned);
+    });
+
+    test('an unknown completion state reads as incomplete; the verification carries it', () {
+      expect(Completion.fromJson({'state': 'done'}).state, 'incomplete');
+      final v = Verification.fromJson(_verif(completion: 'satisfied', submission: 3, reqs: [_req('review', 'satisfied')]));
+      expect(v.completion.submission, 3);
+      expect(v.completion.requirements.single.state, RequirementStatus.satisfied);
+    });
+
+    test('an open requirement downgrades the shown state: nothing reads as verified while one is pending', () {
+      final v = Verification.fromJson(_verif(state: 'verified', reqs: [_req('review', 'pending'), _req('unit', 'satisfied', type: 'check')]));
+      expect(displayVerificationState(v), 'unverified');
+      final done = Verification.fromJson(_verif(state: 'reviewed', completion: 'satisfied', reqs: [_req('review', 'satisfied')]));
+      expect(displayVerificationState(done), 'reviewed');
+    });
+
+    test('an empty requirement set is never complete', () {
+      expect(completionSatisfied(const Completion(state: 'satisfied')), isFalse);
+      expect(completionText(const Completion(state: 'satisfied')), 'Incomplete');
+    });
+
+    test('a returned submission reads as waiting for resubmission', () {
+      final c = Completion.fromJson({'state': 'returned', 'submission': 2, 'requirements': [_req('review', 'returned')]});
+      expect(completionText(c), 'Returned for changes, waiting for resubmission');
+    });
+
+    test('only a pending supervisor review of the current submission of an active assignment can be decided', () {
+      final active = Assignment.fromJson(_asg());
+      final pending = RequirementState.fromJson(_req('review', 'pending'));
+      const c = Completion(state: 'incomplete', submission: 2);
+      expect(canReview(active, c, pending), isTrue);
+      expect(canReview(active, const Completion(submission: 0), pending), isFalse, reason: 'nothing submitted yet');
+      expect(canReview(active, c, RequirementState.fromJson(_req('review', 'returned'))), isFalse);
+      expect(canReview(active, c, RequirementState.fromJson(_req('unit', 'pending', type: 'check'))), isFalse);
+      expect(canReview(Assignment.fromJson(_asg()..['state'] = 'closed'), c, pending), isFalse);
+      expect(canReview(null, c, pending), isFalse);
+    });
+  });
+
+  group('assignment tab', () {
+    Future<_Api> pump(WidgetTester t, _Api api) async {
+      t.view.physicalSize = const Size(1000, 1100);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(ProviderScope(
+        overrides: [apiProvider.overrideWithValue(api)],
+        child: const MaterialApp(home: Scaffold(body: AssignmentTab(Agent(id: 'k', name: 'Kit', status: 'idle')))),
+      ));
+      await t.pumpAndSettle();
+      return api;
+    }
+
+    testWidgets('pending review: constraints, deliverables and a waiting requirement, with Approve and Return; never verified', (t) async {
+      final api = await pump(
+        t,
+        _Api(
+          assignmentsBody: [_asg(constraints: 'no new dependencies')],
+          // The API saying verified must not win while a requirement is open.
+          verificationBody: _verif(state: 'verified', submission: 2, reqs: [_req('review', 'pending')]),
+        ),
+      );
+      expect(find.textContaining('no new dependencies'), findsOneWidget);
+      expect(find.text('· RELEASE.md'), findsOneWidget);
+      expect(find.text('Verdict'), findsOneWidget);
+      expect(find.text('Unverified'), findsOneWidget);
+      expect(find.text('Verified'), findsNothing);
+      expect(find.text('Incomplete'), findsOneWidget);
+      expect(find.text('Submission #2'), findsOneWidget);
+      expect(find.text('Waiting for review'), findsOneWidget);
+      expect(find.byKey(const ValueKey('approve-review')), findsOneWidget);
+      expect(find.byKey(const ValueKey('return-review')), findsOneWidget);
+      expect(api.reviews, isEmpty);
+    });
+
+    testWidgets('Return needs a note; approve sends the submission the reviewer saw', (t) async {
+      final api = await pump(t, _Api(assignmentsBody: [_asg()], verificationBody: _verif(submission: 2, reqs: [_req('review', 'pending')])));
+
+      await t.tap(find.byKey(const ValueKey('return-review')));
+      await t.pumpAndSettle();
+      expect(t.widget<FilledButton>(find.byKey(const ValueKey('return-confirm'))).onPressed, isNull, reason: 'no note, no return');
+      await t.enterText(find.byType(TextField), '  add the changelog  ');
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('return-confirm')));
+      await t.pumpAndSettle();
+      expect(api.reviews, [('k', 'a1', 2, 'review', 'return', 'add the changelog')]);
+
+      await t.tap(find.byKey(const ValueKey('approve-review')));
+      await t.pumpAndSettle();
+      expect(api.reviews.last, ('k', 'a1', 2, 'review', 'approve', ''));
+    });
+
+    testWidgets('returned reads as waiting for resubmission, with no review buttons', (t) async {
+      await pump(
+        t,
+        _Api(
+          assignmentsBody: [_asg()],
+          verificationBody: _verif(
+            completion: 'returned',
+            submission: 2,
+            reqs: [_req('review', 'returned', reason: 'add the changelog', by: 'user', at: 1)],
+          ),
+        ),
+      );
+      expect(find.text('Returned for changes, waiting for resubmission'), findsOneWidget);
+      expect(find.text('Returned for changes'), findsOneWidget);
+      expect(find.text('add the changelog'), findsOneWidget);
+      expect(find.byKey(const ValueKey('approve-review')), findsNothing);
+      expect(find.byKey(const ValueKey('return-review')), findsNothing);
+    });
+
+    testWidgets('satisfied shows Complete and Verified only when every requirement is satisfied', (t) async {
+      await pump(
+        t,
+        _Api(
+          assignmentsBody: [_asg()],
+          verificationBody: _verif(state: 'reviewed', completion: 'satisfied', submission: 1, reqs: [_req('review', 'satisfied', by: 'user', at: 1)]),
+        ),
+      );
+      expect(find.byKey(const ValueKey('completion-chip')), findsOneWidget);
+      expect(find.text('Complete'), findsOneWidget);
+      expect(find.text('Satisfied'), findsOneWidget);
+      expect(find.text('Reviewed'), findsOneWidget);
+      expect(find.byKey(const ValueKey('approve-review')), findsNothing);
+    });
+
+    testWidgets('legacy non-code checks are informational only, never required', (t) async {
+      await pump(
+        t,
+        _Api(
+          assignmentsBody: [_asg(kind: 'research', checks: [{'label': 'unit', 'command': 'go test ./parser'}])],
+          verificationBody: _verif(
+            state: 'unverified',
+            reqs: [_req('review', 'pending')],
+            checks: [{'label': 'unit', 'command': 'go test ./parser', 'state': 'missing', 'informational': true}],
+          ),
+        ),
+      );
+      expect(find.text('Reference checks (informational, not required)'), findsOneWidget);
+      expect(find.text('Checks'), findsNothing);
+      expect(find.text('Reference only, not required'), findsOneWidget);
+      expect(find.textContaining('missing'), findsNothing, reason: 'an informational check has no required state');
+      expect(find.textContaining('go test ./parser'), findsNWidgets(2));
+    });
+
+    testWidgets('a stale review is refused, the tab refetches and shows the current state', (t) async {
+      final api = await pump(
+        t,
+        _Api(
+          assignmentsBody: [_asg()],
+          verificationBody: _verif(submission: 2, reqs: [_req('review', 'pending')]),
+          reviewError: ApiException('stale review: the assignment is no longer active or its current submission is #3, not #2', status: 400),
+        ),
+      );
+      final assignmentsBefore = api.assignmentCalls, verificationBefore = api.verificationCalls;
+      await t.tap(find.byKey(const ValueKey('approve-review')));
+      await t.pumpAndSettle();
+      expect(api.reviews, [('k', 'a1', 2, 'review', 'approve', '')]);
+      expect(api.assignmentCalls, greaterThan(assignmentsBefore));
+      expect(api.verificationCalls, greaterThan(verificationBefore));
+      expect(find.textContaining('stale review'), findsOneWidget);
+    });
+  });
+}
