@@ -21,3 +21,11 @@ Reused kitten pass on A then edit B -> unverified; dirty tree at same HEAD; inte
 1. Revision = HEAD + dirty digest costs a few git calls per check start/end (cheap); alternative is HEAD only, which misses same-HEAD edits (rejected).
 2. Checks are declared by the supervisor; a kitten cannot add its own passing check to verify itself.
 3. Existing kittens' running tasks have no binding until restarted with an assignment.
+
+## Approved amendments (Miso) — these override the text above
+1. Revision = clean HEAD only: record HEAD + dirty flag at start, end and read; no dirty digest. Dirty or unknown git/HEAD never verifies (fail closed). A check binds to the exact supervisor-declared command AND normalized cwd (default: worktree root). The latest matching attempt wins: pass then later fail/interrupted/running = unverified. Legacy tasks: informational only.
+2. The active assignment is replaced only by an explicit new assignment (reused kitten); normal follow-up prompts, answers, /compact and /new do not. Persist the assignment before delivery. Old in-flight work or a late report must not attach to the new assignment B. Reported state binds to assignment + revision, not to agent status.
+3. Review/research: explicit supervisor acknowledgement only; record who/when, show it, never 'verified'. The supervisor must be able to acknowledge via MCP and the UI.
+4. `list_agents` stays cheap (state + reasons summary only); per-check detail on demand (`GET .../verification`, an MCP call).
+5. Test transitions and restart persistence.
+6. D2 note: the default task name is derived from the command, so use the task ID, not the name, in evidence text.
