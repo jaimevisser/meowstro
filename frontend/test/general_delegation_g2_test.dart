@@ -52,13 +52,13 @@ Map<String, dynamic> _mixed({String completion = 'incomplete'}) => _verif(comple
     ]);
 
 class _Api extends ApiClient {
-  _Api({required this.verificationBody}) : super('http://127.0.0.1:1', 'x');
-  final Map<String, dynamic> verificationBody;
+  _Api({required this.verificationBody, Map<String, dynamic>? assignmentBody}) : assignmentBody = assignmentBody ?? _asg(), super('http://127.0.0.1:1', 'x');
+  final Map<String, dynamic> verificationBody, assignmentBody;
   final reviews = <(String, String, int, String, String, String)>[];
   final signoffs = <(String, String, int, String, String, String)>[];
 
   @override
-  Future<List<Assignment>> assignments(String id) async => [Assignment.fromJson(_asg())];
+  Future<List<Assignment>> assignments(String id) async => [Assignment.fromJson(assignmentBody)];
 
   @override
   Future<Verification> verification(String id, {String? assignmentId}) async {
@@ -117,6 +117,65 @@ void main() {
       expect(designatedReviewer(a, 'pr'), 'rev');
       expect(reviewerLabel('rev', [const Agent(id: 'rev', name: 'Reviewer Cat', status: 'idle')]), 'Reviewer Cat');
       expect(reviewerLabel('rev', const []), 'rev');
+    });
+
+    test('note is a claim kind of its own; an unknown kind is labelled unknown, never shown as its raw value', () {
+      expect(evidenceKindText('note'), 'Note');
+      expect(evidenceKindText('video'), 'Unknown kind');
+    });
+
+    test('evidence-only completion never reads as reviewed, even if the API says so; decided sets keep the API state', () {
+      final evidenceOnly = Verification.fromJson({
+        'state': 'reviewed',
+        'completion': {'state': 'satisfied', 'submission': 2, 'requirements': [_req('ev', 'evidence', 'satisfied')]},
+      });
+      expect(displayVerificationState(evidenceOnly), 'unverified');
+      final decided = Verification.fromJson({
+        'state': 'reviewed',
+        'completion': {'state': 'satisfied', 'submission': 2, 'requirements': [_req('sup', 'supervisor_review', 'satisfied'), _req('ev', 'evidence', 'satisfied')]},
+      });
+      expect(displayVerificationState(decided), 'reviewed');
+    });
+  });
+
+  group('assignment tab, evidence kinds and reasons', () {
+    testWidgets('a note claim shows its kind; an unknown kind is labelled unknown; the completion reason is shown', (t) async {
+      t.view.physicalSize = const Size(1000, 1400);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final body = _asg()
+        ..['evidence'] = [
+          {'kind': 'note', 'ref': 'checked by hand'},
+          {'kind': 'video', 'ref': 'clip.mp4'},
+        ];
+      final verification = {
+        'state': 'unverified',
+        'assignment_id': 'a1',
+        'reasons': const <String>[],
+        'checks': const <Map<String, dynamic>>[],
+        'completion': {
+          'state': 'satisfied',
+          'submission': 2,
+          'requirements': [_req('ev', 'evidence', 'satisfied')],
+          'reasons': ['only evidence was claimed; nothing is verified'],
+          'path': '',
+        },
+      };
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          apiProvider.overrideWithValue(_Api(verificationBody: verification, assignmentBody: body)),
+          agentsProvider.overrideWith((ref) async => const []),
+        ],
+        child: const MaterialApp(home: Scaffold(body: AssignmentTab(Agent(id: 'k', name: 'Kit', status: 'idle')))),
+      ));
+      await t.pumpAndSettle();
+      expect(find.text('Note'), findsOneWidget);
+      expect(find.text('checked by hand'), findsOneWidget);
+      expect(find.text('Unknown kind'), findsOneWidget);
+      expect(find.text('clip.mp4'), findsOneWidget);
+      expect(find.text('· only evidence was claimed; nothing is verified'), findsOneWidget);
+      expect(find.text('Reviewed'), findsNothing);
+      expect(find.text('Unverified'), findsOneWidget);
     });
   });
 

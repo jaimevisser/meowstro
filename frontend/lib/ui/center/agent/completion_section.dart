@@ -67,6 +67,12 @@ class _CompletionSectionState extends ConsumerState<CompletionSection> {
               style: TextStyle(color: C.warn, fontSize: 12),
             ),
           ),
+        for (final reason in completion.reasons)
+          if (!widget.verification.reasons.contains(reason))
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('· $reason', key: const ValueKey('completion-reason'), style: const TextStyle(color: C.dim, fontSize: 12.5)),
+            ),
         for (final r in completion.requirements) _RequirementRow(widget.agent, a, widget.verification, r),
         if (a != null) ReviewHistory(a, completion),
       ]),

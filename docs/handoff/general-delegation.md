@@ -3,6 +3,7 @@
 Status: G1 backend implemented (branch agent/gearbox-g1; contract in api.md "General delegation (G1)", `review_assignment`, `POST .../assignments/{aid}/review`); G1 UI implemented (branch agent/pixel-g1: Assignment tab completion, Approve/Return); G2 backend implemented on branch agent/cogs-g2 (migration 0027; contract in api.md "General delegation (G2)"); G2 UI implemented (branch agent/pixel-g1: evidence claims, read-only peer review, sign-off, stale labels). Original status: draft for Miso review. Additive to assignments (docs/api.md, migration 0024+). Delete when both slices land.
 
 ## G2 decisions to review
+- Pending from Cogs (Whiskers, not yet in docs/api.md): evidence kind `note` (a claim, never fetched) and an evidence-only completion reads verdict `unverified` with a reason, not `reviewed`. Pixel already renders both from the API (`Note`; unknown kinds as "Unknown kind"; evidence-only never shown as reviewed; completion reasons shown). Delete this line when the wording lands.
 - Evidence kinds are `file | link | commit` (Whiskers' list); `note` from the Miso draft is not a reference kind and is refused.
 - `peer_review_assignment` is a **locked** toy: a cat named as reviewer can always decide, and it is honoured only for that cat. Locking it adds it to every cat's tool list.
 - Reviewers get a notification (`review` cat message) when a submission arrives naming the assignment, submission and requirement ids. It only notifies; the decision is still the MCP call.

@@ -69,10 +69,14 @@ Assignment? latestClosed(List<Assignment> all) {
 }
 
 /// The verdict state as shown. While any requirement is open (pending, failed or returned) nothing reads as verified or reviewed.
+/// Evidence is a claim, so a completion made only of evidence (no decision type, no check) never reads as reviewed.
 String displayVerificationState(Verification v) {
   if (v.state == 'none') return v.state;
   final open = v.completion.requirements.any((r) => r.state != RequirementStatus.satisfied);
-  return open ? 'unverified' : v.state;
+  if (open) return 'unverified';
+  final decided = v.completion.requirements.any((r) => const {'check', 'supervisor_review', 'peer_review', 'human_signoff'}.contains(r.type));
+  if (v.state == 'reviewed' && v.completion.requirements.isNotEmpty && !decided) return 'unverified';
+  return v.state;
 }
 
 /// Complete only when the API says satisfied, there is at least one requirement and every one is satisfied. An empty set is never complete.
@@ -101,12 +105,13 @@ String requirementTypeText(String type) => switch (type) {
       _ => type,
     };
 
-/// The label of a claimed reference. Claims are shown as claims: the kind is a label, never a verified check.
+/// The label of a claimed reference. Claims are shown as claims: the kind is a label, never a verified check. An unknown kind is labelled as such, never trusted.
 String evidenceKindText(String kind) => switch (kind) {
       'file' => 'File',
       'link' => 'Link',
       'commit' => 'Commit',
-      _ => kind,
+      'note' => 'Note',
+      _ => 'Unknown kind',
     };
 
 /// A review on an older submission than the completion's: it shows as stale and never counts.
