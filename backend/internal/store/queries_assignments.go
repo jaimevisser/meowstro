@@ -142,41 +142,59 @@ var ErrReviewClosed = errors.New("review closed")
 
 // ReviewAssignment records a decision on one requirement of the assignment's current submission. The assignment must
 // be active and its submission seq must equal expectSeq, compared inside the same transaction as the write, so a
-// decision never lands on a newer submission or a closed assignment. A return closes review of that submission:
-// any later decision on it is refused until a new report_done opens the next one. Repeating the identical decision
-// is a no-op that returns the recorded one; approve may be followed by return, never the other way round.
-func (db *DB) ReviewAssignment(ctx context.Context, agentID, asgID string, expectSeq int, r AssignmentReview) (AssignmentReview, error) {
+// decision never lands on a newer submission or a closed assignment. A return on any requirement closes
+// the whole submission: any later decision on it, for that or another requirement, is refused (ErrReviewClosed)
+// until a new report_done opens the next one. The rule is generic over requirement types. Repeating the identical
+// decision is a no-op that returns the recorded one with changed false; approve may be followed by return, never
+// the other way round. changed is what the caller acts on (e.g. telling the cat), never a pre-read.
+func (db *DB) ReviewAssignment(ctx context.Context, agentID, asgID string, expectSeq int, r AssignmentReview) (AssignmentReview, bool, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return r, err
+		return r, false, err
 	}
 	defer tx.Rollback()
 	var seq int
 	var state, head string
 	err = tx.QueryRowContext(ctx, `SELECT submission_seq,state,COALESCE(reported_head,'') FROM assignment WHERE id=? AND agent_id=?`, asgID, agentID).Scan(&seq, &state, &head)
 	if err != nil {
-		return r, notFound(err)
+		return r, false, notFound(err)
 	}
 	if state != "active" || seq == 0 || seq != expectSeq {
-		return r, ErrStaleReview
+		return r, false, ErrStaleReview
 	}
-	var prev AssignmentReview
-	err = tx.QueryRowContext(ctx, `SELECT assignment_id,submission_seq,requirement_id,decision,by,note,head,at FROM assignment_review WHERE assignment_id=? AND submission_seq=? AND requirement_id=?`, asgID, seq, r.RequirementID).
-		Scan(&prev.AssignmentID, &prev.Submission, &prev.RequirementID, &prev.Decision, &prev.By, &prev.Note, &prev.Head, &prev.At)
+	rows, err := tx.QueryContext(ctx, `SELECT requirement_id,decision,by,note,head,at FROM assignment_review WHERE assignment_id=? AND submission_seq=?`, asgID, seq)
+	if err != nil {
+		return r, false, err
+	}
+	var same *AssignmentReview
+	returned := false
+	for rows.Next() {
+		p := AssignmentReview{AssignmentID: asgID, Submission: seq}
+		if err := rows.Scan(&p.RequirementID, &p.Decision, &p.By, &p.Note, &p.Head, &p.At); err != nil {
+			rows.Close()
+			return r, false, err
+		}
+		returned = returned || p.Decision == "return"
+		if p.RequirementID == r.RequirementID {
+			same = &p
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return r, false, err
+	}
 	switch {
-	case err == nil && prev.Decision == r.Decision:
-		return prev, nil
-	case err == nil && prev.Decision == "return":
-		return prev, ErrReviewClosed
-	case err != nil && !errors.Is(err, sql.ErrNoRows):
-		return r, err
+	case same != nil && same.Decision == r.Decision && (r.Decision != "return" || returned):
+		return *same, false, nil // an identical repeat changes nothing
+	case returned:
+		return r, false, ErrReviewClosed
 	}
 	r.AssignmentID, r.Submission, r.Head, r.At = asgID, seq, head, Now()
 	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO assignment_review(assignment_id,submission_seq,requirement_id,decision,by,note,head,at) VALUES(?,?,?,?,?,?,?,?)`,
 		r.AssignmentID, r.Submission, r.RequirementID, r.Decision, r.By, r.Note, r.Head, r.At); err != nil {
-		return r, err
+		return r, false, err
 	}
-	return r, tx.Commit()
+	return r, true, tx.Commit()
 }
 
 // ListAssignments returns the cat's assignments, newest first.

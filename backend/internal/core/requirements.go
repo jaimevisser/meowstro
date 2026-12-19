@@ -363,17 +363,13 @@ func (m *Manager) ReviewAssignment(ctx context.Context, from *store.Agent, agent
 	if decision == reviewApprove && bindsChecks(asg) && (asg.Report == nil || asg.Report.Head == "") && asg.Submission == submission {
 		return store.AssignmentReview{}, badf("submission #%d was reported with uncommitted changes, so it cannot be approved: have the cat commit and report_done again", submission)
 	}
-	repeat := false
-	for _, r := range asg.Reviews {
-		repeat = repeat || (r.Submission == submission && r.RequirementID == reqID && r.Decision == decision)
-	}
 	by := "user"
 	if from != nil {
 		by = from.Name
 	}
-	rv, err := m.DB.ReviewAssignment(ctx, agentID, asgID, submission, store.AssignmentReview{RequirementID: reqID, Decision: decision, By: by, Note: note})
+	rv, changed, err := m.DB.ReviewAssignment(ctx, agentID, asgID, submission, store.AssignmentReview{RequirementID: reqID, Decision: decision, By: by, Note: note})
 	if err == store.ErrReviewClosed {
-		return rv, badf("submission #%d was already returned: wait for the cat's next report_done before deciding again", submission)
+		return rv, badf("submission #%d was already returned (the whole submission is closed): wait for the cat's next report_done before deciding again", submission)
 	}
 	if err == store.ErrStaleReview {
 		return rv, badf("stale review: the assignment is no longer active or its current submission is #%d, not #%d", asg.Submission, submission)
@@ -383,7 +379,7 @@ func (m *Manager) ReviewAssignment(ctx context.Context, from *store.Agent, agent
 	}
 	a, _ := m.DB.GetAgent(ctx, agentID)
 	m.Bus.Publish("assignment.updated", agentID, a.ProjectID, map[string]any{"id": asgID, "agent_id": agentID, "state": asg.State})
-	if decision == reviewReturn && !repeat {
+	if decision == reviewReturn && changed {
 		text := fmt.Sprintf("Your report on assignment #%d was returned for changes: %s\nFix it, then call report_done again; the assignment stays incomplete until you do.", asg.Seq, note)
 		if from != nil {
 			_, err = m.SendCatMessage(ctx, CatSpec{From: *from, To: a, Kind: "prompt", Text: text, Deliver: text})
