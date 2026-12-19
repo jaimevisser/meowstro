@@ -864,7 +864,8 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 	changes := c.M.AgentViewFresh(ctx, c.Agent).Changes
 	ev := c.M.ReportEvidence(ctx, c.Agent, changes)
 	reported := map[string]any{"summary": a.Summary, "needs_review": a.NeedsReview}
-	evidence := evidenceText(ev)
+	ver := core.AssessVerification(ev)
+	evidence := evidenceText(ev, ver)
 	if sup, ok := supervisor(ctx, c); ok {
 		c.M.DB.SetAgentStatus(ctx, c.Agent.ID, "done", firstLine(a.Summary))
 		c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, map[string]any{"status": "done"})
@@ -876,7 +877,7 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 		if _, err := c.M.SendCatMessage(ctx, core.CatSpec{From: c.Agent, To: sup, Kind: "report", Text: summary, Deliver: text, RecordOnly: !core.WouldNotifyParent(c.Agent, "done")}); err != nil {
 			return nil, err
 		}
-		return map[string]any{"note": "Reported to your Purrvisor " + sup.Name + ".", "reported": reported, "observed": ev}, nil
+		return map[string]any{"note": "Reported to your Purrvisor " + sup.Name + ".", "reported": reported, "observed": ev, "verification": ver}, nil
 	}
 	f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "purr", Title: c.Agent.Name + " finished", Body: a.Summary + "\n\n" + evidence})
 	if err != nil {
@@ -890,12 +891,12 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 	c.M.DB.SetAgentStatus(ctx, c.Agent.ID, "done", firstLine(a.Summary))
 	c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, map[string]any{"status": "done"})
 	c.M.NotifyParent(ctx, c.Agent, "done", fmt.Sprintf("%s finished: %s", c.Agent.Name, a.Summary))
-	return map[string]any{"feed_id": f.ID, "reported": reported, "observed": ev}, nil
+	return map[string]any{"feed_id": f.ID, "reported": reported, "observed": ev, "verification": ver}, nil
 }
 
 // evidenceText is the observed part of a report, labelled apart from the agent's own claims. It states what
-// was seen (branch, HEAD, dirty files, changes against the base, task exit codes) and never a verdict.
-func evidenceText(ev core.ReportEvidence) string {
+// was seen (branch, HEAD, dirty files, changes against the base, task exit codes) and the verification state.
+func evidenceText(ev core.ReportEvidence, ver core.Verification) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Observed: %s changed vs base (+%d -%d)", plural(ev.ChangesVsBase.Files, "file"), ev.ChangesVsBase.Added, ev.ChangesVsBase.Removed)
 	if ev.Error != "" {
@@ -908,11 +909,11 @@ func evidenceText(ev core.ReportEvidence) string {
 		fmt.Fprintf(&b, "; branch %s at %s, %s uncommitted", ev.Branch, head, plural(ev.DirtyFiles, "file"))
 	}
 	b.WriteString(".\n")
+	fmt.Fprintf(&b, "Verification: %s (%s).\n", ver.State, strings.Join(ver.Reasons, "; "))
 	if len(ev.Checks) == 0 {
-		b.WriteString("Checks: no finished background task observed.")
-		return b.String()
+		return strings.TrimRight(b.String(), "\n")
 	}
-	b.WriteString("Checks (observed exit codes, not a verdict):\n")
+	b.WriteString("Historical checks (exit codes observed in this worktree, not bound to this revision):\n")
 	for _, ck := range ev.Checks {
 		state := ck.State
 		if ck.ExitCode != nil {
