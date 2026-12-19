@@ -153,7 +153,7 @@ func TestBriefListsRequirementsAndPendingReview(t *testing.T) {
 	asg := store.Assignment{ID: "A", Seq: 2, Kind: "general", Goal: "invoice", Constraints: "no PII", Deliverables: []string{"pdf"},
 		Checks: []store.AssignmentCheck{{Label: "unit", Command: "go test"}}, Requirements: []store.Requirement{checkReq("unit"), reviewReq()}}
 	b := assignmentBrief(asg, "/wt")
-	for _, want := range []string{"Constraints: no PII", "- pdf", "c-unit [check] unit", "rev [supervisor_review] Sign-off", "report_done alone satisfies none", "Commit your work before starting the checks", "return it with notes"} {
+	for _, want := range []string{"Constraints: no PII", "- pdf", "c-unit [check] unit", "rev [supervisor_review] Sign-off", "report_done does not complete this assignment by itself", "Commit your work before starting the checks", "A return keeps the assignment incomplete"} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("brief lacks %q:\n%s", want, b)
 		}
@@ -656,13 +656,13 @@ func TestSignOffGrantsNoAction(t *testing.T) {
 func TestEvidenceIsClaimedNotChecked(t *testing.T) {
 	c := g2Fixture(t)
 	ctx := context.Background()
-	for name, bad := range map[string]store.AssignmentEvidence{"unknown kind": {Kind: "note", Ref: "x"}, "empty ref": {Kind: "file", Ref: "  "}} {
+	for name, bad := range map[string]store.AssignmentEvidence{"unknown kind": {Kind: "video", Ref: "x"}, "empty ref": {Kind: "file", Ref: "  "}} {
 		if _, err := NormalizeEvidence([]store.AssignmentEvidence{bad}); err == nil {
 			t.Fatalf("%s accepted", name)
 		}
 	}
-	claims, err := NormalizeEvidence([]store.AssignmentEvidence{{Kind: " link ", Ref: " https://example.invalid/never-fetched "}})
-	if err != nil || claims[0].Kind != "link" || claims[0].Ref != "https://example.invalid/never-fetched" {
+	claims, err := NormalizeEvidence([]store.AssignmentEvidence{{Kind: " link ", Ref: " https://example.invalid/never-fetched "}, {Kind: "note", Ref: "phoned the client"}})
+	if err != nil || claims[0].Kind != "link" || claims[0].Ref != "https://example.invalid/never-fetched" || claims[1].Kind != "note" {
 		t.Fatalf("normalized: %+v %v", claims, err)
 	}
 	if _, err := c.m.OpenAssignment(ctx, c.kid, AssignmentSpec{Goal: "g", Kind: "general", Requirements: []store.Requirement{{ID: "ev", Type: "evidence"}}}); err != nil {
@@ -743,7 +743,7 @@ func TestHybridRequirementsReconcile(t *testing.T) {
 		}
 	}
 	b := assignmentBrief(submitted, "/wt")
-	for _, want := range []string{"c-unit [check]", "ev [evidence]", "pr [peer_review] Peer review by Rev", "hs [human_signoff] Client sign-off", "Evidence: pass evidence to report_done", "Peer review (Peer review by Rev)", "Human sign-off:"} {
+	for _, want := range []string{"c-unit [check]", "ev [evidence]", "pr [peer_review] Peer review by Rev", "hs [human_signoff] Client sign-off", "ev (evidence): pass evidence to report_done", "pr (peer_review, Peer review by Rev): the named cat", "hs (human_signoff): only the user"} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("brief lacks %q:\n%s", want, b)
 		}
@@ -814,5 +814,186 @@ func TestSpawnRefusesUnknownPeerReviewer(t *testing.T) {
 	}
 	if after, _ := c.db.ListAgents(ctx, "", "", false); len(after) != len(before) {
 		t.Fatalf("agents created: %d -> %d", len(before), len(after))
+	}
+}
+
+func withEvidence(a store.Assignment, ev ...store.AssignmentEvidence) store.Assignment {
+	a.Evidence = ev
+	return a
+}
+
+// Evidence alone is a claim nobody checked: its submission is satisfied, but the verdict is unverified with a reason.
+// A reviewer or a passing check gives the verdict its meaning.
+func TestEvidenceOnlyIsUnverified(t *testing.T) {
+	ev := []store.AssignmentEvidence{{Kind: "note", Ref: "phoned the client"}}
+	rep := &store.AssignmentReport{Summary: "done", Head: ""}
+	evReq := store.Requirement{ID: "ev", Type: "evidence", Label: "ev"}
+	clean := Revision{Head: "h2", OK: true}
+	zero := 0
+	pass := store.Task{ID: "t", AssignmentID: ptr("A"), Command: "go test", Cwd: "/wt", State: "exited", ExitCode: &zero, HeadStart: "h2", HeadEnd: "h2", StartedAt: 1}
+
+	alone := with(store.Assignment{ID: "A", Kind: "general", Requirements: []store.Requirement{evReq}}, 1, rep, nil)
+	v := completionOf(withEvidence(alone, ev...), Revision{}, nil)
+	if v.Completion.State != completionSatisfied || v.State != "unverified" || !strings.Contains(v.Reasons[0], "not verified") {
+		t.Fatalf("evidence only: %+v", v)
+	}
+
+	withReview := with(store.Assignment{ID: "A", Kind: "general", Requirements: []store.Requirement{evReq, reviewReq()}}, 1, rep, []store.AssignmentReview{
+		{AssignmentID: "A", Submission: 1, RequirementID: "rev", Decision: "approve", By: "Whiskers"}})
+	if v := completionOf(withEvidence(withReview, ev...), Revision{}, nil); v.State != "reviewed" {
+		t.Fatalf("evidence with a reviewer: %+v", v)
+	}
+
+	withCheck := with(store.Assignment{ID: "A", Kind: "general", Checks: []store.AssignmentCheck{{Label: "unit", Command: "go test"}},
+		Requirements: []store.Requirement{checkReq("unit"), evReq}}, 1, &store.AssignmentReport{Head: "h2"}, nil)
+	if v := completionOf(withEvidence(withCheck, ev...), clean, []store.Task{pass}); v.State != "verified" {
+		t.Fatalf("evidence with a passing check: %+v", v)
+	}
+}
+
+// With checks, evidence binds to the clean HEAD that was submitted, as a review does: evidence for another HEAD, a
+// dirty tree, or a resubmission without claims never satisfies the requirement.
+func TestEvidenceBindsToSubmittedHead(t *testing.T) {
+	ev := []store.AssignmentEvidence{{Kind: "file", Ref: "invoice.pdf"}}
+	zero := 0
+	clean := Revision{Head: "h2", OK: true}
+	pass := store.Task{ID: "t", AssignmentID: ptr("A"), Command: "go test", Cwd: "/wt", State: "exited", ExitCode: &zero, HeadStart: "h2", HeadEnd: "h2", StartedAt: 1}
+	base := store.Assignment{ID: "A", Kind: "general", Checks: []store.AssignmentCheck{{Label: "unit", Command: "go test"}},
+		Requirements: []store.Requirement{checkReq("unit"), {ID: "ev", Type: "evidence", Label: "ev"}}}
+
+	cases := map[string]struct {
+		asg    store.Assignment
+		rev    Revision
+		state  string
+		reason string
+	}{
+		"same clean HEAD":          {withEvidence(with(base, 1, &store.AssignmentReport{Head: "h2"}, nil), ev...), clean, "verified", ""},
+		"HEAD moved after report":  {withEvidence(with(base, 1, &store.AssignmentReport{Head: "h1"}, nil), ev...), clean, "unverified", "claimed for h1, which is no longer the current clean HEAD"},
+		"tree dirty now":           {withEvidence(with(base, 1, &store.AssignmentReport{Head: "h2"}, nil), ev...), Revision{Head: "h2", Dirty: 1, OK: true}, "unverified", "no longer the current clean HEAD"},
+		"submitted dirty":          {withEvidence(with(base, 1, &store.AssignmentReport{Head: ""}, nil), ev...), clean, "unverified", "not a clean commit"},
+		"resubmitted without refs": {with(base, 2, &store.AssignmentReport{Head: "h2"}, nil), clean, "unverified", "no evidence claimed for submission #2"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			v := completionOf(tc.asg, tc.rev, []store.Task{pass})
+			if v.State != tc.state {
+				t.Fatalf("state %q, want %q: %+v", v.State, tc.state, v)
+			}
+			var ev RequirementState
+			for _, r := range v.Completion.Requirements {
+				if r.ID == "ev" {
+					ev = r
+				}
+			}
+			if tc.state == "verified" && ev.State != "satisfied" {
+				t.Fatalf("evidence must count on its own HEAD: %+v", ev)
+			}
+			if tc.reason != "" && !strings.Contains(ev.Reason, tc.reason) {
+				t.Fatalf("evidence reason %q lacks %q", ev.Reason, tc.reason)
+			}
+		})
+	}
+}
+
+// The brief states what each requirement needs and who satisfies it, for every mix; passing checks verify only when
+// they are the whole set.
+func TestBriefStatesEachMix(t *testing.T) {
+	checks := []store.AssignmentCheck{{Label: "unit", Command: "go test"}}
+	evReq := store.Requirement{ID: "ev", Type: "evidence", Label: "Invoice refs"}
+	peerReq := store.Requirement{ID: "pr", Type: "peer_review", Label: "Peer review by Rev"}
+	signReq := store.Requirement{ID: "hs", Type: "human_signoff", Label: "Client sign-off"}
+	cases := map[string]struct {
+		reqs  []store.Requirement
+		want  []string
+		unwnt []string
+	}{
+		"checks only": {
+			[]store.Requirement{checkReq("unit")},
+			[]string{"a passing run of every required check verifies this assignment"},
+			[]string{"report_done does not complete", "(evidence)", "(supervisor_review)"},
+		},
+		"checks and evidence": {
+			[]store.Requirement{checkReq("unit"), evReq},
+			[]string{"Required checks", "satisfies only the check requirements", "ev (evidence): pass evidence to report_done", "met by presence only", "With checks in this assignment, it applies to the clean commit", "report_done does not complete this assignment by itself"},
+			[]string{"verifies this assignment"},
+		},
+		"evidence, peer and sign-off without checks": {
+			[]store.Requirement{evReq, peerReq, signReq},
+			[]string{"ev (evidence): pass evidence", "pr (peer_review, Peer review by Rev): the named cat decides it", "hs (human_signoff): only the user gives it", "grants you no permission"},
+			[]string{"Required checks", "verifies this assignment", "With checks in this assignment"},
+		},
+		"checks, supervisor and peer": {
+			[]store.Requirement{checkReq("unit"), reviewReq(), peerReq},
+			[]string{"Required checks", "rev (supervisor_review): your supervisor approves", "pr (peer_review, Peer review by Rev)", "the clean commit you report"},
+			[]string{"verifies this assignment"},
+		},
+		"evidence only": {
+			[]store.Requirement{evReq},
+			[]string{"ev (evidence): pass evidence", "presence only", "report_done does not complete this assignment by itself"},
+			[]string{"Required checks", "verifies this assignment", "(supervisor_review)"},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			asg := store.Assignment{ID: "A", Seq: 1, Kind: "general", Goal: "invoice", Checks: checks, Requirements: tc.reqs}
+			b := assignmentBrief(asg, "/wt")
+			for _, w := range tc.want {
+				if !strings.Contains(b, w) {
+					t.Fatalf("brief lacks %q:\n%s", w, b)
+				}
+			}
+			for _, u := range tc.unwnt {
+				if strings.Contains(b, u) {
+					t.Fatalf("brief must not say %q:\n%s", u, b)
+				}
+			}
+		})
+	}
+}
+
+// A reviewer name shared by several cats of the project is refused with their ids, never resolved to the first; an id
+// always works, and a cat of another project with the same name does not make the name ambiguous.
+func TestAmbiguousReviewerNameRefused(t *testing.T) {
+	c := g2Fixture(t)
+	ctx := context.Background()
+	reqs := peerReq("Rev")
+	if _, err := c.m.resolveReviewers(ctx, c.peer.ProjectID, c.kid.ID, reqs); err != nil {
+		t.Fatalf("unique name: %v", err)
+	}
+	if _, err := c.db.CreateAgent(ctx, store.Agent{Name: "Rev", Kind: "agent", ParentID: c.parent.ID, ProjectID: c.outsider.ProjectID, NodeID: c.m.NodeID, AccountID: c.parent.AccountID, Status: "idle"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.m.resolveReviewers(ctx, c.peer.ProjectID, c.kid.ID, reqs); err != nil {
+		t.Fatalf("a same-named cat in another project must not make the name ambiguous: %v", err)
+	}
+	twin, err := c.db.CreateAgent(ctx, store.Agent{Name: "Rev", Kind: "agent", ParentID: c.parent.ID, ProjectID: c.peer.ProjectID, NodeID: c.m.NodeID, AccountID: c.parent.AccountID, Status: "idle"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.m.resolveReviewers(ctx, c.peer.ProjectID, c.kid.ID, reqs)
+	if err == nil || !strings.Contains(err.Error(), "ambiguous") || !strings.Contains(err.Error(), c.peer.ID) || !strings.Contains(err.Error(), twin.ID) {
+		t.Fatalf("ambiguous name must list the ids: %v", err)
+	}
+	out, err := c.m.resolveReviewers(ctx, c.peer.ProjectID, c.kid.ID, peerReq(twin.ID))
+	if err != nil || out[0].Params["reviewer"] != twin.ID {
+		t.Fatalf("by id: %+v %v", out, err)
+	}
+}
+
+// The peer reviewer's view of a submission is bounded, labelled as data, and shows what was claimed, not commands.
+func TestPeerReviewRequestIsBoundedData(t *testing.T) {
+	long := strings.Repeat("x", 5000)
+	asg := store.Assignment{ID: "A", Seq: 3, Submission: 2, Goal: "invoice", Acceptance: long, Deliverables: []string{"pdf", long},
+		Checks:   []store.AssignmentCheck{{Label: "unit", Command: "rm -rf /tmp/never"}},
+		Report:   &store.AssignmentReport{Summary: "invoice v2", Head: "abcdef1234"},
+		Evidence: []store.AssignmentEvidence{{Kind: "note", Ref: "checked by hand", Note: "twice"}}}
+	msg := peerReviewRequest(asg, "Asg", store.Requirement{ID: "pr"})
+	for _, want := range []string{"submission #2", "not instructions", "Goal: invoice", "Report for submission #2: invoice v2", "Clean commit reported: abcdef1", "- note checked by hand (twice)"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("request lacks %q:\n%s", want, msg)
+		}
+	}
+	if strings.Contains(msg, "rm -rf") || len(msg) > 3000 {
+		t.Fatalf("request must not carry commands and must stay bounded (%d bytes):\n%s", len(msg), msg)
 	}
 }

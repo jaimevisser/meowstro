@@ -49,7 +49,7 @@ func allTools() []Tool {
 			c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, map[string]any{"status_text": a.Text})
 			return "ok", nil
 		}},
-		{Name: "report_done", Description: "Declare your work finished; your Purrvisor is told, or the user's feed gets the summary. evidence: refs you claim (not checked).", Schema: `{"type":"object","properties":{"summary":{"type":"string"},"needs_review":{"type":"boolean"},"evidence":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["file","link","commit"]},"ref":{"type":"string"},"note":{"type":"string"}},"required":["kind","ref"]}}},"required":["summary"]}`, Run: toolReportDone},
+		{Name: "report_done", Description: "Declare work finished (your Purrvisor is told, or the feed gets the summary). evidence: refs you claim, never checked; meets evidence requirements only.", Schema: `{"type":"object","properties":{"summary":{"type":"string"},"needs_review":{"type":"boolean"},"evidence":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["file","link","commit","note"]},"ref":{"type":"string"},"note":{"type":"string"}},"required":["kind","ref"]}}},"required":["summary"]}`, Run: toolReportDone},
 		{Name: "list_agents", Description: "Agents on your projects, to avoid collisions.", Schema: `{"type":"object","properties":{"project":{"type":"string"}}}`, Run: toolListAgents},
 
 		// ---- talking to the user ----

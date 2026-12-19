@@ -253,13 +253,13 @@ func assignmentBrief(asg store.Assignment, cwd string) string {
 		fmt.Fprintf(&b, "Acceptance: %s\n", asg.Acceptance)
 	}
 	reqs, explicit := effectiveRequirements(asg)
-	hasCheck, hasReview := false, false
+	hasCheck, onlyChecks := false, true
 	for _, r := range reqs {
 		hasCheck = hasCheck || r.Type == reqCheck
-		hasReview = hasReview || r.Type == reqSupervisorReview
+		onlyChecks = onlyChecks && r.Type == reqCheck
 	}
 	if explicit {
-		b.WriteString("Requirements (all must be satisfied before this assignment is complete; report_done alone satisfies none of them):\n")
+		b.WriteString("Requirements (every one must be satisfied on your current submission before this assignment is complete):\n")
 		for _, r := range reqs {
 			fmt.Fprintf(&b, "- %s [%s] %s\n", r.ID, r.Type, r.Label)
 		}
@@ -274,11 +274,10 @@ func assignmentBrief(asg store.Assignment, cwd string) string {
 		}
 	}
 	if len(req) > 0 {
-		switch {
-		case explicit && hasReview:
-			fmt.Fprintf(&b, "Required checks (run each in %s, exactly as written; every required check must pass, and the other requirements must also be met, before this assignment is complete):\n", cwd)
-		default:
+		if onlyChecks {
 			fmt.Fprintf(&b, "Required checks (run each in %s, exactly as written; a passing run of every required check verifies this assignment):\n", cwd)
+		} else {
+			fmt.Fprintf(&b, "Required checks (run each in %s, exactly as written; a passing run of every required check satisfies only the check requirements, not the others listed above):\n", cwd)
 		}
 		for _, c := range req {
 			fmt.Fprintf(&b, "- %s: %s\n", c.Label, c.Command)
@@ -291,29 +290,39 @@ func assignmentBrief(asg store.Assignment, cwd string) string {
 			fmt.Fprintf(&b, "- %s: %s\n", c.Label, c.Command)
 		}
 	}
-	switch {
-	case !explicit && (asg.Kind == "review" || asg.Kind == "research"):
+	if !explicit && (asg.Kind == "review" || asg.Kind == "research") {
 		b.WriteString("This is a " + asg.Kind + " assignment: it is never verified automatically. Only your supervisor's acknowledgement marks it reviewed.\n")
-	case hasReview:
-		b.WriteString("Your supervisor reviews what you submit with report_done. They may approve it or return it with notes; a returned assignment stays incomplete until you fix it and report_done again.")
-		if hasCheck {
-			b.WriteString(" The review applies to the clean commit you report: commit before reporting, and do not change HEAD afterwards without reporting again.")
-		}
-		b.WriteString("\n")
+		return strings.TrimRight(b.String(), "\n")
 	}
-	seen := map[string]bool{}
+	if !onlyChecks {
+		b.WriteString("report_done does not complete this assignment by itself: check requirements need passing runs, review and sign-off requirements need their decision, and an evidence requirement is met by the references you pass to report_done. The assignment is complete only when every requirement is satisfied on your current submission.\n")
+	}
 	for _, r := range reqs {
-		switch {
-		case r.Type == reqEvidence && !seen[r.Type]:
-			b.WriteString("Evidence: pass evidence to report_done, one entry per file, link or commit you rely on ({kind: file|link|commit, ref, note?}). It is recorded as your claim; nobody checks it.\n")
-		case r.Type == reqPeerReview:
-			fmt.Fprintf(&b, "Peer review (%s): the named cat decides it with peer_review_assignment, on the submission you report; a return keeps the assignment incomplete until you report_done again.\n", r.Label)
-		case r.Type == reqHumanSignoff && !seen[r.Type]:
-			b.WriteString("Human sign-off: only the user gives it, in the app. It grants you no permission and replaces no approval.\n")
+		if line := requirementGuidance(r, hasCheck); line != "" {
+			b.WriteString(line + "\n")
 		}
-		seen[r.Type] = true
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// requirementGuidance says, for one requirement, what it needs and who satisfies it. Checks are described with the
+// checks block instead. Empty for a check.
+func requirementGuidance(r store.Requirement, hasCheck bool) string {
+	bind := ""
+	if hasCheck {
+		bind = " With checks in this assignment, it applies to the clean commit you report: commit before reporting, and report again after any change to HEAD."
+	}
+	switch r.Type {
+	case reqSupervisorReview:
+		return fmt.Sprintf("%s (supervisor_review): your supervisor approves or returns what you submit with report_done; you cannot satisfy it. A return keeps the assignment incomplete until you fix it and report_done again.%s", r.ID, bind)
+	case reqPeerReview:
+		return fmt.Sprintf("%s (peer_review, %s): the named cat decides it with peer_review_assignment, on the submission you report; you cannot satisfy it. A return keeps the assignment incomplete until you report_done again.%s", r.ID, r.Label, bind)
+	case reqHumanSignoff:
+		return fmt.Sprintf("%s (human_signoff): only the user gives it, in the app; you cannot satisfy it. It grants you no permission and replaces no approval.", r.ID)
+	case reqEvidence:
+		return fmt.Sprintf("%s (evidence): pass evidence to report_done, one entry per file, link, commit or note you rely on ({kind: file|link|commit|note, ref, note?}). It is met by presence only: the references are recorded as your claim and nobody checks them.%s", r.ID, bind)
+	}
+	return ""
 }
 
 // deliveredText is the text a cat is sent for an assignment. Plain work is just the text. Structured work is its
