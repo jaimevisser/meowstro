@@ -5014,7 +5014,7 @@ func TestGeneralDelegationReviewFlow(t *testing.T) {
 		return v
 	}
 	v := verification()
-	if v.Completion.State != "incomplete" || v.State != "unverified" {
+	if v.Completion.State != "incomplete" || v.State != "unverified" || v.Completion.Path != "review" {
 		t.Fatalf("before any submission: %+v", v)
 	}
 	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"proposal ready"}`}, nil)
