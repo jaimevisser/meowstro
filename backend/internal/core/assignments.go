@@ -431,7 +431,7 @@ func assessAssignment(asg store.Assignment, rev Revision, tasks []store.Task, ro
 	}
 	for _, cs := range v.Checks {
 		if cs.State != "passed" {
-			v.Reasons = append(v.Reasons, "check "+cs.Label+": "+cs.State)
+			v.Reasons = append(v.Reasons, checkReason(cs))
 		}
 	}
 	v.State = "unverified"
@@ -440,6 +440,19 @@ func assessAssignment(asg store.Assignment, rev Revision, tasks []store.Task, ro
 	}
 	v.Escalate, v.EscalateReason = escalationFor(asg, tasks, root)
 	return v
+}
+
+// checkReason words a non-passing check for humans. "missing" means no run matched the declared command, never
+// that a run failed; the command itself is not repeated, only the declared label.
+func checkReason(cs CheckStatus) string {
+	r := "check " + cs.Label + ": " + cs.State
+	switch {
+	case cs.State == "missing":
+		return r + " (declared check has no matching run: none found with the exact declared command at the worktree root under this assignment)"
+	case cs.Reason != "":
+		return r + " (" + cs.Reason + ")"
+	}
+	return r
 }
 
 // checkStatus is the latest run bound to this assignment with the same command at the worktree root. A later
@@ -457,7 +470,7 @@ func checkStatus(asg store.Assignment, c store.AssignmentCheck, rev Revision, ta
 		}
 	}
 	if latest == nil {
-		cs.Reason = "no run bound to this assignment"
+		cs.Reason = "no run found matching the declared command at the worktree root, bound to this assignment"
 		return cs
 	}
 	cs.TaskID = latest.ID
@@ -468,6 +481,9 @@ func checkStatus(asg store.Assignment, c store.AssignmentCheck, rev Revision, ta
 		cs.State = "interrupted"
 	case latest.ExitCode == nil || *latest.ExitCode != 0:
 		cs.State = "failed"
+		if latest.ExitCode != nil {
+			cs.Reason = fmt.Sprintf("matching run exited %d", *latest.ExitCode)
+		}
 	case latest.HeadStart == "" || latest.HeadStart != latest.HeadEnd || latest.DirtyStart != 0 || latest.DirtyEnd != 0:
 		cs.State, cs.Reason = "stale", "ran on a changed or unknown tree"
 	case !rev.OK:

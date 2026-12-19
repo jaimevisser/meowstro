@@ -43,13 +43,13 @@ func TestAssessAssignmentTransitions(t *testing.T) {
 		"pass then later failure": {code, clean, []store.Task{pass, run("A", "failed", &one, "h2", "h2", 0, 0, 200)}, "unverified", "failed", ""},
 		"interrupted run":         {code, clean, []store.Task{run("A", "killed", nil, "h2", "", 0, 0, 200)}, "unverified", "interrupted", ""},
 		"still running":           {code, clean, []store.Task{run("A", "running", nil, "h2", "", 0, 0, 200)}, "unverified", "running", ""},
-		"failed exit":             {code, clean, []store.Task{run("A", "exited", &one, "h2", "h2", 0, 0, 200)}, "unverified", "failed", ""},
+		"failed exit":             {code, clean, []store.Task{run("A", "exited", &one, "h2", "h2", 0, 0, 200)}, "unverified", "failed", "failed (matching run exited 1)"},
 		// HEAD moved after the run: the pass is about old code
 		"stale: HEAD moved after the check": {code, Revision{Head: "h3", OK: true}, []store.Task{pass}, "unverified", "stale", ""},
 		// a run that was dirty when it started is not a clean proof
 		"run started on a dirty tree": {code, clean, []store.Task{run("A", "exited", &zero, "h2", "h2", 1, 0, 100)}, "unverified", "stale", ""},
 		// historical tasks (no assignment) are informational only
-		"historical task never verifies":   {code, clean, []store.Task{{ID: "old", Command: "go test ./...", Cwd: root, State: "exited", ExitCode: &zero, HeadStart: "h2", HeadEnd: "h2"}}, "unverified", "missing", ""},
+		"historical task never verifies":   {code, clean, []store.Task{{ID: "old", Command: "go test ./...", Cwd: root, State: "exited", ExitCode: &zero, HeadStart: "h2", HeadEnd: "h2"}}, "unverified", "missing", "missing (declared check has no matching run"},
 		"no checks declared":               {store.Assignment{ID: "A", Kind: "code"}, clean, nil, "unverified", "", "no checks declared"},
 		"git state unknown never verifies": {code, Revision{}, []store.Task{pass}, "unverified", "stale", "git state unavailable"},
 		// review and research: never verified, only acknowledged
@@ -516,3 +516,25 @@ func TestReportsEscalateOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingCheckIsNotFailed(t *testing.T) {
+	zero := 0
+	asg := store.Assignment{ID: "A", Kind: "code", Checks: []store.AssignmentCheck{{Label: "Brief regression", Command: "go test -run Secret ./..."}}}
+	// a green task on a clean commit, but not the declared command
+	other := store.Task{ID: "t", AssignmentID: ptr("A"), Command: "go test ./...", Cwd: "/w", State: "exited", ExitCode: &zero, HeadStart: "h", HeadEnd: "h"}
+	v := assessAssignment(asg, Revision{Head: "h", OK: true}, []store.Task{other}, "/w")
+	r := strings.Join(v.Reasons, ";")
+	if v.Checks[0].State != "missing" || !strings.Contains(r, "check Brief regression: missing") || strings.Contains(r, "failed") || strings.Contains(r, "Secret") {
+		t.Fatalf("missing: %+v %v", v.Checks, v.Reasons)
+	}
+	other.Command = asg.Checks[0].Command
+	one := 1
+	other.ExitCode = &one
+	v = assessAssignment(asg, Revision{Head: "h", OK: true}, []store.Task{other}, "/w")
+	r = strings.Join(v.Reasons, ";")
+	if v.Checks[0].State != "failed" || strings.Contains(r, "missing") || strings.Contains(r, "Secret") {
+		t.Fatalf("failed: %+v %v", v.Checks, v.Reasons)
+	}
+}
+
+func ptr(s string) *string { return &s }
