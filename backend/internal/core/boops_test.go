@@ -1,8 +1,12 @@
 package core
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
 func TestNextBoop(t *testing.T) {
@@ -43,5 +47,23 @@ func TestParseSchedule(t *testing.T) {
 	}
 	if _, err := parseSchedule([]byte(`{"kind":"weekly","time":"09:00","days":[1,3]}`)); err != nil {
 		t.Error(err)
+	}
+}
+
+// An evaluation holding a snapshot taken before its boop was deleted must not re-arm it.
+func TestStaleWatchSnapshotNeverRearms(t *testing.T) {
+	m, db, kid, _ := newAssignmentFixture(t)
+	ctx := context.Background()
+	cfg, _ := json.Marshal(map[string]any{"agent": kid.ID, "tokens": 5})
+	b, err := db.CreateBoop(ctx, store.Boop{Name: "watch", AgentID: kid.ID, Source: "cat_context", Config: cfg, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteBoop(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	m.evalWatchBoop(ctx, b, WatchConfig{Agent: kid.ID, Tokens: 5})
+	if _, ok := m.watch.trip[b.ID]; ok {
+		t.Fatal("a deleted boop was re-armed from a stale snapshot")
 	}
 }

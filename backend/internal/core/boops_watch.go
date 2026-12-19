@@ -138,6 +138,15 @@ func (m *Manager) evalWatchBoop(ctx context.Context, b store.Boop, w WatchConfig
 	if m.watch.trip == nil {
 		m.watch.trip = map[string]bool{}
 	}
+	// the caller's snapshot may predate a fire or a delete by another evaluation: judge the boop as stored now
+	cur, err := m.DB.GetBoop(ctx, b.ID)
+	if err != nil || !cur.Enabled {
+		return
+	}
+	b = cur
+	if w, err = ParseWatch(b.Source, b.Config); err != nil {
+		return
+	}
 	a, err := m.DB.GetAgent(ctx, w.Agent)
 	if err != nil || a.EndedAt != 0 {
 		// Watched cat archived: a cat_idle boop gets one last word, then the boop goes (cat_context is just removed).
