@@ -421,15 +421,23 @@ function catStatsHTML(o){
 function assignmentHTML(o){
   const a=o.assign||{seq:1,kind:'code',goal:'Fix the parser',scope:'parser/',acc:'go test ./parser passes',checks:[{label:'unit',cmd:'go test ./parser'}]};
   const v=o.verif||{state:'unverified',reasons:['no check is bound to this revision'],checks:[{label:'unit',cmd:'go test ./parser',state:'missing'}]};
-  const chip={verified:'Verified',reviewed:'Reviewed',unverified:'Unverified',none:'No assignment'}[v.state]||'Unverified';
-  const col={verified:'var(--ok)',reviewed:'var(--accent)',unverified:'var(--warn)'}[v.state]||'var(--dim)';
+  const cp=v.completion||{state:'incomplete',submission:0,requirements:[]};
+  const open=cp.requirements.some(r=>r.state!=='satisfied');
+  const shown=open&&v.state!=='none'?'unverified':v.state;
+  const chip={verified:'Verified',reviewed:'Reviewed',unverified:'Unverified',none:'No assignment'}[shown]||'Unverified';
+  const col={verified:'var(--ok)',reviewed:'var(--accent)',unverified:'var(--warn)'}[shown]||'var(--dim)';
   const ack=(a.kind==='review'||a.kind==='research')&&v.state!=='reviewed'?'<button data-ack="1">Acknowledge</button>':'';
+  const done=cp.state==='satisfied'&&cp.requirements.length&&!open;
+  const compText=done?'Complete':cp.state==='returned'?'Returned for changes, waiting for resubmission':'Incomplete';
+  const reqLabel={satisfied:'Satisfied',failed:'Failed',returned:'Returned for changes',pending:'Waiting for review'};
+  const reqs=cp.requirements.map(r=>`<div class="scard" style="margin-top:6px"><div class="hd"><b>${r.label||r.id}</b><span class="chip">${reqLabel[r.state]||'Pending'}</span></div>${r.reason?`<div class="meta" style="color:var(--dim)">${r.reason}</div>`:''}${r.state==='pending'&&r.type==='supervisor_review'&&a.state==='active'&&cp.submission>0?'<div style="margin-top:6px"><button data-approve="1">Approve</button> <button data-return="1">Return</button></div>':''}</div>`).join('');
   return `<div class="chat"><div class="scard"><div class="hd"><b>Assignment ${a.seq}</b><span class="chip">${a.kind}</span></div>
-    <div class="meta"><b>${a.goal}</b></div><div class="meta">Scope: ${a.scope}</div><div class="meta">Acceptance: ${a.acc}</div>
-    <div class="meta">Checks: ${a.checks.map(c=>`<code>${c.label} · ${c.cmd}</code>`).join(' ')||'none declared'}</div></div>
+    <div class="meta"><b>${a.goal}</b></div><div class="meta">Scope: ${a.scope}</div>${a.constraints?`<div class="meta">Constraints: ${a.constraints}</div>`:''}${a.deliverables?`<div class="meta">Deliverables: ${a.deliverables.map(d=>`· ${d}`).join(' ')}</div>`:''}<div class="meta">Acceptance: ${a.acc}</div>
+    <div class="meta">${a.kind==='code'?'Checks':'Reference checks (informational, not required)'}: ${a.checks.map(c=>`<code>${c.label} · ${c.cmd}</code>`).join(' ')||'none declared'}</div></div>
     <div class="scard" style="border-style:dashed"><div class="hd"><b>REPORTED</b></div><div class="meta">${a.report||'Not reported'}</div><div class="meta" style="color:var(--dim)">The cat's own account. Not checked.</div></div>
     <div class="scard" style="border-color:${col}"><div class="hd"><b>Verdict</b><span class="chip" style="border-color:${col};color:${col}">${chip}</span></div>
       ${v.reasons?v.reasons.map(r=>`<div class="meta" style="color:var(--dim)">· ${r}</div>`).join(''):''}
+      ${cp.requirements.length?`<div class="meta" style="margin-top:8px"><b>Completion</b> · ${compText} · ${cp.submission>0?`Submission #${cp.submission}`:'No submission yet'}</div>${reqs}`:''}
       ${(v.checks||[]).map(c=>`<div class="meta">${c.label} · ${c.state}${c.task?` · task ${c.task}`:''}</div>`).join('')}
       ${v.state==='reviewed'&&v.ack?`<div class="meta">Reviewed by ${v.ack.by} · ${v.ack.at} ${v.ack.note?`· "${v.ack.note}"`:''}</div>`:''}
       ${ack?`<div style="margin-top:8px">${ack}</div>`:''}</div>
