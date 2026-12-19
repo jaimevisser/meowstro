@@ -11,11 +11,11 @@ import 'package:meowstro/ui/settings/toys.dart';
 
 String newCatSeed() => 'cat-${Random().nextInt(1 << 30).toRadixString(36)}';
 
-Widget dropdownField<T>(T? value, List<(T, String)> items, void Function(T?) onChanged, {String? none, String? Function(T)? providerOf}) => DropdownButtonFormField<T>(
+Widget dropdownField<T>(T? value, List<(T, String)> items, void Function(T?) onChanged, {String? none, String? Function(T)? providerOf, Widget Function(T)? leadingOf}) => DropdownButtonFormField<T>(
       key: ValueKey(value),
       initialValue: items.any((e) => e.$1 == value) ? value : null,
       isExpanded: true,
-      items: [if (none != null) DropdownMenuItem<T>(value: null, child: Text(none, style: const TextStyle(color: C.dim))), for (final e in items) DropdownMenuItem<T>(value: e.$1, child: providerOf?.call(e.$1) == null ? Text(e.$2) : Row(children: [ProviderIcon(providerOf!(e.$1)!), const SizedBox(width: 8), Flexible(child: Text(e.$2, overflow: TextOverflow.ellipsis))]))],
+      items: [if (none != null) DropdownMenuItem<T>(value: null, child: Text(none, style: const TextStyle(color: C.dim))), for (final e in items) DropdownMenuItem<T>(value: e.$1, child: providerOf?.call(e.$1) == null && leadingOf == null ? Text(e.$2) : Row(children: [providerOf?.call(e.$1) != null ? ProviderIcon(providerOf!(e.$1)!) : leadingOf!(e.$1), const SizedBox(width: 8), Flexible(child: Text(e.$2, overflow: TextOverflow.ellipsis))]))],
       onChanged: onChanged,
     );
 

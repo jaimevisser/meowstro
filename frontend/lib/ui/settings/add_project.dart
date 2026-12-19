@@ -6,6 +6,7 @@ import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/common/git_kind_icon.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/form_helpers.dart';
 import 'package:meowstro/ui/theme.dart';
@@ -74,6 +75,7 @@ class _AddProjectState extends ConsumerState<AddProjectScreen> {
                       chosen = v ?? _ambient;
                       repos = [];
                     }),
+                    leadingOf: (id) => GitKindIcon(creds.where((c) => c.id == id).firstOrNull?.kind ?? 'github'),
                   ),
                   const SizedBox(height: 8),
                   Row(children: [

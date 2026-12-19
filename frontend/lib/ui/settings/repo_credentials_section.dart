@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/common/git_kind_icon.dart';
 import 'package:meowstro/ui/common/pill.dart';
 import 'package:meowstro/ui/common/tiny_icon.dart';
 import 'package:meowstro/ui/common/toast.dart';
@@ -53,7 +54,7 @@ class RepoCredentialCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => Card(
         child: ListTile(
           key: ValueKey('repo-cred-${c.id}'),
-          leading: Icon(c.kind == 'gitlab' ? Icons.merge_type : Icons.code, size: 18),
+          leading: GitKindIcon(c.kind, size: 18),
           title: Text(c.label),
           subtitle: Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Pill(c.kind == 'gitlab' ? 'GitLab' : 'GitHub'),

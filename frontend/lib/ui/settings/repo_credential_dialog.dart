@@ -5,6 +5,7 @@ import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/common/git_kind_icon.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/form_helpers.dart';
 import 'package:meowstro/ui/theme.dart';
@@ -105,7 +106,7 @@ class _RepoCredentialDialogState extends ConsumerState<RepoCredentialDialog> {
               Labeled('Kind', dropdownField<String>(kind, const [('github', 'GitHub'), ('gitlab', 'GitLab')], (v) => setState(() {
                     kind = v ?? 'github';
                     host.text = GitCredential.defaultHost(kind);
-                  }))),
+                  }), leadingOf: (k) => GitKindIcon(k))),
               const SizedBox(height: 10),
             ],
             Labeled('Label', TextField(key: const ValueKey('repo-cred-label'), controller: label, decoration: const InputDecoration(hintText: 'work-gitlab'))),

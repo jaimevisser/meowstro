@@ -10,6 +10,7 @@ import 'package:meowstro/state/replica_logic.dart';
 import 'package:meowstro/state/ui_prefs.dart';
 import 'package:meowstro/ui/center/project_shell.dart';
 import 'package:meowstro/ui/common/cat_painter.dart';
+import 'package:meowstro/ui/common/git_kind_icon.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/left/cat_menu.dart';
 import 'package:meowstro/ui/left/left_badge.dart';
@@ -143,7 +144,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                   LeftSectionHeader('Projects', section: sectionProjects, collapsed: collapsed.contains(sectionProjects), onToggle: toggle, trailing: TinyIcon(Icons.add, 'Add project', () => nav.go(AppView.addProject))),
                   for (final p in collapsed.contains(sectionProjects) ? const <Project>[] : projects)
                     LeftRow(
-                      leading: const Icon(Icons.folder_outlined, size: 20, color: C.dim),
+                      leading: GitKindIcon(p.upstreamKind, size: 20),
                       title: p.name,
                       sub: '${p.upstreamKind == 'github' ? 'github' : p.upstreamKind == 'none' ? 'mesh (no upstream)' : p.upstreamKind} · ${p.agentCount} agent${p.agentCount == 1 ? '' : 's'}',
                       status: projectActivity(p.id, agents).dotStatus,

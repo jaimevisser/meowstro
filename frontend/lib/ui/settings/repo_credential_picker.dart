@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/models/models.dart';
+import 'package:meowstro/ui/common/git_kind_icon.dart';
 import 'package:meowstro/ui/settings/form_helpers.dart';
 
 /// The project's repo credential: [value] null is automatic (match by host, else this machine's gh login).
@@ -17,5 +18,6 @@ Widget repoCredentialPicker({
     [for (final c in creds) (c.id, '${c.label} · ${c.kind == 'gitlab' ? 'GitLab' : 'GitHub'} · ${c.host}')],
     onChanged,
     none: auto,
+    leadingOf: (id) => GitKindIcon(creds.where((c) => c.id == id).firstOrNull?.kind ?? ''),
   );
 }
