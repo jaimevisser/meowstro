@@ -3398,8 +3398,8 @@ func TestReportDoneEvidence(t *testing.T) {
 	if !strings.Contains(tr, "Observed: 1 file changed vs base (+1 -0); branch "+byName["Busy"].Branch) || !strings.Contains(tr, "1 file uncommitted") {
 		t.Fatalf("busy report lacks observed changes:\n%s", tr)
 	}
-	if !strings.Contains(tr, "- `echo hello-task; exit 3`: exit 3") {
-		t.Fatalf("runner report lacks the observed task exit code:\n%s", tr)
+	if !strings.Contains(tr, "- `build` (task ") || !strings.Contains(tr, "): exit 3, started ") || strings.Contains(tr, "hello-task") {
+		t.Fatalf("runner report lacks the observed task exit code, or leaks its command:\n%s", tr)
 	}
 
 	// unsupervised: the feed purr carries the same split
@@ -4449,4 +4449,72 @@ func TestKnowledgeRebuild(t *testing.T) {
 	if len(p.Entries) != 1 || p.Entries[0].ID != "general/log/2026-01-02-hand.md:2" || p.Entries[0].Cat != "Hand" || p.Entries[0].Date != "2026-01-02" {
 		t.Fatalf("rebuilt: %+v", p.Entries)
 	}
+}
+
+// A task's command can carry a secret. Evidence must never republish it, on any route: the supervisor's delivery,
+// the feed, or the report_done reply.
+func TestReportEvidenceNeverRepublishesCommands(t *testing.T) {
+	const secret = "SENTINEL-7f3a9c"
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID, "settings": map[string]any{"max_children": 5},
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"say a\",\"name\":\"Kid\",\"enabled_toys\":[\"task_start\"]}"}, &pv)
+	var kids []store.Agent
+	eventually(t, "kid idle", func() bool {
+		e.must("GET", "/agents?kind=agent", nil, &kids)
+		return len(kids) == 1 && kids[0].Status == "idle" && kids[0].WorktreePath != ""
+	})
+	kid := kids[0]
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": "tool task_start {\"name\":\"probe\",\"command\":\"echo " + secret + "; exit 0\"}"}, nil)
+	eventually(t, "probe finished", func() bool {
+		tasks, _ := e.m.DB.ListTasks(ctx, kid.ID)
+		return len(tasks) == 1 && tasks[0].State != "running"
+	})
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"probe ran"}`}, nil)
+	eventually(t, "purrvisor told", func() bool { return strings.Contains(e.transcript(pv.ID), "Kid finished: probe ran") })
+
+	if tr := e.transcript(pv.ID); strings.Contains(tr, secret) || !strings.Contains(tr, "`probe` (task ") {
+		t.Fatalf("supervisor delivery leaks the command or lacks the task id:\n%s", tr)
+	}
+	var reply string
+	for _, r := range e.toolResults(kid.ID) {
+		if strings.Contains(r, `"verification"`) {
+			reply = r
+		}
+	}
+	if reply == "" || strings.Contains(reply, secret) || !strings.Contains(reply, `"observed"`) {
+		t.Fatalf("report_done reply leaks the command or lacks observed: %q", reply)
+	}
+
+	// unsupervised: the feed purr
+	var solo store.Agent
+	e.must("POST", "/agents", map[string]any{"name": "Solo", "project_id": proj.ID, "account_id": acc.ID, "task": "say hi"}, &solo)
+	eventually(t, "solo idle", func() bool {
+		e.must("GET", "/agents/"+solo.ID, nil, &solo)
+		return solo.Status == "idle" && solo.WorktreePath != ""
+	})
+	e.must("POST", "/agents/"+solo.ID+"/messages", map[string]string{"text": "tool task_start {\"name\":\"probe\",\"command\":\"echo " + secret + "; exit 0\"}"}, nil)
+	eventually(t, "solo probe finished", func() bool {
+		tasks, _ := e.m.DB.ListTasks(ctx, solo.ID)
+		return len(tasks) == 1 && tasks[0].State != "running"
+	})
+	e.must("POST", "/agents/"+solo.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"solo probe ran"}`}, nil)
+	eventually(t, "solo feed purr", func() bool {
+		var purrs []store.FeedItem
+		e.must("GET", "/feed?kind=purr", nil, &purrs)
+		for _, it := range purrs {
+			if it.AgentID == solo.ID && strings.Contains(it.Body, "solo probe ran") {
+				if strings.Contains(it.Body, secret) || !strings.Contains(it.Body, "`probe` (task ") {
+					t.Fatalf("feed purr leaks the command or lacks the task id:\n%s", it.Body)
+				}
+				return true
+			}
+		}
+		return false
+	})
 }

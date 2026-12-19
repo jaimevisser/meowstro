@@ -2,7 +2,6 @@ package gitx
 
 import (
 	"context"
-	"strconv"
 	"strings"
 )
 
@@ -10,7 +9,6 @@ import (
 type Observed struct {
 	Branch     string `json:"branch"`      // "HEAD" when detached
 	Head       string `json:"head"`        // full commit id, "" without commits
-	HeadTime   int64  `json:"head_time"`   // committer time of HEAD, unix seconds (0 without commits)
 	DirtyFiles int    `json:"dirty_files"` // uncommitted entries in git status
 }
 
@@ -24,9 +22,6 @@ func Observe(ctx context.Context, wt string) (Observed, error) {
 	o.Branch = branch
 	if head, err := Run(ctx, wt, "rev-parse", "HEAD"); err == nil {
 		o.Head = head
-		if ts, err := Run(ctx, wt, "log", "-1", "--format=%ct", "HEAD"); err == nil {
-			o.HeadTime, _ = strconv.ParseInt(ts, 10, 64)
-		}
 	}
 	status, err := Run(ctx, wt, "status", "--porcelain")
 	if err != nil {

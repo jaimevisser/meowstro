@@ -899,8 +899,8 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 func evidenceText(ev core.ReportEvidence, ver core.Verification) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Observed: %s changed vs base (+%d -%d)", plural(ev.ChangesVsBase.Files, "file"), ev.ChangesVsBase.Added, ev.ChangesVsBase.Removed)
-	if ev.Error != "" {
-		fmt.Fprintf(&b, "; git state unavailable (%s)", ev.Error)
+	if ev.GitUnavailable != "" {
+		fmt.Fprintf(&b, "; git state unavailable (%s)", ev.GitUnavailable)
 	} else {
 		head := ev.Head
 		if len(head) > 7 {
@@ -910,20 +910,21 @@ func evidenceText(ev core.ReportEvidence, ver core.Verification) string {
 	}
 	b.WriteString(".\n")
 	fmt.Fprintf(&b, "Verification: %s (%s).\n", ver.State, strings.Join(ver.Reasons, "; "))
-	if len(ev.Checks) == 0 {
-		return strings.TrimRight(b.String(), "\n")
+	if ev.ChecksUnavailable != "" {
+		fmt.Fprintf(&b, "Checks: unavailable (%s).", ev.ChecksUnavailable)
+		return b.String()
 	}
-	b.WriteString("Historical checks (exit codes observed in this worktree, not bound to this revision):\n")
+	if len(ev.Checks) == 0 {
+		b.WriteString("Checks: none observed.")
+		return b.String()
+	}
+	b.WriteString("Historical checks (not bound to this revision; commands omitted):\n")
 	for _, ck := range ev.Checks {
 		state := ck.State
 		if ck.ExitCode != nil {
 			state = fmt.Sprintf("exit %d", *ck.ExitCode)
 		}
-		when := "started before HEAD commit"
-		if ck.AfterHeadCommit {
-			when = "started after HEAD commit"
-		}
-		fmt.Fprintf(&b, "- `%s`: %s (%s)\n", truncate(ck.Command, 120), state, when)
+		fmt.Fprintf(&b, "- `%s` (task %s): %s, started %s\n", truncate(ck.Name, 60), ck.TaskID, state, time.UnixMilli(ck.StartedAt).UTC().Format(time.RFC3339))
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
