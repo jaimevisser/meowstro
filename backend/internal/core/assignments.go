@@ -85,6 +85,8 @@ func (m *Manager) observeRevision(ctx context.Context, a store.Agent) Revision {
 // A check without a label is named by its position ("check 2"), never by its command.
 func normalizeAssignment(s AssignmentSpec) (AssignmentSpec, error) {
 	s.Goal = strings.TrimSpace(s.Goal)
+	s.Scope = strings.TrimSpace(s.Scope)
+	s.Acceptance = strings.TrimSpace(s.Acceptance)
 	if s.Goal == "" {
 		return s, badf("assignment goal is required")
 	}

@@ -202,3 +202,36 @@ func TestEvidenceLabelsSupersededReport(t *testing.T) {
 		t.Fatalf("active report mislabelled:\n%s", got)
 	}
 }
+
+func TestAssignmentSchemasHaveScope(t *testing.T) {
+	for name, s := range map[string]string{"assignment": assignmentSchema, "spawn": spawnSchema} {
+		if !strings.Contains(s, `"scope":{"type":"string"`) {
+			t.Fatalf("%s schema lacks scope", name)
+		}
+	}
+}
+
+// Tasks of the active assignment and other tasks are labelled apart, empty reasons leave no "()", and commands never show.
+func TestEvidenceTextSeparatesBoundTasks(t *testing.T) {
+	zero, one := 0, 1
+	ev := core.ReportEvidence{Checks: []core.CheckRun{
+		{TaskID: "tb", State: "exited", ExitCode: &zero, AssignmentID: "a1"},
+		{TaskID: "to", State: "exited", ExitCode: &one},
+		{TaskID: "tx", State: "exited", ExitCode: &zero, AssignmentID: "a0"},
+	}}
+	got := evidenceText(ev, core.Verification{State: "none", AssignmentID: "a1"})
+	if strings.Contains(got, "()") || !strings.Contains(got, "Verification: none.\n") {
+		t.Fatalf("empty parentheses:\n%s", got)
+	}
+	bi, oi := strings.Index(got, "Tasks bound to this assignment"), strings.Index(got, "Other tasks, not bound")
+	if bi < 0 || oi < bi || strings.Contains(got, "istorical") {
+		t.Fatalf("labels:\n%s", got)
+	}
+	if tb, to, tx := strings.Index(got, "task tb"), strings.Index(got, "task to"), strings.Index(got, "task tx"); !(bi < tb && tb < oi && oi < to && oi < tx) {
+		t.Fatalf("task placement:\n%s", got)
+	}
+	got = evidenceText(core.ReportEvidence{Checks: ev.Checks[1:2]}, core.Verification{State: "unverified", Reasons: []string{"r"}, AssignmentID: "a1"})
+	if strings.Contains(got, "Tasks bound") || !strings.Contains(got, "Verification: unverified (r).") {
+		t.Fatalf("only other tasks:\n%s", got)
+	}
+}

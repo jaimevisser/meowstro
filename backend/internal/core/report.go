@@ -31,6 +31,8 @@ type CheckRun struct {
 	State     string `json:"state"`
 	ExitCode  *int   `json:"exit_code"`
 	StartedAt int64  `json:"started_at"` // unix ms
+	// AssignmentID is the assignment the task ran under; empty for a task started outside any assignment.
+	AssignmentID string `json:"assignment_id,omitempty"`
 }
 
 // observedChecks lists the most recent finished tasks, newest first. A read error is reported, not skipped.
@@ -45,7 +47,11 @@ func observedChecks(tasks []store.Task, err error) ([]CheckRun, string) {
 		if t.State == "running" {
 			continue
 		}
-		checks = append(checks, CheckRun{TaskID: t.ID, State: t.State, ExitCode: t.ExitCode, StartedAt: t.StartedAt})
+		run := CheckRun{TaskID: t.ID, State: t.State, ExitCode: t.ExitCode, StartedAt: t.StartedAt}
+		if t.AssignmentID != nil {
+			run.AssignmentID = *t.AssignmentID
+		}
+		checks = append(checks, run)
 	}
 	return checks, ""
 }

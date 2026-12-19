@@ -12,7 +12,7 @@ import (
 
 // assignmentSchema is the optional structured assignment (see docs/mcp-tools.md). Checks run at the worktree root.
 const assignmentSchema = `{"type":"object","properties":{"goal":{"type":"string"},"kind":{"type":"string","enum":["code","review","research"]},` +
-	`"acceptance":{"type":"string"},"checks":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"command":{"type":"string"}},"required":["command"]}}}}`
+	`"scope":{"type":"string","description":"what the cat may touch / is limited to; delivered in its brief"},"acceptance":{"type":"string"},"checks":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"command":{"type":"string"}},"required":["command"]}}}}`
 
 const spawnSchema = `{"type":"object","properties":{` +
 	`"project":{"type":"string"},"task":{"type":"string"},"name":{"type":"string"},"account":{"type":"string"},"node":{"type":"string"},"branch":{"type":"string"},` +

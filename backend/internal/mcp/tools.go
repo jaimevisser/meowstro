@@ -943,11 +943,14 @@ func evidenceText(ev core.ReportEvidence, ver core.Verification) string {
 		fmt.Fprintf(&b, "; branch %s at %s, %s uncommitted", ev.Branch, head, plural(ev.DirtyFiles, "file"))
 	}
 	b.WriteString(".\n")
-	switch {
-	case ver.Superseded:
-		fmt.Fprintf(&b, "Assignment #%d superseded; its verification: %s (%s).\n", ver.AssignmentSeq, ver.State, strings.Join(ver.Reasons, "; "))
-	default:
-		fmt.Fprintf(&b, "Verification: %s (%s).\n", ver.State, strings.Join(ver.Reasons, "; "))
+	reasons := ""
+	if len(ver.Reasons) > 0 {
+		reasons = " (" + strings.Join(ver.Reasons, "; ") + ")"
+	}
+	if ver.Superseded {
+		fmt.Fprintf(&b, "Assignment #%d superseded; its verification: %s%s.\n", ver.AssignmentSeq, ver.State, reasons)
+	} else {
+		fmt.Fprintf(&b, "Verification: %s%s.\n", ver.State, reasons)
 	}
 	if ev.ChecksUnavailable != "" {
 		fmt.Fprintf(&b, "Checks: unavailable (%s).", ev.ChecksUnavailable)
@@ -957,14 +960,29 @@ func evidenceText(ev core.ReportEvidence, ver core.Verification) string {
 		b.WriteString("Checks: none observed.")
 		return b.String()
 	}
-	b.WriteString("Historical checks (not bound to this revision; commands omitted):\n")
+	var bound, other []core.CheckRun
 	for _, ck := range ev.Checks {
-		state := ck.State
-		if ck.ExitCode != nil {
-			state = fmt.Sprintf("exit %d", *ck.ExitCode)
+		if ck.AssignmentID != "" && ck.AssignmentID == ver.AssignmentID {
+			bound = append(bound, ck)
+		} else {
+			other = append(other, ck)
 		}
-		fmt.Fprintf(&b, "- task %s: %s, started %s\n", ck.TaskID, state, time.UnixMilli(ck.StartedAt).UTC().Format(time.RFC3339))
 	}
+	list := func(title string, cks []core.CheckRun) {
+		if len(cks) == 0 {
+			return
+		}
+		b.WriteString(title + "\n")
+		for _, ck := range cks {
+			state := ck.State
+			if ck.ExitCode != nil {
+				state = fmt.Sprintf("exit %d", *ck.ExitCode)
+			}
+			fmt.Fprintf(&b, "- task %s: %s, started %s\n", ck.TaskID, state, time.UnixMilli(ck.StartedAt).UTC().Format(time.RFC3339))
+		}
+	}
+	list("Tasks bound to this assignment (commands omitted; only the verification above counts):", bound)
+	list("Other tasks, not bound to this assignment (informational; commands omitted):", other)
 	return strings.TrimRight(b.String(), "\n")
 }
 

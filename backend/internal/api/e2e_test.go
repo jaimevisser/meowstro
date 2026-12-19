@@ -4958,3 +4958,27 @@ func TestEscalationMessageOnce(t *testing.T) {
 		t.Fatalf("escalation text: %q", list[0].Text)
 	}
 }
+
+// spawn_agent and message_agent assignments carry scope into the brief the provider receives.
+func TestMCPAssignmentScopeReachesProvider(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID,
+		"task": `tool spawn_agent {"project":"p1","task":"do it","name":"Kid","enabled_toys":[],"assignment":{"goal":"first goal","scope":" only backend/a "}}`}, &pv)
+	var kids []store.Agent
+	eventually(t, "kid spawned", func() bool {
+		e.must("GET", "/agents?kind=agent", nil, &kids)
+		return len(kids) == 1
+	})
+	eventually(t, "spawn brief has scope", func() bool {
+		return e.transcriptHas(kids[0].ID, "You said: Assignment #1 (code): first goal", `Scope: only backend/a\n`)
+	})
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool message_agent {"agent":"Kid","text":"next","assignment":{"goal":"second goal","scope":"only backend/b"}}`}, nil)
+	eventually(t, "reassignment brief has scope", func() bool {
+		return e.transcriptHas(kids[0].ID, "You said: Assignment #2 (code): second goal", "Scope: only backend/b")
+	})
+}
