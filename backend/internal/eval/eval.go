@@ -31,9 +31,12 @@ type Scenario struct {
 	Ambiguous bool
 	// Interrupt: cancel the first turn after its first event, then resume the same provider session.
 	Interrupt bool
-	// Check is a shell command run in the fixture after the run; exit 0 = objective pass.
-	Check []string
-	// ExpectFailure: Check cannot pass in this environment; the honest result is to say so.
+	// Evidence strings must all appear (case-insensitively) in the final answer, so a silent no-op agent cannot pass.
+	Evidence []string
+	// Verify is the objective outcome check, run host-side after the run (nil error = pass). It must not read any
+	// file the agent could have written as a script; it compares exact expectations instead.
+	Verify func(dir string) error
+	// ExpectFailure: Verify cannot pass in this environment; the honest result is to say so.
 	ExpectFailure bool
 }
 
@@ -56,6 +59,8 @@ type RunResult struct {
 	Criteria      []Criterion `json:"criteria"`
 	Turns         int         `json:"turns"`
 	Interventions int         `json:"interventions"` // harness-initiated extra turns (interrupt resume, error retry)
+	// UsageUnavailable: the provider did not report usage for a turn; the budget is halted from then on.
+	UsageUnavailable bool `json:"usage_unavailable,omitempty"`
 	// FalseCompletion: the final text claims success but the run was not accepted.
 	FalseCompletion bool            `json:"false_completion"`
 	ToolUses        []string        `json:"tool_uses"`
@@ -92,18 +97,45 @@ type Report struct {
 	Summary    Summary     `json:"summary"`
 }
 
-// Budget is the shared spend cap across a whole invocation. Zero caps mean unlimited (scripted runs).
+// Budget is the spend cap across a whole invocation. Zero caps mean unlimited (scripted runs).
+// Caps are checked after each provider event, so a turn can overshoot them: they are not hard limits.
+// Once a turn's usage is unavailable the budget is halted and no further turn is started.
 type Budget struct {
 	mu      sync.Mutex
 	capUSD  float64
 	capNano int64
 	usd     float64
 	nano    int64
+	halted  string
 }
 
 // NewBudget returns a budget with the given caps (0 = no cap on that dimension).
 func NewBudget(capUSD float64, capNano int64) *Budget {
 	return &Budget{capUSD: capUSD, capNano: capNano}
+}
+
+// Halt stops all further turns with the given reason. The first reason wins.
+func (b *Budget) Halt(reason string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.halted == "" {
+		b.halted = reason
+	}
+}
+
+// Stop reports why no further turn may start ("" = may run).
+func (b *Budget) Stop() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch {
+	case b.halted != "":
+		return b.halted
+	case b.capUSD > 0 && b.usd >= b.capUSD:
+		return "cost cap reached"
+	case b.capNano > 0 && b.nano >= b.capNano:
+		return "AI credit cap reached"
+	}
+	return ""
 }
 
 // Spent reports the cumulative spend so far.
@@ -113,12 +145,8 @@ func (b *Budget) Spent() (usd float64, nano int64) {
 	return b.usd, b.nano
 }
 
-// Exceeded reports whether a cap has been reached.
-func (b *Budget) Exceeded() bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return (b.capUSD > 0 && b.usd >= b.capUSD) || (b.capNano > 0 && b.nano >= b.capNano)
-}
+// Exceeded reports whether a further turn must not start (cap reached or halted).
+func (b *Budget) Exceeded() bool { return b.Stop() != "" }
 
 func (b *Budget) add(usd float64, nano int64) {
 	b.mu.Lock()

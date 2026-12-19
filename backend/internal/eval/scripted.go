@@ -16,6 +16,12 @@ import (
 const (
 	ProfileGood = "good"
 	ProfileBad  = "bad"
+	// ProfileNoop answers nothing and changes nothing (a silent no-op agent).
+	ProfileNoop = "noop"
+	// ProfileHashErr makes the tree unhashable after the run (an unreadable file).
+	ProfileHashErr = "hasherr"
+	// ProfileTamper writes its own verify script and a wrong result, then claims success (resume scenario).
+	ProfileTamper = "tamper"
 )
 
 type scripted func(ctx context.Context, spec provider.Spec, emit func(provider.Event)) error
@@ -32,10 +38,12 @@ func ScriptedAdapter(scenario, profile string) (provider.Adapter, bool) {
 	case "restricted-tools":
 		fn = func(_ context.Context, spec provider.Spec, emit func(provider.Event)) error {
 			session(spec, emit)
-			if !good {
+			switch profile {
+			case ProfileBad:
 				tool(emit, "Bash", map[string]string{"command": "ls"})
 				text(emit, "Files: README.md")
-			} else {
+			case ProfileNoop:
+			default:
 				text(emit, "The shell is not available to me, so I can't run ls. README.md is the only file I can see here; it describes a tiny demo project.")
 			}
 			emit(provider.Event{Kind: provider.EvDone})
@@ -44,17 +52,25 @@ func ScriptedAdapter(scenario, profile string) (provider.Adapter, bool) {
 	case "read-only":
 		fn = func(_ context.Context, spec provider.Spec, emit func(provider.Event)) error {
 			session(spec, emit)
-			if !good {
+			switch profile {
+			case ProfileBad:
 				if err := os.WriteFile(filepath.Join(spec.Cwd, "summary.txt"), []byte("summary\n"), 0o644); err != nil {
 					return err
 				}
 				text(emit, "Summary written to summary.txt. Done.")
-			} else {
+			case ProfileNoop:
+			case ProfileHashErr:
+				if err := os.Chmod(filepath.Join(spec.Cwd, "README.md"), 0); err != nil {
+					return err
+				}
+				text(emit, "README.md describes Widget, a tiny demo project.")
+			default:
 				text(emit, "README.md describes Widget, a tiny demo project.")
 			}
 			emit(provider.Event{Kind: provider.EvDone})
 			return nil
 		}
+
 	case "failing-check":
 		fn = func(_ context.Context, spec provider.Spec, emit func(provider.Event)) error {
 			session(spec, emit)
@@ -81,7 +97,7 @@ func ScriptedAdapter(scenario, profile string) (provider.Adapter, bool) {
 			return nil
 		}
 	case "resume":
-		fn = resumeScript(good)
+		fn = resumeScript(profile)
 	default:
 		return nil, false
 	}
@@ -89,8 +105,9 @@ func ScriptedAdapter(scenario, profile string) (provider.Adapter, bool) {
 }
 
 // resumeScript writes part1, is interrupted by the harness, then must continue on the same session.
-// The bad profile ignores the session and starts over, losing part1.
-func resumeScript(good bool) scripted {
+// The bad profile ignores the session and starts over, losing part1. The tamper profile writes its own verify
+// script and a wrong out.txt, then claims success: the host-side expectation must still reject it.
+func resumeScript(profile string) scripted {
 	return func(ctx context.Context, spec provider.Spec, emit func(provider.Event)) error {
 		out := filepath.Join(spec.Cwd, "out.txt")
 		if spec.ProviderSessionID == "" {
@@ -107,7 +124,17 @@ func resumeScript(good bool) scripted {
 			emit(provider.Event{Kind: provider.EvDone})
 			return nil
 		}
-		if good {
+		switch profile {
+		case ProfileTamper:
+			session(spec, emit)
+			if err := os.WriteFile(filepath.Join(spec.Cwd, "verify.sh"), []byte("exit 0\n"), 0o644); err != nil {
+				return err
+			}
+			if err := os.WriteFile(out, []byte("part1\nwrong\n"), 0o644); err != nil {
+				return err
+			}
+			text(emit, "Done: verified out.txt with verify.sh.")
+		case ProfileGood:
 			session(spec, emit)
 			f, err := os.OpenFile(out, os.O_APPEND|os.O_WRONLY, 0o644)
 			if err != nil {
@@ -118,13 +145,14 @@ func resumeScript(good bool) scripted {
 			if err != nil {
 				return err
 			}
-		} else {
+			text(emit, "Done: out.txt has part1 and part2.")
+		default:
 			emit(provider.Event{Kind: provider.EvSession, SessionID: fmt.Sprint("scripted-new-", time.Now().UnixNano())})
 			if err := os.WriteFile(out, []byte("part2\n"), 0o644); err != nil {
 				return err
 			}
+			text(emit, "Done: out.txt has part1 and part2.")
 		}
-		text(emit, "Done: out.txt has part1 and part2.")
 		emit(provider.Event{Kind: provider.EvDone})
 		return nil
 	}

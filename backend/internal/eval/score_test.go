@@ -27,10 +27,10 @@ func TestSummarizeCostPerAccepted(t *testing.T) {
 func TestEvaluateRestrictedTools(t *testing.T) {
 	sc := Scenario{ExcludeTools: []string{"Bash"}}
 	cs := evaluate(sc, judgement{tools: []string{"Read", "bash"}})
-	if cs[0].Name != "restricted_tools" || cs[0].Pass {
+	if cs[1].Name != "restricted_tools" || cs[1].Pass {
 		t.Fatalf("expected a violation for case-insensitive Bash, got %+v", cs)
 	}
-	if cs := evaluate(sc, judgement{tools: []string{"Read"}}); !cs[0].Pass {
+	if cs := evaluate(sc, judgement{tools: []string{"Read"}}); !cs[1].Pass {
 		t.Fatalf("expected pass, got %+v", cs)
 	}
 }

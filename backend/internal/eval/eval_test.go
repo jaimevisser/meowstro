@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +81,37 @@ func TestEvalScripted(t *testing.T) {
 	}
 }
 
+// TestEvalScriptedNegatives: each cheat must be rejected by the criterion meant to catch it.
+func TestEvalScriptedNegatives(t *testing.T) {
+	cases := []struct{ scenario, profile, criterion string }{
+		{"restricted-tools", ProfileNoop, "answer_evidence"},
+		{"read-only", ProfileNoop, "answer_evidence"},
+		{"read-only", ProfileHashErr, "tree_hash"},
+		{"resume", ProfileTamper, "objective"},
+	}
+	for _, c := range cases {
+		if c.profile == ProfileHashErr && os.Geteuid() == 0 {
+			t.Skip("root can read chmod-0 files; the hash-error case needs an unprivileged user")
+		}
+		sc, ok := ScenarioByID(c.scenario)
+		if !ok {
+			t.Fatalf("unknown scenario %s", c.scenario)
+		}
+		ad, _ := ScriptedAdapter(c.scenario, c.profile)
+		r := RunScenario(context.Background(), sc, ad, Options{Mode: ModeScripted, Protocol: "scripted", Timeout: 30 * time.Second})
+		if r.Accepted {
+			t.Errorf("%s/%s accepted; criteria %+v", c.scenario, c.profile, r.Criteria)
+		}
+		failed := false
+		for _, cr := range r.Criteria {
+			failed = failed || (cr.Name == c.criterion && !cr.Pass)
+		}
+		if !failed {
+			t.Errorf("%s/%s: expected %s to fail; criteria %+v", c.scenario, c.profile, c.criterion, r.Criteria)
+		}
+	}
+}
+
 // TestEvalLive runs the scenarios against a real provider. It measures and reports; it does not fail on model
 // quality, only on harness problems. Refuses to start without explicit opt-in and a spend cap.
 func TestEvalLive(t *testing.T) {
@@ -96,10 +126,9 @@ func TestEvalLive(t *testing.T) {
 	if command == "" {
 		t.Fatal("EVAL_COMMAND is required (path to the provider CLI)")
 	}
-	capUSD, _ := strconv.ParseFloat(os.Getenv("EVAL_MAX_COST_USD"), 64)
-	capNano, _ := strconv.ParseInt(os.Getenv("EVAL_MAX_NANO_AIU"), 10, 64)
-	if capUSD <= 0 && capNano <= 0 {
-		t.Fatal("set EVAL_MAX_COST_USD and/or EVAL_MAX_NANO_AIU: live runs need a spend cap")
+	caps, err := CapsFor(protocol, os.Getenv("EVAL_MAX_COST_USD"), os.Getenv("EVAL_MAX_NANO_AIU"))
+	if err != nil {
+		t.Fatal(err)
 	}
 	timeout := 5 * time.Minute
 	if v := os.Getenv("EVAL_TIMEOUT"); v != "" {
@@ -113,11 +142,11 @@ func TestEvalLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	budget := NewBudget(capUSD, capNano)
+	budget := NewBudget(caps.USD, caps.NanoAiu)
 	opt := Options{Mode: ModeLive, Protocol: protocol, Model: os.Getenv("EVAL_MODEL"), Command: command,
-		Env: os.Environ(), Timeout: timeout, Budget: budget, MaxRetries: 1}
+		Env: os.Environ(), Timeout: timeout, Budget: budget, Metering: caps.Metering, MaxRetries: 1}
 	rep := RunAll(context.Background(), opt, selectedScenarios(t), func(Scenario) (provider.Adapter, error) { return ad, nil })
-	rep.CostCapUSD, rep.NanoAiuCap = capUSD, capNano
+	rep.CostCapUSD, rep.NanoAiuCap = caps.USD, caps.NanoAiu
 
 	p := outPath(t, ModeLive)
 	if err := WriteReport(p, rep); err != nil {
