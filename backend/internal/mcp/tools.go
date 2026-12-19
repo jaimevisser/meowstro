@@ -944,6 +944,9 @@ type agentRow struct {
 	Project    string `json:"Project,omitempty"`
 	Branch     string `json:"Branch,omitempty"`
 	Files      int    `json:"Files,omitempty"`
+	// 0 = unknown and omitted. Stored values only: whoami's model-name fallback for the window is not applied here.
+	ContextTokens int64 `json:"context_tokens,omitempty"`
+	ContextWindow int64 `json:"context_window,omitempty"`
 }
 
 func toolListAgents(ctx context.Context, c *Call) (any, error) {
@@ -963,7 +966,8 @@ func toolListAgents(ctx context.Context, c *Call) (any, error) {
 			continue
 		}
 		v := c.M.AgentView(ctx, x)
-		out = append(out, agentRow{x.ID, x.Name, x.Kind, x.Status, clip(x.StatusText, 120), x.ProjectID, v.Branch, v.Changes.Files})
+		out = append(out, agentRow{ID: x.ID, Name: x.Name, Kind: x.Kind, Status: x.Status, StatusText: clip(x.StatusText, 120), Project: x.ProjectID,
+			Branch: v.Branch, Files: v.Changes.Files, ContextTokens: x.ContextTokens, ContextWindow: x.ContextWindow})
 	}
 	return out, nil
 }
