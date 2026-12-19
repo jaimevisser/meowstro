@@ -141,16 +141,27 @@ class _RequirementRow extends ConsumerWidget {
     await _decide(context, ref, 'return', note: note.trim());
   }
 
-  /// Sends the submission that the verdict and the report both show (checked by [canDecide]). The assignment and verdict are refetched
-  /// either way, so a stale review (400) shows the current submission instead of a decision that no longer applies.
+  /// Sends the submission that the verdict and the report both show (checked by [canDecide]). The result is shown as it is: only a plain
+  /// result reads as success. The assignment and verdict are refetched either way, so a stale review (400) shows the current submission.
   Future<void> _decide(BuildContext context, WidgetRef ref, String decision, {String note = ''}) async {
     final a = active;
     if (a == null) return;
-    await guarded(
-      context,
-      () => ref.read(apiProvider).reviewAssignment(agent.id, a.id, submission: verification.completion.submission, requirement: r.id, decision: decision, note: note),
-      ok: decision == 'approve' ? 'Approved' : 'Returned for changes',
-    );
+    try {
+      final result = await ref.read(apiProvider).reviewAssignment(
+            agent.id,
+            a.id,
+            submission: verification.completion.submission,
+            requirement: r.id,
+            decision: decision,
+            note: note,
+          );
+      if (context.mounted) {
+        final o = reviewOutcome(result, decision);
+        toast(context, o.text, warn: o.warning);
+      }
+    } catch (e) {
+      if (context.mounted) toast(context, '$e', error: true);
+    }
     ref.invalidate(assignmentsProvider);
     ref.invalidate(verificationProvider);
     ref.invalidate(assignmentVerificationProvider);

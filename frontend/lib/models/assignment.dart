@@ -138,6 +138,40 @@ class Completion {
   }
 }
 
+/// `POST /agents/{id}/assignments/{aid}/review` result: the stored review (flat), `changed` (false for an identical repeat),
+/// `delivered` (set only when a return tried to reach the cat; false = saved but not delivered) and `warning`.
+class ReviewResult {
+  final String decision, requirement, by, note;
+  final int submission, at;
+  /// Defaults to true: only a repeat of an identical decision says false.
+  final bool changed;
+  /// Null when the call did not try to deliver anything.
+  final bool? delivered;
+  final String warning;
+  const ReviewResult({
+    this.decision = '',
+    this.requirement = '',
+    this.submission = 0,
+    this.by = '',
+    this.note = '',
+    this.at = 0,
+    this.changed = true,
+    this.delivered,
+    this.warning = '',
+  });
+  factory ReviewResult.fromJson(Json j) => ReviewResult(
+        decision: jStr(j['decision']),
+        requirement: jStr(j['requirement']),
+        submission: jInt(j['submission']),
+        by: jStr(j['by']),
+        note: jStr(j['note']),
+        at: jInt(j['at']),
+        changed: j['changed'] != false,
+        delivered: j['delivered'] is bool ? j['delivered'] as bool : null,
+        warning: jStr(j['warning']),
+      );
+}
+
 /// Per-check state. Anything the client does not know counts as [missing], never as passing.
 enum CheckState { passed, failed, interrupted, running, missing, stale }
 

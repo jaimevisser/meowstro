@@ -3,10 +3,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/ui/theme.dart';
 
-void toast(BuildContext context, String msg, {bool error = false}) {
+void toast(BuildContext context, String msg, {bool error = false, bool warn = false}) {
   ScaffoldMessenger.maybeOf(context)
     ?..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(msg, style: const TextStyle(color: C.text)), backgroundColor: error ? C.bad : C.panel2, behavior: SnackBarBehavior.floating, width: 420));
+    ..showSnackBar(SnackBar(
+      content: Text(msg, style: const TextStyle(color: C.text)),
+      backgroundColor: error ? C.bad : warn ? C.warn : C.panel2,
+      behavior: SnackBarBehavior.floating,
+      width: 420,
+    ));
 }
 
 /// Runs an async action, toasting errors. Returns true on success.

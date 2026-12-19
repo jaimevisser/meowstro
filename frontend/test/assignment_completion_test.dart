@@ -44,7 +44,8 @@ Map<String, dynamic> _verif({
     };
 
 class _Api extends ApiClient {
-  _Api({required this.assignmentsBody, required this.verificationBody, this.reviewError}) : super('http://127.0.0.1:1', 'x');
+  _Api({required this.assignmentsBody, required this.verificationBody, this.reviewError, this.reviewBody = const {}}) : super('http://127.0.0.1:1', 'x');
+  final Map<String, dynamic> reviewBody;
   List<Map<String, dynamic>> assignmentsBody;
   Map<String, dynamic> verificationBody;
   final Object? reviewError;
@@ -65,9 +66,10 @@ class _Api extends ApiClient {
   }
 
   @override
-  Future<void> reviewAssignment(String agentId, String assignmentId, {required int submission, required String requirement, required String decision, String note = ''}) async {
+  Future<ReviewResult> reviewAssignment(String agentId, String assignmentId, {required int submission, required String requirement, required String decision, String note = ''}) async {
     reviews.add((agentId, assignmentId, submission, requirement, decision, note));
     if (reviewError != null) throw reviewError!;
+    return ReviewResult.fromJson(reviewBody);
   }
 }
 
@@ -150,6 +152,43 @@ void main() {
       expect(canAcknowledge(review, Verification.fromJson(_verif(path: ''))), isFalse);
       expect(canAcknowledge(review, Verification.fromJson(_verif(path: 'ack', state: 'reviewed'))), isFalse);
       expect(Completion.fromJson({'path': 'maybe'}).path, '', reason: 'an unknown path is no path');
+    });
+  });
+
+  group('review result', () {
+    test('a plain result is typed and reads as success', () {
+      final r = ReviewResult.fromJson({'decision': 'approve', 'requirement': 'review', 'submission': 2, 'changed': true});
+      expect(r.changed, isTrue);
+      expect(r.delivered, isNull);
+      expect(r.warning, '');
+      final o = reviewOutcome(r, 'approve');
+      expect(o.warning, isFalse);
+      expect(o.text, 'Approved');
+    });
+
+    test('a return with delivered false is a warning, with the server text', () {
+      final r = ReviewResult.fromJson({'changed': true, 'delivered': false, 'warning': 'decision saved, message not delivered: offline'});
+      expect(r.delivered, isFalse);
+      final o = reviewOutcome(r, 'return');
+      expect(o.warning, isTrue);
+      expect(o.text, 'decision saved, message not delivered: offline');
+    });
+
+    test('a repeat is a warning even without server text; delivered true is plain', () {
+      final repeat = ReviewResult.fromJson({'changed': false});
+      expect(repeat.changed, isFalse);
+      final o = reviewOutcome(repeat, 'approve');
+      expect(o.warning, isTrue);
+      expect(o.text, 'Already recorded; delivery not retried');
+      final delivered = ReviewResult.fromJson({'changed': true, 'delivered': true});
+      expect(delivered.delivered, isTrue);
+      expect(reviewOutcome(delivered, 'return').warning, isFalse);
+      expect(reviewOutcome(delivered, 'return').text, 'Returned for changes');
+    });
+
+    test('an empty body is a plain result, and a non-bool delivered is not read', () {
+      expect(ReviewResult.fromJson({}).changed, isTrue);
+      expect(ReviewResult.fromJson({'delivered': 'no'}).delivered, isNull);
     });
   });
 
@@ -401,6 +440,85 @@ void main() {
       final card = find.byKey(const ValueKey('assignment-card'));
       expect(find.descendant(of: card, matching: find.text('None required.')), findsOneWidget);
       expect(find.descendant(of: card, matching: find.byKey(const ValueKey('card-reference-heading'))), findsOneWidget);
+    });
+
+    testWidgets('a returned completion hides every decision control, and a resubmission reopens them', (t) async {
+      await pump(
+        t,
+        _Api(
+          assignmentsBody: [_asg(submission: 2)],
+          verificationBody: _verif(
+            completion: 'returned',
+            submission: 2,
+            reqs: [_req('review', 'returned', reason: 'fix it'), _req('second', 'pending')],
+          ),
+        ),
+      );
+      expect(find.byKey(const ValueKey('approve-second')), findsNothing, reason: 'the other pending row is hidden too');
+      expect(find.byKey(const ValueKey('return-second')), findsNothing);
+      expect(find.byKey(const ValueKey('approve-review')), findsNothing);
+      expect(find.byKey(const ValueKey('decision-refreshing')), findsNothing, reason: 'a return is not a snapshot mismatch');
+    });
+
+    testWidgets('after the cat resubmits, the open review is decidable again', (t) async {
+      await pump(
+        t,
+        _Api(
+          assignmentsBody: [_asg(submission: 3)],
+          verificationBody: _verif(submission: 3, reqs: [_req('review', 'pending')]),
+        ),
+      );
+      expect(find.byKey(const ValueKey('approve-review')), findsOneWidget);
+      expect(find.byKey(const ValueKey('return-review')), findsOneWidget);
+    });
+
+    testWidgets('a return whose message did not reach the cat shows a warning, not success', (t) async {
+      final api = await pump(
+        t,
+        _Api(
+          assignmentsBody: [_asg(submission: 2)],
+          verificationBody: _verif(submission: 2, reqs: [_req('review', 'pending')]),
+          reviewBody: {'decision': 'return', 'requirement': 'review', 'submission': 2, 'changed': true, 'delivered': false, 'warning': 'decision saved, message not delivered: offline'},
+        ),
+      );
+      await t.tap(find.byKey(const ValueKey('return-review')));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'add the changelog');
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('return-confirm')));
+      await t.pumpAndSettle();
+      expect(api.reviews.single.$5, 'return');
+      expect(find.text('decision saved, message not delivered: offline'), findsOneWidget);
+      expect(find.text('Returned for changes'), findsNothing, reason: 'no success text for a warning');
+    });
+
+    testWidgets('a repeat of a recorded decision says so and does not show success', (t) async {
+      await pump(
+        t,
+        _Api(
+          assignmentsBody: [_asg(submission: 2)],
+          verificationBody: _verif(submission: 2, reqs: [_req('review', 'pending')]),
+          reviewBody: {'decision': 'approve', 'requirement': 'review', 'submission': 2, 'changed': false, 'warning': 'already recorded; delivery not retried'},
+        ),
+      );
+      await t.tap(find.byKey(const ValueKey('approve-review')));
+      await t.pumpAndSettle();
+      expect(find.text('already recorded; delivery not retried'), findsOneWidget);
+      expect(find.text('Approved'), findsNothing);
+    });
+
+    testWidgets('a plain result shows success', (t) async {
+      await pump(
+        t,
+        _Api(
+          assignmentsBody: [_asg(submission: 2)],
+          verificationBody: _verif(submission: 2, reqs: [_req('review', 'pending')]),
+          reviewBody: {'decision': 'approve', 'requirement': 'review', 'submission': 2, 'changed': true},
+        ),
+      );
+      await t.tap(find.byKey(const ValueKey('approve-review')));
+      await t.pumpAndSettle();
+      expect(find.text('Approved'), findsOneWidget);
     });
   });
 }

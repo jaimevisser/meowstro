@@ -105,10 +105,32 @@ bool sameSnapshot(Assignment a, Verification v) => v.assignmentId.isNotEmpty && 
 /// Which requirement types take a decision on the current completion path. G1: supervisor_review on `review`. G2 adds peer_review and human_signoff here.
 bool _decidable(String type, String path) => type == 'supervisor_review' && path == 'review';
 
-/// Approve/Return for a pending requirement, on a snapshot that matches.
+/// A return closes every decision on the submission: no control shows until the cat resubmits (the completion is no longer `returned`).
+bool _decisionsOpen(Assignment a, Verification v) => a.active && v.completion.state != 'returned';
+
+/// Approve/Return (and each G2 decision) for a pending requirement, on a snapshot that matches, while decisions are open.
 bool canDecide(Assignment? a, Verification v, RequirementState r) =>
-    a != null && a.active && r.state == RequirementStatus.pending && _decidable(r.type, v.completion.path) && sameSnapshot(a, v);
+    a != null && _decisionsOpen(a, v) && r.state == RequirementStatus.pending && _decidable(r.type, v.completion.path) && sameSnapshot(a, v);
 
 /// The requirement could be decided, but the screen's snapshot is not yet the same: the controls wait and the tab refetches.
 bool awaitingSnapshot(Assignment? a, Verification v, RequirementState r) =>
-    a != null && a.active && r.state == RequirementStatus.pending && _decidable(r.type, v.completion.path) && !sameSnapshot(a, v);
+    a != null && _decisionsOpen(a, v) && r.state == RequirementStatus.pending && _decidable(r.type, v.completion.path) && !sameSnapshot(a, v);
+
+/// What the tab says after a decision. Only a plain result is success; a saved decision whose message did not reach the cat,
+/// or a repeat that recorded nothing new, is a warning.
+class ReviewOutcome {
+  final String text;
+  final bool warning;
+  const ReviewOutcome(this.text, {this.warning = false});
+}
+
+ReviewOutcome reviewOutcome(ReviewResult r, String decision) {
+  if (r.delivered == false) {
+    return ReviewOutcome(r.warning.isEmpty ? 'Decision saved, message not delivered' : r.warning, warning: true);
+  }
+  if (!r.changed) {
+    return ReviewOutcome(r.warning.isEmpty ? 'Already recorded; delivery not retried' : r.warning, warning: true);
+  }
+  if (r.warning.isNotEmpty) return ReviewOutcome(r.warning, warning: true);
+  return ReviewOutcome(decision == 'approve' ? 'Approved' : 'Returned for changes');
+}
