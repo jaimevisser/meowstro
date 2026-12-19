@@ -196,9 +196,23 @@ func (s *Server) agentRoutes(p string) {
 		var in struct {
 			Text        string
 			Attachments []string
+			Assignment  *core.AssignmentSpec `json:"assignment"`
 		}
 		if err := bind(r, &in); err != nil {
 			return err
+		}
+		if in.Assignment != nil {
+			a, err := s.M.DB.GetAgent(r.Context(), r.PathValue("id"))
+			if err != nil {
+				return err
+			}
+			as := *in.Assignment
+			if as.Goal == "" {
+				as.Goal = in.Text
+			}
+			if _, err := s.M.OpenAssignment(r.Context(), a, as); err != nil {
+				return err
+			}
 		}
 		if err := s.M.SendWithAttachments(r.Context(), r.PathValue("id"), in.Text, in.Attachments); err != nil {
 			return err

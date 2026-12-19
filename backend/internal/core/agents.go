@@ -39,7 +39,7 @@ type SpawnSpec struct {
 	AvatarSeed string          `json:"avatar_seed"`
 	Model      string          `json:"model"`
 	// Assignment, when set, is opened before the task is delivered; its goal defaults to Task.
-	Assignment *AssignmentSpec `json:"-"`
+	Assignment *AssignmentSpec `json:"assignment"`
 }
 
 type runner struct {

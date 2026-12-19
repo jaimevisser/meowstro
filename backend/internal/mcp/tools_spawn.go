@@ -10,12 +10,16 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
+// assignmentSchema is the optional structured assignment (see docs/mcp-tools.md). Checks run at the worktree root.
+const assignmentSchema = `{"type":"object","properties":{"goal":{"type":"string"},"kind":{"type":"string","enum":["code","review","research"]},` +
+	`"acceptance":{"type":"string"},"checks":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"command":{"type":"string"}},"required":["command"]}}}}`
+
 const spawnSchema = `{"type":"object","properties":{` +
 	`"project":{"type":"string"},"task":{"type":"string"},"name":{"type":"string"},"account":{"type":"string"},"node":{"type":"string"},"branch":{"type":"string"},` +
 	`"preset":{"type":"string","enum":["researcher","implementer","tester","reviewer","documenter"]},` +
 	`"enabled_toys":{"type":"array","items":{"type":"string"},"description":"tools the kitten gets, from list_toys; [] = only the always-on essentials"},` +
 	`"mcp_servers":{"type":"array","items":{"type":"string"},"description":"names of the user's MCP servers (e.g. playwright) the kitten gets; unknown names are refused"},` +
-	`"model":{"type":"string"},"effort":{"type":"string"},"context_size":{"type":"string"},` +
+	`"assignment":` + assignmentSchema + `,"model":{"type":"string"},"effort":{"type":"string"},"context_size":{"type":"string"},` +
 	`"notify_on":{"type":"string","enum":["done","question","all","none"]}},` +
 	`"required":["project","task"]}`
 
@@ -137,8 +141,9 @@ func toolSpawnAgent(ctx context.Context, c *Call) (any, error) {
 		Effort      string `json:"effort"`
 		ContextSize string `json:"context_size"`
 		Preset      string
-		EnabledToys *[]string `json:"enabled_toys"`
-		McpServers  []string  `json:"mcp_servers"`
+		Assignment  *core.AssignmentSpec `json:"assignment"`
+		EnabledToys *[]string            `json:"enabled_toys"`
+		McpServers  []string             `json:"mcp_servers"`
 	}
 	if err := c.Bind(&a); err != nil {
 		return nil, err
@@ -228,7 +233,7 @@ func toolSpawnAgent(ctx context.Context, c *Call) (any, error) {
 	if err := c.M.ValidateMcpSettings(ctx, settings); err != nil {
 		return nil, err
 	}
-	na, err := c.M.SpawnChild(ctx, c.Agent, core.SpawnSpec{Kind: "agent", ProjectID: pid, Task: a.Task, TaskFrom: c.Agent.ID, Name: a.Name, AccountID: acc.ID, NodeID: a.Node, Branch: a.Branch, Settings: settings})
+	na, err := c.M.SpawnChild(ctx, c.Agent, core.SpawnSpec{Kind: "agent", ProjectID: pid, Task: a.Task, TaskFrom: c.Agent.ID, Name: a.Name, AccountID: acc.ID, NodeID: a.Node, Branch: a.Branch, Settings: settings, Assignment: a.Assignment})
 	if err != nil {
 		return nil, err
 	}

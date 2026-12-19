@@ -173,6 +173,7 @@ func (s *Server) routes() {
 	s.projectRoutes(p)
 	s.canvasRoutes(p)
 	s.agentRoutes(p)
+	s.assignmentRoutes(p)
 	s.storageRoutes(p)
 	s.boopRoutes(p)
 	s.toyRoutes(p)

@@ -3388,7 +3388,7 @@ func TestReportDoneEvidence(t *testing.T) {
 		t.Fatalf("report still says no need to review:\n%s", tr)
 	}
 	// the zero-file report is not verified and says why, with no verdict from the empty diff
-	if !strings.Contains(tr, "Verification: unverified (no check is bound to the reported revision yet; no files changed against the base") {
+	if !strings.Contains(tr, "Verification: unverified (no checks declared") {
 		t.Fatalf("zero-file report must be unverified:\n%s", tr)
 	}
 	quiet := "Observed: 0 files changed vs base (+0 -0); branch " + byName["Quiet"].Branch + " at "
@@ -4516,5 +4516,137 @@ func TestReportEvidenceNeverRepublishesCommands(t *testing.T) {
 			}
 		}
 		return false
+	})
+}
+
+// Verification is derived from bound runs: a pass counts only at the clean HEAD it ran on, for the assignment it was
+// started under. Edits, a moved HEAD, a reused cat's new assignment and acknowledgement are each checked here.
+func TestAssignmentVerificationBinding(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var kid store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Kid", "project_id": proj.ID, "account_id": acc.ID, "task": "say hi",
+		"assignment": map[string]any{"goal": "make it pass", "kind": "code", "checks": []map[string]string{{"label": "check", "command": "echo ok"}}}}, &kid)
+	eventually(t, "kid idle", func() bool {
+		e.must("GET", "/agents/"+kid.ID, nil, &kid)
+		return kid.Status == "idle" && kid.WorktreePath != ""
+	})
+	verification := func() core.Verification {
+		var v core.Verification
+		e.must("GET", "/agents/"+kid.ID+"/verification", nil, &v)
+		return v
+	}
+	hasReason := func(v core.Verification, s string) bool {
+		for _, r := range v.Reasons {
+			if strings.Contains(r, s) {
+				return true
+			}
+		}
+		return false
+	}
+	runCheck := func(command string) {
+		before, _ := e.m.DB.ListTasks(ctx, kid.ID)
+		e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": "tool task_start {\"name\":\"check\",\"command\":\"" + command + "\"}"}, nil)
+		eventually(t, "check started and finished", func() bool {
+			tasks, _ := e.m.DB.ListTasks(ctx, kid.ID)
+			return len(tasks) == len(before)+1 && tasks[len(tasks)-1].State != "running"
+		})
+	}
+
+	if v := verification(); v.State != "unverified" || v.Kind != "code" || !hasReason(v, "check check: missing") {
+		t.Fatalf("before any run: %+v", v)
+	}
+	runCheck("echo ok")
+	if v := verification(); v.State != "verified" || len(v.Checks) != 1 || v.Checks[0].State != "passed" || v.Revision.DirtyFiles != 0 {
+		t.Fatalf("clean pass at HEAD should verify: %+v", v)
+	}
+
+	// an edit after the pass: the tree is dirty now, so the pass no longer covers it
+	if err := os.WriteFile(filepath.Join(kid.WorktreePath, "edit.txt"), []byte("B\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if v := verification(); v.State != "unverified" || !hasReason(v, "uncommitted changes") {
+		t.Fatalf("edit after pass must not verify: %+v", v)
+	}
+	os.Remove(filepath.Join(kid.WorktreePath, "edit.txt"))
+
+	// a commit after the pass moves HEAD: the pass is stale
+	git := func(args ...string) {
+		full := append([]string{"-C", kid.WorktreePath, "-c", "user.name=t", "-c", "user.email=t@e.x"}, args...)
+		if out, err := exec.Command("git", full...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("commit", "--allow-empty", "--no-verify", "-q", "-m", "chore: move head")
+	if v := verification(); v.State != "unverified" || v.Checks[0].State != "stale" {
+		t.Fatalf("HEAD moved after the pass: %+v", v)
+	}
+	runCheck("echo ok")
+	if v := verification(); v.State != "verified" {
+		t.Fatalf("a fresh pass at the new HEAD should verify: %+v", v)
+	}
+
+	// a reused cat: a new assignment closes A; A's passes are not B's proof
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]any{"text": "second job", "assignment": map[string]any{"kind": "research"}}, nil)
+	var asgs struct {
+		Assignments []store.Assignment `json:"assignments"`
+	}
+	e.must("GET", "/agents/"+kid.ID+"/assignments", nil, &asgs)
+	if len(asgs.Assignments) != 2 || asgs.Assignments[0].Goal != "second job" || asgs.Assignments[0].State != "active" || asgs.Assignments[1].State != "closed" {
+		t.Fatalf("assignments after reuse: %+v", asgs.Assignments)
+	}
+	research := asgs.Assignments[0]
+	if v := verification(); v.State != "unverified" || v.AssignmentID != research.ID || !hasReason(v, "acknowledgement") {
+		t.Fatalf("research is never verified without acknowledgement: %+v", v)
+	}
+	closedCode := asgs.Assignments[1]
+	if code := e.do("POST", "/agents/"+kid.ID+"/assignments/"+closedCode.ID+"/ack", map[string]string{"note": "late"}, nil); code != 400 {
+		t.Fatalf("acking a closed assignment: status %d", code)
+	}
+	var acked store.Assignment
+	e.must("POST", "/agents/"+kid.ID+"/assignments/"+research.ID+"/ack", map[string]string{"note": "reads fine"}, &acked)
+	if acked.Ack == nil || acked.Ack.By != "user" || acked.Ack.Note != "reads fine" {
+		t.Fatalf("ack not recorded: %+v", acked)
+	}
+	if v := verification(); v.State != "reviewed" {
+		t.Fatalf("acknowledged research should be reviewed: %+v", v)
+	}
+}
+
+// The supervisor's tools: spawn with an assignment, message a reused kitten with a new one, and acknowledge a review.
+func TestPurrvisorAssignmentTools(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID, "settings": map[string]any{"max_children": 5},
+		"task": "tool spawn_agent {\"project\":\"p1\",\"task\":\"read the report\",\"name\":\"Kid\",\"enabled_toys\":[],\"assignment\":{\"kind\":\"research\"}}\n" +
+			"tool ack_assignment {\"agent\":\"Kid\",\"note\":\"fine\"}\n" +
+			"tool message_agent {\"agent\":\"Kid\",\"text\":\"second read\",\"assignment\":{\"kind\":\"review\",\"goal\":\"review B\"}}\n" +
+			"tool message_agent {\"agent\":\"Kid\",\"text\":\"x\",\"kind\":\"note\",\"assignment\":{\"kind\":\"code\"}}"}, &pv)
+	var kids []store.Agent
+	eventually(t, "kid spawned", func() bool { e.must("GET", "/agents?kind=agent", nil, &kids); return len(kids) == 1 })
+	kid := kids[0]
+	var asgs struct {
+		Assignments []store.Assignment `json:"assignments"`
+	}
+	eventually(t, "two assignments, the first acknowledged by the Purrvisor", func() bool {
+		e.must("GET", "/agents/"+kid.ID+"/assignments", nil, &asgs)
+		return len(asgs.Assignments) == 2 && asgs.Assignments[1].Ack != nil
+	})
+	if a := asgs.Assignments[1]; a.Ack.By != "Whiskers" || a.Ack.Note != "fine" || a.State != "closed" || a.Kind != "research" {
+		t.Fatalf("first assignment after ack: %+v", a)
+	}
+	if a := asgs.Assignments[0]; a.Goal != "review B" || a.Kind != "review" || a.State != "active" {
+		t.Fatalf("reused kitten's assignment: %+v", a)
+	}
+	eventually(t, "kind note with an assignment is refused", func() bool {
+		return strings.Contains(e.transcript(pv.ID), "an assignment needs kind prompt")
 	})
 }

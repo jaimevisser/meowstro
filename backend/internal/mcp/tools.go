@@ -556,16 +556,20 @@ func allTools() []Tool {
 		{Name: "list_models", PurrvisorOnly: true, Description: "Models, efforts and context sizes on an account (default: yours), with the node's kitten defaults.", Schema: `{"type":"object","properties":{"account":{"type":"string"}}}`, Run: toolListModels},
 		{Name: "compact_self", PurrvisorOnly: true, Description: "Queue /compact for yourself; runs after this turn ends.", Schema: noArgs, Run: toolSelfCommand("/compact")},
 		{Name: "new_self", PurrvisorOnly: true, Description: "Queue /new for yourself; runs after this turn ends.", Schema: noArgs, Run: toolSelfCommand("/new")},
-		{Name: "message_agent", PurrvisorOnly: true, Description: "Message a child you spawned (recorded as from you). kind: prompt (default), answer (pass reply_to) or note. A known slash command (/new, /compact, ...) runs as a command in the child.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"text":{"type":"string"},"kind":{"type":"string","enum":["prompt","answer","note"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"}},"required":["agent","text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "message_agent", PurrvisorOnly: true, Description: "Message a child you spawned (recorded as from you). kind: prompt (default), answer (pass reply_to) or note. A known slash command (/new, /compact, ...) runs as a command in the child.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"text":{"type":"string"},"kind":{"type":"string","enum":["prompt","answer","note"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"},"assignment":` + assignmentSchema + `},"required":["agent","text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Agent, Text, Kind string
-				ReplyTo           string `json:"reply_to"`
+				ReplyTo           string               `json:"reply_to"`
+				Assignment        *core.AssignmentSpec `json:"assignment"`
 			}
 			if err := c.Bind(&a); err != nil {
 				return nil, err
 			}
 			if a.Kind == "" {
 				a.Kind = "prompt"
+			}
+			if a.Assignment != nil && a.Kind != "prompt" {
+				return nil, bad("an assignment needs kind prompt")
 			}
 			if a.Kind != "prompt" && a.Kind != "answer" && a.Kind != "note" {
 				return nil, bad("kind must be prompt, answer or note")
@@ -580,11 +584,39 @@ func allTools() []Tool {
 				}
 				return map[string]string{"status": "command", "text": text}, nil
 			}
+			if a.Assignment != nil {
+				as := *a.Assignment
+				if strings.TrimSpace(as.Goal) == "" {
+					as.Goal = a.Text
+				}
+				if _, err := c.M.OpenAssignment(ctx, t, as); err != nil {
+					return nil, err
+				}
+			}
 			cm, err := c.M.SendCatMessage(ctx, core.CatSpec{From: c.Agent, To: t, Kind: a.Kind, Text: a.Text, ReplyTo: a.ReplyTo})
 			if err != nil {
 				return nil, err
 			}
 			return map[string]string{"status": "sent", "message_id": cm.ID}, nil
+		}},
+		{Name: "ack_assignment", PurrvisorOnly: true, Description: "Acknowledge a child's active review or research assignment after reading its result (never verifies code).", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"note":{"type":"string"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct{ Agent, Note string }
+			if err := c.Bind(&a); err != nil {
+				return nil, err
+			}
+			t, err := child(ctx, c, a.Agent)
+			if err != nil {
+				return nil, err
+			}
+			asg, err := c.M.DB.ActiveAssignment(ctx, t.ID)
+			if err != nil {
+				return nil, bad("%s has no active assignment", t.Name)
+			}
+			ack, err := c.M.AckAssignment(ctx, t.ID, asg.ID, c.Agent.Name, a.Note)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"assignment_id": ack.ID, "state": ack.State, "ack": ack.Ack}, nil
 		}},
 		{Name: "read_agent_transcript", PurrvisorOnly: true, Description: "A child's chat, oldest first: the last 30 messages by default. Page with before (a seq); tool results are cut to 500 chars unless full.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"before":{"type":"integer","description":"only messages older than this seq"},"since_seq":{"type":"integer","description":"only messages after this seq"},"limit":{"type":"integer","description":"default 30"},"full":{"type":"boolean","description":"no truncation of tool results"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
