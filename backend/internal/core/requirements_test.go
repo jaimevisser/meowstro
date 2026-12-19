@@ -355,3 +355,50 @@ func TestLegacyDuplicateLabelsStayDistinct(t *testing.T) {
 		t.Fatalf("requirements %+v", v.Completion.Requirements)
 	}
 }
+
+// A return on any requirement closes the whole submission, a repeat is reported unchanged by the transaction itself,
+// and the next submission reopens every requirement.
+func TestReturnClosesWholeSubmission(t *testing.T) {
+	m, db, kid, parent := newAssignmentFixture(t)
+	ctx := context.Background()
+	asg, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "p", Kind: "general", Requirements: []store.Requirement{
+		{ID: "a", Type: "supervisor_review", Label: "A"}, {ID: "b", Type: "supervisor_review", Label: "B"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.RecordReport(ctx, kid, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	review := func(seq int, req, decision, note string) error {
+		_, err := m.ReviewAssignment(ctx, &parent, kid.ID, asg.ID, seq, req, decision, note)
+		return err
+	}
+	if err := review(1, "a", "return", "fix"); err != nil {
+		t.Fatal(err)
+	}
+	if err := review(1, "b", "approve", ""); err == nil || !strings.Contains(err.Error(), "closed") {
+		t.Fatalf("approve of B after a return of A must be refused: %v", err)
+	}
+	if err := review(1, "b", "return", "x"); err == nil {
+		t.Fatal("a second return on the closed submission must be refused")
+	}
+	_, changed, err := db.ReviewAssignment(ctx, kid.ID, asg.ID, 1, store.AssignmentReview{RequirementID: "a", Decision: "return", By: "W", Note: "fix"})
+	if err != nil || changed {
+		t.Fatalf("repeat return: changed=%v err=%v", changed, err)
+	}
+	if err := review(1, "a", "return", "fix"); err != nil {
+		t.Fatalf("repeat return must be a no-op: %v", err)
+	}
+	if _, err := m.RecordReport(ctx, kid, "v2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := review(2, "a", "approve", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := review(2, "b", "approve", ""); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := m.AssignmentVerification(ctx, kid.ID); v.Completion.State != completionSatisfied {
+		t.Fatalf("both approved on the resubmission: %+v", v.Completion)
+	}
+}
