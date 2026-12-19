@@ -162,7 +162,7 @@ func (m *Manager) deliverWithAssignment(ctx context.Context, a store.Agent, spec
 		if rerr := m.DB.RevertAssignment(ctx, asg.ID, prev); rerr != nil {
 			slog.Warn("revert assignment", "agent", a.ID, "err", rerr)
 		}
-		m.Bus.Publish("assignment.updated", a.ID, a.ProjectID, map[string]any{"agent_id": a.ID, "state": "reverted"})
+		m.publishAssignment(ctx, a.ID, a.ProjectID, &prev)
 		return err
 	}
 	return nil
@@ -241,6 +241,18 @@ func (m *Manager) activeBrief(ctx context.Context, a store.Agent) string {
 	return assignmentBrief(asg, m.agentCwd(a))
 }
 
+// publishAssignment tells clients an assignment changed: its state, its report, or the end of a run bound to it.
+func (m *Manager) publishAssignment(ctx context.Context, agentID, projectID string, asgID *string) {
+	if asgID == nil {
+		return
+	}
+	asg, err := m.DB.GetAssignment(ctx, *asgID)
+	if err != nil {
+		return
+	}
+	m.Bus.Publish("assignment.updated", agentID, projectID, map[string]any{"id": asg.ID, "agent_id": agentID, "state": asg.State})
+}
+
 // AssignmentVerification is the verification of a cat's active assignment, computed now.
 func (m *Manager) AssignmentVerification(ctx context.Context, agentID string) (Verification, error) {
 	a, err := m.DB.GetAgent(ctx, agentID)
@@ -263,12 +275,18 @@ func (m *Manager) AssignmentVerification(ctx context.Context, agentID string) (V
 	return assessAssignment(asg, rev, tasks, m.agentCwdPath(a)), nil
 }
 
-// ReportVerification is the verification of the assignment a report was recorded on. When that assignment is no
-// longer active it is marked superseded and shows its own state, never the active assignment's.
+// ReportVerification is the verification of the assignment a report was recorded on (see AssignmentVerificationOf).
 func (m *Manager) ReportVerification(ctx context.Context, agentID, asgID string) (Verification, error) {
 	if asgID == "" {
 		return m.AssignmentVerification(ctx, agentID)
 	}
+	return m.AssignmentVerificationOf(ctx, agentID, asgID)
+}
+
+// AssignmentVerificationOf is the verification of one of the cat's assignments, computed now. It is the assignment's
+// own state, reported claim and checks, never the active one's. When the assignment is no longer active it is
+// marked superseded. store.ErrNotFound when the assignment is not the cat's.
+func (m *Manager) AssignmentVerificationOf(ctx context.Context, agentID, asgID string) (Verification, error) {
 	a, err := m.DB.GetAgent(ctx, agentID)
 	if err != nil {
 		return Verification{}, err
@@ -276,6 +294,9 @@ func (m *Manager) ReportVerification(ctx context.Context, agentID, asgID string)
 	asg, err := m.DB.GetAssignment(ctx, asgID)
 	if err != nil {
 		return Verification{}, err
+	}
+	if asg.AgentID != agentID {
+		return Verification{}, store.ErrNotFound
 	}
 	tasks, err := m.DB.ListTasks(ctx, agentID)
 	if err != nil {
@@ -326,7 +347,11 @@ func (m *Manager) RecordReport(ctx context.Context, a store.Agent, summary strin
 	if rev.OK && rev.Dirty == 0 {
 		head = rev.Head
 	}
-	return id, m.DB.SetAssignmentReport(ctx, id, store.AssignmentReport{Summary: summary, At: store.Now(), Head: head})
+	err = m.DB.SetAssignmentReport(ctx, id, store.AssignmentReport{Summary: summary, At: store.Now(), Head: head})
+	if err == nil {
+		m.publishAssignment(ctx, a.ID, a.ProjectID, &id)
+	}
+	return id, err
 }
 
 // noteTurnAssignment remembers the cat's active assignment at the start of a turn ("" when it has none).

@@ -4837,3 +4837,45 @@ func TestBadAssignmentCreatesNothing(t *testing.T) {
 		}
 	}
 }
+
+// A superseded assignment keeps its own report and verdict over REST: GET /verification?assignment= and the
+// assignment list both show what A's report said, never B's state.
+func TestSupersededAssignmentVerificationOverREST(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var kid store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Kid", "project_id": proj.ID, "account_id": acc.ID, "task": "say hi",
+		"assignment": map[string]any{"goal": "A", "checks": []map[string]string{{"label": "x", "command": "echo ok"}}}}, &kid)
+	eventually(t, "kid idle", func() bool { return e.status(kid.ID) == "idle" })
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"did A"}`}, nil)
+	var asgs struct {
+		Assignments []store.Assignment `json:"assignments"`
+	}
+	eventually(t, "A reported", func() bool {
+		e.must("GET", "/agents/"+kid.ID+"/assignments", nil, &asgs)
+		return len(asgs.Assignments) == 1 && asgs.Assignments[0].Report != nil
+	})
+	a := asgs.Assignments[0]
+	e.must("POST", "/agents/"+kid.ID+"/messages", map[string]any{"text": "second", "assignment": map[string]any{"goal": "B"}}, nil)
+	var v core.Verification
+	eventually(t, "B active", func() bool {
+		e.must("GET", "/agents/"+kid.ID+"/verification", nil, &v)
+		return v.AssignmentID != "" && v.AssignmentID != a.ID
+	})
+	e.must("GET", "/agents/"+kid.ID+"/verification?assignment="+a.ID, nil, &v)
+	if v.AssignmentID != a.ID || !v.Superseded || v.Reported == nil || v.Reported.Summary != "did A" || v.State != "unverified" {
+		t.Fatalf("superseded A over REST: %+v", v)
+	}
+	e.must("GET", "/agents/"+kid.ID+"/assignments", nil, &asgs)
+	for _, x := range asgs.Assignments {
+		if x.ID == a.ID && (x.State != "closed" || x.Report == nil || x.Report.Summary != "did A") {
+			t.Fatalf("A in the list: %+v", x)
+		}
+	}
+	if code := e.do("GET", "/agents/"+kid.ID+"/verification?assignment=nope", nil, nil); code != 404 {
+		t.Fatalf("unknown assignment: %d, want 404", code)
+	}
+}

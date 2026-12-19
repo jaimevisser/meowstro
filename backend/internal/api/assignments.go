@@ -2,6 +2,8 @@ package api
 
 import (
 	"net/http"
+
+	"github.com/jaimevisser/meowstro/backend/internal/core"
 )
 
 func (s *Server) assignmentRoutes(p string) {
@@ -13,7 +15,13 @@ func (s *Server) assignmentRoutes(p string) {
 		return writeJSON(w, map[string]any{"assignments": list})
 	})
 	s.handle("GET "+p+"/agents/{id}/verification", func(w http.ResponseWriter, r *http.Request) error {
-		v, err := s.M.AssignmentVerification(r.Context(), r.PathValue("id"))
+		var v core.Verification
+		var err error
+		if aid := r.URL.Query().Get("assignment"); aid != "" {
+			v, err = s.M.AssignmentVerificationOf(r.Context(), r.PathValue("id"), aid)
+		} else {
+			v, err = s.M.AssignmentVerification(r.Context(), r.PathValue("id"))
+		}
 		if err != nil {
 			return err
 		}

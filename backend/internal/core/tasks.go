@@ -169,6 +169,7 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 		m.DB.SetTaskEndRevision(context.Background(), t.ID, endHead, endDirty)
 		m.DB.FinishTask(context.Background(), t.ID, state, &code)
 		m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": state, "exit_code": code})
+		m.publishAssignment(context.Background(), agentID, a.ProjectID, t.AssignmentID)
 		m.mu.Lock()
 		delete(m.ptys, t.ID)
 		m.mu.Unlock()
@@ -179,6 +180,7 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 	if err != nil {
 		code := 127
 		m.DB.FinishTask(ctx, t.ID, "failed", &code)
+		m.publishAssignment(ctx, agentID, a.ProjectID, t.AssignmentID)
 		return t, fmt.Errorf("start task: %w", err)
 	}
 	m.mu.Lock()

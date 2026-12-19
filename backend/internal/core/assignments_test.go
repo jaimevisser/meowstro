@@ -2,10 +2,13 @@ package core
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
@@ -311,5 +314,67 @@ func TestSpawnRefusesBadAssignmentBeforeCreating(t *testing.T) {
 	}
 	if after, _ := db.ListAgents(ctx, "", "", false); len(after) != len(before) {
 		t.Fatalf("a refused spawn left %d agents, had %d", len(after), len(before))
+	}
+}
+
+// Recording a report and ending a run bound to an assignment both publish assignment.updated for it.
+func TestAssignmentChangesArePublished(t *testing.T) {
+	m, _, kid, _ := newAssignmentFixture(t)
+	ctx := context.Background()
+	a, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, cancel := m.Bus.Subscribe()
+	defer cancel()
+	m.noteTurnAssignment(ctx, kid.ID)
+	if _, err := m.RecordReport(ctx, kid, "done"); err != nil {
+		t.Fatal(err)
+	}
+	asgID := a.ID
+	m.publishAssignment(ctx, kid.ID, kid.ProjectID, &asgID) // a bound run ending
+	seen := 0
+	for seen < 2 {
+		select {
+		case e := <-ch:
+			if e.Type != "assignment.updated" {
+				continue
+			}
+			p, _ := json.Marshal(e.Payload)
+			if !strings.Contains(string(p), `"id":"`+a.ID+`"`) || !strings.Contains(string(p), `"state":"active"`) {
+				t.Fatalf("payload %s, want id and state of A", p)
+			}
+			seen++
+		case <-time.After(2 * time.Second):
+			t.Fatalf("saw %d assignment.updated events, want 2", seen)
+		}
+	}
+}
+
+// The verification of a superseded assignment is its own: its report, its checks, marked superseded. Another cat's
+// assignment is not found.
+func TestAssignmentVerificationOfSupersededAndForeign(t *testing.T) {
+	m, _, kid, parent := newAssignmentFixture(t)
+	ctx := context.Background()
+	a, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "A", Checks: []store.AssignmentCheck{{Command: "go test ./..."}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.noteTurnAssignment(ctx, kid.ID)
+	if _, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "B"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.RecordReport(ctx, kid, "finished A"); err != nil {
+		t.Fatal(err)
+	}
+	v, err := m.AssignmentVerificationOf(ctx, kid.ID, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.Superseded || v.AssignmentID != a.ID || v.Reported == nil || v.Reported.Summary != "finished A" || v.State != "unverified" {
+		t.Fatalf("superseded A verification %+v", v)
+	}
+	if _, err := m.AssignmentVerificationOf(ctx, parent.ID, a.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("another cat's assignment: %v, want not found", err)
 	}
 }
