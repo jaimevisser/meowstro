@@ -13,8 +13,8 @@ String? balanceError(BalanceSettings s) {
 /// Headline of the usage chip and the list: "1 suggested move", "3 suggested moves", or "No suggested moves".
 String suggestedMovesLabel(int n) => n == 0 ? 'No suggested moves' : '$n suggested move${n == 1 ? '' : 's'}';
 
-/// A cat can be moved only while idle; the node filters suggestions the same way, but it may have started work since.
-bool canMoveCat(Agent? a) => a != null && a.status == 'idle' && !a.replica;
+/// A cat can be moved only while idle or done (finished); the node filters suggestions the same way, but it may have started work since.
+bool canMoveCat(Agent? a) => a != null && (a.status == 'idle' || a.status == 'done') && !a.replica;
 
 /// The model line of a move: "Model haiku → claude-haiku-4.5." when the target runs another id, otherwise null.
 String? modelChange(String current, String toModel) {

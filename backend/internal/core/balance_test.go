@@ -40,7 +40,8 @@ func TestEquivalentModel(t *testing.T) {
 		{"version not offered", "claude", "claude-haiku-3-5", "copilot", cp, "", false},
 		{"family not offered", "claude", "opus", "copilot", cp, "", false},
 		{"identical id", "copilot", "gpt-5", "agy", []string{"gpt-5"}, "gpt-5", true},
-		{"copilot → claude not mapped", "copilot", "claude-haiku-4.5", "claude", []string{"opus", "sonnet", "haiku"}, "", false},
+		{"copilot → claude full id", "copilot", "claude-haiku-4.5", "claude", []string{"opus", "sonnet", "haiku"}, "claude-haiku-4-5", true},
+		{"copilot gpt → claude not mapped", "copilot", "gpt-5", "claude", []string{"opus", "sonnet", "haiku"}, "", false},
 		{"claude → agy not mapped", "claude", "sonnet", "agy", []string{"gemini-3.6-flash-high"}, "", false},
 		{"unparseable", "claude", "my-model", "copilot", cp, "", false},
 	}

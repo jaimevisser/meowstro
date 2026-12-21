@@ -126,9 +126,10 @@ void main() {
       expect(suggestedMovesLabel(3), '3 suggested moves');
     });
 
-    test('only idle, non-replica cats can move', () {
+    test('only idle or done, non-replica cats can move', () {
       expect(canMoveCat(cat(id: 'k', name: 'Kit')), isTrue);
       expect(canMoveCat(cat(id: 'k', name: 'Kit', status: 'working')), isFalse);
+      expect(canMoveCat(cat(id: 'k', name: 'Kit', status: 'done')), isTrue);
       expect(canMoveCat(null), isFalse);
     });
 

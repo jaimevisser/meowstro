@@ -13,7 +13,8 @@ import (
 //   - Claude alias (opus|sonnet|haiku) or full id claude-<family>-<major>-<minor>[-date] → Copilot id
 //     claude-<family>-<major>.<minor> when the account's list offers it (an alias means "latest": the highest version
 //     the list offers);
-//   - everything else (Copilot → Claude, anything involving Agy) is left out: there are no verified ids to map.
+//   - Copilot claude-<family>-<major>.<minor> → Claude claude-<family>-<major>-<minor> (a full id is valid for Claude);
+//   - everything else (anything involving Agy) is left out: there are no verified ids to map.
 
 var (
 	claudeFullID = regexp.MustCompile(`^claude-(opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$`)
@@ -85,6 +86,13 @@ func EquivalentModel(from, model, to string, targetModels []string) (string, boo
 			}
 		}
 		return best, found
+	}
+	if from == "copilot" && to == "claude" {
+		// Copilot claude-<family>-<major>.<minor> is the Claude CLI's claude-<family>-<major>-<minor> (full ids are
+		// valid for Claude; the hyphenated form is what Claude usage records show).
+		if m := copilotClaud.FindStringSubmatch(model); m != nil && m[3] != "" {
+			return "claude-" + m[1] + "-" + m[2] + "-" + m[3], true
+		}
 	}
 	return "", false
 }

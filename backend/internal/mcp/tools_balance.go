@@ -30,7 +30,7 @@ func toolSwitchAccount(ctx context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if kit.Status != "idle" {
+	if kit.Status != "idle" && kit.Status != "done" {
 		return nil, bad("%s is %s: only idle kittens can switch account", kit.Name, kit.Status)
 	}
 	before := c.M.AgentModel(ctx, kit)

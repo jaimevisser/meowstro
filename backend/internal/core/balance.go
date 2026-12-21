@@ -47,7 +47,7 @@ type BalAccount struct {
 // BalCat is a cat as the ranking sees it.
 type BalCat struct {
 	ID, Name, AccountID string
-	Status              string // only "idle" is ever suggested
+	Status              string // "idle" and "done" (a finished cat that can take a message) are suggested; never working or waiting
 	Replica             bool
 	Model               string // effective model setting ("" = provider default)
 }
@@ -238,7 +238,7 @@ func Suggest(now int64, cfg BalanceConfig, accounts []BalAccount, usage []store.
 	horizon := int64(cfg.HorizonHours * 3600000)
 	var out []Suggestion
 	for _, cat := range cats {
-		if cat.Status != "idle" || cat.Replica {
+		if (cat.Status != "idle" && cat.Status != "done") || cat.Replica {
 			continue
 		}
 		from, ok := states[cat.AccountID]
