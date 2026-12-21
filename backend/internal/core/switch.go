@@ -95,11 +95,12 @@ func (m *Manager) SwitchAccountKeep(ctx context.Context, agentID, accountID stri
 						}
 						continue
 					}
-					verr = badf("account %q does not serve model %q", acc.Label, v)
-				} else if acc.Provider == "claude" && strings.HasPrefix(v, "claude-") {
+				}
+				if acc.Provider == "claude" && strings.HasPrefix(v, "claude-") {
 					continue // a full model id is valid for Claude
-				} else {
-					verr = m.ValidateModelChoice(acc.Provider, v, "", "")
+				}
+				if verr = m.ValidateModelChoice(acc.Provider, v, "", ""); verr != nil && old.Provider != acc.Provider {
+					verr = badf("account %q does not serve model %q", acc.Label, v)
 				}
 			case "effort":
 				verr = m.ValidateModelChoice(acc.Provider, "", v, "")
