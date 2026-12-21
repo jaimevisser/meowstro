@@ -53,7 +53,7 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
   }
 
   void _refreshAll() {
-    for (final p in [projectsProvider, agentsProvider, feedProvider, purrsProvider, boopsProvider, usageProvider, nodesProvider, mcpServersProvider, gitCredentialsProvider]) {
+    for (final p in [projectsProvider, agentsProvider, feedProvider, purrsProvider, boopsProvider, usageProvider, balanceExplainProvider, nodesProvider, mcpServersProvider, gitCredentialsProvider]) {
       ref.invalidate(p);
     }
   }
@@ -121,6 +121,9 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
     } else if (t == 'usage.updated' || t == 'account.updated') {
       ref.invalidate(usageProvider);
       if (t == 'account.updated') ref.invalidate(accountsProvider);
+    } else if (t == 'usage.suggestions') {
+      // the set of balancing suggestions changed on the node (its payload is only the count)
+      ref.invalidate(balanceExplainProvider);
     } else if (t.startsWith('task.') && e.agentId.isNotEmpty) {
       ref.invalidate(tasksProvider(e.agentId));
       ref.invalidate(agentsProvider); // tasks_running on the cat's dot

@@ -39,6 +39,7 @@ Where things live in `frontend/lib`, and the conventions for adding to it. Keep 
 - A write to the backend followed by a refresh: `state/actions.dart` (`patchCatSettings`), otherwise `ref.read(apiProvider)` plus `ref.invalidate`.
 - Login wizard: pure step logic `state/login_wizard_logic.dart`, UI `ui/settings/login_wizard.dart`.
 - Which providers a WS event refreshes: `ui/home.dart`.
+- Balancing suggestions (docs/api.md "Balancing suggestions"): the typed calls `usageSuggestions`, `usageSuggestionsExplain`, `balanceSettings`, `setBalanceSettings` in `api/api_client.dart`; models `models/balance.dart`; providers `balanceExplainProvider` (refetched on `usage.suggestions`) and `balanceSettingsProvider` in `state/api_providers.dart`; pure rules (threshold check, "N suggested moves", who can move, the confirm note) in `state/balance_logic.dart`. The litter-box line: `ui/left/balance_chip.dart`; the list `ui/left/balance_dialog.dart`, one move `ui/left/balance_row.dart` (Move calls `switchAccount` with `keepModel` and a `note`, in `ui/center/chat/account_switch.dart`); the thresholds form `ui/settings/balance_section.dart` (in the Accounts tab).
 - A model's fields: `models/<domain>.dart`.
 - Left pane's collapsible header is `ui/left/left_section_header.dart` (not the shared `ui/common/section_header.dart`).
 

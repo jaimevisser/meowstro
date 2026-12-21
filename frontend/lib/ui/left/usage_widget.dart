@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/left/balance_chip.dart';
 import 'package:meowstro/ui/left/node_chips.dart';
 import 'package:meowstro/ui/left/usage_pace.dart';
 import 'package:meowstro/ui/theme.dart';
@@ -29,6 +30,7 @@ class UsageWidget extends ConsumerWidget {
             defaultVerticalAlignment: TableCellVerticalAlignment.top,
             children: [for (final u in usage) _accountRow(ref, u)],
           ),
+        if (usage.isNotEmpty) ...[const SizedBox(height: 4), const BalanceChip()],
       ]),
     );
   }

@@ -127,6 +127,13 @@ class ApiClient {
   /// Saves the text (max 32 KB; the server answers 400 when it is longer) and returns the stored text.
   Future<String> setGeneralContext(String text) async => (_m(await _req('PUT', '/settings/general-context', body: {'text': text}))['text'] ?? '').toString();
   Future<List<Usage>> usage() async => _l(await _req('GET', '/usage'), Usage.fromJson);
+  /// Balancing suggestions (docs/api.md "Balancing suggestions"); the array form.
+  Future<List<BalanceSuggestion>> usageSuggestions() async => _l(await _req('GET', '/usage/suggestions'), BalanceSuggestion.fromJson);
+  /// The same with `?explain=1`: the suggestions plus the accounts skipped and why.
+  Future<BalanceExplain> usageSuggestionsExplain() async => BalanceExplain.fromJson(_m(await _req('GET', '/usage/suggestions', query: {'explain': 1})));
+  Future<BalanceSettings> balanceSettings() async => BalanceSettings.fromJson(_m(await _req('GET', '/settings/balance')));
+  /// Saves the thresholds; the node answers 400 with a sentence when they are out of range.
+  Future<BalanceSettings> setBalanceSettings(BalanceSettings s) async => BalanceSettings.fromJson(_m(await _req('PUT', '/settings/balance', body: s.toJson())));
   /// [sort] is `calls`, `result_bytes` or `input_bytes` (empty = the server's default, by calls).
   Future<ToolStats> toolStats({int days = 30, String? agentId, String? kind, String sort = ''}) async =>
       ToolStats.fromJson(_m(await _req('GET', '/stats/tools', query: {'days': days, 'agent': ?agentId, 'kind': ?kind, if (sort.isNotEmpty) 'sort': sort})));

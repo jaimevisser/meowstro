@@ -1,0 +1,69 @@
+import 'package:meowstro/models/json.dart';
+
+/// One suggested move of a cat to another provider account (docs/api.md "Balancing suggestions").
+class BalanceSuggestion {
+  final String agentId, agentName, fromAccountId, toAccountId, toProvider, toModel, reason;
+  final double fromPercent, toPercent;
+  /// When the target's shortest window resets (unix ms); null when unknown.
+  final int? resetsAt;
+  const BalanceSuggestion({
+    required this.agentId,
+    required this.agentName,
+    required this.fromAccountId,
+    required this.toAccountId,
+    required this.toProvider,
+    this.toModel = '',
+    required this.reason,
+    required this.fromPercent,
+    required this.toPercent,
+    this.resetsAt,
+  });
+  factory BalanceSuggestion.fromJson(Json j) => BalanceSuggestion(
+        agentId: jStr(j['agent_id']),
+        agentName: jStr(j['agent_name']),
+        fromAccountId: jStr(j['from_account_id']),
+        toAccountId: jStr(j['to_account_id']),
+        toProvider: jStr(j['to_provider']),
+        toModel: jStr(j['to_model']),
+        reason: jStr(j['reason']),
+        fromPercent: jDouble(j['from_percent']),
+        toPercent: jDouble(j['to_percent']),
+        resetsAt: j['resets_at'] == null ? null : jInt(j['resets_at']),
+      );
+}
+
+/// An account left out of the ranking, with why (`?explain=1`).
+class BalanceSkipped {
+  final String accountId, label, reason;
+  const BalanceSkipped({required this.accountId, this.label = '', required this.reason});
+  factory BalanceSkipped.fromJson(Json j) => BalanceSkipped(accountId: jStr(j['account_id']), label: jStr(j['label']), reason: jStr(j['reason']));
+}
+
+/// `GET /usage/suggestions?explain=1`: the suggestions and the accounts that were skipped.
+class BalanceExplain {
+  final List<BalanceSuggestion> suggestions;
+  final List<BalanceSkipped> skipped;
+  const BalanceExplain({this.suggestions = const [], this.skipped = const []});
+  factory BalanceExplain.fromJson(Json j) => BalanceExplain(
+        suggestions: jList(j['suggestions'], BalanceSuggestion.fromJson),
+        skipped: jList(j['skipped'], BalanceSkipped.fromJson),
+      );
+}
+
+/// The node-local balancing thresholds (`GET/PUT /settings/balance`). Defaults 95 / 90 / 6 / 50.
+class BalanceSettings {
+  final int exhaustedPct, nearPct, horizonHours, minHeadroomPct;
+  const BalanceSettings({this.exhaustedPct = 95, this.nearPct = 90, this.horizonHours = 6, this.minHeadroomPct = 50});
+  factory BalanceSettings.fromJson(Json j) => BalanceSettings(
+        exhaustedPct: jInt(j['exhausted_pct'], 95),
+        nearPct: jInt(j['near_pct'], 90),
+        horizonHours: jInt(j['horizon_hours'], 6),
+        minHeadroomPct: jInt(j['min_headroom_pct'], 50),
+      );
+  Json toJson() => {
+        'exhausted_pct': exhaustedPct,
+        'near_pct': nearPct,
+        'horizon_hours': horizonHours,
+        'min_headroom_pct': minHeadroomPct,
+      };
+}

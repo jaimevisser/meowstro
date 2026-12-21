@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/settings/account_card.dart';
+import 'package:meowstro/ui/settings/balance_section.dart';
 import 'package:meowstro/ui/settings/login_wizard.dart';
 import 'package:meowstro/ui/settings/repo_credentials_section.dart';
 import 'package:meowstro/ui/theme.dart';
@@ -27,6 +28,8 @@ class AccountsTab extends ConsumerWidget {
                 for (final a in list) AccountCard(a),
               ]),
       ),
+      const SizedBox(height: 28),
+      const BalanceSection(),
       const SizedBox(height: 28),
       const RepoCredentialsSection(),
     ]);

@@ -23,6 +23,10 @@ final gitCredentialsProvider = FutureProvider.autoDispose<List<GitCredential>>((
 final purrsProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).purrs());
 
 final usageProvider = FutureProvider<List<Usage>>((ref) => ref.watch(apiProvider).usage());
+/// Balancing suggestions with the skipped accounts (`?explain=1`). Fetched on start; refetched on `usage.suggestions`.
+final balanceExplainProvider = FutureProvider<BalanceExplain>((ref) => ref.watch(apiProvider).usageSuggestionsExplain());
+/// The node's balancing thresholds; autoDispose so the Settings form reloads when it opens again.
+final balanceSettingsProvider = FutureProvider.autoDispose<BalanceSettings>((ref) => ref.watch(apiProvider).balanceSettings());
 final providerInfosProvider = FutureProvider<List<ProviderInfo>>((ref) => ref.watch(apiProvider).providers());
 /// This node's pairing key info `{enabled, key}`.
 final pairingProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) => ref.watch(apiProvider).pairing());

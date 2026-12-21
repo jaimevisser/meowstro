@@ -57,39 +57,45 @@ class AccountSwitcher extends ConsumerWidget {
 }
 
 /// Asks, then switches the cat to [acc]. A cat that is working answers 409: offer to stop it first.
-Future<void> switchAccount(BuildContext context, WidgetRef ref, Agent a, Account acc) async {
+/// [keepModel] sends `keep_model: true` (a balancing move: the node refuses with 400 instead of resetting the model);
+/// [note] is an extra line for the confirm dialog (e.g. a cross-provider move). True when the cat was switched.
+Future<bool> switchAccount(BuildContext context, WidgetRef ref, Agent a, Account acc, {bool keepModel = false, String note = ''}) async {
   final yes = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text('Switch ${a.name} to ${acc.label}?'),
-      content: const Text('The conversation continues in a new provider session with a recap of the recent messages. The model setting may reset.'),
+      content: Text([
+        'The conversation continues in a new provider session with a recap of the recent messages. The model setting may reset.',
+        if (note.isNotEmpty) note,
+      ].join('\n\n')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Switch')),
       ],
     ),
   );
-  if (yes != true || !context.mounted) return;
+  if (yes != true || !context.mounted) return false;
   final api = ref.read(apiProvider);
+  final body = {'account_id': acc.id, if (keepModel) 'keep_model': true};
   try {
-    await api.patchAgent(a.id, {'account_id': acc.id});
+    await api.patchAgent(a.id, body);
   } on ApiException catch (e) {
-    if (!context.mounted) return;
+    if (!context.mounted) return false;
     if (e.status == 409) {
-      await _stopAndSwitch(context, ref, a, acc);
-    } else {
-      toast(context, e.message, error: true);
+      return _stopAndSwitch(context, ref, a, acc, keepModel: keepModel);
     }
-    return;
+    toast(context, e.message, error: true);
+    return false;
   } catch (e) {
     if (context.mounted) toast(context, '$e', error: true);
-    return;
+    return false;
   }
   ref.invalidate(agentsProvider);
   if (context.mounted) toast(context, 'Switched to ${acc.label}');
+  return true;
 }
 
-Future<void> _stopAndSwitch(BuildContext context, WidgetRef ref, Agent a, Account acc) async {
+Future<bool> _stopAndSwitch(BuildContext context, WidgetRef ref, Agent a, Account acc, {bool keepModel = false}) async {
   final go = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
@@ -101,30 +107,31 @@ Future<void> _stopAndSwitch(BuildContext context, WidgetRef ref, Agent a, Accoun
       ],
     ),
   );
-  if (go != true || !context.mounted) return;
+  if (go != true || !context.mounted) return false;
   final api = ref.read(apiProvider);
   try {
     await api.cancel(a.id);
   } catch (e) {
     if (context.mounted) toast(context, '$e', error: true);
-    return;
+    return false;
   }
   final free = await _waitNotWorking(api, a.id);
-  if (!context.mounted) return;
+  if (!context.mounted) return false;
   if (!free) {
     toast(context, '${a.name} is still working. Try switching again in a moment.', error: true);
     ref.invalidate(agentsProvider);
-    return;
+    return false;
   }
   try {
-    await api.patchAgent(a.id, {'account_id': acc.id});
+    await api.patchAgent(a.id, {'account_id': acc.id, if (keepModel) 'keep_model': true});
   } catch (e) {
     if (context.mounted) toast(context, '$e', error: true);
     ref.invalidate(agentsProvider);
-    return;
+    return false;
   }
   ref.invalidate(agentsProvider);
   if (context.mounted) toast(context, 'Switched to ${acc.label}');
+  return true;
 }
 
 /// Polls the cat's status until it is no longer working, for at most [switchStopPatience]. False if it never stopped.
