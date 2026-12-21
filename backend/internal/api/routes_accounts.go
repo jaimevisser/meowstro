@@ -211,6 +211,35 @@ func (s *Server) accountRoutes(p string) {
 		}
 		return writeJSON(w, u)
 	})
+	s.handle("GET "+p+"/usage/suggestions", func(w http.ResponseWriter, r *http.Request) error {
+		sg, sk, err := s.M.UsageSuggestions(r.Context(), "")
+		if err != nil {
+			return err
+		}
+		if sg == nil {
+			sg = []core.Suggestion{}
+		}
+		if r.URL.Query().Get("explain") == "" {
+			return writeJSON(w, sg)
+		}
+		if sk == nil {
+			sk = []core.Skipped{}
+		}
+		return writeJSON(w, map[string]any{"suggestions": sg, "skipped": sk})
+	})
+	s.handle("GET "+p+"/settings/balance", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, s.M.BalanceConfig(r.Context()))
+	})
+	s.handle("PUT "+p+"/settings/balance", func(w http.ResponseWriter, r *http.Request) error {
+		in := s.M.BalanceConfig(r.Context())
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		if err := s.M.SetBalanceConfig(r.Context(), in); err != nil {
+			return err
+		}
+		return writeJSON(w, s.M.BalanceConfig(r.Context()))
+	})
 }
 
 // localModelErr turns a local model failure into a 400 with its one-sentence message.

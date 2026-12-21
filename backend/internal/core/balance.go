@@ -1,0 +1,324 @@
+package core
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+// Account-balancing suggestions. Everything in this file is a pure function over a snapshot: no clock reads, no
+// database, no model call.
+
+// BalanceConfig are the node-local thresholds (settings/balance).
+type BalanceConfig struct {
+	ExhaustedPct   float64 `json:"exhausted_pct"`    // any window at or above this = exhausted (default 95)
+	NearPct        float64 `json:"near_pct"`         // any window at or above this = near exhausted (default 90)
+	HorizonHours   float64 `json:"horizon_hours"`    // a short window resetting within this counts as use-it-or-lose-it (default 6)
+	MinHeadroomPct float64 `json:"min_headroom_pct"` // ... when it has more headroom than this (default 50)
+}
+
+func DefaultBalanceConfig() BalanceConfig {
+	return BalanceConfig{ExhaustedPct: 95, NearPct: 90, HorizonHours: 6, MinHeadroomPct: 50}
+}
+
+// Validate checks the thresholds.
+func (c BalanceConfig) Validate() error {
+	switch {
+	case c.NearPct < 1 || c.NearPct > c.ExhaustedPct || c.ExhaustedPct > 100:
+		return badf("need 1 <= near_pct <= exhausted_pct <= 100")
+	case c.HorizonHours <= 0 || c.HorizonHours > 168:
+		return badf("horizon_hours must be between 0 and 168")
+	case c.MinHeadroomPct < 0 || c.MinHeadroomPct >= 100:
+		return badf("min_headroom_pct must be between 0 and 100")
+	}
+	return nil
+}
+
+// BalAccount is an account as the ranking sees it.
+type BalAccount struct {
+	ID, Label, Provider string
+	Ready               bool     // logged in on this node and an agent harness
+	Models              []string // ids the provider offers (for equivalence)
+}
+
+// BalCat is a cat as the ranking sees it.
+type BalCat struct {
+	ID, Name, AccountID string
+	Status              string // only "idle" is ever suggested
+	Replica             bool
+	Model               string // effective model setting ("" = provider default)
+}
+
+// Suggestion is one proposed move of an idle cat (the JSON of GET /usage/suggestions).
+type Suggestion struct {
+	AgentID       string  `json:"agent_id"`
+	AgentName     string  `json:"agent_name"`
+	FromAccountID string  `json:"from_account_id"`
+	ToAccountID   string  `json:"to_account_id"`
+	ToProvider    string  `json:"to_provider"`
+	ToModel       string  `json:"to_model,omitempty"`
+	Reason        string  `json:"reason"`
+	FromPercent   float64 `json:"from_percent"`
+	ToPercent     float64 `json:"to_percent"`
+	ResetsAt      int64   `json:"resets_at,omitempty"`
+}
+
+// Skipped is an account left out of the ranking and why.
+type Skipped struct {
+	AccountID string `json:"account_id"`
+	Label     string `json:"label"`
+	Reason    string `json:"reason"`
+}
+
+// windowLen is the length of a named usage window in hours.
+func windowLen(name string) (float64, bool) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "day", "daily":
+		return 24, true
+	case "week", "weekly":
+		return 7 * 24, true
+	case "month", "monthly":
+		return 30 * 24, true
+	}
+	n := strings.ToLower(strings.TrimSpace(name))
+	if len(n) < 2 {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(n[:len(n)-1], 64)
+	if err != nil || v <= 0 {
+		return 0, false
+	}
+	switch n[len(n)-1] {
+	case 'h':
+		return v, true
+	case 'd':
+		return v * 24, true
+	}
+	return 0, false
+}
+
+// balState is the digested usage of one account.
+type balState struct {
+	acc       BalAccount
+	known     bool
+	wins      []store.UsageWindow // shortest first
+	lens      []float64           // parallel to wins; hours (ordinal when the names were not understood)
+	maxPct    float64
+	exhausted bool
+	near      bool
+}
+
+func digest(acc BalAccount, u store.Usage, cfg BalanceConfig) (balState, string) {
+	st := balState{acc: acc}
+	if u.Error != "" {
+		return st, "meter unavailable: " + u.Error
+	}
+	var ws []store.UsageWindow
+	for _, w := range u.Windows {
+		if w.Quota > 0 {
+			ws = append(ws, w)
+		}
+	}
+	if len(ws) == 0 {
+		return st, "no usage data"
+	}
+	all := true
+	lens := make([]float64, len(ws))
+	for i, w := range ws {
+		l, ok := windowLen(w.Window)
+		lens[i], all = l, all && ok
+	}
+	idx := make([]int, len(ws))
+	for i := range idx {
+		idx[i] = i
+	}
+	if all {
+		sort.SliceStable(idx, func(a, b int) bool { return lens[idx[a]] < lens[idx[b]] })
+	} else { // fallback: the order of resets_at (earliest = shortest); unknown resets last
+		less := func(x int) int64 {
+			if ws[x].ResetsAt == 0 {
+				return 1 << 62
+			}
+			return ws[x].ResetsAt
+		}
+		sort.SliceStable(idx, func(a, b int) bool { return less(idx[a]) < less(idx[b]) })
+	}
+	for rank, i := range idx {
+		st.wins = append(st.wins, ws[i])
+		if all {
+			st.lens = append(st.lens, lens[i])
+		} else {
+			st.lens = append(st.lens, float64(rank+1)) // ordinal only; cross-account length comparison is not meaningful
+		}
+		if ws[i].Percent > st.maxPct {
+			st.maxPct = ws[i].Percent
+		}
+	}
+	st.known = true
+	st.exhausted = st.maxPct >= cfg.ExhaustedPct
+	st.near = st.maxPct >= cfg.NearPct
+	if !all {
+		st.lens = nil // length unknown: rule 2 is not applied for this account
+	}
+	return st, ""
+}
+
+func (s balState) short() store.UsageWindow { return s.wins[0] }
+
+// headroom is the smallest free percentage over the longer windows (100 when there are none).
+func (s balState) headroom() float64 {
+	h := 100.0
+	for _, w := range s.wins[1:] {
+		if f := 100 - w.Percent; f < h {
+			h = f
+		}
+	}
+	return h
+}
+
+// better orders two available accounts for the same cat: credits that expire first, then least spent on the
+// shortest window, then most headroom on the longer ones; a same-provider account wins a tie.
+func better(a, b balState, home string) bool {
+	ra, rb := a.short().ResetsAt, b.short().ResetsAt
+	if ra == 0 {
+		ra = 1 << 62
+	}
+	if rb == 0 {
+		rb = 1 << 62
+	}
+	if ra != rb {
+		return ra < rb
+	}
+	if a.short().Percent != b.short().Percent {
+		return a.short().Percent < b.short().Percent
+	}
+	if a.headroom() != b.headroom() {
+		return a.headroom() > b.headroom()
+	}
+	if (a.acc.Provider == home) != (b.acc.Provider == home) {
+		return a.acc.Provider == home
+	}
+	return a.acc.ID < b.acc.ID
+}
+
+func pct(p float64) string { return strconv.FormatFloat(float64(int(p+0.5)), 'f', 0, 64) + "%" }
+
+func inHours(ms, now int64) string {
+	d := float64(ms-now) / 3600000
+	if d < 1 {
+		return fmt.Sprintf("%dm", int(d*60+0.5))
+	}
+	return fmt.Sprintf("%.0fh", d+0.0)
+}
+
+// Suggest ranks the accounts and proposes moves for idle cats. now is unix ms. The result is sorted by agent name.
+func Suggest(now int64, cfg BalanceConfig, accounts []BalAccount, usage []store.Usage, cats []BalCat) ([]Suggestion, []Skipped) {
+	byUsage := map[string]store.Usage{}
+	for _, u := range usage {
+		byUsage[u.AccountID] = u
+	}
+	states := map[string]balState{}
+	var skipped []Skipped
+	for _, a := range accounts {
+		if !a.Ready {
+			skipped = append(skipped, Skipped{a.ID, a.Label, "not ready on this node"})
+			continue
+		}
+		st, why := digest(a, byUsage[a.ID], cfg)
+		if why != "" {
+			skipped = append(skipped, Skipped{a.ID, a.Label, why})
+			continue
+		}
+		states[a.ID] = st
+	}
+	sort.Slice(skipped, func(i, j int) bool { return skipped[i].Label < skipped[j].Label })
+	horizon := int64(cfg.HorizonHours * 3600000)
+	var out []Suggestion
+	for _, cat := range cats {
+		if cat.Status != "idle" || cat.Replica {
+			continue
+		}
+		from, ok := states[cat.AccountID]
+		if !ok {
+			continue
+		}
+		var best *balState
+		var bestModel, bestRule string
+		for _, id := range sortedKeys(states) {
+			to := states[id]
+			if id == from.acc.ID || to.exhausted {
+				continue
+			}
+			model, ok := EquivalentModel(from.acc.Provider, cat.Model, to.acc.Provider, to.acc.Models)
+			if !ok {
+				continue
+			}
+			rule := ""
+			switch {
+			case from.near && !to.near:
+				rule = "spent"
+			case from.lens != nil && to.lens != nil && to.lens[0] < from.lens[0] &&
+				to.short().ResetsAt > now && to.short().ResetsAt-now <= horizon &&
+				100-to.short().Percent > cfg.MinHeadroomPct:
+				rule = "expiring"
+			}
+			if rule == "" {
+				continue
+			}
+			if best == nil || better(to, *best, from.acc.Provider) {
+				t := to
+				best, bestModel, bestRule = &t, model, rule
+			}
+		}
+		if best == nil {
+			continue
+		}
+		s := Suggestion{AgentID: cat.ID, AgentName: cat.Name, FromAccountID: from.acc.ID, ToAccountID: best.acc.ID,
+			ToProvider: best.acc.Provider, ToModel: bestModel, ToPercent: best.short().Percent, ResetsAt: best.short().ResetsAt}
+		sw := best.short()
+		if bestRule == "spent" {
+			s.FromPercent = from.maxPct
+			s.Reason = fmt.Sprintf("%s at %s used; %s has %s used on %s", worst(from).Window, pct(from.maxPct), best.acc.Label, pct(sw.Percent), sw.Window)
+		} else {
+			s.FromPercent = from.short().Percent
+			s.Reason = fmt.Sprintf("%s has %s used on %s, resetting in %s; %s only has the longer %s window (%s used)",
+				best.acc.Label, pct(sw.Percent), sw.Window, inHours(sw.ResetsAt, now), from.acc.Label, from.short().Window, pct(from.short().Percent))
+		}
+		if best.acc.Provider != from.acc.Provider {
+			s.Reason += " (" + from.acc.Provider + " → " + best.acc.Provider + ")"
+		}
+		if cat.Model != "" && bestModel != cat.Model {
+			s.Reason += fmt.Sprintf(". Model %s → %s", cat.Model, bestModel)
+		}
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].AgentName != out[j].AgentName {
+			return out[i].AgentName < out[j].AgentName
+		}
+		return out[i].AgentID < out[j].AgentID
+	})
+	return out, skipped
+}
+
+func worst(s balState) store.UsageWindow {
+	w := s.wins[0]
+	for _, x := range s.wins {
+		if x.Percent > w.Percent {
+			w = x
+		}
+	}
+	return w
+}
+
+func sortedKeys(m map[string]balState) []string {
+	k := make([]string, 0, len(m))
+	for id := range m {
+		k = append(k, id)
+	}
+	sort.Strings(k)
+	return k
+}

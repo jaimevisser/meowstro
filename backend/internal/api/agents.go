@@ -72,6 +72,7 @@ func (s *Server) agentRoutes(p string) {
 			Settings   json.RawMessage `json:"settings"`
 			ProjectIDs *[]string       `json:"project_ids"`
 			AccountID  *string         `json:"account_id"`
+			KeepModel  bool            `json:"keep_model"`
 		}
 		if err := bind(r, &in); err != nil {
 			return err
@@ -83,7 +84,7 @@ func (s *Server) agentRoutes(p string) {
 			}
 		}
 		if in.AccountID != nil {
-			if err := s.M.SwitchAccount(r.Context(), id, *in.AccountID); err != nil {
+			if err := s.M.SwitchAccountKeep(r.Context(), id, *in.AccountID, in.KeepModel); err != nil {
 				return err
 			}
 		}

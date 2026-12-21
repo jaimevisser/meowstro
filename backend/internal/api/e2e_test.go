@@ -44,12 +44,18 @@ func (e *env) tag() string { id := strings.ToLower(e.m.NodeID); return id[len(id
 func newEnv(t *testing.T) *env { return newEnvAuth(t, auth.Config{}) }
 
 // newEnvAuth starts a node; the local token is always set, other credentials come from cfg.
-func newEnvAuth(t *testing.T, cfg auth.Config) *env {
+func newEnvAuth(t *testing.T, cfg auth.Config) *env { return newEnvSeed(t, cfg, nil) }
+
+// newEnvSeed is newEnvAuth with a hook that fills the database before the node starts.
+func newEnvSeed(t *testing.T, cfg auth.Config, seed func(*store.DB)) *env {
 	t.Helper()
 	dir := t.TempDir()
 	db, err := store.Open(filepath.Join(dir, "m.db"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if seed != nil {
+		seed(db)
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

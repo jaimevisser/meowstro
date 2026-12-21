@@ -179,6 +179,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	m.loadCopilotModels()
 	m.loadAgyModels()
 	go m.usagePoller()
+	go m.balanceLoop()
 	return m, nil
 }
 

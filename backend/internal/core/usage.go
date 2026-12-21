@@ -12,6 +12,8 @@ import (
 type usageState struct {
 	liveUsage sync.Map // accountID → true once a live reading succeeded (cost accounting is then skipped)
 	usageErrs sync.Map // accountID → last error text ("" = fine)
+	balMu     sync.Mutex
+	balKey    string // fingerprint of the last published suggestion set
 }
 
 func (m *Manager) refreshAllUsage() {

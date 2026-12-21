@@ -19,6 +19,14 @@ const (
 // cat gets a new session (its first turn carries a recap of the transcript); a model/effort the new provider does not
 // offer is dropped. The worktree, branch and tasks are untouched. It never cancels a running turn.
 func (m *Manager) SwitchAccount(ctx context.Context, agentID, accountID string) error {
+	return m.SwitchAccountKeep(ctx, agentID, accountID, false)
+}
+
+// SwitchAccountKeep is SwitchAccount with optional model keeping. On a move to another provider the model is mapped
+// with EquivalentModel (the target's id is stored) and the note says so; without an equivalent the model is reset, or
+// with keepModel the move is refused and nothing changes. effort and context_size are dropped when the target does not
+// accept them (so the 1M variant is lost on Copilot).
+func (m *Manager) SwitchAccountKeep(ctx context.Context, agentID, accountID string, keepModel bool) error {
 	a, err := m.DB.GetAgent(ctx, agentID)
 	if err != nil {
 		return err
@@ -55,8 +63,20 @@ func (m *Manager) SwitchAccount(ctx context.Context, agentID, accountID string) 
 
 	var settings json.RawMessage
 	reset := false
+	mapped := ""
 	set := map[string]any{}
-	if json.Unmarshal(a.Settings, &set) == nil {
+	if json.Unmarshal(a.Settings, &set) != nil {
+		set = map[string]any{}
+	}
+	if old.Provider != acc.Provider && keepModel {
+		if cur, _ := set["model"].(string); cur == "" { // the node default is what the cat runs on: pin it explicitly
+			if em := strings.TrimSuffix(m.AgentModel(ctx, a).Model, "[1m]"); em != "" {
+				set["model"] = em
+				settings, _ = json.Marshal(set)
+			}
+		}
+	}
+	if len(set) > 0 {
 		for _, k := range []string{"model", "effort", "context_size"} {
 			v, _ := set[k].(string)
 			if v == "" {
@@ -65,16 +85,31 @@ func (m *Manager) SwitchAccount(ctx context.Context, agentID, accountID string) 
 			var verr error
 			switch k {
 			case "model":
-				if acc.Provider == "claude" && strings.HasPrefix(v, "claude-") {
+				if old.Provider != acc.Provider {
+					eq, ok := EquivalentModel(old.Provider, strings.TrimSuffix(v, "[1m]"), acc.Provider, m.providerModelIDs(acc.Provider))
+					if ok {
+						if eq != v {
+							mapped = fmt.Sprintf("Model %s → %s.", v, eq)
+							set["model"] = eq
+							settings, _ = json.Marshal(set)
+						}
+						continue
+					}
+					verr = badf("account %q does not serve model %q", acc.Label, v)
+				} else if acc.Provider == "claude" && strings.HasPrefix(v, "claude-") {
 					continue // a full model id is valid for Claude
+				} else {
+					verr = m.ValidateModelChoice(acc.Provider, v, "", "")
 				}
-				verr = m.ValidateModelChoice(acc.Provider, v, "", "")
 			case "effort":
 				verr = m.ValidateModelChoice(acc.Provider, "", v, "")
 			default:
 				verr = m.ValidateModelChoice(acc.Provider, "", "", v)
 			}
 			if verr != nil {
+				if keepModel && k == "model" {
+					return verr
+				}
 				delete(set, k)
 				reset = reset || k == "model"
 				settings, _ = json.Marshal(set)
@@ -88,12 +123,30 @@ func (m *Manager) SwitchAccount(ctx context.Context, agentID, accountID string) 
 	if reset {
 		note += " Model reset to default."
 	}
+	if mapped != "" {
+		note += " " + mapped
+	}
 	a.AccountID = accountID
 	m.SystemNote(ctx, a, note)
 	if cur, err := m.DB.GetAgent(ctx, agentID); err == nil {
 		m.Bus.Publish("agent.updated", cur.ID, cur.ProjectID, cur)
 	}
 	return nil
+}
+
+// providerModelIDs are the model ids a provider offers (without the "" default).
+func (m *Manager) providerModelIDs(provider string) []string {
+	var ids []string
+	for _, p := range m.Providers() {
+		if p.ID == provider {
+			for _, x := range p.Models {
+				if x.ID != "" {
+					ids = append(ids, x.ID)
+				}
+			}
+		}
+	}
+	return ids
 }
 
 // recap is the text prepended to the first prompt after an account switch: the recent conversation of the earlier
