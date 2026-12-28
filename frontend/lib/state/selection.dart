@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/api_providers.dart';
+import 'package:meowstro/state/changes_logic.dart';
 
 // ---- selection ---------------------------------------------------------
 
@@ -107,6 +108,10 @@ final rightPaneAgentProvider = Provider<String?>((ref) {
   }
   if (sel.view == AppView.agent && sel.forceDiff) return sel.id;
   if (sel.view == AppView.agent) {
+    // layer-aware: a cat whose net diff is empty can still have uncommitted or committed changes (A→B, then B→A).
+    // Until the change set loads, the agent's net summary decides.
+    final cs = ref.watch(changesProvider(sel.id)).value;
+    if (cs != null) return nothingToReviewSet(cs) ? null : sel.id;
     for (final a in agents) {
       if (a.id == sel.id && a.changes.files > 0) return a.id;
     }

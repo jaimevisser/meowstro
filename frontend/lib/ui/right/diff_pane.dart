@@ -33,6 +33,13 @@ class DiffPane extends ConsumerWidget {
     final layer = sel.$2;
     final files = ref.watch(changesProvider(agentId));
     final nav = ref.read(selectionProvider.notifier);
+    // a refresh (commit, merge) can make the selected file vanish from its layer: fall back to All, not an empty diff
+    ref.listen(changesProvider(agentId), (_, next) {
+      final cs = next.value;
+      final cur = ref.read(selectionProvider);
+      if (cs == null || cur.diffPath.isEmpty || changeInLayer(cs, cur.diffPath, cur.diffLayer)) return;
+      ref.read(selectionProvider.notifier).setDiffPath('');
+    });
     // a replica's worktree lives on its owner node: nothing to diff, merge or commit here
     if (agent?.replica ?? false) {
       return Container(

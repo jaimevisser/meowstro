@@ -173,9 +173,9 @@ void main() {
     expect(api.diffCalls.last, ('a.go', 'all'));
   });
 
-  Future<void> card(WidgetTester t, Agent a, {String diffRef = 'main..feat'}) async {
+  Future<void> card(WidgetTester t, Agent a, {String diffRef = 'main..feat', ChangeSet set = const ChangeSet()}) async {
     await t.pumpWidget(ProviderScope(
-      overrides: [apiProvider.overrideWithValue(FakeApi()), agentsProvider.overrideWith((_) => [a])],
+      overrides: [apiProvider.overrideWithValue(FakeApi(set: set)), agentsProvider.overrideWith((_) => [a])],
       child: MaterialApp(home: Scaffold(body: FeedCard(FeedItem(id: 'f1', agentId: 'k', kind: 'approval', title: 'Review', diffRef: diffRef)))),
     ));
     await t.pumpAndSettle();
@@ -190,7 +190,7 @@ void main() {
   });
 
   testWidgets('review Hairball with changes keeps Approve and View diff; non-diff cards are untouched', (t) async {
-    await card(t, agent(2));
+    await card(t, agent(2), set: const ChangeSet(files: [f]));
     expect(find.text('Approve'), findsOneWidget);
     expect(find.text('View diff'), findsOneWidget);
     await card(t, agent(0), diffRef: '');
