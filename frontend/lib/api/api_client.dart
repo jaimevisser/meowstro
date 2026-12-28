@@ -126,6 +126,7 @@ class ApiClient {
   Future<void> transferWork(String id, String toAgentId) => _req('POST', '/work/$id/transfer', body: {'agent_id': toAgentId});
   Future<void> pauseWork(String agentId) => _req('POST', '/agents/$agentId/work/pause');
   Future<void> resumeWork(String agentId) => _req('POST', '/agents/$agentId/work/resume');
+  Future<void> redeliverWork(String id) => _req('POST', '/work/$id/redeliver');
   Future<void> startNextWork(String agentId) => _req('POST', '/agents/$agentId/work/next');
   Future<void> completeWork(String id, {Json? receipt}) => _req('POST', '/work/$id/complete', body: {'receipt': ?receipt});
   Future<void> blockWork(String id, String reason) => _req('POST', '/work/$id/block', body: {'reason': reason});

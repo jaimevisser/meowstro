@@ -37,6 +37,7 @@ class WorkRow extends ConsumerWidget {
               Pill(intentLabel(item.intent)),
               if (item.hasSource) Pill('from ${item.sourceKind}', icon: Icons.link),
               if (s == 'done' && item.completedAt > 0) Pill('done ${relTime(item.completedAt)}'),
+              if (s == 'active' && item.dispatchPending) const Pill('not started yet', icon: Icons.warning_amber_rounded),
               if (s == 'active' && item.startedAt > 0) Pill('started ${relTime(item.startedAt)}'),
               if (s != 'done' && s != 'active' && item.createdAt > 0) Pill('added ${relTime(item.createdAt)}'),
             ]),
@@ -46,6 +47,7 @@ class WorkRow extends ConsumerWidget {
         ),
         if (s == 'done' || s == 'cancelled') TinyIcon(Icons.receipt_long_outlined, s == 'done' ? 'Receipt' : 'Details', () => showReceipt(context, item)),
         if (open && !readOnly) ...[
+          if (s == 'active' && item.dispatchPending) TinyIcon(Icons.send_outlined, 'Redeliver', () => run(() => api.redeliverWork(item.id), ok: 'Redelivered')),
           if (s == 'active') TinyIcon(Icons.check_circle_outline, 'Mark done', () => showCompleteDialog(context, ref, item)),
           if ((s == 'saved' && item.intent != 'note') || s == 'waiting') TinyIcon(Icons.playlist_add, 'Queue it', () => run(() => api.patchWork(item.id, {'state': 'queued'}))),
           if (s == 'queued') TinyIcon(Icons.bookmark_border, 'Save for later', () => run(() => api.patchWork(item.id, {'state': 'saved'}))),

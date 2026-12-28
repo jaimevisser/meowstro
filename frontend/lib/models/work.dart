@@ -18,6 +18,8 @@ class WorkReceipt {
 /// One captured thought in a Purrvisor's queue (docs/api.md "Work queue").
 class WorkItem {
   final String id, agentId, text, intent, state, blockedReason, assignmentId;
+  /// An active item whose dispatch message never started a turn: it can be redelivered.
+  final bool dispatchPending;
   final String sourceKind, sourceId;
   final int seq, createdAt, startedAt, completedAt;
   final WorkReceipt? receipt;
@@ -32,6 +34,7 @@ class WorkItem {
     this.sourceId = '',
     this.blockedReason = '',
     this.assignmentId = '',
+    this.dispatchPending = false,
     this.receipt,
     this.createdAt = 0,
     this.startedAt = 0,
@@ -51,6 +54,7 @@ class WorkItem {
       sourceId: jStr(src['id']),
       blockedReason: jStr(j['blocked_reason']),
       assignmentId: jStr(j['assignment_id']),
+      dispatchPending: j['dispatch_pending'] == true,
       receipt: r is Map ? WorkReceipt.fromJson(jMap(r)) : null,
       createdAt: jInt(j['created_at']),
       startedAt: jInt(j['started_at']),
@@ -65,11 +69,14 @@ class WorkItem {
 class WorkQueue {
   final String agentId;
   final bool paused;
+  /// The active item was cancelled: nothing starts until Start next or Resume.
+  final bool hold;
   final List<WorkItem> items, finished;
-  const WorkQueue({this.agentId = '', this.paused = false, this.items = const [], this.finished = const []});
+  const WorkQueue({this.agentId = '', this.paused = false, this.hold = false, this.items = const [], this.finished = const []});
   factory WorkQueue.fromJson(Json j) => WorkQueue(
         agentId: jStr(j['agent_id']),
         paused: j['paused'] == true,
+        hold: j['hold'] == true,
         items: jList(j['items'], WorkItem.fromJson),
         finished: jList(j['finished'], WorkItem.fromJson),
       );

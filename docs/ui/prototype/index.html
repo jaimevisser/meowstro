@@ -406,7 +406,7 @@ function workHTML(o){
   const row=(t,chips,acts,extra)=>`<div class="scard" style="display:flex;gap:8px;align-items:flex-start"><div style="flex:1">${t}<div class="meta">${chips}</div>${extra||''}</div><span class="meta">${acts}</span></div>`;
   const h=(t,n)=>`<div class="meta" style="margin:14px 0 4px"><b>${t} · ${n}</b></div>`;
   return `<div class="chat"><div style="display:flex;align-items:center;gap:8px"><span class="meta" style="flex:1">Capture from the chat box: Cmd+Enter queues. Menu ⊕ beside Send: Send now · Do next · Queue · Save for later, and an intent (Do / Investigate / Discuss / Review / Note).</span><button>Pause after current</button></div>
-  ${h('In progress',1)}${row('Fix flaky store test','Investigate · started 12m ago','✓ Mark done · ✕')}
+  ${h('In progress',1)}${row('Fix flaky store test','Investigate · started 12m ago · ⚠ not started yet','⟳ Redeliver · ✓ Mark done · ✕')}
   ${h('Up next',2)}${row('⠿ Add retry to sync pull','Do · from purr · added 1h ago','↧ Save · ✎ · ⇄ · 🗑')}${row('⠿ Review the canvas PR','Review · from message','↧ Save · ✎ · ⇄ · 🗑')}
   ${h('Waiting for you',1)}${row('Rotate the deploy key','Do','▸ Queue · ✎ · ⇄ · 🗑','<div class="meta" style="color:var(--warn,#e5a23d)">needs the key from you</div>')}
   ${h('Saved for later',1)}${row('Idea: per-cat boop templates','Note','▸ Queue · ✎ · ⇄ · 🗑')}

@@ -34,6 +34,9 @@ WorkSections workSections(WorkQueue q) => WorkSections(
 /// The badge beside Chat: what is in progress, queued or waits for the user. Saved items do not count.
 int pendingWorkCount(WorkQueue? q) => q == null ? 0 : q.items.where((i) => i.state == 'active' || i.state == 'queued' || i.state == 'waiting').length;
 
+/// Nothing starts by itself: the user paused after the current item, or cancelled the active one (hold). Resume lifts both.
+bool isStopped(WorkQueue q) => q.paused || q.hold;
+
 /// "Start next" shows only when nothing is active, the queue is not paused and a queued item is ready (waiting items need the user first).
 bool canStartNext(WorkQueue q) => !q.paused && !q.items.any((i) => i.state == 'active') && q.items.any((i) => i.state == 'queued');
 

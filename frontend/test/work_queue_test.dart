@@ -52,6 +52,9 @@ class _Api extends ApiClient {
   }
 
   @override
+  @override
+  Future<void> redeliverWork(String id) async => calls.add('redeliver $id');
+  @override
   Future<void> pauseWork(String agentId) async => calls.add('pause');
   @override
   Future<void> resumeWork(String agentId) async => calls.add('resume');
@@ -430,5 +433,37 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Save for later'), findsWidgets);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a held queue reads like a pause with Resume; a pending dispatch shows a badge and Redeliver', (t) async {
+    t.view.physicalSize = const Size(1000, 1200);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final api = _Api()..queue = {..._queue(items: [_item('b', 'queued')]), 'hold': true};
+    await t.pumpWidget(_app(api, WorkTab(_pv)));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Held after cancel'), findsOneWidget);
+    expect(find.text('Resume'), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-start-next')), findsOneWidget); // a queued item is ready
+    await t.tap(find.byKey(const ValueKey('work-pause-toggle')));
+    await t.pumpAndSettle();
+    expect(api.calls, ['resume']);
+
+    api.queue = _queue(items: [_item('a', 'active', extra: {'dispatch_pending': true}), _item('w', 'waiting')]);
+    ProviderScope.containerOf(t.element(find.byType(WorkTab))).read(workQueueProvider('pv').notifier).applyEvent(api.queue);
+    await t.pumpAndSettle();
+    expect(find.text('not started yet'), findsOneWidget);
+    await t.tap(find.byTooltip('Redeliver'));
+    await t.pumpAndSettle();
+    expect(api.calls.last, 'redeliver a');
+    // Mark done only on the active item
+    expect(find.byTooltip('Mark done'), findsOneWidget);
+  });
+
+  test('hold and dispatch_pending parse', () {
+    final q = WorkQueue.fromJson({..._queue(items: [_item('a', 'active', extra: {'dispatch_pending': true})]), 'hold': true});
+    expect(q.hold, isTrue);
+    expect(isStopped(q), isTrue);
+    expect(q.items.single.dispatchPending, isTrue);
   });
 }

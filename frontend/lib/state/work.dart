@@ -37,7 +37,7 @@ class WorkQueueNotifier extends AsyncNotifier<WorkQueue> {
       final rest = [for (final i in q.items) if (!queuedIds.contains(i.id)) i];
       final active = rest.where((i) => i.state == 'active').toList();
       final others = rest.where((i) => i.state != 'active').toList();
-      state = AsyncData(WorkQueue(agentId: q.agentId, paused: q.paused, items: [...active, ...moved, ...others], finished: q.finished));
+      state = AsyncData(WorkQueue(agentId: q.agentId, paused: q.paused, hold: q.hold, items: [...active, ...moved, ...others], finished: q.finished));
     }
     try {
       await ref.read(apiProvider).reorderWork(agentId, queuedIds);
