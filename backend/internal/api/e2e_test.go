@@ -5376,6 +5376,7 @@ func TestPurrvisorPushBranchUsesPrimaryProject(t *testing.T) {
 	})
 
 }
+
 // Purrvisor work queues: explicit completion advances, nothing else does; queue_drained and project_idle boops;
 // pause; restart safety.
 func TestWorkQueue(t *testing.T) {
