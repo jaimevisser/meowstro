@@ -178,7 +178,7 @@ func (db *DB) ClaimNextWork(ctx context.Context, agentID string, ignorePause, ig
 	if err != nil {
 		return w, false, err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE work_item SET state='active', started_at=?, dispatched_at=0, blocked_reason='' WHERE id=? AND state='queued'`, Now(), w.ID)
+	res, err := tx.ExecContext(ctx, `UPDATE work_item SET state='active', started_at=MAX(?, started_at+1), dispatched_at=0, blocked_reason='' WHERE id=? AND state='queued'`, Now(), w.ID)
 	if err != nil {
 		return w, false, err
 	}

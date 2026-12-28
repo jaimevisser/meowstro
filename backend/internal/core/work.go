@@ -512,25 +512,37 @@ func (m *Manager) deliverWork(ctx context.Context, a store.Agent, w store.WorkIt
 	if !m.isLocalAgent(ctx, a.ID) {
 		return false
 	}
-	text := "[meowstro notification] " + workDispatchText(w)
 	r := m.runnerFor(a.ID)
 	r.mu.Lock()
-	for _, q := range r.queue {
-		if q.workID == w.ID {
-			r.mu.Unlock()
-			return false
-		}
-	}
+	// The prompt is built from one fresh read of the row, and that read is the dispatch generation
+	// (item id + started_at): never from the caller's possibly stale copy.
 	cur, err := m.DB.GetWorkItem(ctx, w.ID)
-	if err != nil || cur.State != "active" || cur.DispatchedAt != 0 {
+	if err != nil || cur.AgentID != a.ID || cur.State != "active" || cur.DispatchedAt != 0 {
 		r.mu.Unlock()
 		return false
 	}
-	r.queue = append(r.queue, queuedPrompt{text: text, workID: w.ID, startedAt: cur.StartedAt})
+	queued := false
+	keep := r.queue[:0]
+	for _, q := range r.queue {
+		if q.workID == cur.ID {
+			if q.startedAt == cur.StartedAt {
+				queued = true // this very dispatch already waits
+			} else {
+				continue // a stale generation of the item (blocked and requeued meanwhile): drop it
+			}
+		}
+		keep = append(keep, q)
+	}
+	r.queue = keep
+	if queued {
+		r.mu.Unlock()
+		return false
+	}
+	r.queue = append(r.queue, queuedPrompt{text: "[meowstro notification] " + workDispatchText(cur), workID: cur.ID, startedAt: cur.StartedAt})
 	start := !r.running
 	r.running = true
 	r.mu.Unlock()
-	m.addMessage(ctx, a, "system", []map[string]any{{"type": "text", "text": workDispatchText(w)}})
+	m.addMessage(ctx, a, "system", []map[string]any{{"type": "text", "text": workDispatchText(cur)}})
 	if start && m.startTurnLoop() {
 		go m.loop(a.ID, r)
 	}

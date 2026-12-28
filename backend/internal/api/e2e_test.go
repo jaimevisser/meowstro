@@ -6030,3 +6030,52 @@ func TestWorkDispatchGuard(t *testing.T) {
 	}
 	_ = ctx
 }
+
+// Blocking a dispatch-pending item and requeueing it (edited) while the previous turn still runs: the stale
+// generation is dropped, the new one is queued, and only the edited text reaches the provider, once.
+func TestWorkRequeueWhilePending(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Boss", "account_id": acc.ID}, &pv)
+	get := func(id string) store.WorkItem {
+		var w store.WorkItem
+		e.must("GET", "/work/"+id, nil, &w)
+		return w
+	}
+	assistant := func() string {
+		var ms []store.Message
+		e.must("GET", "/agents/"+pv.ID+"/messages", nil, &ms)
+		var sb strings.Builder
+		for _, m := range ms {
+			if m.Role == "assistant" {
+				sb.WriteString(string(m.Content) + "\n")
+			}
+		}
+		return sb.String()
+	}
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "sleep 1500\nsay busy"}, nil)
+	eventually(t, "busy", func() bool { return e.status(pv.ID) == "working" })
+	var b store.WorkItem
+	e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": "OLD-B-TEXT"}, &b)
+	if !get(b.ID).DispatchPending {
+		t.Fatal("not pending behind the busy turn")
+	}
+	startedBefore := get(b.ID).StartedAt
+	e.must("POST", "/work/"+b.ID+"/block", map[string]any{"reason": "think"}, nil)
+	e.must("PATCH", "/work/"+b.ID, map[string]any{"text": "NEW-B-TEXT", "state": "queued"}, nil)
+	if w := get(b.ID); w.State != "active" || !w.DispatchPending || w.StartedAt <= startedBefore {
+		t.Fatalf("requeued item %+v (started before %d)", w, startedBefore)
+	}
+	eventually(t, "consumed without manual redelivery", func() bool { return !get(b.ID).DispatchPending })
+	eventually(t, "edited text reached the provider", func() bool { return strings.Contains(assistant(), "NEW-B-TEXT") })
+	eventually(t, "idle", func() bool { return e.status(pv.ID) == "idle" })
+	time.Sleep(300 * time.Millisecond)
+	if strings.Contains(assistant(), "OLD-B-TEXT") || strings.Count(assistant(), "NEW-B-TEXT") != 1 {
+		t.Fatalf("provider input wrong:\n%s", assistant())
+	}
+	if get(b.ID).State != "active" {
+		t.Fatal("B is not active")
+	}
+}
