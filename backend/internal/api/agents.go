@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/gitx"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -232,7 +233,8 @@ func (s *Server) agentRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]string{"path": path, "unified": d})
+		u, trunc, total := gitx.CapDiff(d, gitx.MaxDiffBytes)
+		return writeJSON(w, map[string]any{"path": path, "unified": u, "truncated": trunc, "total_bytes": total})
 	})
 	s.handle("POST "+p+"/agents/{id}/commit", func(w http.ResponseWriter, r *http.Request) error {
 		var in struct{ Message string }

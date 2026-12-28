@@ -249,14 +249,14 @@ func allTools() []Tool {
 		}},
 		{Name: "get_diff", Description: "Worktree diff vs base: patch if small, else stat + hint. path: one file/dir; patch: all (20 KB cap); stat: files only.", Schema: `{"type":"object","properties":{"agent_id":{"type":"string","description":"Purrvisors: a child agent"},"path":{"type":"string","description":"A file or directory."},"stat":{"type":"boolean","description":"Files with +/- counts only."},"patch":{"type":"boolean","description":"Whole patch."},"exclude":{"type":"array","items":{"type":"string"}}}}`, Run: toolGetDiff},
 		{Name: "sync_upstream", Description: "Fetch the project's upstream into this node's replica.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
-			return "synced", c.M.SyncProject(ctx, c.Agent.ProjectID)
+			return "synced", c.M.SyncProject(ctx, c.M.ProjectOf(ctx, c.Agent))
 		}},
 		{Name: "push_branch", Description: "Push your branch to the upstream (origin).", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			wt, err := c.M.DB.AgentWorktree(ctx, c.Agent.ID)
 			if err != nil {
 				return nil, bad("no worktree")
 			}
-			_, err = gitx.Run(c.M.GitCtxForProject(ctx, c.Agent.ProjectID), wt.Path, "push", "-u", "origin", wt.Branch)
+			_, err = gitx.Run(c.M.GitCtxForProject(ctx, c.M.ProjectOf(ctx, c.Agent)), wt.Path, "push", "-u", "origin", wt.Branch)
 			return "pushed " + wt.Branch, err
 		}},
 		{Name: "open_pr", Description: "Open a pull request for your branch through the project's upstream (GitHub PR or GitLab MR).", Schema: `{"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {

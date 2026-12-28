@@ -176,7 +176,7 @@ func (m *Manager) OpenPR(ctx context.Context, agentID, title, body string) (stri
 	if err != nil {
 		return "", err
 	}
-	proj, err := m.DB.GetProject(ctx, a.ProjectID)
+	proj, err := m.DB.GetProject(ctx, m.ProjectOf(ctx, a))
 	if err != nil {
 		return "", err
 	}

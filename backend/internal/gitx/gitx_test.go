@@ -278,3 +278,22 @@ func TestMergeFallsBackToMeowstroIdentity(t *testing.T) {
 		t.Fatalf("no trailer without an identity: %q", out)
 	}
 }
+
+func TestCapDiff(t *testing.T) {
+	d := "diff --git a/a b/a\n+one\n+two\ndiff --git a/b b/b\n+three\n"
+	if s, tr, n := CapDiff(d, len(d)); s != d || tr || n != len(d) {
+		t.Fatalf("under cap: %q %v %d", s, tr, n)
+	}
+	// cut prefers the file boundary
+	if s, tr, n := CapDiff(d, len(d)-3); s != "diff --git a/a b/a\n+one\n+two\n" || !tr || n != len(d) {
+		t.Fatalf("file boundary: %q %v %d", s, tr, n)
+	}
+	// a single huge file is cut on a line boundary
+	one := "diff --git a/a b/a\n+one\n+two\n+three\n"
+	if s, tr, _ := CapDiff(one, 29); s != "diff --git a/a b/a\n+one\n+two\n" || !tr {
+		t.Fatalf("line boundary: %q %v", s, tr)
+	}
+	if s, tr, _ := CapDiff("nonewline", 4); s != "" || !tr {
+		t.Fatalf("no newline: %q %v", s, tr)
+	}
+}

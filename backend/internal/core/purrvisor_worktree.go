@@ -22,6 +22,21 @@ func primaryProject(a store.Agent) string {
 	return ""
 }
 
+// ProjectOf is the project a cat's node-side git work (push, sync, PR) belongs to: its own project, or for a
+// Purrvisor (project_id "") its primary project, else the project of its worktree. "" when there is none.
+func (m *Manager) ProjectOf(ctx context.Context, a store.Agent) string {
+	if a.ProjectID != "" {
+		return a.ProjectID
+	}
+	if p := primaryProject(a); p != "" {
+		return p
+	}
+	if wt, err := m.DB.AgentWorktree(ctx, a.ID); err == nil {
+		return wt.ProjectID
+	}
+	return ""
+}
+
 // ensurePrimaryWorktree makes sure a Purrvisor with a primary project has an active worktree on it and returns the
 // refreshed agent. When the primary changed (or the cat moves out of its scratch folder) the old worktree stays on
 // disk, marked abandoned, an earlier worktree of the same cat and project is reused, and the provider's per-cwd

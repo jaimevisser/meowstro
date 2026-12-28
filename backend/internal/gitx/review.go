@@ -215,3 +215,20 @@ func untrackedSet(ctx context.Context, wt string) map[string]bool {
 	}
 	return out
 }
+
+// CapDiff cuts a unified diff to at most limit bytes, on a line boundary, preferring a file boundary ("diff --git"
+// line). It returns the (possibly shortened) text, whether it was cut, and the full size in bytes.
+func CapDiff(s string, limit int) (string, bool, int) {
+	total := len(s)
+	if total <= limit {
+		return s, false, total
+	}
+	head := s[:limit]
+	if i := strings.LastIndex(head, "\ndiff --git "); i >= 0 {
+		return head[:i+1], true, total
+	}
+	if i := strings.LastIndexByte(head, '\n'); i >= 0 {
+		return head[:i+1], true, total
+	}
+	return "", true, total
+}

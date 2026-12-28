@@ -269,6 +269,25 @@ func TestAgentTaskFeedFlow(t *testing.T) {
 	if code := e.do("GET", "/agents/"+ag.ID+"/diff?layer=bogus", nil, nil); code != 400 {
 		t.Fatalf("bad layer: %d", code)
 	}
+	// a huge diff is capped on a line boundary and says so; a small one is not
+	var cd struct {
+		Unified    string
+		Truncated  bool `json:"truncated"`
+		TotalBytes int  `json:"total_bytes"`
+	}
+	e.must("GET", "/agents/"+ag.ID+"/diff?path=hello.txt&layer=committed", nil, &cd)
+	if cd.Truncated || cd.TotalBytes != len(cd.Unified) {
+		t.Fatalf("small diff: truncated=%v total=%d len=%d", cd.Truncated, cd.TotalBytes, len(cd.Unified))
+	}
+	bigPath := filepath.Join(ag.WorktreePath, "big.txt")
+	os.WriteFile(bigPath, []byte(strings.Repeat("0123456789abcdef\n", 90000)), 0o644)
+	for _, q := range []string{"?layer=uncommitted", "?layer=all", ""} {
+		e.must("GET", "/agents/"+ag.ID+"/diff"+q, nil, &cd)
+		if !cd.Truncated || len(cd.Unified) > gitx.MaxDiffBytes || cd.TotalBytes <= gitx.MaxDiffBytes || !strings.HasSuffix(cd.Unified, "\n") {
+			t.Fatalf("big diff %q: truncated=%v len=%d total=%d", q, cd.Truncated, len(cd.Unified), cd.TotalBytes)
+		}
+	}
+	os.Remove(bigPath)
 	var mr struct {
 		Merged         bool
 		NothingToMerge bool `json:"nothing_to_merge"`
@@ -5323,4 +5342,36 @@ func TestGeneralDelegationMixedRequirements(t *testing.T) {
 			t.Fatalf("requirement %s: %+v", r.ID, r)
 		}
 	}
+}
+
+// A Purrvisor has no project_id; push_branch/sync_upstream must use its primary project, not "".
+func TestPurrvisorPushBranchUsesPrimaryProject(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var claude store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake · push"}, &claude)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "pushy"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Pushy", "project_ids": []string{proj.ID}, "account_id": claude.ID}, &pv)
+	if pv.ProjectID != "" || pv.WorktreePath == "" {
+		t.Fatalf("created: %+v", pv)
+	}
+	if got := e.m.ProjectOf(ctx, pv); got != proj.ID {
+		t.Fatalf("ProjectOf = %q, want %q", got, proj.ID)
+	}
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	if out, err := exec.Command("git", "init", "--bare", bare).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if _, err := gitx.Run(ctx, pv.WorktreePath, "remote", "add", "origin", bare); err != nil {
+		if _, err := gitx.Run(ctx, pv.WorktreePath, "remote", "set-url", "origin", bare); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "tool push_branch {}"}, nil)
+	eventually(t, "branch pushed to origin", func() bool {
+		out, _ := exec.Command("git", "-C", bare, "branch", "--list", pv.Branch).Output()
+		return strings.Contains(string(out), pv.Branch)
+	})
 }

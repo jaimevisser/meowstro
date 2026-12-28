@@ -118,7 +118,7 @@ func init() {
 			return "Merged.", "", err
 		}},
 		{"sync", "", "Fetch upstream", "agent", "node", func(m *Manager, ctx context.Context, a store.Agent, _ string) (string, string, error) {
-			return "Synced.", "", m.SyncProject(ctx, a.ProjectID)
+			return "Synced.", "", m.SyncProject(ctx, m.ProjectOf(ctx, a))
 		}},
 		{"terminal", "", "Open a shell in the worktree", "agent", "ui", nil},
 		{"handoff", "<node>", "Move this agent to another node", "agent", "node", func(m *Manager, ctx context.Context, a store.Agent, _ string) (string, string, error) {
