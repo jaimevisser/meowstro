@@ -228,7 +228,6 @@ func (m *Manager) PatchWork(ctx context.Context, id string, p WorkPatch) (store.
 	if w.Intent == "note" && w.State == "queued" && to == "queued" {
 		to = "saved" // queued item turned into a note
 	}
-	wasActive := w.State == "active"
 	if err := m.DB.SaveWork(ctx, w); err != nil {
 		return w, badf("the item is no longer open")
 	}
@@ -245,9 +244,6 @@ func (m *Manager) PatchWork(ctx context.Context, id string, p WorkPatch) (store.
 		}
 	} else if w.Intent == "note" && w.State == "queued" {
 		m.DB.WorkTransition(ctx, id, "saved", []string{"queued"}, nil)
-	}
-	if to == "cancelled" && wasActive {
-		m.DB.SetWorkHold(ctx, w.AgentID, true) // durable: survives restarts and later enqueues
 	}
 	if to == "queued" {
 		m.armQueueDrained(ctx, w.AgentID)
@@ -492,16 +488,13 @@ func (m *Manager) dispatchWork(ctx context.Context, agentID string, opt dispatch
 	if err != nil || a.EndedAt != 0 || a.NodeID != m.NodeID {
 		return nil
 	}
-	w, ok, err := m.DB.ClaimNextWork(ctx, agentID)
+	w, ok, err := m.DB.ClaimNextWork(ctx, agentID, opt&dispatchIgnorePause != 0, opt&dispatchIgnoreHold != 0)
 	if err != nil {
 		slog.Warn("work dispatch", "agent", agentID, "err", err)
 		return nil
 	}
 	if !ok {
 		return nil
-	}
-	if hold {
-		m.DB.SetWorkHold(ctx, agentID, false)
 	}
 	m.armQueueDrained(ctx, agentID)
 	m.deliverWork(ctx, a, w)
@@ -530,7 +523,7 @@ func (m *Manager) deliverWork(ctx context.Context, a store.Agent, w store.WorkIt
 		r.mu.Unlock()
 		return false
 	}
-	r.queue = append(r.queue, queuedPrompt{text: text, workID: w.ID})
+	r.queue = append(r.queue, queuedPrompt{text: text, workID: w.ID, startedAt: cur.StartedAt})
 	start := !r.running
 	r.running = true
 	r.mu.Unlock()

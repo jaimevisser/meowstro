@@ -154,15 +154,22 @@ func (db *DB) AddWork(ctx context.Context, w WorkItem, pos string) (WorkItem, er
 // ClaimNextWork atomically makes the first ready queued item (not a note) of the agent active, unless one is
 // already active. ok=false when nothing was claimed. The state change is the compare-and-set that keeps two
 // concurrent dispatchers (or a restart) from both dispatching.
-func (db *DB) ClaimNextWork(ctx context.Context, agentID string) (w WorkItem, ok bool, err error) {
+func (db *DB) ClaimNextWork(ctx context.Context, agentID string, ignorePause, ignoreHold bool) (w WorkItem, ok bool, err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return w, false, err
 	}
 	defer tx.Rollback()
-	var n int
+	var n, paused, hold int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM work_item WHERE agent_id=? AND state='active'`, agentID).Scan(&n); err != nil || n > 0 {
 		return w, false, err
+	}
+	// pause and hold are judged in the claiming transaction itself, so a cancel or pause that committed first wins
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT paused FROM work_queue WHERE agent_id=?),0), COALESCE((SELECT hold FROM work_queue WHERE agent_id=?),0)`, agentID, agentID).Scan(&paused, &hold); err != nil {
+		return w, false, err
+	}
+	if (paused != 0 && !ignorePause) || (hold != 0 && !ignoreHold) {
+		return w, false, nil
 	}
 	w, err = scanWork(tx.QueryRowContext(ctx, `SELECT `+workCols+` FROM work_item WHERE agent_id=? AND state='queued' AND intent<>'note' ORDER BY seq,id LIMIT 1`, agentID))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -178,16 +185,28 @@ func (db *DB) ClaimNextWork(ctx context.Context, agentID string) (w WorkItem, ok
 	if k, _ := res.RowsAffected(); k != 1 {
 		return w, false, nil
 	}
+	if hold != 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE work_queue SET hold=0 WHERE agent_id=?`, agentID); err != nil {
+			return w, false, err
+		}
+	}
 	if w, err = getWork(ctx, tx, w.ID); err != nil {
 		return w, false, err
 	}
 	return w, true, tx.Commit()
 }
 
-// MarkWorkDispatched records that the dispatch message was delivered.
-func (db *DB) MarkWorkDispatched(ctx context.Context, id string) error {
-	_, err := db.ExecContext(ctx, `UPDATE work_item SET dispatched_at=? WHERE id=? AND state='active'`, Now(), id)
-	return err
+// AckWorkDispatch is the atomic claim of a dispatch message by the turn that is about to run it: it succeeds only
+// while the item is still this agent's active item, not yet acknowledged, and the same dispatch (started_at) the
+// message was queued for. false, nil means the item was cancelled, blocked, completed, transferred, re-dispatched or
+// already acknowledged: the message must not reach the provider.
+func (db *DB) AckWorkDispatch(ctx context.Context, id, agentID string, startedAt int64) (bool, error) {
+	res, err := db.ExecContext(ctx, `UPDATE work_item SET dispatched_at=? WHERE id=? AND agent_id=? AND state='active' AND dispatched_at=0 AND started_at=?`, Now(), id, agentID, startedAt)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
 
 // UndispatchedWork lists active items whose dispatch message was never recorded as delivered.
@@ -289,6 +308,12 @@ func (db *DB) WorkTransition(ctx context.Context, id, to string, from []string, 
 	}
 	if k, _ := res.RowsAffected(); k != 1 {
 		return w, false, ErrWorkState
+	}
+	if prev == "active" && to == "cancelled" {
+		// the cancel hold is part of the same transaction: no enqueue or restart can slip in between the two writes
+		if _, err := tx.ExecContext(ctx, `INSERT INTO work_queue(agent_id,hold) VALUES(?,1) ON CONFLICT(agent_id) DO UPDATE SET hold=1`, w.AgentID); err != nil {
+			return w, false, err
+		}
 	}
 	return w, true, tx.Commit()
 }

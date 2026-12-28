@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -5766,7 +5767,7 @@ func TestWorkQueueHardening(t *testing.T) {
 	if _, err := e.m.DB.Exec(`UPDATE work_item SET state='queued' WHERE id=?`, f.ID); err != nil {
 		t.Fatal(err)
 	}
-	if w, ok, err := e.m.DB.ClaimNextWork(ctx, pv.ID); err != nil || !ok || w.ID != f.ID {
+	if w, ok, err := e.m.DB.ClaimNextWork(ctx, pv.ID, false, false); err != nil || !ok || w.ID != f.ID {
 		t.Fatalf("claim: %v %v %+v", err, ok, w)
 	}
 	if !get(f.ID).DispatchPending {
@@ -5859,4 +5860,152 @@ func TestProjectIdleRecipient(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	set(kit, "idle")
 	eventually(t, "re-armed by another cat", func() bool { return fires(rec.ID) == 2 })
+}
+
+// The dispatch message reaches the provider only through the atomic ack: cancelled, blocked or completed items
+// are dropped from the batch while chat is kept; the ack publishes work.updated; cancel + hold is one transaction.
+func TestWorkDispatchGuard(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Boss", "account_id": acc.ID}, &pv)
+	add := func(text string) store.WorkItem {
+		var w store.WorkItem
+		e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": text}, &w)
+		return w
+	}
+	get := func(id string) store.WorkItem {
+		var w store.WorkItem
+		e.must("GET", "/work/"+id, nil, &w)
+		return w
+	}
+	// what the provider actually saw: the Fake echoes unscripted prompts as assistant text
+	assistant := func() string {
+		var ms []store.Message
+		e.must("GET", "/agents/"+pv.ID+"/messages", nil, &ms)
+		var sb strings.Builder
+		for _, m := range ms {
+			if m.Role == "assistant" {
+				sb.WriteString(string(m.Content) + "\n")
+			}
+		}
+		return sb.String()
+	}
+	busy := func(ms int) {
+		e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": fmt.Sprintf("sleep %d\nsay busy-%d", ms, ms)}, nil)
+		eventually(t, "busy turn running", func() bool { return e.status(pv.ID) == "working" })
+	}
+	resume := func() { e.must("POST", "/agents/"+pv.ID+"/work/resume", nil, nil) }
+
+	for i, how := range []string{"cancel", "block", "complete"} {
+		secret := "SECRET-" + how
+		chat := "plain-chat-" + how
+		busy(1200)
+		w := add(secret)
+		if !get(w.ID).DispatchPending {
+			t.Fatalf("%s: not dispatch_pending behind a running turn", how)
+		}
+		e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": chat}, nil) // queued after the work prompt
+		switch how {
+		case "cancel":
+			e.must("PATCH", "/work/"+w.ID, map[string]any{"state": "cancelled"}, nil)
+		case "block":
+			e.must("POST", "/work/"+w.ID+"/block", map[string]any{"reason": "later"}, nil)
+		case "complete":
+			e.must("POST", "/work/"+w.ID+"/complete", map[string]any{}, nil)
+		}
+		eventually(t, how+": chat reached the provider", func() bool { return strings.Contains(assistant(), "You said: "+chat) })
+		eventually(t, how+": idle", func() bool { return e.status(pv.ID) == "idle" })
+		time.Sleep(300 * time.Millisecond)
+		if strings.Contains(assistant(), secret) {
+			t.Fatalf("%s: the dropped item's text reached the provider:\n%s", how, assistant())
+		}
+		if strings.Contains(assistant(), "Work queue: your next item") {
+			t.Fatalf("%s: a dispatch prompt reached the provider", how)
+		}
+		_ = i
+		resume() // lift the hold of the cancel round
+	}
+	// a batch of only dropped prompts runs no turn at all
+	before := strings.Count(assistant(), "You said:")
+	busy(800)
+	w := add("SECRET-alone")
+	e.must("PATCH", "/work/"+w.ID, map[string]any{"state": "cancelled"}, nil)
+	eventually(t, "idle again", func() bool { return e.status(pv.ID) == "idle" })
+	time.Sleep(300 * time.Millisecond)
+	if strings.Count(assistant(), "You said:") != before || strings.Contains(assistant(), "SECRET-alone") {
+		t.Fatal("an empty batch ran a provider turn")
+	}
+	resume()
+
+	// the ack reaches the provider and publishes work.updated with dispatch_pending cleared
+	ch, cancel := e.m.Bus.Subscribe()
+	defer cancel()
+	busy(800)
+	p := add("PROVIDER-SEES-THIS")
+	got := false
+	deadline := time.After(10 * time.Second)
+	for !got {
+		select {
+		case ev := <-ch:
+			var q core.WorkQueue
+			if ev.Type == "work.updated" && json.Unmarshal(ev.Payload, &q) == nil {
+				for _, it := range q.Items {
+					got = got || it.ID == p.ID && it.State == "active" && !it.DispatchPending
+				}
+			}
+		case <-deadline:
+			t.Fatal("no work.updated after the ack")
+		}
+	}
+	eventually(t, "provider got the item", func() bool { return strings.Contains(assistant(), "PROVIDER-SEES-THIS") })
+	e.must("POST", "/work/"+p.ID+"/complete", map[string]any{}, nil)
+
+	// cancel + hold is one transaction: a concurrent enqueue never starts anything, and neither does a restart
+	m2, err := core.New(e.m.Cfg, e.m.DB, events.New(e.m.DB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m2.Close()
+	for i := 0; i < 15; i++ {
+		a := add(fmt.Sprintf("A%d", i))
+		c := add(fmt.Sprintf("C%d", i))
+		var wg sync.WaitGroup
+		var d store.WorkItem
+		wg.Add(2)
+		go func() { defer wg.Done(); e.do("PATCH", "/work/"+a.ID, map[string]any{"state": "cancelled"}, nil) }()
+		go func() {
+			defer wg.Done()
+			e.do("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": fmt.Sprintf("D%d", i)}, &d)
+		}()
+		wg.Wait()
+		m2.ResumeQueues()
+		e.m.ResumeQueues()
+		// D may have been claimed before the cancel (then it is the active item, and A is not): the invariant is
+		// that after the cancel nothing new starts
+		var q core.WorkQueue
+		e.must("GET", "/agents/"+pv.ID+"/work", nil, &q)
+		active := 0
+		for _, it := range q.Items {
+			if it.State == "active" {
+				active++
+			}
+		}
+		if get(a.ID).State != "cancelled" || active > 1 || (get(c.ID).State == "active") || (!q.Hold && active == 0) {
+			t.Fatalf("round %d: A %s C %s active %d hold %v", i, get(a.ID).State, get(c.ID).State, active, q.Hold)
+		}
+		// clean up for the next round
+		for _, it := range q.Items {
+			if it.State == "active" {
+				e.must("PATCH", "/work/"+it.ID, map[string]any{"state": "cancelled"}, nil)
+			} else {
+				e.must("DELETE", "/work/"+it.ID, nil, nil)
+			}
+		}
+		resume()
+		eventually(t, "round clean", func() bool { e.must("GET", "/agents/"+pv.ID+"/work", nil, &q); return len(q.Items) == 0 })
+	}
+	_ = ctx
 }
