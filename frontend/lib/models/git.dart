@@ -33,6 +33,20 @@ class ChangeSet {
   }
 }
 
+/// `GET /agents/{id}/diff`. Newer backends cap the text at 1 MiB: [truncated] says [unified] is cut, and [totalBytes] is the
+/// full size when the backend sends it. Older backends send only `unified` (both are then absent: not truncated).
+class DiffResult {
+  final String unified;
+  final bool truncated;
+  final int? totalBytes;
+  const DiffResult(this.unified, {this.truncated = false, this.totalBytes});
+  factory DiffResult.fromJson(Json j) => DiffResult(
+        j['unified']?.toString() ?? '',
+        truncated: j['truncated'] == true,
+        totalBytes: j['total_bytes'] is num ? (j['total_bytes'] as num).toInt() : null,
+      );
+}
+
 class GithubRepo {
   final String name, url, description;
   const GithubRepo(this.name, this.url, this.description);

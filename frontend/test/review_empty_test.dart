@@ -21,9 +21,9 @@ class FakeApi extends ApiClient {
   @override
   Future<ChangeSet> changes(String id) async => set;
   @override
-  Future<String> diff(String id, {String? path, String layer = 'all'}) async {
+  Future<DiffResult> diffResult(String id, {String? path, String layer = 'all'}) async {
     diffCalls.add((path ?? '', layer));
-    return '+x\n';
+    return const DiffResult('+x\n');
   }
 
   @override
@@ -74,12 +74,13 @@ void main() {
     expect(find.text('Committed, not merged · 1 file'), findsOneWidget);
   });
 
-  testWidgets('groups show file counts; All is selected and asks for the net diff', (t) async {
+  testWidgets('groups show file counts; All is selected and shows a hint, not the whole diff', (t) async {
     final api = await pane(t, agent(3), FakeApi(set: const ChangeSet(files: [f, u, c], uncommitted: [u], committed: [c])));
     expect(find.text('All changes (3 files)'), findsOneWidget);
     expect(find.text('Uncommitted · 1 file'), findsOneWidget);
     expect(find.text('Committed, not merged · 1 file'), findsOneWidget);
-    expect(api.diffCalls.last, ('', 'all'));
+    expect(find.byKey(const ValueKey('select-file-hint')), findsOneWidget);
+    expect(api.diffCalls, isEmpty);
   });
 
   testWidgets('clicking a file in a group shows only that layer; clicking All shows the net diff', (t) async {
@@ -90,9 +91,11 @@ void main() {
     await t.tap(find.byKey(const ValueKey('file-uncommitted-new.go')));
     await t.pumpAndSettle();
     expect(api.diffCalls.last, ('new.go', 'uncommitted'));
+    final before = api.diffCalls.length;
     await t.tap(find.byKey(const ValueKey('changes-all')));
     await t.pumpAndSettle();
-    expect(api.diffCalls.last, ('', 'all'));
+    expect(find.byKey(const ValueKey('select-file-hint')), findsOneWidget);
+    expect(api.diffCalls.length, before);
   });
 
   testWidgets('a clicked file in All (the net list) asks for the net layer', (t) async {
