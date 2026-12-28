@@ -43,9 +43,9 @@ class TranscriptApi extends ApiClient {
   }
 
   @override
-  Future<List<FileChange>> changes(String id) async {
+  Future<ChangeSet> changes(String id) async {
     changeCalls++;
-    return const [];
+    return const ChangeSet();
   }
 
   @override

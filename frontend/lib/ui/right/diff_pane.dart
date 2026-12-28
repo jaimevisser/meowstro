@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/changes_logic.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/right/changes_list.dart';
 import 'package:meowstro/ui/theme.dart';
 
 /// Classifies a unified-diff line for coloring.
@@ -18,12 +20,6 @@ DiffKind classifyDiffLine(String l) {
   return DiffKind.context;
 }
 
-const nothingToReviewText = 'Nothing to review, all merged';
-
-/// Changes are what is left to merge into the default branch: none means nothing to review or merge.
-/// Unknown agent (not loaded yet) counts as "something", so no buttons flicker away.
-bool nothingToReview(Agent? a) => a != null && a.changes.files == 0;
-
 class DiffPane extends ConsumerWidget {
   final String agentId;
   const DiffPane(this.agentId, {super.key});
@@ -32,9 +28,11 @@ class DiffPane extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final api = ref.watch(apiProvider);
     final agent = ref.watch(agentsProvider).value?.where((a) => a.id == agentId).firstOrNull;
-    final path = ref.watch(selectionProvider.select((s) => s.diffPath));
+    final sel = ref.watch(selectionProvider.select((s) => (s.diffPath, s.diffLayer)));
+    final path = sel.$1;
+    final layer = sel.$2;
     final files = ref.watch(changesProvider(agentId));
-    final diff = ref.watch(diffProvider(DiffQuery(agentId, path)));
+    final diff = ref.watch(diffProvider(DiffQuery(agentId, path, layer)));
     final nav = ref.read(selectionProvider.notifier);
     // a replica's worktree lives on its owner node: nothing to diff, merge or commit here
     if (agent?.replica ?? false) {
@@ -45,8 +43,8 @@ class DiffPane extends ConsumerWidget {
         child: Text('Changes are on ${agent!.nodeName.isEmpty ? 'another cat tree' : agent.nodeName}. Review them there.', key: const ValueKey('replica-changes'), textAlign: TextAlign.center, style: const TextStyle(color: C.dim)),
       );
     }
-    // the file list is authoritative once loaded; until then the agent's summary
-    final nothing = files.hasValue ? files.value!.isEmpty : nothingToReview(agent);
+    // the change set is authoritative once loaded; until then the agent's summary
+    final nothing = files.hasValue ? nothingToReviewSet(files.value!) : nothingToReview(agent);
 
     if (nothing) {
       return Container(
@@ -71,6 +69,7 @@ class DiffPane extends ConsumerWidget {
       );
     }
 
+    final cs = files.value;
     return Container(
       color: C.panel,
       child: Column(children: [
@@ -84,37 +83,18 @@ class DiffPane extends ConsumerWidget {
             Expanded(child: Text('Changes${agent != null ? ' · ${agent.name}' : ''}', style: const TextStyle(fontWeight: FontWeight.w600))),
             TinyIcon(Icons.refresh, 'Refresh', () {
               ref.invalidate(changesProvider(agentId));
-              ref.invalidate(diffProvider(DiffQuery(agentId, path)));
+              ref.invalidate(diffProvider(DiffQuery(agentId, path, layer)));
             }),
           ]),
         ),
         files.when(
           loading: () => const LinearProgressIndicator(minHeight: 2),
           error: (e, _) => Padding(padding: const EdgeInsets.all(12), child: Text('$e', style: const TextStyle(color: C.bad))),
-          data: (fs) => Container(
-            constraints: const BoxConstraints(maxHeight: 180),
-            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.line))),
-            child: ListView(shrinkWrap: true, children: [
-              InkWell(
-                onTap: () => nav.setDiffPath(''),
-                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5), child: Text('All files (${fs.length})', style: TextStyle(fontSize: 12, color: path.isEmpty ? C.accent : C.dim))),
-              ),
-              for (final f in fs)
-                InkWell(
-                  onTap: () => nav.setDiffPath(f.path),
-                  child: Container(
-                    color: f.path == path ? C.panel2 : null,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    child: Row(children: [
-                      SizedBox(width: 16, child: Text(f.status.isEmpty ? 'M' : f.status[0].toUpperCase(), style: const TextStyle(color: C.warn, fontSize: 11))),
-                      Expanded(child: Text(f.path, style: mono.copyWith(fontSize: 11.5), overflow: TextOverflow.ellipsis)),
-                      Text('+${f.added}', style: const TextStyle(color: C.ok, fontSize: 11)),
-                      const SizedBox(width: 4),
-                      Text('-${f.removed}', style: const TextStyle(color: C.bad, fontSize: 11)),
-                    ]),
-                  ),
-                ),
-            ]),
+          data: (c) => ChangesList(
+            changes: c,
+            selectedPath: path,
+            selectedLayer: layer,
+            onPick: (p, l) => nav.setDiffPath(p, layer: l),
           ),
         ),
         Expanded(
@@ -127,26 +107,38 @@ class DiffPane extends ConsumerWidget {
         Container(
           padding: const EdgeInsets.all(10),
           decoration: const BoxDecoration(border: Border(top: BorderSide(color: C.line))),
-          child: Wrap(spacing: 8, runSpacing: 6, children: [
+          child: Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
             FilledButton(
-                onPressed: () async {
-                  final msg = await _askMessage(context);
-                  if (msg == null || !context.mounted) return;
-                  await guarded(context, () => api.commit(agentId, message: msg), ok: 'Committed');
-                  ref.invalidate(changesProvider(agentId));
-                  ref.invalidate(agentsProvider);
-                },
-                child: const Text('Approve & commit')),
+                onPressed: cs != null && canCommit(cs)
+                    ? () async {
+                        final msg = await _askMessage(context);
+                        if (msg == null || !context.mounted) return;
+                        bool? committed;
+                        final ok = await guarded(context, () async {
+                          committed = await api.commit(agentId, message: msg);
+                        });
+                        if (ok && context.mounted) toast(context, commitToast(committed: committed ?? true));
+                        // refresh either way: a clean worktree or a failed commit leaves the lists as they are on the backend
+                        ref.invalidate(changesProvider(agentId));
+                        ref.invalidate(diffProvider);
+                        ref.invalidate(agentsProvider);
+                      }
+                    : null,
+                child: const Text('Commit')),
             OutlinedButton(
-                onPressed: () async {
-                  MergeResult? r;
-                  final ok = await guarded(context, () async => r = await api.merge(agentId));
-                  if (!ok) return;
-                  if (context.mounted) toast(context, r?.nothingToMerge == true ? 'Nothing to merge' : 'Merged');
-                  ref.invalidate(changesProvider(agentId));
-                  ref.invalidate(agentsProvider);
-                },
+                onPressed: cs != null && canMerge(cs)
+                    ? () async {
+                        MergeResult? r;
+                        final ok = await guarded(context, () async => r = await api.merge(agentId));
+                        if (!ok) return;
+                        if (context.mounted) toast(context, r?.nothingToMerge == true ? 'Nothing to merge' : 'Merged');
+                        ref.invalidate(changesProvider(agentId));
+                        ref.invalidate(diffProvider);
+                        ref.invalidate(agentsProvider);
+                      }
+                    : null,
                 child: const Text('Merge')),
+            if (cs != null && mergeHint(cs) != null) Text(mergeHint(cs)!, key: const ValueKey('merge-hint'), style: const TextStyle(color: C.dim, fontSize: 11.5)),
           ]),
         ),
       ]),

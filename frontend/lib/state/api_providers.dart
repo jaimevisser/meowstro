@@ -37,7 +37,7 @@ final nodesProvider = FutureProvider<List<MNode>>((ref) => ref.watch(apiProvider
 final syncStatusProvider = FutureProvider.autoDispose<SyncStatus>((ref) => ref.watch(apiProvider).syncStatus());
 final accountsProvider = FutureProvider<List<Account>>((ref) => ref.watch(apiProvider).accounts());
 final commandsProvider = FutureProvider.autoDispose.family<List<Command>, String>((ref, agentId) => ref.watch(apiProvider).commands(agent: agentId));
-final changesProvider = FutureProvider.autoDispose.family<List<FileChange>, String>((ref, id) => ref.watch(apiProvider).changes(id));
+final changesProvider = FutureProvider.autoDispose.family<ChangeSet, String>((ref, id) => ref.watch(apiProvider).changes(id));
 final tasksProvider = FutureProvider.autoDispose.family<List<TaskInfo>, String>((ref, id) => ref.watch(apiProvider).tasks(id));
 /// Loaded when the Context tab opens (autoDispose: leaving the tab drops it); Refresh invalidates it.
 final agentContextProvider = FutureProvider.autoDispose.family<AgentContext, String>((ref, id) => ref.watch(apiProvider).agentContext(id));
@@ -70,16 +70,17 @@ final assignmentVerificationProvider = FutureProvider.autoDispose.family<Verific
 });
 final attachmentProvider = FutureProvider.autoDispose.family<Uint8List, String>((ref, id) => ref.watch(apiProvider).attachment(id));
 
+/// One diff: a path (empty = whole diff) in one layer (`all`, `uncommitted`, `committed`).
 class DiffQuery {
-  final String agentId, path;
-  const DiffQuery(this.agentId, this.path);
+  final String agentId, path, layer;
+  const DiffQuery(this.agentId, this.path, [this.layer = 'all']);
   @override
-  bool operator ==(Object other) => other is DiffQuery && other.agentId == agentId && other.path == path;
+  bool operator ==(Object other) => other is DiffQuery && other.agentId == agentId && other.path == path && other.layer == layer;
   @override
-  int get hashCode => Object.hash(agentId, path);
+  int get hashCode => Object.hash(agentId, path, layer);
 }
 
-final diffProvider = FutureProvider.autoDispose.family<String, DiffQuery>((ref, q) => ref.watch(apiProvider).diff(q.agentId, path: q.path));
+final diffProvider = FutureProvider.autoDispose.family<String, DiffQuery>((ref, q) => ref.watch(apiProvider).diff(q.agentId, path: q.path, layer: q.layer));
 
 final gitRefsProvider = FutureProvider.autoDispose.family<GitRefs, String>((ref, id) => ref.watch(apiProvider).gitRefs(id));
 

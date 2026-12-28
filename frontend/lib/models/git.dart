@@ -18,6 +18,21 @@ class FileChange {
   factory FileChange.fromJson(Json j) => FileChange(jStr(j['path']), jStr(j['status']), jInt(j['added']), jInt(j['removed']));
 }
 
+/// `GET /agents/{id}/changes`. [files] is the net list (what Merge/PR will produce). [uncommitted] and [committed] are the
+/// two layers (a path may be in both, never in [files] only); `null` means an older backend that sends only `files`.
+class ChangeSet {
+  final List<FileChange> files;
+  final List<FileChange>? uncommitted, committed;
+  const ChangeSet({this.files = const [], this.uncommitted, this.committed});
+  bool get hasGroups => uncommitted != null || committed != null;
+  List<FileChange> get uncommittedFiles => uncommitted ?? const [];
+  List<FileChange> get committedFiles => committed ?? const [];
+  factory ChangeSet.fromJson(Json j) {
+    List<FileChange>? list(String k) => j[k] is List ? (j[k] as List).whereType<Map>().map((e) => FileChange.fromJson(Map<String, dynamic>.from(e))).toList() : null;
+    return ChangeSet(files: list('files') ?? const [], uncommitted: list('uncommitted'), committed: list('committed'));
+  }
+}
+
 class GithubRepo {
   final String name, url, description;
   const GithubRepo(this.name, this.url, this.description);

@@ -235,9 +235,14 @@ class ApiClient {
   Future<void> sendMessage(String id, String text, {List<String> attachments = const []}) =>
       _req('POST', '/agents/$id/messages', body: {'text': text, if (attachments.isNotEmpty) 'attachments': attachments});
   Future<void> cancel(String id) => _req('POST', '/agents/$id/cancel');
-  Future<List<FileChange>> changes(String id) async => _l(_m(await _req('GET', '/agents/$id/changes'))['files'], FileChange.fromJson);
-  Future<String> diff(String id, {String? path}) async =>
-      _m(await _req('GET', '/agents/$id/diff', query: {if (path != null && path.isNotEmpty) 'path': path}))['unified']?.toString() ?? '';
+  /// The cat's changes: the net list plus the uncommitted and committed layers (absent on older backends, see [ChangeSet]).
+  Future<ChangeSet> changes(String id) async => ChangeSet.fromJson(_m(await _req('GET', '/agents/$id/changes')));
+  /// Unified diff of [path] (whole diff when empty) in one [layer]: `all` (net, the default), `uncommitted` or `committed`.
+  Future<String> diff(String id, {String? path, String layer = 'all'}) async =>
+      _m(await _req('GET', '/agents/$id/diff', query: {
+        if (path != null && path.isNotEmpty) 'path': path,
+        if (layer != 'all') 'layer': layer,
+      }))['unified']?.toString() ?? '';
   /// Older backends answer `{merged: true}` (or nothing): that counts as merged.
   Future<MergeResult> merge(String id, {String? strategy}) async {
     return MergeResult.fromBody(await _req('POST', '/agents/$id/merge', body: {'strategy': ?strategy}));
@@ -268,7 +273,12 @@ class ApiClient {
         'decision': decision,
         if (note.trim().isNotEmpty) 'note': note.trim(),
       })));
-  Future<void> commit(String id, {String? message}) => _req('POST', '/agents/$id/commit', body: {if (message != null && message.isNotEmpty) 'message': message});
+  /// Commits the uncommitted layer. Answers `committed: false` when the worktree was already clean (a race with another commit);
+  /// an answer without the field counts as committed.
+  Future<bool> commit(String id, {String? message}) async {
+    final r = _m(await _req('POST', '/agents/$id/commit', body: {if (message != null && message.isNotEmpty) 'message': message}));
+    return r['committed'] != false;
+  }
 
   // --- tasks
   Future<List<TaskInfo>> tasks(String agentId) async => _l(await _req('GET', '/agents/$agentId/tasks'), TaskInfo.fromJson);

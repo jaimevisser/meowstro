@@ -12,7 +12,7 @@ import 'package:meowstro/ui/center/feed/feed_menu.dart';
 import 'package:meowstro/ui/common/agent_cat.dart';
 import 'package:meowstro/ui/common/markdown_text.dart';
 import 'package:meowstro/ui/common/widgets.dart';
-import 'package:meowstro/ui/right/diff_pane.dart' show nothingToReview, nothingToReviewText;
+import 'package:meowstro/state/changes_logic.dart' show nothingToReview, nothingToReviewText;
 import 'package:meowstro/ui/theme.dart';
 
 class FeedCard extends ConsumerWidget {

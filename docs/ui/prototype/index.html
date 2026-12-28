@@ -711,11 +711,11 @@ function specialHTML(){const s=S.sel;
 /* ---------- diff ---------- */
 function diffHTML(){
   const a=agents.find(x=>x.id===S.sel);
-  if(a&&a.merged)return `<div class="tabs"><span class="title">Changes · ${a.name}</span><span class="actions"><button id="closeR">✕</button></span></div><div class="empty" style="flex:1">Nothing to review, all merged</div>`;
+  if(a&&a.merged)return `<div class="tabs"><span class="title">Changes · ${a.name}</span><span class="actions"><button id="closeR">✕</button></span></div><div class="empty" style="flex:1">Nothing to review</div>`;
   return `<div class="tabs"><span class="title">Changes</span><span class="pill">feat/sqlite-store · 3 files · +58 −9</span><span class="actions"><button id="closeR">✕</button></span></div>
-  <div class="files"><div class="sel">M backend/internal/store/store.go</div><div>M backend/internal/store/migrations/0001_init.sql</div><div>A backend/internal/store/store_test.go</div></div>
+  <div class="files"><div class="sel">All changes (3 files)</div><div class="sub" style="padding:2px 12px">Uncommitted · 1 file</div><div>M backend/internal/store/store.go</div><div class="sub" style="padding:2px 12px">Committed, not merged · 2 files</div><div>M backend/internal/store/migrations/0001_init.sql</div><div>A backend/internal/store/store_test.go</div></div>
   <div class="diff">${DIFF.map(([k,t])=>`<div class="${k==='hunk'?'hunk':'ln '+k}">${t.replace(/</g,'&lt;')}</div>`).join('')}</div>
-  <div class="tabs" style="border-top:1px solid var(--line);border-bottom:0"><span class="actions" style="margin-left:0"><button class="primary">Approve &amp; commit</button><button>Comment</button><button>Discard</button></span></div>`;
+  <div class="tabs" style="border-top:1px solid var(--line);border-bottom:0"><span class="actions" style="margin-left:0"><button class="primary">Commit</button><button>Merge</button><span class="meta" style="color:var(--dim)">Merge also commits 1 uncommitted file.</span></span></div>`;
 }
 
 function renderAll(){

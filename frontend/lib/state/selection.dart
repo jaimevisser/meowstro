@@ -15,8 +15,9 @@ class Selection {
   final String id; // project / agent id
   final String feedId; // feed item that triggered the selection (for diff)
   final String diffPath;
+  final String diffLayer; // all (net, the default) | uncommitted | committed: the group a file was clicked in
   final bool forceDiff; // e.g. /diff typed in the composer
-  const Selection(this.view, {this.id = '', this.feedId = '', this.diffPath = '', this.forceDiff = false});
+  const Selection(this.view, {this.id = '', this.feedId = '', this.diffPath = '', this.diffLayer = 'all', this.forceDiff = false});
 }
 
 /// Views that are remembered across restarts; forms and one-off screens (new Purrvisor, add project, spawn) are not.
@@ -70,7 +71,9 @@ class SelectionNotifier extends Notifier<Selection> {
     state = Selection(v, id: id, feedId: feedId, diffPath: diffPath, forceDiff: forceDiff);
   }
 
-  void setDiffPath(String p) => state = Selection(state.view, id: state.id, feedId: state.feedId, diffPath: p, forceDiff: state.forceDiff);
+  /// Picks a file (or, with an empty [p], the whole net diff). [layer] is the group the file was clicked in.
+  void setDiffPath(String p, {String layer = 'all'}) =>
+      state = Selection(state.view, id: state.id, feedId: state.feedId, diffPath: p, diffLayer: p.isEmpty ? 'all' : layer, forceDiff: state.forceDiff);
 }
 
 final selectionProvider = NotifierProvider<SelectionNotifier, Selection>(SelectionNotifier.new);
