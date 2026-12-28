@@ -5467,6 +5467,7 @@ func TestWorkQueue(t *testing.T) {
 	}
 
 	// 2. A waits on kittens and its turn ends: nothing advances
+	eventually(t, "A consumed by a turn", func() bool { return !get(a.ID).DispatchPending })
 	setStatus(kit, "working")
 	eventually(t, "boss idle", func() bool { return e.status(pv.ID) == "idle" })
 	quiet()
@@ -5557,6 +5558,11 @@ func TestWorkQueue(t *testing.T) {
 	if drained() != 2 || get(g.ID).State != "waiting" {
 		t.Fatalf("blocked-only queue drained=%d G %s", drained(), get(g.ID).State)
 	}
+	if code := e.do("POST", "/work/"+g.ID+"/complete", map[string]any{}, nil); code != 400 {
+		t.Fatalf("a waiting item cannot be completed directly: %d", code)
+	}
+	e.must("PATCH", "/work/"+g.ID, map[string]any{"state": "queued"}, nil) // unblocked: it runs again
+	eventually(t, "G active again", func() bool { return get(g.ID).State == "active" })
 	complete(g.ID)
 	eventually(t, "third drain", func() bool { return drained() == 3 })
 
@@ -5629,4 +5635,228 @@ func TestWorkQueue(t *testing.T) {
 	e.m.Bus.Publish("task.updated", kit2.ID, proj.ID, nil)
 	eventually(t, "project idle", func() bool { return idleFired() >= 1 })
 	eventually(t, "once boop deleted", func() bool { _, err := e.m.DB.GetBoop(ctx, pi.ID); return err != nil })
+}
+
+// Work queue hardening: completion needs the active item, the assignment gate fails closed, a cancel hold is
+// durable, now/next never preempt, and a dispatch is acknowledged only when its turn starts.
+func TestWorkQueueHardening(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "hard-home"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{proj.ID}, "name": "Boss", "account_id": acc.ID}, &pv)
+	var kit store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "name": "Kit", "account_id": acc.ID, "parent_id": pv.ID}, &kit)
+	var qd store.Boop
+	e.must("POST", "/boops", map[string]any{"name": "Drained", "agent_id": pv.ID, "source": "queue_drained", "config": map[string]any{"agent": pv.ID, "once": false}}, &qd)
+	drained := func() int { b, _ := e.m.DB.GetBoop(ctx, qd.ID); return b.FireCount }
+	add := func(text, mode string) store.WorkItem {
+		var w store.WorkItem
+		e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": text, "mode": mode}, &w)
+		return w
+	}
+	get := func(id string) store.WorkItem {
+		var w store.WorkItem
+		e.must("GET", "/work/"+id, nil, &w)
+		return w
+	}
+	state := func(id string) string { return get(id).State }
+	quiet := func() { time.Sleep(400 * time.Millisecond) }
+	queue := func() core.WorkQueue {
+		var q core.WorkQueue
+		e.must("GET", "/agents/"+pv.ID+"/work", nil, &q)
+		return q
+	}
+	finish := func(id string) { e.must("POST", "/work/"+id+"/complete", map[string]any{}, nil) }
+
+	// 1. only the active item completes; a saved note never fires queue_drained
+	var note store.WorkItem
+	e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": "a note", "intent": "note"}, &note)
+	if code := e.do("POST", "/work/"+note.ID+"/complete", map[string]any{}, nil); code != 400 || state(note.ID) != "saved" {
+		t.Fatalf("completing a saved note: %d %s", code, state(note.ID))
+	}
+	a := add("A", "queue")
+	b := add("B", "queue")
+	if code := e.do("POST", "/work/"+b.ID+"/complete", map[string]any{}, nil); code != 400 || state(b.ID) != "queued" {
+		t.Fatalf("completing a queued item: %d %s", code, state(b.ID))
+	}
+	quiet()
+	if drained() != 0 || state(a.ID) != "active" {
+		t.Fatalf("drained %d, A %s", drained(), state(a.ID))
+	}
+
+	// 2. the gate fails closed: stale link (superseded assignment) and a lookup error both refuse
+	asg, err := e.m.OpenAssignment(ctx, kit, core.AssignmentSpec{Goal: "one", Kind: "research"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.must("PATCH", "/work/"+a.ID, map[string]any{"assignment_id": asg.ID}, nil)
+	if _, err := e.m.OpenAssignment(ctx, kit, core.AssignmentSpec{Goal: "two", Kind: "research"}); err != nil { // closes "one"
+		t.Fatal(err)
+	}
+	if code := e.do("POST", "/work/"+a.ID+"/complete", map[string]any{}, nil); code != 400 || state(a.ID) != "active" {
+		t.Fatalf("superseded link completed: %d %s", code, state(a.ID))
+	}
+	if _, err := e.m.DB.Exec(`UPDATE work_item SET assignment_id='01NOSUCHASSIGNMENT0000000' WHERE id=?`, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if code := e.do("POST", "/work/"+a.ID+"/complete", map[string]any{}, nil); code != 400 || state(a.ID) != "active" {
+		t.Fatalf("dangling link completed: %d %s", code, state(a.ID))
+	}
+	e.must("PATCH", "/work/"+a.ID, map[string]any{"assignment_id": ""}, nil) // cleared by the user: completes
+	finish(a.ID)
+	eventually(t, "B active", func() bool { return state(b.ID) == "active" })
+
+	// 3. cancel hold is durable: B cancelled, C queued behind it, a restart and a new item start nothing
+	c := add("C", "queue")
+	e.must("PATCH", "/work/"+b.ID, map[string]any{"state": "cancelled"}, nil)
+	if q := queue(); !q.Hold {
+		t.Fatalf("no hold after cancelling the active item: %+v", q)
+	}
+	m2, err := core.New(e.m.Cfg, e.m.DB, events.New(e.m.DB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m2.Close()
+	m2.ResumeQueues()
+	d := add("D", "queue")
+	quiet()
+	if state(c.ID) != "queued" || state(d.ID) != "queued" {
+		t.Fatalf("hold lost: C %s D %s", state(c.ID), state(d.ID))
+	}
+	// "now"/"next" never touch the active item, and respect the user's pause
+	e.must("POST", "/agents/"+pv.ID+"/work/pause", nil, nil)
+	if code := e.do("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool work_next {}`}, nil); code >= 300 {
+		t.Fatal(code)
+	}
+	eventually(t, "work_next refused while paused", func() bool { return strings.Contains(e.transcript(pv.ID), "paused your queue") })
+	if state(c.ID) != "queued" {
+		t.Fatal("MCP work_next started an item of a paused queue")
+	}
+	e.must("POST", "/agents/"+pv.ID+"/work/resume", nil, nil) // resume lifts the hold and starts C
+	eventually(t, "C active", func() bool { return state(c.ID) == "active" })
+	now := add("now item", "now")
+	if state(c.ID) != "active" || state(now.ID) != "queued" || queue().Items[1].ID != now.ID {
+		t.Fatalf("now preempted or misplaced: C %s now %s", state(c.ID), state(now.ID))
+	}
+	finish(c.ID)
+	eventually(t, "now item runs first", func() bool { return state(now.ID) == "active" })
+	e.must("POST", "/agents/"+pv.ID+"/work/pause", nil, nil)
+	finish(now.ID)
+	e2 := add("paused now", "now")
+	quiet()
+	if state(e2.ID) != "queued" {
+		t.Fatal("now ignored the user's pause")
+	}
+	e.must("POST", "/agents/"+pv.ID+"/work/resume", nil, nil)
+	eventually(t, "resumed", func() bool { return state(e2.ID) == "active" })
+
+	// 4. the dispatch is acknowledged by its turn, not by queuing it
+	finish(e2.ID)
+	eventually(t, "queue runs", func() bool { return state(d.ID) == "active" })
+	finish(d.ID)
+	eventually(t, "idle", func() bool { return e.status(pv.ID) == "idle" })
+	quiet()
+	// crash before the ack: the item is active, nothing is in memory (as after a restart)
+	f := add("F", "later")
+	e.must("PATCH", "/work/"+f.ID, map[string]any{"state": "saved"}, nil)
+	if _, err := e.m.DB.Exec(`UPDATE work_item SET state='queued' WHERE id=?`, f.ID); err != nil {
+		t.Fatal(err)
+	}
+	if w, ok, err := e.m.DB.ClaimNextWork(ctx, pv.ID); err != nil || !ok || w.ID != f.ID {
+		t.Fatalf("claim: %v %v %+v", err, ok, w)
+	}
+	if !get(f.ID).DispatchPending {
+		t.Fatal("a claimed but undelivered item is not flagged dispatch_pending")
+	}
+	sent := func() int { return strings.Count(e.transcript(pv.ID), "(id "+f.ID+",") }
+	e.m.ResumeQueues()
+	e.m.ResumeQueues() // a second start finds the message queued or consumed: never a second copy
+	eventually(t, "turn started on it", func() bool { return !get(f.ID).DispatchPending })
+	quiet()
+	n := sent()
+	e.m.ResumeQueues()
+	var out struct{ Queued bool }
+	e.must("POST", "/work/"+f.ID+"/redeliver", nil, &out)
+	quiet()
+	if out.Queued || sent() != n || n == 0 {
+		t.Fatalf("duplicate after the ack: queued=%v copies %d (was %d)", out.Queued, sent(), n)
+	}
+	// cancel before the turn starts loses the in-memory message: flagged, then re-delivered on request, once
+	finish(f.ID)
+	g := add("G", "queue")
+	eventually(t, "G active and consumed", func() bool { w := get(g.ID); return w.State == "active" && !w.DispatchPending })
+	finish(g.ID)
+	h := add("H", "queue")
+	if w, _ := e.m.DB.GetWorkItem(ctx, h.ID); w.State == "active" {
+		e.m.DB.Exec(`UPDATE work_item SET dispatched_at=0 WHERE id=?`, h.ID) // the turn had not started
+		e.m.Cancel(pv.ID)
+	}
+	e.m.DB.Exec(`UPDATE work_item SET dispatched_at=0 WHERE id=?`, h.ID)
+	if !get(h.ID).DispatchPending {
+		t.Fatal("not flagged after a cancel")
+	}
+	e.must("POST", "/work/"+h.ID+"/redeliver", nil, &out)
+	if !out.Queued {
+		t.Fatal("redeliver did not queue")
+	}
+	eventually(t, "H consumed", func() bool { return !get(h.ID).DispatchPending })
+	if code := e.do("POST", "/work/"+b.ID+"/redeliver", nil, nil); code != 400 {
+		t.Fatalf("redeliver of a cancelled item: %d", code)
+	}
+}
+
+// project_idle counts its recipient like any cat, and a recurring boop does not loop on its own wake.
+func TestProjectIdleRecipient(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "idle-home"}, &proj)
+	var pv, kit store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{proj.ID}, "name": "Boss", "account_id": acc.ID}, &pv)
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "name": "Kit", "account_id": acc.ID}, &kit)
+	set := func(a store.Agent, st string) {
+		e.m.DB.SetAgentStatus(ctx, a.ID, st, "")
+		e.m.Bus.Publish("agent.updated", a.ID, proj.ID, nil)
+	}
+	fires := func(id string) int {
+		b, err := e.m.DB.GetBoop(ctx, id)
+		if err != nil {
+			return -1
+		}
+		return b.FireCount
+	}
+
+	// the owner working alone holds the boop back; it fires once the owner stops
+	set(pv, "working")
+	var once store.Boop
+	e.must("POST", "/boops", map[string]any{"name": "Quiet", "agent_id": pv.ID, "source": "project_idle", "config": map[string]any{"project": proj.ID}}, &once)
+	time.Sleep(400 * time.Millisecond)
+	if _, err := e.m.DB.GetBoop(ctx, once.ID); err != nil {
+		t.Fatal("fired while its owner was working")
+	}
+	set(pv, "idle")
+	eventually(t, "fired when the owner stopped", func() bool { _, err := e.m.DB.GetBoop(ctx, once.ID); return err != nil })
+
+	eventually(t, "first wake finished", func() bool { return e.status(pv.ID) == "idle" && strings.Contains(e.transcript(pv.ID), "Quiet") })
+	time.Sleep(300 * time.Millisecond)
+	// recurring: its own wake (the owner works, then idles) must not fire it again
+	var rec store.Boop
+	e.must("POST", "/boops", map[string]any{"name": "Again", "agent_id": pv.ID, "source": "project_idle", "config": map[string]any{"project": proj.ID, "once": false}, "prompt": "go"}, &rec)
+	eventually(t, "first fire", func() bool { return fires(rec.ID) == 1 })
+	eventually(t, "wake finished", func() bool { return e.status(pv.ID) == "idle" && strings.Contains(e.transcript(pv.ID), "go") })
+	time.Sleep(600 * time.Millisecond)
+	if fires(rec.ID) != 1 {
+		t.Fatalf("looped on its own wake: %d fires", fires(rec.ID))
+	}
+	// real activity re-arms it
+	set(kit, "working")
+	time.Sleep(300 * time.Millisecond)
+	set(kit, "idle")
+	eventually(t, "re-armed by another cat", func() bool { return fires(rec.ID) == 2 })
 }

@@ -63,7 +63,7 @@ func workTools() []Tool {
 			return c.M.BlockWork(ctx, a.Item, a.Reason)
 		}},
 		{Name: "work_next", PurrvisorOnly: true, Description: "Your current queue item, or start the next ready one (even when the queue is paused). Null when there is nothing to do.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
-			w, err := c.M.NextWork(ctx, c.Agent.ID)
+			w, err := c.M.NextWork(ctx, c.Agent.ID, false)
 			if err != nil {
 				return nil, err
 			}

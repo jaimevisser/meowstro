@@ -19,7 +19,7 @@ import (
 
 var workIntents = map[string]bool{"do": true, "investigate": true, "discuss": true, "review": true, "note": true}
 
-// WorkSpec creates a work item. Mode: now (dispatch at once, parking the active item), next (front of the queue),
+// WorkSpec creates a work item. Mode: now or next (front of the queue; never touching the active item; now also overrides a cancel hold),
 // queue (end; default) or later (saved: never dispatched until promoted).
 type WorkSpec struct {
 	Text         string          `json:"text"`
@@ -50,7 +50,8 @@ type WorkReceipt struct {
 // WorkQueue is a Purrvisor's queue as clients see it (and the payload of the work.updated event).
 type WorkQueue struct {
 	AgentID  string           `json:"agent_id"`
-	Paused   bool             `json:"paused"`
+	Paused   bool             `json:"paused"`   // "pause after current", set by the user
+	Hold     bool             `json:"hold"`     // the active item was cancelled: nothing starts until next / resume
 	Items    []store.WorkItem `json:"items"`    // open: active first, then by position
 	Finished []store.WorkItem `json:"finished"` // newest first, capped
 }
@@ -87,7 +88,7 @@ func (m *Manager) Queue(ctx context.Context, agentID string) (WorkQueue, error) 
 	if q.Items, q.Finished, err = m.DB.ListWork(ctx, agentID, workHistory); err != nil {
 		return q, err
 	}
-	q.Paused, err = m.DB.WorkPaused(ctx, agentID)
+	q.Paused, q.Hold, err = m.DB.WorkFlags(ctx, agentID)
 	return q, err
 }
 
@@ -157,7 +158,7 @@ func (m *Manager) EnqueueWork(ctx context.Context, agentID string, s WorkSpec) (
 	case s.Intent == "note" || s.Mode == "later":
 		w.State = "saved"
 	case s.Mode == "now" || s.Mode == "next":
-		pos = "front"
+		pos = "front" // never touches the active item: it waits behind it until that one is completed
 	}
 	w, err = m.DB.AddWork(ctx, w, pos)
 	if err != nil {
@@ -165,32 +166,19 @@ func (m *Manager) EnqueueWork(ctx context.Context, agentID string, s WorkSpec) (
 	}
 	m.armQueueDrained(ctx, a.ID)
 	if w.State == "queued" {
+		opt := dispatchAuto
 		if s.Mode == "now" {
-			m.preemptWork(ctx, a.ID, w.ID)
+			opt = dispatchIgnoreHold // an explicit ask outweighs a cancel hold, never the user's pause
 		}
-		m.dispatchWork(ctx, a.ID, s.Mode == "now")
+		m.dispatchWork(ctx, a.ID, opt)
 	}
 	m.publishWork(ctx, a.ID)
 	w, _ = m.DB.GetWorkItem(ctx, w.ID)
 	return w, nil
 }
 
-// preemptWork returns the active item to the queue (behind `newID`, which sits at the front) so a "now" item can
-// start. This is the one explicit, user-asked way an item leaves "active" without completing.
-func (m *Manager) preemptWork(ctx context.Context, agentID, newID string) {
-	open, _, err := m.DB.ListWork(ctx, agentID, 0)
-	if err != nil {
-		return
-	}
-	for _, it := range open {
-		if it.State == "active" && it.ID != newID {
-			m.DB.WorkTransition(ctx, it.ID, "queued", []string{"active"}, nil)
-		}
-	}
-}
-
 // PatchWork edits an item: text, intent, source link, assignment link, and the states queued (promote or resume),
-// saved (park for later) and cancelled. Cancelling the active item does not start the next one: use NextWork.
+// saved (park for later) and cancelled. Cancelling the active item sets the queue hold: nothing starts until NextWork or resume.
 func (m *Manager) PatchWork(ctx context.Context, id string, p WorkPatch) (store.WorkItem, error) {
 	w, err := m.DB.GetWorkItem(ctx, id)
 	if err != nil {
@@ -240,6 +228,7 @@ func (m *Manager) PatchWork(ctx context.Context, id string, p WorkPatch) (store.
 	if w.Intent == "note" && w.State == "queued" && to == "queued" {
 		to = "saved" // queued item turned into a note
 	}
+	wasActive := w.State == "active"
 	if err := m.DB.SaveWork(ctx, w); err != nil {
 		return w, badf("the item is no longer open")
 	}
@@ -257,9 +246,12 @@ func (m *Manager) PatchWork(ctx context.Context, id string, p WorkPatch) (store.
 	} else if w.Intent == "note" && w.State == "queued" {
 		m.DB.WorkTransition(ctx, id, "saved", []string{"queued"}, nil)
 	}
+	if to == "cancelled" && wasActive {
+		m.DB.SetWorkHold(ctx, w.AgentID, true) // durable: survives restarts and later enqueues
+	}
 	if to == "queued" {
 		m.armQueueDrained(ctx, w.AgentID)
-		m.dispatchWork(ctx, w.AgentID, false)
+		m.dispatchWork(ctx, w.AgentID, dispatchAuto)
 	}
 	m.publishWork(ctx, w.AgentID)
 	return m.DB.GetWorkItem(ctx, id)
@@ -317,7 +309,7 @@ func (m *Manager) TransferWork(ctx context.Context, id, toAgent string) (store.W
 	}
 	if w.State == "queued" {
 		m.armQueueDrained(ctx, toAgent)
-		m.dispatchWork(ctx, toAgent, false)
+		m.dispatchWork(ctx, toAgent, dispatchAuto)
 	}
 	m.publishWork(ctx, from)
 	m.publishWork(ctx, toAgent)
@@ -334,7 +326,8 @@ func (m *Manager) SetWorkPaused(ctx context.Context, agentID string, paused bool
 		return WorkQueue{}, err
 	}
 	if !paused {
-		m.dispatchWork(ctx, agentID, false)
+		m.DB.SetWorkHold(ctx, agentID, false) // resume also lifts a cancel hold
+		m.dispatchWork(ctx, agentID, dispatchAuto)
 	}
 	m.publishWork(ctx, agentID)
 	return m.Queue(ctx, agentID)
@@ -354,8 +347,8 @@ func (m *Manager) CompleteWork(ctx context.Context, id string, r WorkReceipt) (w
 	if w.State == "done" {
 		return w, false, nil
 	}
-	if w.State == "cancelled" {
-		return w, false, badf("the item was cancelled")
+	if w.State != "active" {
+		return w, false, badf("only the active item can be completed (this one is %s); start it first", w.State)
 	}
 	if err := m.workGate(ctx, w); err != nil {
 		return w, false, err
@@ -367,7 +360,7 @@ func (m *Manager) CompleteWork(ctx context.Context, id string, r WorkReceipt) (w
 		r.Decisions = []string{}
 	}
 	raw, _ := json.Marshal(r)
-	w, changed, err = m.DB.WorkTransition(ctx, id, "done", []string{"queued", "active", "waiting", "saved"}, func(x *store.WorkItem, _ string) {
+	w, changed, err = m.DB.WorkTransition(ctx, id, "done", []string{"active"}, func(x *store.WorkItem, _ string) {
 		x.Receipt, x.BlockedReason = raw, ""
 	})
 	if err != nil || !changed {
@@ -378,18 +371,22 @@ func (m *Manager) CompleteWork(ctx context.Context, id string, r WorkReceipt) (w
 	return w, true, nil
 }
 
-// workGate refuses completion while the linked assignment is active and its requirements are unmet.
+// workGate fails closed: a linked assignment must be active and proven complete. A lookup error, a closed
+// (superseded) assignment or a stale link all refuse; relink or clear it (PATCH assignment_id) to change that.
 func (m *Manager) workGate(ctx context.Context, w store.WorkItem) error {
 	if w.AssignmentID == "" {
 		return nil
 	}
 	asg, err := m.DB.GetAssignment(ctx, w.AssignmentID)
-	if err != nil || asg.State != "active" {
-		return nil // gone or superseded: nothing left to wait for
+	if err != nil {
+		return badf("cannot check the linked assignment %s (%v): completion refused; fix or clear assignment_id", w.AssignmentID, err)
+	}
+	if asg.State != "active" {
+		return badf("the linked assignment %s is closed or superseded, so its requirements cannot be proven: relink or clear assignment_id", asg.ID)
 	}
 	v, err := m.AssignmentVerificationOf(ctx, asg.AgentID, asg.ID)
 	if err != nil {
-		return nil
+		return badf("cannot verify the linked assignment %s (%v): completion refused", asg.ID, err)
 	}
 	if v.Completion.State == completionSatisfied {
 		return nil
@@ -430,9 +427,10 @@ func (m *Manager) BlockWork(ctx context.Context, id, reason string) (store.WorkI
 	return w, nil
 }
 
-// NextWork returns the active item, or starts the next ready one even when the queue is paused (an explicit ask).
-// nil when there is nothing to start.
-func (m *Manager) NextWork(ctx context.Context, agentID string) (*store.WorkItem, error) {
+// NextWork returns the active item, or starts the next ready one and lifts a cancel hold. byUser (the REST API)
+// also overrides the user's pause; a Purrvisor (MCP) is refused while the user has paused the queue. nil when there
+// is nothing to start.
+func (m *Manager) NextWork(ctx context.Context, agentID string, byUser bool) (*store.WorkItem, error) {
 	if _, err := m.workAgent(ctx, agentID); err != nil {
 		return nil, err
 	}
@@ -445,17 +443,27 @@ func (m *Manager) NextWork(ctx context.Context, agentID string) (*store.WorkItem
 			return &open[i], nil
 		}
 	}
-	if w := m.dispatchWork(ctx, agentID, true); w != nil {
-		m.publishWork(ctx, agentID)
-		return w, nil
+	paused, _, err := m.DB.WorkFlags(ctx, agentID)
+	if err != nil {
+		return nil, err
 	}
-	return nil, nil
+	if paused && !byUser {
+		return nil, badf("the user paused your queue: do not start the next item until it is resumed")
+	}
+	m.DB.SetWorkHold(ctx, agentID, false)
+	opt := dispatchIgnoreHold
+	if byUser {
+		opt |= dispatchIgnorePause
+	}
+	w := m.dispatchWork(ctx, agentID, opt)
+	m.publishWork(ctx, agentID)
+	return w, nil
 }
 
 // advanceWork runs after an item left "active" explicitly: dispatch the next ready item unless paused; after a
 // completion that leaves nothing outstanding, fire queue_drained.
 func (m *Manager) advanceWork(ctx context.Context, agentID string, completed bool) {
-	if m.dispatchWork(ctx, agentID, false) != nil || !completed {
+	if m.dispatchWork(ctx, agentID, dispatchAuto) != nil || !completed {
 		return
 	}
 	if out, err := m.DB.WorkOutstanding(ctx, agentID); err == nil && !out {
@@ -463,15 +471,22 @@ func (m *Manager) advanceWork(ctx context.Context, agentID string, completed boo
 	}
 }
 
-// dispatchWork claims the next ready item (compare-and-set in the DB) and delivers it to the Purrvisor. force
-// ignores the paused flag. Returns the dispatched item, or nil.
-func (m *Manager) dispatchWork(ctx context.Context, agentID string, force bool) *store.WorkItem {
+type dispatchOpt int
+
+const (
+	dispatchAuto        dispatchOpt = 0      // respects the user's pause and the cancel hold
+	dispatchIgnoreHold  dispatchOpt = 1 << 0 // an explicit ask (now, work_next) outweighs a cancel hold
+	dispatchIgnorePause dispatchOpt = 1 << 1 // the user themselves starts the next item
+)
+
+// dispatchWork claims the next ready item (compare-and-set in the DB) and delivers it to the Purrvisor. Returns
+// the dispatched item, or nil.
+func (m *Manager) dispatchWork(ctx context.Context, agentID string, opt dispatchOpt) *store.WorkItem {
 	workMu.Lock()
 	defer workMu.Unlock()
-	if !force {
-		if p, err := m.DB.WorkPaused(ctx, agentID); err != nil || p {
-			return nil
-		}
+	paused, hold, err := m.DB.WorkFlags(ctx, agentID)
+	if err != nil || (paused && opt&dispatchIgnorePause == 0) || (hold && opt&dispatchIgnoreHold == 0) {
+		return nil
 	}
 	a, err := m.DB.GetAgent(ctx, agentID)
 	if err != nil || a.EndedAt != 0 || a.NodeID != m.NodeID {
@@ -485,14 +500,64 @@ func (m *Manager) dispatchWork(ctx context.Context, agentID string, force bool) 
 	if !ok {
 		return nil
 	}
+	if hold {
+		m.DB.SetWorkHold(ctx, agentID, false)
+	}
 	m.armQueueDrained(ctx, agentID)
 	m.deliverWork(ctx, a, w)
 	return &w
 }
 
-func (m *Manager) deliverWork(ctx context.Context, a store.Agent, w store.WorkItem) {
-	m.Poke(a.ID, workDispatchText(w))
-	m.DB.MarkWorkDispatched(ctx, w.ID)
+// deliverWork queues the dispatch message for the Purrvisor's next turn. The delivery is acknowledged
+// (dispatched_at) only when a turn actually starts on it (see loop), never here: a cancel or crash while the
+// message waits in memory leaves dispatch_pending set, and it is re-delivered (node start, or POST /work/{id}/redeliver).
+// It queues at most one copy of an item.
+func (m *Manager) deliverWork(ctx context.Context, a store.Agent, w store.WorkItem) bool {
+	if !m.isLocalAgent(ctx, a.ID) {
+		return false
+	}
+	text := "[meowstro notification] " + workDispatchText(w)
+	r := m.runnerFor(a.ID)
+	r.mu.Lock()
+	for _, q := range r.queue {
+		if q.workID == w.ID {
+			r.mu.Unlock()
+			return false
+		}
+	}
+	cur, err := m.DB.GetWorkItem(ctx, w.ID)
+	if err != nil || cur.State != "active" || cur.DispatchedAt != 0 {
+		r.mu.Unlock()
+		return false
+	}
+	r.queue = append(r.queue, queuedPrompt{text: text, workID: w.ID})
+	start := !r.running
+	r.running = true
+	r.mu.Unlock()
+	m.addMessage(ctx, a, "system", []map[string]any{{"type": "text", "text": workDispatchText(w)}})
+	if start && m.startTurnLoop() {
+		go m.loop(a.ID, r)
+	}
+	return true
+}
+
+// RedeliverWork re-queues the dispatch message of an active item whose turn never started (dispatch_pending).
+// It is a no-op while the message still waits in memory or once a turn started on it. Returns whether it queued.
+func (m *Manager) RedeliverWork(ctx context.Context, id string) (store.WorkItem, bool, error) {
+	w, err := m.DB.GetWorkItem(ctx, id)
+	if err != nil {
+		return w, false, err
+	}
+	a, err := m.workAgent(ctx, w.AgentID)
+	if err != nil {
+		return w, false, err
+	}
+	if w.State != "active" {
+		return w, false, badf("only the active item can be re-delivered (this one is %s)", w.State)
+	}
+	done := m.deliverWork(ctx, a, w)
+	w, _ = m.DB.GetWorkItem(ctx, id)
+	return w, done, nil
 }
 
 var intentHints = map[string]string{
@@ -539,13 +604,13 @@ func (m *Manager) ResumeQueues() {
 	if ws, err := m.DB.UndispatchedWork(ctx); err == nil {
 		for _, w := range ws {
 			if a, err := m.DB.GetAgent(ctx, w.AgentID); err == nil && a.NodeID == m.NodeID && a.EndedAt == 0 {
-				m.deliverWork(ctx, a, w)
+				m.deliverWork(ctx, a, w) // memory was lost: no turn started on it, so this cannot duplicate
 			}
 		}
 	}
 	if ids, err := m.DB.AgentsWithReadyWork(ctx); err == nil {
 		for _, id := range ids {
-			if m.dispatchWork(ctx, id, false) != nil {
+			if m.dispatchWork(ctx, id, dispatchAuto) != nil {
 				m.publishWork(ctx, id)
 			}
 		}

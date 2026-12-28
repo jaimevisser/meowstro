@@ -17,7 +17,7 @@ import (
 //     (see CompleteWork). Edge triggered by the completion itself, never by idleness, a cancel, a blocked-only
 //     queue or a node start with an empty queue.
 //
-// Neither wakes itself: project_idle ignores the boop owner's own activity, and queue_drained has no event of its
+// Neither wakes itself: project_idle ignores the owner's activity only while it runs this boop's own wake, and queue_drained has no event of its
 // own to re-trigger on (a woken Purrvisor that finds no work completes nothing).
 
 func isQueueSource(s string) bool { return s == "project_idle" || s == "queue_drained" }
@@ -68,8 +68,8 @@ func (m *Manager) resolveQueueBoop(ctx context.Context, source string, raw json.
 
 // projectBusy mirrors frontend/lib/state/project_activity.dart: a project is idle when none of its cats (those
 // assigned to it: project_ids, or project_id when that list is empty; not archived, not "done") is waiting or
-// working or has a background task. A cat in several projects counts in each. skip is a cat left out (the boop's
-// owner, whose own work must not hold the boop back or re-arm it).
+// working or has a background task. A cat in several projects counts in each. skip is a cat left out (the boop
+// owner while it runs the wake of this very boop, see evalProjectIdle).
 func (m *Manager) projectBusy(ctx context.Context, projectID, skip string) (bool, error) {
 	as, err := m.DB.ListAgents(ctx, "", "", false)
 	if err != nil {
@@ -126,11 +126,31 @@ func (m *Manager) evalProjectIdle(ctx context.Context, b store.Boop) {
 	if _, err := m.DB.GetProject(ctx, c.Project); err != nil {
 		return
 	}
-	busy, err := m.projectBusy(ctx, c.Project, b.AgentID)
+	// The recipient counts like any cat (as in the UI). Only the activity caused by this boop's own wake is
+	// ignored, or a standing boop would re-arm itself: fired -> owner wakes (busy) -> owner idles -> fires again.
+	if m.watch.wake == nil {
+		m.watch.wake = map[string]int{}
+	}
+	skip := ""
+	if m.watch.wake[b.ID] > 0 {
+		skip = b.AgentID
+		own, _ := m.DB.GetAgent(ctx, b.AgentID)
+		ownBusy := own.Status == "working" || own.Status == "waiting" || own.TasksRunning > 0
+		switch {
+		case m.watch.wake[b.ID] == 1 && ownBusy:
+			m.watch.wake[b.ID] = 2
+		case m.watch.wake[b.ID] == 2 && !ownBusy:
+			delete(m.watch.wake, b.ID) // the wake is over: the owner's activity counts again
+			skip = ""
+		}
+	}
+	busy, err := m.projectBusy(ctx, c.Project, skip)
 	if err != nil {
 		return
 	}
-	m.armAndFire(ctx, b, !busy, c.once())
+	if m.armAndFire(ctx, b, !busy, c.once()) && !c.once() {
+		m.watch.wake[b.ID] = 1
+	}
 }
 
 // armQueueDrained re-arms the queue_drained boops of a Purrvisor whose queue has work again.

@@ -23,6 +23,9 @@ type WorkItem struct {
 	StartedAt     int64           `json:"started_at"`
 	DispatchedAt  int64           `json:"dispatched_at"`
 	CompletedAt   int64           `json:"completed_at"`
+	// DispatchPending: the item is active but its dispatch message has not started a turn yet (derived from
+	// dispatched_at = 0). A node start re-delivers it; POST /work/{id}/redeliver does so by hand.
+	DispatchPending bool `json:"dispatch_pending"`
 }
 
 // ErrWorkState is returned when a transition does not apply to the item's current state.
@@ -40,6 +43,7 @@ func scanWork(r interface{ Scan(...any) error }) (WorkItem, error) {
 	var rec sql.NullString
 	err := r.Scan(&w.ID, &w.AgentID, &w.Seq, &w.Text, &w.Intent, &w.State, &src, &w.BlockedReason, &w.AssignmentID, &rec, &w.CreatedAt, &w.StartedAt, &w.DispatchedAt, &w.CompletedAt)
 	w.SourceRef = json.RawMessage(src)
+	w.DispatchPending = w.State == "active" && w.DispatchedAt == 0
 	if rec.Valid && rec.String != "" {
 		w.Receipt = json.RawMessage(rec.String)
 	}
@@ -89,14 +93,20 @@ func (db *DB) ListWork(ctx context.Context, agentID string, history int) (open, 
 	return open, finished, rows2.Err()
 }
 
-// WorkPaused reports the "pause after current" flag of a queue.
-func (db *DB) WorkPaused(ctx context.Context, agentID string) (bool, error) {
-	var p int
-	err := db.QueryRowContext(ctx, `SELECT paused FROM work_queue WHERE agent_id=?`, agentID).Scan(&p)
+// WorkFlags reads the queue's flags: paused = "pause after current" (set by the user), hold = the active item was
+// cancelled and nothing starts until work_next or resume.
+func (db *DB) WorkFlags(ctx context.Context, agentID string) (paused, hold bool, err error) {
+	var p, h int
+	err = db.QueryRowContext(ctx, `SELECT paused,hold FROM work_queue WHERE agent_id=?`, agentID).Scan(&p, &h)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return false, false, nil
 	}
-	return p != 0, err
+	return p != 0, h != 0, err
+}
+
+func (db *DB) SetWorkHold(ctx context.Context, agentID string, hold bool) error {
+	_, err := db.ExecContext(ctx, `INSERT INTO work_queue(agent_id,hold) VALUES(?,?) ON CONFLICT(agent_id) DO UPDATE SET hold=excluded.hold`, agentID, hold)
+	return err
 }
 
 func (db *DB) SetWorkPaused(ctx context.Context, agentID string, paused bool) error {

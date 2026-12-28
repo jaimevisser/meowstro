@@ -58,11 +58,18 @@ func (s *Server) workRoutes(p string) {
 		return writeJSON(w, q)
 	})
 	s.handle("POST "+p+"/agents/{id}/work/next", func(w http.ResponseWriter, r *http.Request) error {
-		it, err := s.M.NextWork(r.Context(), r.PathValue("id"))
+		it, err := s.M.NextWork(r.Context(), r.PathValue("id"), true)
 		if err != nil {
 			return err
 		}
 		return writeJSON(w, map[string]any{"item": it})
+	})
+	s.handle("POST "+p+"/work/{id}/redeliver", func(w http.ResponseWriter, r *http.Request) error {
+		it, queued, err := s.M.RedeliverWork(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]any{"item": it, "queued": queued})
 	})
 	s.handle("GET "+p+"/work/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		it, err := s.M.DB.GetWorkItem(r.Context(), r.PathValue("id"))
