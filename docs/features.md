@@ -66,6 +66,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] System-prompt guidance to avoid sleeping/polling on long commands (M2)
 
 ### Purrvisors
+- [x] Work queue: a Purrvisor has an ordered queue of captured thoughts (Send now / Do next / Queue / Save for later, intent, source link), advanced only by explicit completion with a receipt; Work tab with drag reorder, edit, transfer, pause after current; "Queue this" on messages, Purrs and Hairballs; boop sources `project_idle` and `queue_drained`. Not yet: queueing from a text selection, shared project backlog
 - [~] Purrvisor settings: role/purpose context (AGENTS.md-like) with templates, project access, account, host node, limits and permissions (M4)
 - [x] Purrvisor agent kind with multi-project access (M4)
 - [x] Purrvisors have a primary project (first of their projects, at least one required) and an automatic worktree on it that is their cwd: small edits and commits happen there, it is never auto-merged or deleted. Changing the primary moves the cat on its next turn and keeps the old worktree and its memory. Untried against a real `claude --resume` after the move
