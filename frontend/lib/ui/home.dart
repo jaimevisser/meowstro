@@ -56,6 +56,7 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
     for (final p in [projectsProvider, agentsProvider, feedProvider, purrsProvider, boopsProvider, usageProvider, balanceExplainProvider, nodesProvider, mcpServersProvider, gitCredentialsProvider]) {
       ref.invalidate(p);
     }
+    ref.invalidate(workQueueProvider); // every cached queue: events were missed while the connection was down
   }
 
   void _on(ApiEvent e) {

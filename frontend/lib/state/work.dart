@@ -8,13 +8,24 @@ class WorkQueueNotifier extends AsyncNotifier<WorkQueue> {
   WorkQueueNotifier(this.agentId);
   final String agentId;
 
+  int _events = 0; // counts `work.updated` events applied
+  WorkQueue? _latest; // the queue of the newest event
+
   @override
-  Future<WorkQueue> build() => ref.watch(apiProvider).workQueue(agentId);
+  Future<WorkQueue> build() async {
+    final seen = _events;
+    final fetched = await ref.watch(apiProvider).workQueue(agentId);
+    // an event that arrived after this request started is newer than the answer: it wins
+    if (_events != seen && _latest != null) return _latest!;
+    return fetched;
+  }
 
   /// Replaces the cached queue with the payload of a `work.updated` event.
   void applyEvent(Json payload) {
     if (payload.isEmpty) return;
-    state = AsyncData(WorkQueue.fromJson({...payload, 'agent_id': agentId}));
+    _latest = WorkQueue.fromJson({...payload, 'agent_id': agentId});
+    _events++;
+    state = AsyncData(_latest!);
   }
 
   /// Shows the new order of the open queued items at once; the server's event confirms (or corrects) it.
