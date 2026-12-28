@@ -30,8 +30,7 @@ class _QueueThisDialogState extends ConsumerState<QueueThisDialog> {
   @override
   void initState() {
     super.initState();
-    final t = widget.text.trim();
-    _text = TextEditingController(text: t.length > 600 ? '${t.substring(0, 600)}…' : t);
+    _text = TextEditingController(text: widget.text.trim()); // the full text: a constraint at the end must survive
   }
 
   @override
@@ -43,9 +42,16 @@ class _QueueThisDialogState extends ConsumerState<QueueThisDialog> {
   Future<void> _submit(Agent to) async {
     setState(() => busy = true);
     final m = effectiveMode(mode, intent);
+    final api = ref.read(apiProvider);
+    final text = _text.text.trim();
     final ok = await guarded(context, () async {
-      await ref.read(apiProvider).enqueueWork(to.id, _text.text.trim(), intent: intent, mode: m.wire, sourceRef: sourceRef(widget.sourceKind, widget.sourceId));
-    }, ok: '${m == CaptureMode.later ? 'Saved' : 'Queued'} for ${to.name}');
+      // "Send now" is an ordinary chat message to the Purrvisor, not a queue item
+      if (m == CaptureMode.now) {
+        await api.sendMessage(to.id, text);
+      } else {
+        await api.enqueueWork(to.id, text, intent: intent, mode: m.wire, sourceRef: sourceRef(widget.sourceKind, widget.sourceId));
+      }
+    }, ok: m == CaptureMode.now ? 'Sent to ${to.name}' : '${m == CaptureMode.later ? 'Saved' : 'Queued'} for ${to.name}');
     if (!mounted) return;
     setState(() => busy = false);
     if (ok) Navigator.pop(context);

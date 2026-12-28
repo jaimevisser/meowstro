@@ -205,6 +205,12 @@ class _ComposerState extends ConsumerState<Composer> {
     if (text.isEmpty || _sending || !_canCapture) return;
     final a = widget.agent;
     final m = effectiveMode(mode, _intent);
+    if (m == CaptureMode.now) return _send(); // an ordinary chat message (images and slash commands as usual)
+    if ((ref.read(draftImagesProvider)[a.id] ?? const <PendingImage>[]).isNotEmpty) {
+      // the queue holds text only: refuse and keep the whole draft
+      toast(context, 'Images can only be sent in the chat. Remove them to queue this, or use Send now.', error: true);
+      return;
+    }
     setState(() => _sending = true);
     final ok = await guarded(context, () => ref.read(apiProvider).enqueueWork(a.id, text, intent: _intent, mode: m.wire), ok: m == CaptureMode.later ? 'Saved for later' : m == CaptureMode.now ? 'Sent now' : m == CaptureMode.next ? 'Queued as next' : 'Queued');
     if (!mounted) return;

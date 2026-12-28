@@ -1,9 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/attachments.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/work_logic.dart';
@@ -22,6 +25,11 @@ class _Api extends ApiClient {
   final calls = <String>[];
   final enqueued = <Json>[];
   final created = <Json>[];
+  final sent = <String>[];
+  @override
+  Future<String> uploadAttachment(Uint8List bytes, String mime) async => 'att1';
+  @override
+  Future<void> sendMessage(String id, String text, {List<String> attachments = const []}) async => sent.add('$id:$text:${attachments.length}');
   @override
   Future<WorkQueue> workQueue(String agentId) async => WorkQueue.fromJson(queue);
   @override
@@ -267,5 +275,65 @@ void main() {
     final d = Boop.fromJson({'id': '2', 'source': 'queue_drained', 'config': {'agent': 'pv'}});
     expect(d.isQueueDrained, isTrue);
     expect(d.whenDrained('Taco'), "When Taco's queue is drained");
+  });
+
+  testWidgets('Queue this keeps the whole long text: a constraint at the end survives', (t) async {
+    t.view.physicalSize = const Size(1000, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final api = _Api();
+    final long = '${'word ' * 400}ONLY if the tests pass';
+    await t.pumpWidget(_app(api, Consumer(builder: (c, ref, _) => FilledButton(onPressed: () => showQueueThisDialog(c, text: long, sourceKind: 'message', sourceId: 'M1', fromAgentId: 'pv'), child: const Text('open')))));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('queue-submit')));
+    await t.pumpAndSettle();
+    expect(api.enqueued.single['text'], long.trim());
+    expect((api.enqueued.single['text'] as String).endsWith('ONLY if the tests pass'), isTrue);
+  });
+
+  testWidgets('Queue this > Send now is a chat message, not a work call', (t) async {
+    t.view.physicalSize = const Size(1000, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final api = _Api();
+    await t.pumpWidget(_app(api, Consumer(builder: (c, ref, _) => FilledButton(onPressed: () => showQueueThisDialog(c, text: 'do it', fromAgentId: 'pv'), child: const Text('open')))));
+    await t.tap(find.text('open'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('mode-now')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('queue-submit')));
+    await t.pumpAndSettle();
+    expect(api.enqueued, isEmpty);
+    expect(api.sent, ['pv:do it:0']);
+  });
+
+  testWidgets('the composer refuses to queue a draft with images and keeps it whole; Send now is a normal chat send', (t) async {
+    t.view.physicalSize = const Size(1000, 800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final api = _Api();
+    await t.pumpWidget(_app(api, Composer(agent: _pv, onLocalNote: (_) {})));
+    await t.pumpAndSettle();
+    final c = ProviderScope.containerOf(t.element(find.byType(Composer)));
+    c.read(draftImagesProvider.notifier).add('pv', [PendingImage(Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0]), 'image/png', 'a.png')]);
+    await t.enterText(find.byType(TextField), 'see this screenshot');
+    await t.pump();
+    await t.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await t.pump();
+    expect(api.enqueued, isEmpty);
+    expect(find.textContaining('Images can only be sent in the chat'), findsOneWidget);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, 'see this screenshot');
+    expect(c.read(draftImagesProvider)['pv'], hasLength(1));
+    await t.pumpAndSettle(const Duration(seconds: 5));
+
+    await t.tap(find.byKey(const ValueKey('capture-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Send now'));
+    await t.pumpAndSettle();
+    expect(api.enqueued, isEmpty);
+    expect(api.sent.single.startsWith('pv:see this screenshot:'), isTrue);
   });
 }
