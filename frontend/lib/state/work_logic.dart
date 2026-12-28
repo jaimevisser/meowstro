@@ -34,6 +34,9 @@ WorkSections workSections(WorkQueue q) => WorkSections(
 /// The badge beside Chat: what is in progress, queued or waits for the user. Saved items do not count.
 int pendingWorkCount(WorkQueue? q) => q == null ? 0 : q.items.where((i) => i.state == 'active' || i.state == 'queued' || i.state == 'waiting').length;
 
+/// "Start next" shows only when nothing is active, the queue is not paused and a queued item is ready (waiting items need the user first).
+bool canStartNext(WorkQueue q) => !q.paused && !q.items.any((i) => i.state == 'active') && q.items.any((i) => i.state == 'queued');
+
 /// New order of the queued ids after dragging [oldIndex] to [newIndex] (`onReorderItem` semantics: [newIndex] is the final position).
 List<String> reorderedIds(List<String> ids, int oldIndex, int newIndex) {
   final l = [...ids];

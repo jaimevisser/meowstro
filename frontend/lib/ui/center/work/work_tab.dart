@@ -30,7 +30,7 @@ class WorkTab extends ConsumerWidget {
         child: ListView(padding: const EdgeInsets.all(16), children: [
           Row(children: [
             Expanded(child: Text(q.paused ? 'Paused after the current item' : 'Capture thoughts from the chat box: Cmd+Enter queues.', key: const ValueKey('work-status'), style: TextStyle(color: q.paused ? C.warn : C.dim, fontSize: 12.5))),
-            if (!ro && sec.inProgress.isEmpty && (sec.upNext.isNotEmpty || sec.waiting.isNotEmpty))
+            if (!ro && canStartNext(q))
               TextButton(key: const ValueKey('work-start-next'), onPressed: () => guarded(context, () => api.startNextWork(agent.id)), child: const Text('Start next')),
             if (!ro)
               OutlinedButton.icon(

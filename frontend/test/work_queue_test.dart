@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +11,7 @@ import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/work_logic.dart';
 import 'package:meowstro/ui/center/boops/boops_page.dart';
+import 'package:meowstro/ui/home.dart';
 import 'package:meowstro/ui/center/chat/composer.dart';
 import 'package:meowstro/ui/center/work/queue_this_dialog.dart';
 import 'package:meowstro/ui/center/work/work_tab.dart';
@@ -26,12 +27,18 @@ class _Api extends ApiClient {
   final enqueued = <Json>[];
   final created = <Json>[];
   final sent = <String>[];
+  Completer<Json>? gate; // when set, workQueue waits for it
+  int reads = 0;
   @override
   Future<String> uploadAttachment(Uint8List bytes, String mime) async => 'att1';
   @override
   Future<void> sendMessage(String id, String text, {List<String> attachments = const []}) async => sent.add('$id:$text:${attachments.length}');
   @override
-  Future<WorkQueue> workQueue(String agentId) async => WorkQueue.fromJson(queue);
+  Future<WorkQueue> workQueue(String agentId) async {
+    reads++;
+    final g = gate;
+    return WorkQueue.fromJson(g == null ? queue : await g.future);
+  }
   @override
   Future<WorkItem> enqueueWork(String agentId, String text, {String intent = 'do', String mode = 'queue', Json? sourceRef}) async {
     enqueued.add({'agent': agentId, 'text': text, 'intent': intent, 'mode': mode, 'source_ref': sourceRef});
@@ -335,5 +342,71 @@ void main() {
     await t.pumpAndSettle();
     expect(api.enqueued, isEmpty);
     expect(api.sent.single.startsWith('pv:see this screenshot:'), isTrue);
+  });
+
+  test('a late initial GET does not overwrite a newer work.updated event', () async {
+    final api = _Api()..gate = Completer<Json>();
+    final c = ProviderContainer(overrides: [apiProvider.overrideWithValue(api)]);
+    addTearDown(c.dispose);
+    final sub = c.listen(workQueueProvider('pv'), (_, _) {});
+    addTearDown(sub.close);
+    await Future<void>.delayed(Duration.zero);
+    // the event lands while the request is still in flight, then the (older) answer arrives
+    c.read(workQueueProvider('pv').notifier).applyEvent(_queue(items: [_item('new', 'queued')]));
+    api.gate!.complete(_queue(items: [_item('old', 'queued')]));
+    final q = await c.read(workQueueProvider('pv').future);
+    expect(q.items.single.id, 'new');
+    expect(c.read(workQueueProvider('pv')).value!.items.single.id, 'new');
+  });
+
+  testWidgets('a reconnect refetches every cached work queue', (t) async {
+    final api = _Api()..queue = _queue(items: [_item('a', 'queued')]);
+    final events = StreamController<ApiEvent>.broadcast();
+    final status = StreamController<bool>.broadcast();
+    addTearDown(events.close);
+    addTearDown(status.close);
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        apiProvider.overrideWithValue(api),
+        eventStreamProvider.overrideWithValue(events.stream),
+        wsStatusProvider.overrideWithValue(status.stream),
+      ],
+      child: MaterialApp(home: LiveSync(child: Consumer(builder: (c, ref, _) => Text('items ${ref.watch(workQueueProvider('pv')).value?.items.map((i) => i.id).join(',') ?? 'loading'}')))),
+    ));
+    await t.pumpAndSettle();
+    expect(find.text('items a'), findsOneWidget);
+    expect(api.reads, 1);
+    api.queue = _queue(items: [_item('b', 'queued')]); // changed while the socket was down
+    status.add(true);
+    await t.pumpAndSettle();
+    expect(api.reads, 2);
+    expect(find.text('items b'), findsOneWidget);
+    // and a work.updated event applies without a refetch
+    events.add(ApiEvent(id: '1', type: 'work.updated', agentId: 'pv', payload: _queue(items: [_item('c', 'queued')])));
+    await t.pumpAndSettle();
+    expect(find.text('items c'), findsOneWidget);
+    expect(api.reads, 2);
+  });
+
+  testWidgets('Queue it is hidden for saved notes; Start next only with a ready queued item and no pause', (t) async {
+    t.view.physicalSize = const Size(1000, 1200);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final api = _Api()..queue = _queue(items: [_item('n', 'saved', intent: 'note'), _item('s', 'saved'), _item('w', 'waiting')]);
+    await t.pumpWidget(_app(api, WorkTab(_pv)));
+    await t.pumpAndSettle();
+    expect(find.descendant(of: find.byKey(const ValueKey('work-n')), matching: find.byTooltip('Queue it')), findsNothing);
+    expect(find.descendant(of: find.byKey(const ValueKey('work-s')), matching: find.byTooltip('Queue it')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('work-w')), matching: find.byTooltip('Queue it')), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-start-next')), findsNothing); // only a waiting item
+  });
+
+  test('canStartNext', () {
+    WorkQueue q(List<Json> items, {bool paused = false}) => WorkQueue.fromJson(_queue(items: items, paused: paused));
+    expect(canStartNext(q([_item('a', 'queued')])), isTrue);
+    expect(canStartNext(q([_item('a', 'queued')], paused: true)), isFalse);
+    expect(canStartNext(q([_item('a', 'waiting')])), isFalse);
+    expect(canStartNext(q([_item('a', 'active'), _item('b', 'queued')])), isFalse);
+    expect(canStartNext(q([])), isFalse);
   });
 }
