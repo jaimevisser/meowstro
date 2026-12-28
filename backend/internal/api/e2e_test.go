@@ -5324,3 +5324,257 @@ func TestGeneralDelegationMixedRequirements(t *testing.T) {
 		}
 	}
 }
+
+// Purrvisor work queues: explicit completion advances, nothing else does; queue_drained and project_idle boops;
+// pause; restart safety.
+func TestWorkQueue(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "queue-home"}, &proj)
+	var pv, other store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{proj.ID}, "name": "Boss", "account_id": acc.ID}, &pv)
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Second", "account_id": acc.ID}, &other)
+	var kit, kit2 store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "name": "Kit", "account_id": acc.ID, "parent_id": pv.ID}, &kit)
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "name": "Kat", "account_id": acc.ID, "parent_id": pv.ID}, &kit2)
+
+	var qd store.Boop
+	count := func(agent, s string) int { return strings.Count(e.transcript(agent), s) }
+	dispatches := func() int { return count(pv.ID, "Work queue: your next item") }
+	drained := func() int { // how often the standing queue_drained boop fired
+		b, err := e.m.DB.GetBoop(ctx, qd.ID)
+		if err != nil {
+			return -1
+		}
+		return b.FireCount
+	}
+	add := func(text, mode string) store.WorkItem {
+		var w store.WorkItem
+		e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": text, "mode": mode}, &w)
+		return w
+	}
+	get := func(id string) store.WorkItem {
+		var w store.WorkItem
+		e.must("GET", "/work/"+id, nil, &w)
+		return w
+	}
+	complete := func(id string) (store.WorkItem, bool) {
+		var out struct {
+			Item    store.WorkItem
+			Changed bool
+		}
+		e.must("POST", "/work/"+id+"/complete", map[string]any{"receipt": map[string]any{"outcome": "done " + id}}, &out)
+		return out.Item, out.Changed
+	}
+	quiet := func() { time.Sleep(400 * time.Millisecond) }
+	setStatus := func(a store.Agent, st string) {
+		e.m.DB.SetAgentStatus(ctx, a.ID, st, "")
+		e.m.Bus.Publish("agent.updated", a.ID, proj.ID, nil)
+	}
+
+	// a standing queue_drained boop on Boss; a note never dispatches; validation
+	e.must("POST", "/boops", map[string]any{"name": "Queue empty", "agent_id": pv.ID, "source": "queue_drained", "config": map[string]any{"agent": pv.ID, "once": false}, "prompt": "see what is next"}, &qd)
+	quiet()
+	if drained() != 0 {
+		t.Fatal("queue_drained fired for an empty queue at creation")
+	}
+	if code := e.do("POST", "/boops", map[string]any{"name": "x", "agent_id": pv.ID, "source": "queue_drained", "config": map[string]any{"agent": kit.ID}}, nil); code != 400 {
+		t.Fatalf("a kitten has no queue: %d", code)
+	}
+	if code := e.do("POST", "/agents/"+kit.ID+"/work", map[string]any{"text": "x"}, nil); code != 400 {
+		t.Fatalf("kitten queue: %d", code)
+	}
+	note := add("remember the milk", "queue")
+	var nw store.WorkItem
+	e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": "just a thought", "intent": "note", "mode": "now"}, &nw)
+	if nw.State != "saved" || nw.Intent != "note" || get(note.ID).State != "queued" && get(note.ID).State != "active" {
+		t.Fatalf("note %+v", nw)
+	}
+	quiet()
+	if nw = get(nw.ID); nw.State != "saved" {
+		t.Fatalf("a note was dispatched: %+v", nw)
+	}
+	e.must("DELETE", "/work/"+nw.ID, nil, nil)
+	complete(note.ID)
+	// that completion drained the queue: one drained boop, and only one
+	eventually(t, "first drain", func() bool { return drained() == 1 })
+
+	// 1. A runs; B and C queue up behind it
+	a := add("task A", "queue")
+	b := add("task B", "queue")
+	c := add("task C", "queue")
+	eventually(t, "A dispatched", func() bool { return count(pv.ID, "task A") >= 1 })
+	if a = get(a.ID); a.State != "active" || get(b.ID).State != "queued" || get(c.ID).State != "queued" {
+		t.Fatalf("A %s B %s C %s", a.State, get(b.ID).State, get(c.ID).State)
+	}
+	if code := e.do("POST", "/work/"+a.ID+"/transfer", map[string]any{"agent_id": other.ID}, nil); code != 400 {
+		t.Fatalf("transfer of the active item: %d", code)
+	}
+
+	// 2. A waits on kittens and its turn ends: nothing advances
+	setStatus(kit, "working")
+	eventually(t, "boss idle", func() bool { return e.status(pv.ID) == "idle" })
+	quiet()
+	base := dispatches()
+	setStatus(kit, "idle")
+	quiet()
+	if get(a.ID).State != "active" || get(b.ID).State != "queued" || dispatches() != base {
+		t.Fatalf("advanced without a completion: A %s B %s, %d dispatches (was %d)", get(a.ID).State, get(b.ID).State, dispatches(), base)
+	}
+	// cancelling the turn does not advance either
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "say working on it"}, nil)
+	e.must("POST", "/agents/"+pv.ID+"/cancel", nil, nil)
+	quiet()
+	if get(a.ID).State != "active" || get(b.ID).State != "queued" {
+		t.Fatal("cancel advanced the queue")
+	}
+
+	// 3. A completes: B starts, no queue_drained
+	if w, changed := complete(a.ID); !changed || w.State != "done" || !strings.Contains(string(w.Receipt), "done "+a.ID) {
+		t.Fatalf("complete A %+v changed=%v", w, changed)
+	}
+	eventually(t, "B dispatched", func() bool { return count(pv.ID, "task B") >= 1 })
+	if get(b.ID).State != "active" || get(c.ID).State != "queued" {
+		t.Fatal("B should be active, C queued")
+	}
+	// duplicate completion events are no-ops
+	quiet()
+	n := dispatches()
+	for i := 0; i < 2; i++ {
+		if w, changed := complete(a.ID); changed || w.State != "done" {
+			t.Fatalf("duplicate completion changed %+v", w)
+		}
+	}
+	quiet()
+	if dispatches() != n || get(b.ID).State != "active" || get(c.ID).State != "queued" || drained() != 1 {
+		t.Fatalf("a duplicate completion moved the queue: %d dispatches, drained %d", dispatches(), drained())
+	}
+
+	// 4. restart: a new Manager on the same database never dispatches again
+	m2, err := core.New(e.m.Cfg, e.m.DB, events.New(e.m.DB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m2.Close()
+	m2.ResumeQueues()
+	m2.ResumeQueues()
+	quiet()
+	if dispatches() != n || get(b.ID).State != "active" || get(c.ID).State != "queued" {
+		t.Fatalf("restart re-dispatched: %d dispatches (was %d)", dispatches(), n)
+	}
+
+	// 5. pause: B finishes, C stays queued until resumed
+	e.must("POST", "/agents/"+pv.ID+"/work/pause", nil, nil)
+	complete(b.ID)
+	quiet()
+	if get(c.ID).State != "queued" || drained() != 1 {
+		t.Fatalf("paused queue advanced: C %s, drained %d", get(c.ID).State, drained())
+	}
+	var q core.WorkQueue
+	e.must("GET", "/agents/"+pv.ID+"/work", nil, &q)
+	if !q.Paused || len(q.Items) != 1 || len(q.Finished) < 2 {
+		t.Fatalf("queue %+v", q)
+	}
+	e.must("POST", "/agents/"+pv.ID+"/work/resume", nil, nil)
+	eventually(t, "C dispatched after resume", func() bool { return get(c.ID).State == "active" })
+
+	// 6. C completes with nothing next: exactly one more queue_drained
+	complete(c.ID)
+	eventually(t, "second drain", func() bool { return drained() == 2 })
+	complete(c.ID)
+	quiet()
+	if drained() != 2 {
+		t.Fatalf("drained %d", drained())
+	}
+
+	// 7. blocking parks an item and starts the next independent one; a blocked-only queue is not drained
+	g := add("task G", "queue")
+	h := add("task H", "queue")
+	eventually(t, "G active", func() bool { return get(g.ID).State == "active" })
+	var bl store.WorkItem
+	e.must("POST", "/work/"+g.ID+"/block", map[string]any{"reason": "needs the API key"}, &bl)
+	if bl.State != "waiting" || bl.BlockedReason != "needs the API key" {
+		t.Fatalf("blocked %+v", bl)
+	}
+	eventually(t, "H active", func() bool { return get(h.ID).State == "active" })
+	complete(h.ID)
+	quiet()
+	if drained() != 2 || get(g.ID).State != "waiting" {
+		t.Fatalf("blocked-only queue drained=%d G %s", drained(), get(g.ID).State)
+	}
+	complete(g.ID)
+	eventually(t, "third drain", func() bool { return drained() == 3 })
+
+	// 8. completion respects a linked assignment's requirements
+	asg, err := e.m.OpenAssignment(ctx, kit, core.AssignmentSpec{Goal: "look into it", Kind: "research"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gated store.WorkItem
+	e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": "gated", "assignment_id": asg.ID}, &gated)
+	if code := e.do("POST", "/work/"+gated.ID+"/complete", map[string]any{}, nil); code != 400 || get(gated.ID).State != "active" {
+		t.Fatalf("gated completion: %d %s", code, get(gated.ID).State)
+	}
+	if _, err := e.m.AckAssignment(ctx, kit.ID, asg.ID, "user", "ok"); err != nil {
+		t.Fatal(err)
+	}
+	if _, changed := complete(gated.ID); !changed {
+		t.Fatal("completion after the review gate was met")
+	}
+	eventually(t, "fourth drain", func() bool { return drained() == 4 })
+	e.must("DELETE", "/boops/"+qd.ID, nil, nil)
+	if !strings.Contains(e.transcript(pv.ID), "work queue is drained") {
+		t.Fatal("drained boop text missing")
+	}
+
+	// 9. reorder, edit, transfer, the MCP tools
+	x1 := add("x1", "later")
+	x2 := add("x2", "later")
+	if x1.State != "saved" {
+		t.Fatalf("later: %+v", x1)
+	}
+	e.must("PATCH", "/work/"+x2.ID, map[string]any{"text": "x2 edited", "state": "queued"}, nil)
+	eventually(t, "x2 active", func() bool { return get(x2.ID).State == "active" })
+	e.must("POST", "/work/"+x1.ID+"/transfer", map[string]any{"agent_id": other.ID}, &x1)
+	if x1.AgentID != other.ID || x1.State != "saved" {
+		t.Fatalf("transfer %+v", x1)
+	}
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool work_add {"text":"from a tool","mode":"next"}`}, nil)
+	eventually(t, "tool-added item", func() bool {
+		e.must("GET", "/agents/"+pv.ID+"/work", nil, &q)
+		return len(q.Items) == 2 && q.Items[1].Text == "from a tool"
+	})
+	e.must("POST", "/agents/"+pv.ID+"/work/reorder", map[string]any{"ids": []string{q.Items[1].ID}}, &q)
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool work_complete {"item":"` + x2.ID + `","receipt":{"outcome":"by tool"}}`}, nil)
+	eventually(t, "tool completion started the next", func() bool { return get(x2.ID).State == "done" && get(q.Items[1].ID).State == "active" })
+
+	// 10. project_idle waits for every other working cat on the project
+	setStatus(kit, "working")
+	setStatus(kit2, "working")
+	var pi store.Boop
+	e.must("POST", "/boops", map[string]any{"name": "Project quiet", "agent_id": pv.ID, "source": "project_idle", "config": map[string]any{"project": "queue-home"}, "prompt": "review"}, &pi)
+	idleFired := func() int { return count(pv.ID, "is idle: no cat is working on it.") } // 2 per poke: system note + prompt
+	quiet()
+	setStatus(kit, "idle")
+	quiet()
+	if idleFired() != 0 {
+		t.Fatal("project_idle fired while another cat still works on the project")
+	}
+	e.m.DB.SetAgentStatus(ctx, kit2.ID, "idle", "")
+	tk, err := e.m.DB.CreateTask(ctx, store.Task{AgentID: kit2.ID, Name: "bg", Command: "sleep", State: "running"}) // a background task keeps the project busy (blue dot in the UI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.m.Bus.Publish("task.updated", kit2.ID, proj.ID, nil)
+	quiet()
+	if idleFired() != 0 {
+		t.Fatal("project_idle fired with a background task running")
+	}
+	e.m.DB.FinishTask(ctx, tk.ID, "done", nil)
+	e.m.Bus.Publish("task.updated", kit2.ID, proj.ID, nil)
+	eventually(t, "project idle", func() bool { return idleFired() >= 1 })
+	eventually(t, "once boop deleted", func() bool { _, err := e.m.DB.GetBoop(ctx, pi.ID); return err != nil })
+}

@@ -431,7 +431,7 @@ func allTools() []Tool {
 			}
 			return c.M.DB.Search(ctx, a.Query, 20)
 		}},
-		{Name: "create_boop", Description: "Wake yourself later: in_secs for one-time, else standing via source: node_start, schedule (config), cat_context {agent,tokens}, cat_idle {agent,once?}. Cancel: delete_boop.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"in_secs":{"type":"integer"},"source":{"type":"string","enum":["node_start","schedule","cat_context","cat_idle"]},"config":{"type":"object"},"prompt":{"type":"string"}},"required":["prompt"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "create_boop", Description: "Wake yourself later: in_secs for one-time, else standing via source: node_start, schedule (config), cat_context {agent,tokens}, cat_idle {agent,once?}, project_idle {project}, queue_drained {agent}. Cancel: delete_boop.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"in_secs":{"type":"integer"},"source":{"type":"string","enum":["node_start","schedule","cat_context","cat_idle","project_idle","queue_drained"]},"config":{"type":"object"},"prompt":{"type":"string"}},"required":["prompt"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Name   string
 				InSecs int `json:"in_secs"`
@@ -461,7 +461,7 @@ func allTools() []Tool {
 			if a.Name == "" {
 				a.Name = c.Agent.Name + " boop"
 			}
-			if a.Source == "cat_context" || a.Source == "cat_idle" {
+			if a.Source == "cat_context" || a.Source == "cat_idle" || a.Source == "queue_drained" {
 				_, w, err := c.M.ResolveWatch(ctx, a.Source, a.Config)
 				if err != nil {
 					return nil, err
@@ -759,7 +759,7 @@ func allTools() []Tool {
 			f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "question", Title: "Add project " + ifEmpty(a.Name, a.UpstreamURL, "?") + "?", Body: a.UpstreamURL, Options: []string{"Add it", "No"}})
 			return map[string]string{"status": "needs_user_approval", "feed_id": f.ID}, err
 		}},
-	}, catTools()...)
+	}, append(catTools(), workTools()...)...)
 }
 
 // ---- helpers ----
