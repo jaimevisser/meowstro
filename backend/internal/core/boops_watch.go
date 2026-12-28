@@ -156,7 +156,12 @@ func (m *Manager) evalWatchBoop(ctx context.Context, b store.Boop, w WatchConfig
 		m.removeBoop(ctx, b)
 		return
 	}
-	met := watchMet(b.Source, w, a)
+	m.armAndFire(ctx, b, watchMet(b.Source, w, a), w.once())
+}
+
+// armAndFire is the edge logic shared by the level-triggered boops (cat_context, cat_idle, project_idle); the caller
+// holds m.watch.mu. met is the condition now: a boop fires when it turns true, not while it stays true.
+func (m *Manager) armAndFire(ctx context.Context, b store.Boop, met, once bool) {
 	tripped, known := m.watch.trip[b.ID]
 	if !known && met && b.FireCount > 0 {
 		m.watch.trip[b.ID] = true // fired before a restart: stay quiet until the condition was false once
@@ -167,7 +172,7 @@ func (m *Manager) evalWatchBoop(ctx context.Context, b store.Boop, w WatchConfig
 		return
 	}
 	m.fire(ctx, &b)
-	if b.LastError == "" && w.once() {
+	if b.LastError == "" && once {
 		m.removeBoop(ctx, b)
 		return
 	}
@@ -194,6 +199,7 @@ func (m *Manager) watchLoop() {
 		case e := <-ch:
 			if (e.Type == "agent.updated" || e.Type == "task.updated") && e.AgentID != "" {
 				m.evalWatchBoops(e.AgentID)
+				m.evalProjectIdleBoops()
 			}
 		}
 	}

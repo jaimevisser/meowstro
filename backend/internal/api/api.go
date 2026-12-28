@@ -176,6 +176,7 @@ func (s *Server) routes() {
 	s.assignmentRoutes(p)
 	s.storageRoutes(p)
 	s.boopRoutes(p)
+	s.workRoutes(p)
 	s.toyRoutes(p)
 	s.mcpServerRoutes(p)
 	s.adminRoutes(p)

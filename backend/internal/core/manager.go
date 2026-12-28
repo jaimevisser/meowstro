@@ -176,6 +176,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	m.reconcileInterrupted(ctx)
 	go m.scheduler()
 	go m.watchLoop()
+	go m.ResumeQueues()
 	m.loadCopilotModels()
 	m.loadAgyModels()
 	go m.usagePoller()
