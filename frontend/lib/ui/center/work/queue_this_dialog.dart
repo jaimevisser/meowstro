@@ -1,0 +1,101 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/work_logic.dart';
+import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/theme.dart';
+
+/// "Queue this": turns a message, Purr, Hairball or a selection into a work item, keeping the link back to its source.
+/// [fromAgentId] picks the default Purrvisor; [sourceKind]/[sourceId] become the item's `source_ref`.
+Future<void> showQueueThisDialog(BuildContext context, {required String text, String sourceKind = '', String sourceId = '', String fromAgentId = ''}) =>
+    showDialog<void>(context: context, builder: (_) => QueueThisDialog(text: text, sourceKind: sourceKind, sourceId: sourceId, fromAgentId: fromAgentId));
+
+class QueueThisDialog extends ConsumerStatefulWidget {
+  final String text, sourceKind, sourceId, fromAgentId;
+  const QueueThisDialog({super.key, required this.text, this.sourceKind = '', this.sourceId = '', this.fromAgentId = ''});
+  @override
+  ConsumerState<QueueThisDialog> createState() => _QueueThisDialogState();
+}
+
+class _QueueThisDialogState extends ConsumerState<QueueThisDialog> {
+  late final TextEditingController _text;
+  String intent = 'do';
+  CaptureMode mode = CaptureMode.queue;
+  String? target;
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = TextEditingController(text: widget.text.trim()); // the full text: a constraint at the end must survive
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit(Agent to) async {
+    setState(() => busy = true);
+    final m = effectiveMode(mode, intent);
+    final api = ref.read(apiProvider);
+    final text = _text.text.trim();
+    final ok = await guarded(context, () async {
+      // "Send now" is an ordinary chat message to the Purrvisor, not a queue item
+      if (m == CaptureMode.now) {
+        await api.sendMessage(to.id, text);
+      } else {
+        await api.enqueueWork(to.id, text, intent: intent, mode: m.wire, sourceRef: sourceRef(widget.sourceKind, widget.sourceId));
+      }
+    }, ok: m == CaptureMode.now ? 'Sent to ${to.name}' : '${m == CaptureMode.later ? 'Saved' : 'Queued'} for ${to.name}');
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (ok) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final agents = ref.watch(agentsProvider).value ?? const <Agent>[];
+    final pvs = [for (final a in agents) if (a.isPurrvisor && !a.replica) a];
+    final to = pvs.where((a) => a.id == target).firstOrNull ?? defaultQueueTarget(agents, fromAgentId: widget.fromAgentId);
+    return AlertDialog(
+      title: const Text('Queue this'),
+      content: SizedBox(
+        width: 480,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (pvs.isEmpty)
+            const Text('There is no Purrvisor on this node to queue work for.', style: TextStyle(color: C.dim))
+          else ...[
+            Labeled(
+                'Purrvisor',
+                DropdownButtonFormField<String>(
+                  key: const ValueKey('queue-target'),
+                  initialValue: to?.id,
+                  isExpanded: true,
+                  items: [for (final a in pvs) DropdownMenuItem(value: a.id, child: Text(a.name))],
+                  onChanged: (v) => setState(() => target = v),
+                )),
+            Labeled('What to do', TextField(key: const ValueKey('queue-text'), controller: _text, autofocus: true, minLines: 2, maxLines: 8, onChanged: (_) => setState(() {}))),
+            Wrap(spacing: 6, children: [
+              for (final i in workIntents) ChoiceChip(key: ValueKey('intent-$i'), label: Text(intentLabel(i)), selected: intent == i, onSelected: (_) => setState(() => intent = i)),
+            ]),
+            const SizedBox(height: 10),
+            Wrap(spacing: 6, children: [
+              for (final m in CaptureMode.values)
+                ChoiceChip(key: ValueKey('mode-${m.wire}'), label: Text(m.label), tooltip: m.hint, selected: effectiveMode(mode, intent) == m, onSelected: intent == 'note' ? null : (_) => setState(() => mode = m)),
+            ]),
+            if (widget.sourceKind.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text('Linked to the ${widget.sourceKind} it came from.', style: const TextStyle(color: C.dim, fontSize: 12))),
+          ],
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(key: const ValueKey('queue-submit'), onPressed: busy || to == null || _text.text.trim().isEmpty ? null : () => _submit(to), child: Text(effectiveMode(mode, intent).label)),
+      ],
+    );
+  }
+}

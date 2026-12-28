@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/work_logic.dart';
 import 'package:meowstro/ui/center/agent/cat_stats_tab.dart';
 import 'package:meowstro/ui/center/agent/assignment_tab.dart';
 import 'package:meowstro/ui/center/agent/messages_tab.dart';
@@ -9,6 +10,7 @@ import 'package:meowstro/ui/center/chat/agent_header.dart';
 import 'package:meowstro/ui/center/chat/chat_view.dart';
 import 'package:meowstro/ui/center/context/context_tab.dart';
 import 'package:meowstro/ui/center/tasks/tasks_tab.dart';
+import 'package:meowstro/ui/center/work/work_tab.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/purrvisor_form.dart';
 import 'package:meowstro/ui/theme.dart';
@@ -22,8 +24,10 @@ class AgentShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final agent = ref.watch(agentsProvider).value?.where((a) => a.id == agentId).firstOrNull;
-    final tab = ref.watch(agentTabProvider)[agentId] ?? AgentTab.chat;
+    var tab = ref.watch(agentTabProvider)[agentId] ?? AgentTab.chat;
     if (agent == null) return ChatView(agentId);
+    if (tab == AgentTab.work && !agent.isPurrvisor) tab = AgentTab.chat; // only Purrvisors have a queue
+    final pending = agent.isPurrvisor ? pendingWorkCount(ref.watch(workQueueProvider(agentId)).value) : 0;
     final tabs = ref.read(agentTabProvider.notifier);
     return Column(children: [
       AgentHeader(agent),
@@ -33,6 +37,7 @@ class AgentShell extends ConsumerWidget {
         decoration: const BoxDecoration(color: C.panel, border: Border(bottom: BorderSide(color: C.line))),
         child: Row(children: [
           ShellTab(icon: Icons.chat_bubble_outline, label: 'Chat', selected: tab == AgentTab.chat, onTap: () => tabs.set(agentId, AgentTab.chat)),
+          if (agent.isPurrvisor) ShellTab(icon: Icons.checklist, label: 'Work', badge: pending, selected: tab == AgentTab.work, onTap: () => tabs.set(agentId, AgentTab.work)),
           ShellTab(icon: Icons.forum_outlined, label: 'Messages', selected: tab == AgentTab.messages, onTap: () => tabs.set(agentId, AgentTab.messages)),
           ShellTab(icon: Icons.terminal, label: 'Tasks', badge: agent.tasksRunning, selected: tab == AgentTab.tasks, onTap: () => tabs.set(agentId, AgentTab.tasks)),
           ShellTab(icon: Icons.assignment_outlined, label: 'Assignment', selected: tab == AgentTab.assignment, onTap: () => tabs.set(agentId, AgentTab.assignment)),
@@ -43,6 +48,7 @@ class AgentShell extends ConsumerWidget {
       ),
       Expanded(
         child: switch (tab) {
+          AgentTab.work => WorkTab(agent, key: ValueKey('work-$agentId')),
           AgentTab.messages => MessagesTab(agent, key: ValueKey('messages-$agentId')),
           AgentTab.tasks => TasksTab(agent, key: ValueKey('tasks-$agentId')),
           AgentTab.assignment => AssignmentTab(agent, key: ValueKey('assignment-$agentId')),

@@ -56,6 +56,7 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
     for (final p in [projectsProvider, agentsProvider, feedProvider, purrsProvider, boopsProvider, usageProvider, balanceExplainProvider, nodesProvider, mcpServersProvider, gitCredentialsProvider]) {
       ref.invalidate(p);
     }
+    ref.invalidate(workQueueProvider); // every cached queue: events were missed while the connection was down
   }
 
   void _on(ApiEvent e) {
@@ -97,6 +98,9 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       ref.invalidate(assignmentsProvider);
       ref.invalidate(verificationProvider);
       ref.invalidate(assignmentVerificationProvider);
+    } else if (t == 'work.updated') {
+      // the payload is the whole queue of the Purrvisor: replace the cached one, no refetch
+      if (e.agentId.isNotEmpty) ref.read(workQueueProvider(e.agentId).notifier).applyEvent(e.payload);
     } else if (t == 'sync.updated') {
       ref.invalidate(syncStatusProvider);
     } else if (t == 'node.status') {
