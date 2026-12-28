@@ -80,7 +80,7 @@ class DiffQuery {
   int get hashCode => Object.hash(agentId, path, layer);
 }
 
-final diffProvider = FutureProvider.autoDispose.family<String, DiffQuery>((ref, q) => ref.watch(apiProvider).diff(q.agentId, path: q.path, layer: q.layer));
+final diffProvider = FutureProvider.autoDispose.family<DiffResult, DiffQuery>((ref, q) => ref.watch(apiProvider).diffResult(q.agentId, path: q.path, layer: q.layer));
 
 final gitRefsProvider = FutureProvider.autoDispose.family<GitRefs, String>((ref, id) => ref.watch(apiProvider).gitRefs(id));
 

@@ -315,7 +315,7 @@ function renderLeft(){
   document.addEventListener('click',()=>{const m=document.getElementById('ctxmenu');if(m)m.style.display='none'},{once:true});
   document.querySelectorAll('#left [data-sec]').forEach(e=>e.onclick=()=>{const k=e.dataset.sec,c=S.ui.collapsed;S.ui.collapsed=c.includes(k)?c.filter(x=>x!==k):[...c,k];saveUi();renderAll()});
 }
-function select(id){S.sel=id;const a=agents.find(x=>x.id===id);S.right=a&&a.diff?'diff':null;renderAll()}
+function select(id){S.sel=id;S.dpath=null;const a=agents.find(x=>x.id===id);S.right=a&&a.diff?'diff':null;renderAll()}
 S.boops=[{id:1,n:'Morning stand-up',cat:'Purrvisor',w:'Weekdays at 09:00',next:'14h',last:'yesterday · 12×',msg:'Check the open PRs and post a Purr with what needs attention.',on:true},{id:2,n:'Dependency check',cat:'Biscuit',w:'Every Mon at 10:00',next:'paused',last:'',msg:'Look for outdated Go modules and open a PR.',on:false},{id:3,n:'Boot check',cat:'Purrvisor',src:'node_start',w:'',next:'',last:'today · 2×',msg:'Check the open PRs and post a Purr with what needs attention.',on:true},{id:4,n:'Context watch',cat:'Pixel',src:'cat_context',w:'When Biscuit reaches 100,000 tokens',next:'',last:'',msg:'Biscuit is getting big: suggest a /compact.',on:true,once:true}];S.boopEdit=null;S.boopKind='daily';S.boopSrc='schedule';S.boopWatch='Biscuit';S.boopOnce=true;
 function boopFormHTML(){
   const b=S.boopEdit==='new'?{n:'',cat:'Purrvisor',msg:''}:S.boops.find(x=>x.id===S.boopEdit);if(!b)return '';
@@ -713,8 +713,8 @@ function diffHTML(){
   const a=agents.find(x=>x.id===S.sel);
   if(a&&a.merged)return `<div class="tabs"><span class="title">Changes · ${a.name}</span><span class="actions"><button id="closeR">✕</button></span></div><div class="empty" style="flex:1">Nothing to review</div>`;
   return `<div class="tabs"><span class="title">Changes</span><span class="pill">feat/sqlite-store · 3 files · +58 −9</span><span class="actions"><button id="closeR">✕</button></span></div>
-  <div class="files"><div class="sel">All changes (3 files)</div><div class="sub" style="padding:2px 12px">Uncommitted · 1 file</div><div>M backend/internal/store/store.go</div><div class="sub" style="padding:2px 12px">Committed, not merged · 2 files</div><div>M backend/internal/store/migrations/0001_init.sql</div><div>A backend/internal/store/store_test.go</div></div>
-  <div class="diff">${DIFF.map(([k,t])=>`<div class="${k==='hunk'?'hunk':'ln '+k}">${t.replace(/</g,'&lt;')}</div>`).join('')}</div>
+  <div class="files"><div class="${S.dpath?'':'sel'}" data-dp="">All changes (3 files)</div><div class="sub" style="padding:2px 12px">Uncommitted · 1 file</div><div data-dp="backend/internal/store/store.go" class="${S.dpath==='backend/internal/store/store.go'?'sel':''}">M backend/internal/store/store.go</div><div class="sub" style="padding:2px 12px">Committed, not merged · 2 files</div><div data-dp="backend/internal/store/migrations/0001_init.sql" class="${S.dpath==='backend/internal/store/migrations/0001_init.sql'?'sel':''}">M backend/internal/store/migrations/0001_init.sql</div><div data-dp="backend/internal/store/store_test.go" class="${S.dpath==='backend/internal/store/store_test.go'?'sel':''}">A backend/internal/store/store_test.go</div></div>
+  ${S.dpath?`<div class="diff">${DIFF.map(([k,t])=>`<div class="${k==='hunk'?'hunk':'ln '+k}">${t.replace(/</g,'&lt;')}</div>`).join('')}</div>`:'<div class="empty" style="flex:1" data-hint>Select a file to see its diff.</div>'}
   <div class="tabs" style="border-top:1px solid var(--line);border-bottom:0"><span class="actions" style="margin-left:0"><button class="primary">Commit</button><button>Merge</button><span class="meta" style="color:var(--dim)">Merge also commits 1 uncommitted file.</span></span></div>`;
 }
 
@@ -727,6 +727,7 @@ function renderAll(){
   const ma=document.querySelector('#center [data-markall]');if(ma)ma.onclick=()=>{purrs.forEach(x=>x.unread=false);renderAll()};
   document.querySelectorAll('#center [data-fid]').forEach(e=>e.oncontextmenu=ev=>{ev.preventDefault();feedMenu(e.dataset.fid,ev.clientX,ev.clientY,e.dataset.purr==='1')});
   const r=$('right');r.classList.toggle('hidden',S.right!=='diff');r.innerHTML=S.right==='diff'?diffHTML():'';
+  r.querySelectorAll('[data-dp]').forEach(e=>e.onclick=()=>{S.dpath=e.dataset.dp||null;renderAll()});
   const rr=$('reroll');if(rr)rr.onclick=()=>{S.seed=(S.seed||1)+1;renderAll()};
   wireComposer();
   document.querySelectorAll('#center [data-go]').forEach(e=>e.onclick=()=>{S.sel=e.dataset.go;S.right=null;renderAll()});

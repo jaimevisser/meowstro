@@ -238,11 +238,12 @@ class ApiClient {
   /// The cat's changes: the net list plus the uncommitted and committed layers (absent on older backends, see [ChangeSet]).
   Future<ChangeSet> changes(String id) async => ChangeSet.fromJson(_m(await _req('GET', '/agents/$id/changes')));
   /// Unified diff of [path] (whole diff when empty) in one [layer]: `all` (net, the default), `uncommitted` or `committed`.
-  Future<String> diff(String id, {String? path, String layer = 'all'}) async =>
-      _m(await _req('GET', '/agents/$id/diff', query: {
+  Future<String> diff(String id, {String? path, String layer = 'all'}) async => (await diffResult(id, path: path, layer: layer)).unified;
+  /// Same call as [diff], with the truncation flags (see [DiffResult]).
+  Future<DiffResult> diffResult(String id, {String? path, String layer = 'all'}) async => DiffResult.fromJson(_m(await _req('GET', '/agents/$id/diff', query: {
         if (path != null && path.isNotEmpty) 'path': path,
         if (layer != 'all') 'layer': layer,
-      }))['unified']?.toString() ?? '';
+      })));
   /// Older backends answer `{merged: true}` (or nothing): that counts as merged.
   Future<MergeResult> merge(String id, {String? strategy}) async {
     return MergeResult.fromBody(await _req('POST', '/agents/$id/merge', body: {'strategy': ?strategy}));

@@ -32,8 +32,14 @@ class DiffPane extends ConsumerWidget {
     final path = sel.$1;
     final layer = sel.$2;
     final files = ref.watch(changesProvider(agentId));
-    final diff = ref.watch(diffProvider(DiffQuery(agentId, path, layer)));
     final nav = ref.read(selectionProvider.notifier);
+    // a refresh (commit, merge) can make the selected file vanish from its layer: fall back to All, not an empty diff
+    ref.listen(changesProvider(agentId), (_, next) {
+      final cs = next.value;
+      final cur = ref.read(selectionProvider);
+      if (cs == null || cur.diffPath.isEmpty || changeInLayer(cs, cur.diffPath, cur.diffLayer)) return;
+      ref.read(selectionProvider.notifier).setDiffPath('');
+    });
     // a replica's worktree lives on its owner node: nothing to diff, merge or commit here
     if (agent?.replica ?? false) {
       return Container(
@@ -97,12 +103,11 @@ class DiffPane extends ConsumerWidget {
             onPick: (p, l) => nav.setDiffPath(p, layer: l),
           ),
         ),
+        // the whole diff is never loaded: a diff is fetched only for one selected file
         Expanded(
-          child: diff.when(
-            loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-            error: (e, _) => Padding(padding: const EdgeInsets.all(12), child: Text('$e', style: const TextStyle(color: C.bad))),
-            data: (u) => UnifiedDiffView(u),
-          ),
+          child: path.isEmpty
+              ? const Center(child: Text('Select a file to see its diff.', key: ValueKey('select-file-hint'), style: TextStyle(color: C.dim)))
+              : _DiffBody(agentId: agentId, path: path, layer: layer),
         ),
         Container(
           padding: const EdgeInsets.all(10),
@@ -161,38 +166,98 @@ class DiffPane extends ConsumerWidget {
   }
 }
 
+/// Loads the diff of one selected file (the layer's diff) and shows it.
+class _DiffBody extends ConsumerWidget {
+  final String agentId, path, layer;
+  const _DiffBody({required this.agentId, required this.path, required this.layer});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final diff = ref.watch(diffProvider(DiffQuery(agentId, path, layer)));
+    return diff.when(
+      loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      error: (e, _) => Padding(padding: const EdgeInsets.all(12), child: Text('$e', style: const TextStyle(color: C.bad))),
+      data: (d) => UnifiedDiffView(d.unified, truncated: d.truncated, totalBytes: d.totalBytes),
+    );
+  }
+}
+
+/// Height of one diff line; fixed so the list can be lazy.
+const double _diffRowHeight = 16;
+/// Rough advance of one Menlo 11.5 pt character, for the horizontal scroll width.
+const double _diffCharWidth = 7;
+
+/// A unified diff, one lazily built row per line. Only the visible rows become widgets, so a long diff is cheap.
 class UnifiedDiffView extends StatelessWidget {
   final String unified;
-  const UnifiedDiffView(this.unified, {super.key});
+  final bool truncated;
+  final int? totalBytes;
+  const UnifiedDiffView(this.unified, {super.key, this.truncated = false, this.totalBytes});
   @override
   Widget build(BuildContext context) {
     if (unified.trim().isEmpty) return const Center(child: Text('No changes', style: TextStyle(color: C.dim)));
     final lines = unified.split('\n');
-    return Container(
+    var longest = 0;
+    for (final l in lines) {
+      if (l.length > longest) longest = l.length;
+    }
+    final width = longest * _diffCharWidth + 20 > 380 ? longest * _diffCharWidth + 20 : 380.0;
+    final list = Container(
       color: C.code,
+      // a horizontal scroll with a fixed width: the vertical list keeps its lazy rows
       child: SingleChildScrollView(
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 380),
-            // IntrinsicWidth: stretching inside a horizontal scroll view would otherwise get infinite width
-            child: IntrinsicWidth(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (final l in lines)
-                Builder(builder: (_) {
-                  final k = classifyDiffLine(l);
-                  final (bg, fg) = switch (k) {
-                    DiffKind.add => (const Color(0x2E4AC98A), const Color(0xFFB7F0C8)),
-                    DiffKind.del => (const Color(0x2EEF6B6B), const Color(0xFFF5B5B5)),
-                    DiffKind.hunk => (const Color(0x1F5EC8FF), const Color(0xFF8FD3FF)),
-                    DiffKind.meta => (Colors.transparent, C.dim),
-                    DiffKind.context => (Colors.transparent, C.text),
-                  };
-                  return Container(color: bg, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1), child: Text(l.isEmpty ? ' ' : l, style: mono.copyWith(fontSize: 11.5, color: fg), softWrap: false));
-                }),
-            ])),
+        scrollDirection: Axis.horizontal,
+        child: SizedBox(
+          width: width,
+          child: ListView.builder(
+            itemExtent: _diffRowHeight,
+            itemCount: lines.length,
+            itemBuilder: (_, i) => _DiffLine(lines[i]),
           ),
         ),
       ),
+    );
+    if (!truncated) return list;
+    return Column(children: [
+      _TruncatedBanner(totalBytes),
+      Expanded(child: list),
+    ]);
+  }
+}
+
+class _DiffLine extends StatelessWidget {
+  final String line;
+  const _DiffLine(this.line);
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg) = switch (classifyDiffLine(line)) {
+      DiffKind.add => (const Color(0x2E4AC98A), const Color(0xFFB7F0C8)),
+      DiffKind.del => (const Color(0x2EEF6B6B), const Color(0xFFF5B5B5)),
+      DiffKind.hunk => (const Color(0x1F5EC8FF), const Color(0xFF8FD3FF)),
+      DiffKind.meta => (Colors.transparent, C.dim),
+      DiffKind.context => (Colors.transparent, C.text),
+    };
+    return Container(
+      height: _diffRowHeight,
+      color: bg,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      alignment: Alignment.centerLeft,
+      child: Text(line.isEmpty ? ' ' : line, style: mono.copyWith(fontSize: 11.5, color: fg), softWrap: false, maxLines: 1),
+    );
+  }
+}
+
+class _TruncatedBanner extends StatelessWidget {
+  final int? totalBytes;
+  const _TruncatedBanner(this.totalBytes);
+  @override
+  Widget build(BuildContext context) {
+    final size = totalBytes == null ? '' : ' (${(totalBytes! / 1048576).toStringAsFixed(1)} MB total)';
+    return Container(
+      key: const ValueKey('diff-truncated'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.line))),
+      child: Text('Diff truncated$size; view a single file', style: const TextStyle(color: C.warn, fontSize: 11.5)),
     );
   }
 }
