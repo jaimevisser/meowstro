@@ -144,6 +144,78 @@ func TestEffectiveChanges(t *testing.T) {
 	}
 }
 
+func TestChangeLayers(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	repo := filepath.Join(dir, "r.git")
+	if err := InitBare(ctx, repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	write := func(wt, name, content string) { os.WriteFile(filepath.Join(wt, name), []byte(content), 0o644) }
+	wt := filepath.Join(dir, "wt")
+	base, _ := AddWorktree(ctx, repo, wt, "agent/l", "main")
+	names := func(fs []File, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var o []string
+		for _, f := range fs {
+			o = append(o, f.Path)
+		}
+		return strings.Join(o, ",")
+	}
+	check := func(net, unc, com string) {
+		t.Helper()
+		if g := names(EffectiveChanges(ctx, wt, "main", base)); g != net {
+			t.Fatalf("files %q want %q", g, net)
+		}
+		if g := names(UncommittedChanges(ctx, wt)); g != unc {
+			t.Fatalf("uncommitted %q want %q", g, unc)
+		}
+		if g := names(CommittedChanges(ctx, wt, "main", base)); g != com {
+			t.Fatalf("committed %q want %q", g, com)
+		}
+	}
+	check("", "", "")
+	write(wt, "a.txt", "one\n") // untracked
+	check("a.txt", "a.txt", "")
+	Commit(ctx, wt, "add a")
+	check("a.txt", "", "a.txt")
+	write(wt, "b.txt", "b\n")
+	check("a.txt,b.txt", "b.txt", "a.txt")
+	d, _ := UncommittedDiff(ctx, wt, "")
+	if !strings.Contains(d, "+b") || strings.Contains(d, "+one") {
+		t.Fatalf("uncommitted diff %q", d)
+	}
+	d, _ = CommittedDiff(ctx, wt, "main", base, "")
+	if !strings.Contains(d, "+one") || strings.Contains(d, "+b\n") {
+		t.Fatalf("committed diff %q", d)
+	}
+	Commit(ctx, wt, "add b")
+
+	// A -> B -> A: committed and then edited back; in both layers, absent from the net list
+	if err := Merge(ctx, repo, "main", "agent/l", ""); err != nil {
+		t.Fatal(err)
+	}
+	write(wt, "a.txt", "two\n")
+	Commit(ctx, wt, "a to two")
+	write(wt, "a.txt", "one\n")
+	check("", "a.txt", "a.txt")
+	d, _ = UncommittedDiff(ctx, wt, "a.txt")
+	if !strings.Contains(d, "-two") || !strings.Contains(d, "+one") {
+		t.Fatalf("uncommitted diff %q", d)
+	}
+	d, _ = CommittedDiff(ctx, wt, "main", base, "a.txt")
+	if !strings.Contains(d, "-one") || !strings.Contains(d, "+two") {
+		t.Fatalf("committed diff %q", d)
+	}
+	// unresolvable tip falls back to base..HEAD
+	if g := names(CommittedChanges(ctx, wt, "nope", base)); g != "a.txt,b.txt" {
+		t.Fatalf("fallback committed %q", g)
+	}
+}
+
 // mergeShow builds a replica with one kitten commit, merges it and returns the merge commit's
 // "author|committer|body" as git logs it.
 func mergeShow(t *testing.T) string {

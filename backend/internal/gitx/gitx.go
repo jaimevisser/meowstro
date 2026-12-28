@@ -148,6 +148,12 @@ type File struct {
 
 // Changes lists files differing between base and the working tree (including untracked files).
 func Changes(ctx context.Context, wt, base string) ([]File, error) {
+	return changesBetween(ctx, wt, []string{base}, true)
+}
+
+// changesBetween lists the files of `git diff <revs...>`; untracked files are added when withUntracked
+// (only meaningful when the diff's right side is the working tree).
+func changesBetween(ctx context.Context, wt string, revs []string, withUntracked bool) ([]File, error) {
 	byPath := map[string]*File{}
 	var order []string
 	add := func(f File) {
@@ -157,7 +163,7 @@ func Changes(ctx context.Context, wt, base string) ([]File, error) {
 		c := f
 		byPath[f.Path] = &c
 	}
-	st, err := Run(ctx, wt, "diff", "--name-status", base)
+	st, err := Run(ctx, wt, append([]string{"diff", "--name-status"}, revs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +174,7 @@ func Changes(ctx context.Context, wt, base string) ([]File, error) {
 		parts := strings.Split(l, "\t")
 		add(File{Path: parts[len(parts)-1], Status: parts[0][:1]})
 	}
-	ns, err := Run(ctx, wt, "diff", "--numstat", base)
+	ns, err := Run(ctx, wt, append([]string{"diff", "--numstat"}, revs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -182,9 +188,11 @@ func Changes(ctx context.Context, wt, base string) ([]File, error) {
 			f.Removed, _ = strconv.Atoi(parts[1])
 		}
 	}
-	un, err := Run(ctx, wt, "ls-files", "--others", "--exclude-standard")
-	if err != nil {
-		return nil, err
+	un := ""
+	if withUntracked {
+		if un, err = Run(ctx, wt, "ls-files", "--others", "--exclude-standard"); err != nil {
+			return nil, err
+		}
 	}
 	for _, p := range strings.Split(un, "\n") {
 		if p == "" {

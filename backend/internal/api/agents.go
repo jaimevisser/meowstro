@@ -220,15 +220,15 @@ func (s *Server) agentRoutes(p string) {
 		return writeJSON(w, map[string]bool{"ok": true})
 	})
 	s.handle("GET "+p+"/agents/{id}/changes", func(w http.ResponseWriter, r *http.Request) error {
-		fs, err := s.M.AgentChanges(r.Context(), r.PathValue("id"))
+		l, err := s.M.AgentChangeLayers(r.Context(), r.PathValue("id"))
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]any{"files": fs})
+		return writeJSON(w, l)
 	})
 	s.handle("GET "+p+"/agents/{id}/diff", func(w http.ResponseWriter, r *http.Request) error {
 		path := r.URL.Query().Get("path")
-		d, err := s.M.AgentDiff(r.Context(), r.PathValue("id"), path)
+		d, err := s.M.AgentDiffLayer(r.Context(), r.PathValue("id"), path, r.URL.Query().Get("layer"))
 		if err != nil {
 			return err
 		}

@@ -1008,6 +1008,55 @@ func (m *Manager) AgentChanges(ctx context.Context, agentID string) ([]gitx.File
 	return files, err
 }
 
+// AgentChangeLayers is the net changes plus the uncommitted and the committed-not-merged lists.
+type AgentChangeLayers struct {
+	Files       []gitx.File `json:"files"`
+	Uncommitted []gitx.File `json:"uncommitted"`
+	Committed   []gitx.File `json:"committed"`
+}
+
+// AgentChangeLayers computes each list from git on its own (a path can be in both layers and not in files).
+func (m *Manager) AgentChangeLayers(ctx context.Context, agentID string) (AgentChangeLayers, error) {
+	wt, err := m.worktreeOf(ctx, agentID)
+	if err != nil {
+		return AgentChangeLayers{}, err
+	}
+	tip := m.reviewTip(ctx, wt)
+	out := AgentChangeLayers{}
+	if out.Files, err = gitx.EffectiveChanges(ctx, wt.Path, tip, wt.BaseRef); err != nil {
+		return out, err
+	}
+	if out.Uncommitted, err = gitx.UncommittedChanges(ctx, wt.Path); err != nil {
+		return out, err
+	}
+	if out.Committed, err = gitx.CommittedChanges(ctx, wt.Path, tip, wt.BaseRef); err != nil {
+		return out, err
+	}
+	for _, l := range []*[]gitx.File{&out.Files, &out.Uncommitted, &out.Committed} {
+		if *l == nil {
+			*l = []gitx.File{}
+		}
+	}
+	return out, nil
+}
+
+// AgentDiffLayer is AgentDiff for layer all (default), uncommitted or committed.
+func (m *Manager) AgentDiffLayer(ctx context.Context, agentID, path, layer string) (string, error) {
+	wt, err := m.worktreeOf(ctx, agentID)
+	if err != nil {
+		return "", err
+	}
+	switch layer {
+	case "", "all":
+		return gitx.EffectiveDiff(ctx, wt.Path, m.reviewTip(ctx, wt), wt.BaseRef, path)
+	case "uncommitted":
+		return gitx.UncommittedDiff(ctx, wt.Path, path)
+	case "committed":
+		return gitx.CommittedDiff(ctx, wt.Path, m.reviewTip(ctx, wt), wt.BaseRef, path)
+	}
+	return "", badf("layer must be all, uncommitted or committed")
+}
+
 func (m *Manager) AgentDiff(ctx context.Context, agentID, path string) (string, error) {
 	wt, err := m.worktreeOf(ctx, agentID)
 	if err != nil {

@@ -21,15 +21,55 @@ const pathChunk = 200
 // of HEAD and tip (committed, uncommitted and untracked). tip is a ref in the worktree's repo (the default
 // branch); when it is empty or cannot be resolved (or shares no history), the files differ from fallback instead.
 func EffectiveChanges(ctx context.Context, wt, tip, fallback string) ([]File, error) {
+	return effectiveChanges(ctx, wt, tip, fallback, false)
+}
+
+// UncommittedChanges lists the files of the working tree that differ from HEAD, untracked files included.
+func UncommittedChanges(ctx context.Context, wt string) ([]File, error) {
+	return Changes(ctx, wt, "HEAD")
+}
+
+// CommittedChanges lists what is committed and not merged: the files that differ between the merge-base of
+// HEAD and tip and HEAD, minus those whose content tip already has (squash-merge aware). Uncommitted and
+// untracked files are ignored. Without a usable tip it is fallback..HEAD.
+func CommittedChanges(ctx context.Context, wt, tip, fallback string) ([]File, error) {
+	return effectiveChanges(ctx, wt, tip, fallback, true)
+}
+
+// UncommittedDiff is the unified diff of the working tree against HEAD (untracked files as added).
+func UncommittedDiff(ctx context.Context, wt, path string) (string, error) {
+	return Diff(ctx, wt, "HEAD", path)
+}
+
+// CommittedDiff is the unified diff of what CommittedChanges lists (or of one path of them).
+func CommittedDiff(ctx context.Context, wt, tip, fallback, path string) (string, error) {
+	return effectiveDiff(ctx, wt, tip, fallback, path, true)
+}
+
+// effectiveChanges implements EffectiveChanges (the right side is the working tree) and, with committedOnly,
+// CommittedChanges (the right side is HEAD).
+func effectiveChanges(ctx context.Context, wt, tip, fallback string, committedOnly bool) ([]File, error) {
 	mb := mergeBaseWith(ctx, wt, tip)
 	if mb == "" {
+		if committedOnly {
+			return changesBetween(ctx, wt, []string{fallback, "HEAD"}, false)
+		}
 		return Changes(ctx, wt, fallback)
 	}
-	cand, err := Changes(ctx, wt, mb)
+	var cand []File
+	var err error
+	right := []string{}
+	untracked := map[string]bool{}
+	if committedOnly {
+		right = []string{"HEAD"}
+		cand, err = changesBetween(ctx, wt, []string{mb, "HEAD"}, false)
+	} else {
+		cand, err = Changes(ctx, wt, mb)
+		untracked = untrackedSet(ctx, wt)
+	}
 	if err != nil || len(cand) == 0 {
 		return cand, err
 	}
-	untracked := untrackedSet(ctx, wt)
 	var tracked, loose []string
 	for _, f := range cand {
 		if untracked[f.Path] {
@@ -41,7 +81,7 @@ func EffectiveChanges(ctx context.Context, wt, tip, fallback string) ([]File, er
 	byPath := map[string]File{}
 	for i := 0; i < len(tracked); i += pathChunk {
 		chunk := tracked[i:min(i+pathChunk, len(tracked))]
-		args := append([]string{"diff", "--no-renames", "--name-status", tip, "--"}, chunk...)
+		args := append(append([]string{"diff", "--no-renames", "--name-status", tip}, append(right, "--")...), chunk...)
 		st, err := Run(ctx, wt, args...)
 		if err != nil {
 			return nil, err
@@ -51,7 +91,7 @@ func EffectiveChanges(ctx context.Context, wt, tip, fallback string) ([]File, er
 				byPath[parts[len(parts)-1]] = File{Path: parts[len(parts)-1], Status: parts[0][:1]}
 			}
 		}
-		args = append([]string{"diff", "--no-renames", "--numstat", tip, "--"}, chunk...)
+		args = append(append([]string{"diff", "--no-renames", "--numstat", tip}, append(right, "--")...), chunk...)
 		ns, err := Run(ctx, wt, args...)
 		if err != nil {
 			return nil, err
@@ -94,14 +134,32 @@ func EffectiveChanges(ctx context.Context, wt, tip, fallback string) ([]File, er
 
 // EffectiveDiff is the unified diff against tip of the files EffectiveChanges lists (or of one path of them).
 func EffectiveDiff(ctx context.Context, wt, tip, fallback, path string) (string, error) {
+	return effectiveDiff(ctx, wt, tip, fallback, path, false)
+}
+
+func effectiveDiff(ctx context.Context, wt, tip, fallback, path string, committedOnly bool) (string, error) {
+	right := []string{}
+	if committedOnly {
+		right = []string{"HEAD"}
+	}
 	if mergeBaseWith(ctx, wt, tip) == "" {
+		if committedOnly {
+			args := []string{"diff", fallback, "HEAD"}
+			if path != "" {
+				args = append(args, "--", path)
+			}
+			return Run(ctx, wt, args...)
+		}
 		return Diff(ctx, wt, fallback, path)
 	}
-	files, err := EffectiveChanges(ctx, wt, tip, fallback)
+	files, err := effectiveChanges(ctx, wt, tip, fallback, committedOnly)
 	if err != nil {
 		return "", err
 	}
-	untracked := untrackedSet(ctx, wt)
+	untracked := map[string]bool{}
+	if !committedOnly {
+		untracked = untrackedSet(ctx, wt)
+	}
 	var out []string
 	var tracked []string
 	for _, f := range files {
@@ -121,7 +179,7 @@ func EffectiveDiff(ctx context.Context, wt, tip, fallback, path string) (string,
 	var parts []string
 	for i := 0; i < len(tracked); i += pathChunk {
 		chunk := tracked[i:min(i+pathChunk, len(tracked))]
-		d, err := Run(ctx, wt, append([]string{"diff", "--no-renames", tip, "--"}, chunk...)...)
+		d, err := Run(ctx, wt, append(append([]string{"diff", "--no-renames", tip}, append(right, "--")...), chunk...)...)
 		if err != nil {
 			return "", err
 		}

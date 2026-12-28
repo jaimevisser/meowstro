@@ -229,6 +229,46 @@ func TestAgentTaskFeedFlow(t *testing.T) {
 	if !strings.Contains(d.Unified, "+there") {
 		t.Fatalf("diff %q", d.Unified)
 	}
+	// layers: hello.txt is uncommitted only; after commit it is committed only; a clean commit is a no-op
+	var lay struct {
+		Files, Uncommitted, Committed []struct{ Path string }
+	}
+	e.must("GET", "/agents/"+ag.ID+"/changes", nil, &lay)
+	if len(lay.Files) != 1 || len(lay.Uncommitted) != 1 || lay.Uncommitted[0].Path != "hello.txt" || len(lay.Committed) != 0 {
+		t.Fatalf("layers before commit: %+v", lay)
+	}
+	e.must("GET", "/agents/"+ag.ID+"/diff?path=hello.txt&layer=uncommitted", nil, &d)
+	if !strings.Contains(d.Unified, "+there") {
+		t.Fatalf("uncommitted diff %q", d.Unified)
+	}
+	e.must("GET", "/agents/"+ag.ID+"/diff?layer=committed", nil, &d)
+	if d.Unified != "" {
+		t.Fatalf("committed diff before commit %q", d.Unified)
+	}
+	var cm struct{ Committed bool }
+	e.must("POST", "/agents/"+ag.ID+"/commit", map[string]string{"message": "hello"}, &cm)
+	if !cm.Committed {
+		t.Fatalf("commit: %+v", cm)
+	}
+	e.must("GET", "/agents/"+ag.ID+"/changes", nil, &lay)
+	if len(lay.Files) != 1 || len(lay.Uncommitted) != 0 || len(lay.Committed) != 1 || lay.Committed[0].Path != "hello.txt" {
+		t.Fatalf("layers after commit: %+v", lay)
+	}
+	e.must("GET", "/agents/"+ag.ID+"/diff?path=hello.txt&layer=committed", nil, &d)
+	if !strings.Contains(d.Unified, "+there") {
+		t.Fatalf("committed diff %q", d.Unified)
+	}
+	e.must("GET", "/agents/"+ag.ID+"/diff?layer=uncommitted", nil, &d)
+	if d.Unified != "" {
+		t.Fatalf("uncommitted diff after commit %q", d.Unified)
+	}
+	e.must("POST", "/agents/"+ag.ID+"/commit", nil, &cm)
+	if cm.Committed {
+		t.Fatalf("clean commit reported committed")
+	}
+	if code := e.do("GET", "/agents/"+ag.ID+"/diff?layer=bogus", nil, nil); code != 400 {
+		t.Fatalf("bad layer: %d", code)
+	}
 	var mr struct {
 		Merged         bool
 		NothingToMerge bool `json:"nothing_to_merge"`
