@@ -6007,5 +6007,26 @@ func TestWorkDispatchGuard(t *testing.T) {
 		resume()
 		eventually(t, "round clean", func() bool { e.must("GET", "/agents/"+pv.ID+"/work", nil, &q); return len(q.Items) == 0 })
 	}
+
+	// self-transfer is refused before any change: order stays, nothing dispatches, no work.updated
+	e.must("POST", "/agents/"+pv.ID+"/work/pause", nil, nil)
+	t1, t2, t3 := add("T1"), add("T2"), add("T3")
+	ch2, cancel2 := e.m.Bus.Subscribe()
+	defer cancel2()
+	if code := e.do("POST", "/work/"+t1.ID+"/transfer", map[string]any{"agent_id": pv.ID}, nil); code != 400 {
+		t.Fatalf("self-transfer: %d", code)
+	}
+	var q core.WorkQueue
+	e.must("GET", "/agents/"+pv.ID+"/work", nil, &q)
+	if len(q.Items) != 3 || q.Items[0].ID != t1.ID || q.Items[1].ID != t2.ID || q.Items[2].ID != t3.ID || q.Items[0].State != "queued" {
+		t.Fatalf("order changed: %+v", q.Items)
+	}
+	select {
+	case ev := <-ch2:
+		if ev.Type == "work.updated" {
+			t.Fatal("work.updated after a refused self-transfer")
+		}
+	case <-time.After(300 * time.Millisecond):
+	}
 	_ = ctx
 }

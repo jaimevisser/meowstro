@@ -296,6 +296,9 @@ func (m *Manager) TransferWork(ctx context.Context, id, toAgent string) (store.W
 	if _, err := m.workAgent(ctx, toAgent); err != nil {
 		return w, err
 	}
+	if toAgent == w.AgentID {
+		return w, badf("already in this queue")
+	}
 	from := w.AgentID
 	if w, err = m.DB.TransferWork(ctx, id, toAgent); err != nil {
 		if errors.Is(err, store.ErrWorkState) {
