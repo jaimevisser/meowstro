@@ -409,4 +409,26 @@ void main() {
     expect(canStartNext(q([_item('a', 'active'), _item('b', 'queued')])), isFalse);
     expect(canStartNext(q([])), isFalse);
   });
+
+  testWidgets('narrow layout (360 px): Work tab rows and the composer capture menu do not overflow', (t) async {
+    t.view.physicalSize = const Size(360, 780);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final api = _Api()
+      ..queue = _queue(paused: true, items: [
+        _item('a', 'active', text: 'A fairly long active item text that has to wrap over several lines on a narrow phone screen without overflowing', extra: {'source_ref': {'kind': 'purr', 'id': 'P'}}),
+        _item('b', 'queued', text: 'Queued item with a long explanation of what to do, again wrapping over a couple of lines'),
+        _item('d', 'waiting', extra: {'blocked_reason': 'Blocked because the deploy key is missing and somebody has to provide it first'}),
+        _item('e', 'saved', intent: 'investigate'),
+      ], finished: [_item('f', 'done', extra: {'completed_at': 1})]);
+    await t.pumpWidget(_app(api, Column(children: [Expanded(child: WorkTab(_pv)), Composer(agent: _pv, onLocalNote: (_) {})])));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    await t.enterText(find.byType(TextField), 'narrow capture');
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('capture-menu')));
+    await t.pumpAndSettle();
+    expect(find.text('Save for later'), findsWidgets);
+    expect(t.takeException(), isNull);
+  });
 }
