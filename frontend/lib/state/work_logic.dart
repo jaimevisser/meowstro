@@ -2,7 +2,7 @@ import 'package:meowstro/models/models.dart';
 
 /// How a captured thought enters the queue; the wire values of `mode` in `POST /agents/{id}/work`.
 enum CaptureMode {
-  now('now', 'Send now', 'Start it at once; the current item goes back behind it'),
+  now('now', 'Send now', 'Sends as a normal chat message now; the queue is untouched'),
   next('next', 'Do next', 'Front of the queue, after the current item'),
   queue('queue', 'Queue', 'End of the queue'),
   later('later', 'Save for later', 'Parked, never run until you promote it');
@@ -33,6 +33,9 @@ WorkSections workSections(WorkQueue q) => WorkSections(
 
 /// The badge beside Chat: what is in progress, queued or waits for the user. Saved items do not count.
 int pendingWorkCount(WorkQueue? q) => q == null ? 0 : q.items.where((i) => i.state == 'active' || i.state == 'queued' || i.state == 'waiting').length;
+
+/// What to tell the user after a Redeliver, from the backend's `{item, queued}`.
+String redeliverMessage(WorkItem item, bool queued) => queued ? 'Redelivered' : item.dispatchPending ? "Already waiting for the agent's turn" : 'Already started';
 
 /// Nothing starts by itself: the user paused after the current item, or cancelled the active one (hold). Resume lifts both.
 bool isStopped(WorkQueue q) => q.paused || q.hold;

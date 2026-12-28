@@ -28,6 +28,13 @@ class WorkQueueNotifier extends AsyncNotifier<WorkQueue> {
     state = AsyncData(_latest!);
   }
 
+  /// Puts one fresh item (e.g. the answer of a call) into the cached queue.
+  void applyItem(WorkItem item) {
+    final q = state.value;
+    if (q == null) return;
+    state = AsyncData(WorkQueue(agentId: q.agentId, paused: q.paused, hold: q.hold, items: [for (final i in q.items) i.id == item.id ? item : i], finished: q.finished));
+  }
+
   /// Shows the new order of the open queued items at once; the server's event confirms (or corrects) it.
   Future<void> reorder(List<String> queuedIds) async {
     final q = state.value;

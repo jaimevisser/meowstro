@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/work_logic.dart';
 import 'package:meowstro/ui/center/work/work_edit_dialog.dart';
 import 'package:meowstro/ui/center/work/work_receipt.dart';
@@ -47,7 +48,16 @@ class WorkRow extends ConsumerWidget {
         ),
         if (s == 'done' || s == 'cancelled') TinyIcon(Icons.receipt_long_outlined, s == 'done' ? 'Receipt' : 'Details', () => showReceipt(context, item)),
         if (open && !readOnly) ...[
-          if (s == 'active' && item.dispatchPending) TinyIcon(Icons.send_outlined, 'Redeliver', () => run(() => api.redeliverWork(item.id), ok: 'Redelivered')),
+          if (s == 'active' && item.dispatchPending)
+            TinyIcon(Icons.send_outlined, 'Redeliver', () async {
+              try {
+                final r = await api.redeliverWork(item.id);
+                ref.read(workQueueProvider(item.agentId).notifier).applyItem(r.item);
+                if (context.mounted) toast(context, redeliverMessage(r.item, r.queued));
+              } catch (e) {
+                if (context.mounted) toast(context, '$e', error: true);
+              }
+            }),
           if (s == 'active') TinyIcon(Icons.check_circle_outline, 'Mark done', () => showCompleteDialog(context, ref, item)),
           if ((s == 'saved' && item.intent != 'note') || s == 'waiting') TinyIcon(Icons.playlist_add, 'Queue it', () => run(() => api.patchWork(item.id, {'state': 'queued'}))),
           if (s == 'queued') TinyIcon(Icons.bookmark_border, 'Save for later', () => run(() => api.patchWork(item.id, {'state': 'saved'}))),

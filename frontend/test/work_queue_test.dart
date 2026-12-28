@@ -29,6 +29,8 @@ class _Api extends ApiClient {
   final sent = <String>[];
   Completer<Json>? gate; // when set, workQueue waits for it
   int reads = 0;
+  Json redeliverItem = {'id': 'a', 'agent_id': 'pv', 'text': 'a', 'state': 'active', 'dispatch_pending': true};
+  bool redeliverQueued = true;
   @override
   Future<String> uploadAttachment(Uint8List bytes, String mime) async => 'att1';
   @override
@@ -53,7 +55,10 @@ class _Api extends ApiClient {
 
   @override
   @override
-  Future<void> redeliverWork(String id) async => calls.add('redeliver $id');
+  Future<({WorkItem item, bool queued})> redeliverWork(String id) async {
+    calls.add('redeliver $id');
+    return (item: WorkItem.fromJson(redeliverItem), queued: redeliverQueued);
+  }
   @override
   Future<void> pauseWork(String agentId) async => calls.add('pause');
   @override
@@ -465,5 +470,46 @@ void main() {
     expect(q.hold, isTrue);
     expect(isStopped(q), isTrue);
     expect(q.items.single.dispatchPending, isTrue);
+  });
+
+  for (final c in [
+    (queued: true, pending: true, msg: 'Redelivered'),
+    (queued: false, pending: true, msg: "Already waiting for the agent's turn"),
+    (queued: false, pending: false, msg: 'Already started'),
+  ]) {
+    testWidgets('Redeliver says "${c.msg}" (queued ${c.queued}, pending ${c.pending}) and refreshes the item', (t) async {
+      t.view.physicalSize = const Size(1000, 1200);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final api = _Api()
+        ..queue = _queue(items: [_item('a', 'active', extra: {'dispatch_pending': true})])
+        ..redeliverQueued = c.queued
+        ..redeliverItem = {'id': 'a', 'agent_id': 'pv', 'text': 'a', 'state': 'active', 'dispatch_pending': c.pending};
+      await t.pumpWidget(_app(api, WorkTab(_pv)));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Redeliver'));
+      await t.pumpAndSettle();
+      expect(find.text(c.msg), findsOneWidget);
+      // the cached item follows the answer: the badge and action go away once it is no longer pending
+      expect(find.text('not started yet'), c.pending ? findsOneWidget : findsNothing);
+    });
+  }
+
+  test('the Send now hint no longer promises to park the active work', () {
+    expect(CaptureMode.now.hint.toLowerCase(), contains('normal chat message'));
+    expect(CaptureMode.now.hint.toLowerCase(), isNot(contains('behind')));
+  });
+
+  testWidgets('the transfer picker does not offer the current Purrvisor', (t) async {
+    t.view.physicalSize = const Size(1000, 1200);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final api = _Api()..queue = _queue(items: [_item('b', 'queued')]);
+    await t.pumpWidget(_app(api, WorkTab(_pv)));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Move to another Purrvisor'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('transfer-pv')), findsNothing);
+    expect(find.byKey(const ValueKey('transfer-pv2')), findsOneWidget);
   });
 }
