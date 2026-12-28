@@ -8,6 +8,8 @@ import 'package:meowstro/ui/center/chat/cat_bubble.dart';
 import 'package:meowstro/ui/center/chat/system_event_block.dart';
 import 'package:meowstro/ui/center/chat/tool_chip.dart';
 import 'package:meowstro/ui/center/chat/usage_line.dart';
+import 'package:meowstro/ui/center/work/queue_this_dialog.dart';
+import 'package:meowstro/ui/common/tiny_icon.dart';
 import 'package:meowstro/ui/common/cat_painter.dart';
 import 'package:meowstro/ui/common/markdown_text.dart';
 import 'package:meowstro/ui/theme.dart';
@@ -68,7 +70,17 @@ class MessageBubble extends ConsumerWidget {
             child: body,
           ),
         ),
+        if (m.plainText.trim().isNotEmpty && m.id.isNotEmpty) _QueueThis(m, agent),
       ]),
     );
   }
+}
+
+/// "Queue this" on a message: sends its text to a Purrvisor's queue with a link back to the message.
+class _QueueThis extends StatelessWidget {
+  final Message m;
+  final Agent agent;
+  const _QueueThis(this.m, this.agent);
+  @override
+  Widget build(BuildContext context) => TinyIcon(Icons.playlist_add, 'Queue this', () => showQueueThisDialog(context, text: m.plainText, sourceKind: 'message', sourceId: m.id, fromAgentId: agent.id), size: 15);
 }
