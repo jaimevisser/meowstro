@@ -596,6 +596,7 @@ type queuedPrompt struct {
 	text   string
 	images []string // attachment ids
 	asgID  string   // structured assignment this prompt opens or runs under ("" for plain)
+	workID string   // work queue item this prompt dispatches ("" for none): acknowledged when its turn starts
 }
 
 func (m *Manager) enqueue(agentID, prompt string) { m.enqueueWith(agentID, prompt, nil, "") }
@@ -608,7 +609,7 @@ func (m *Manager) enqueueWith(agentID, prompt string, images []string, asgID str
 	}
 	r := m.runnerFor(agentID)
 	r.mu.Lock()
-	r.queue = append(r.queue, queuedPrompt{prompt, images, asgID})
+	r.queue = append(r.queue, queuedPrompt{text: prompt, images: images, asgID: asgID})
 	start := !r.running
 	r.running = true
 	r.mu.Unlock()
@@ -637,6 +638,9 @@ func (m *Manager) loop(agentID string, r *runner) {
 		r.queue = rest
 		var texts, images []string
 		for _, q := range batch {
+			if q.workID != "" {
+				m.DB.MarkWorkDispatched(m.ctx, q.workID) // the turn starts now: the dispatch is durably consumed
+			}
 			texts = append(texts, q.text)
 			images = append(images, q.images...)
 		}
