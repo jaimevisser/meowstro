@@ -333,6 +333,25 @@ void main() {
       expect(node2.mutations, isEmpty);
     });
 
+    testWidgets('a focus belongs to its cat: opening another cat\'s chat afterwards shows no toast and does not scroll', (t) async {
+      final node = FakeNode()
+        ..totals['kk'] = 500
+        ..totals['pv'] = 450
+        ..queue = {'agent_id': 'pv', 'paused': false, 'items': [_item('w1', 'queued', source: {'kind': 'message', 'id': 'kk-m100', 'agent_id': 'kk'})], 'finished': <J>[]};
+      final c = await _pumpApp(t, node);
+      await openFrom(t, 'w1');
+      expect(c.read(selectionProvider).id, 'kk');
+      expect(c.read(sourceFocusProvider)?.agentId, 'kk');
+      // now open the Purrvisor's own chat (a different cat): the kitten's focus is none of its business
+      c.read(selectionProvider.notifier).go(AppView.agent, id: 'pv');
+      c.read(agentTabProvider.notifier).set('pv', AgentTab.chat);
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('source-reveal-note')), findsNothing);
+      expect(find.textContaining('row 450', findRichText: true), findsWidgets, reason: 'still at the newest message, not scrolled');
+      expect(t.takeException(), isNull);
+      expect(node.mutations, isEmpty);
+    });
+
     testWidgets('with a seq the read stops once past it: a deleted message costs two pages, not all of them', (t) async {
       final node = FakeNode()
         ..totals['kk'] = 5000

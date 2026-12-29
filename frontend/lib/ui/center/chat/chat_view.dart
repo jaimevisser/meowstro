@@ -44,7 +44,7 @@ class _ChatViewState extends ConsumerState<ChatView> {
   /// Scrolls to the message a work item was captured from ("Open the source"). Only moves the view. A message that is
   /// loaded but not drawn (hidden by the cat-message filter) or that the list never builds says so in a toast.
   Future<void> _revealSource(SourceFocus? f) async {
-    if (f == null || f.kind != 'message' || !mounted) return;
+    if (f == null || f.kind != 'message' || f.agentId != widget.agentId || !mounted) return; // another cat's chat: not ours
     final msgs = ref.read(messagesProvider(widget.agentId)).value?.messages;
     final key = _keys[f.id];
     final i = msgs?.indexWhere((m) => m.id == f.id) ?? -1;

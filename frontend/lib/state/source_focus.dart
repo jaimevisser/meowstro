@@ -11,8 +11,10 @@ import 'package:meowstro/state/ui_state.dart';
 /// [nonce] changes on every jump so opening the same source twice scrolls again.
 class SourceFocus {
   final String kind, id, quote;
+  /// the cat whose chat holds the message (messages only; empty for Purrs and Hairballs)
+  final String agentId;
   final int nonce;
-  const SourceFocus(this.kind, this.id, {this.quote = '', this.nonce = 0});
+  const SourceFocus(this.kind, this.id, {this.quote = '', this.agentId = '', this.nonce = 0});
   bool matches(String k, String i) => kind == k && id == i;
 }
 
@@ -20,7 +22,7 @@ class SourceFocusNotifier extends Notifier<SourceFocus?> {
   int _n = 0;
   @override
   SourceFocus? build() => null;
-  void show(String kind, String id, {String quote = ''}) => state = SourceFocus(kind, id, quote: quote, nonce: ++_n);
+  void show(String kind, String id, {String quote = '', String agentId = ''}) => state = SourceFocus(kind, id, quote: quote, agentId: agentId, nonce: ++_n);
   void clear() => state = null;
 }
 
@@ -90,7 +92,7 @@ Future<SourceResult> _openMessage(ProviderContainer c, SourceRef src, String fal
       }
     }
     c.read(agentTabProvider.notifier).set(id, AgentTab.chat);
-    c.read(sourceFocusProvider.notifier).show('message', src.id, quote: src.quote);
+    c.read(sourceFocusProvider.notifier).show('message', src.id, quote: src.quote, agentId: id);
     c.read(selectionProvider.notifier).go(AppView.agent, id: id);
     return const SourceResult.opened();
   }
