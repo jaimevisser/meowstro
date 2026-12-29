@@ -62,6 +62,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] `task_start/status/output/stop` MCP tools: run long CLI commands in a PTY without blocking the agent (M2)
 - [x] Wake-up triggers (exit, regex match, idle, timeout) that poke the agent's session, queued if mid-turn (M2)
 - [x] Persisted, size-capped task output readable incrementally (M2)
+- [ ] Heavy-task limits and queue across cats; run a task on a chosen headless worker with an exact snapshot; automatic placement by capability: [work-nodes.md](work-nodes.md)
 - [ ] Task terminals visible/attachable in UI and on the canvas; user can type or kill (M5)
 - [x] System-prompt guidance to avoid sleeping/polling on long commands (M2)
 
