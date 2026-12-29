@@ -1,0 +1,272 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+// Shared project backlog (docs/api.md "Shared backlog"). Anyone captures; a named Purrvisor (or any eligible one for
+// "Anyone") claims explicitly. A claim is one DB transaction that creates the claimer's work_item, so everything after
+// it (dispatch, pause/hold, work_complete + workGate) is the unchanged work queue. Nothing here auto-claims.
+
+var backlogIntents = map[string]bool{"do": true, "investigate": true, "discuss": true, "review": true}
+
+const backlogHistory = 20
+
+// BacklogSpec captures an item.
+type BacklogSpec struct {
+	Text            string   `json:"text"`
+	Intent          string   `json:"intent"`
+	AssigneeAgentID string   `json:"assignee_agent_id"`
+	Priority        int      `json:"priority"`
+	Labels          []string `json:"labels"`
+	DependsOn       []string `json:"depends_on"`
+}
+
+// BacklogPatch edits an item (see PatchBacklog).
+type BacklogPatch struct {
+	Text            *string   `json:"text"`
+	Intent          *string   `json:"intent"`
+	AssigneeAgentID *string   `json:"assignee_agent_id"`
+	Priority        *int      `json:"priority"`
+	Labels          *[]string `json:"labels"`
+	Status          *string   `json:"status"`
+}
+
+// Backlog is a project's backlog as clients see it (and the payload of backlog.updated).
+type Backlog struct {
+	ProjectID string              `json:"project_id"`
+	Items     []store.BacklogItem `json:"items"`
+}
+
+func (m *Manager) Backlog(ctx context.Context, projectID string, statuses []string, history int) (Backlog, error) {
+	if _, err := m.DB.GetProject(ctx, projectID); err != nil {
+		return Backlog{}, err
+	}
+	items, err := m.DB.ListBacklog(ctx, projectID, statuses, history)
+	return Backlog{ProjectID: projectID, Items: items}, err
+}
+
+func (m *Manager) publishBacklog(ctx context.Context, projectID string) {
+	if b, err := m.Backlog(ctx, projectID, nil, backlogHistory); err == nil {
+		m.Bus.Publish("backlog.updated", "", projectID, b)
+	}
+}
+
+// publishBacklogOfWork publishes the backlog a work item was claimed from, if any (called after the work item changed;
+// the database triggers have already moved the backlog item).
+func (m *Manager) publishBacklogOfWork(ctx context.Context, workID string) {
+	if b, ok := m.DB.BacklogByWork(ctx, workID); ok {
+		m.publishBacklog(ctx, b.ProjectID)
+	}
+}
+
+func (m *Manager) checkAssignee(ctx context.Context, projectID, id string) error {
+	if id == "" {
+		return nil
+	}
+	a, err := m.DB.GetAgent(ctx, id)
+	if err != nil || a.Kind != "purrvisor" || a.EndedAt != 0 {
+		return badf("the addressee must be an active Purrvisor (or empty for Anyone)")
+	}
+	if ok, err := m.DB.AgentHasProject(ctx, id, projectID); err != nil || !ok {
+		return badf("%s has no access to this project", a.Name)
+	}
+	return nil
+}
+
+func normLabels(in []string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, l := range in {
+		if l = strings.TrimSpace(l); l != "" && !seen[l] {
+			seen[l] = true
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// AddBacklog captures an item. createdBy is an agent id or "user"; an agent needs access to the project.
+func (m *Manager) AddBacklog(ctx context.Context, projectID, createdBy string, s BacklogSpec) (store.BacklogItem, error) {
+	if _, err := m.DB.GetProject(ctx, projectID); err != nil {
+		return store.BacklogItem{}, err
+	}
+	if createdBy == "" {
+		createdBy = "user"
+	}
+	if createdBy != "user" {
+		if ok, _ := m.DB.AgentHasProject(ctx, createdBy, projectID); !ok {
+			return store.BacklogItem{}, fmt.Errorf("%w: no access to this project", ErrForbidden)
+		}
+	}
+	if strings.TrimSpace(s.Text) == "" { // stored exactly as given, only blank is refused
+		return store.BacklogItem{}, badf("write what the item is about")
+	}
+	if s.Intent == "" {
+		s.Intent = "do"
+	}
+	if !backlogIntents[s.Intent] {
+		return store.BacklogItem{}, badf("intent must be do, investigate, discuss or review")
+	}
+	if err := m.checkAssignee(ctx, projectID, s.AssigneeAgentID); err != nil {
+		return store.BacklogItem{}, err
+	}
+	b, err := m.DB.AddBacklog(ctx, store.BacklogItem{ProjectID: projectID, Text: s.Text, Intent: s.Intent, AssigneeAgentID: s.AssigneeAgentID,
+		Priority: s.Priority, Labels: normLabels(s.Labels), CreatedBy: createdBy, DependsOn: s.DependsOn})
+	if err != nil {
+		return b, backlogErr(err)
+	}
+	m.publishBacklog(ctx, projectID)
+	return b, nil
+}
+
+func backlogErr(err error) error {
+	switch {
+	case errors.Is(err, store.ErrBacklogCycle):
+		return badf("%v", err)
+	case errors.Is(err, store.ErrBacklogProject):
+		return badf("%v", err)
+	case errors.Is(err, store.ErrBacklogState):
+		return fmt.Errorf("%w: the item changed meanwhile or is claimed", ErrConflict)
+	}
+	return err
+}
+
+// PatchBacklog edits an open or cancelled item; priority and labels also on claimed/done ones. status: cancelled
+// (withdraw an open item), open (reopen a cancelled one), done (finished outside the backlog; unblocks dependents).
+func (m *Manager) PatchBacklog(ctx context.Context, id string, p BacklogPatch) (store.BacklogItem, error) {
+	var projectID string
+	b, err := m.DB.UpdateBacklog(ctx, id, func(b *store.BacklogItem) error {
+		projectID = b.ProjectID
+		editable := b.Status == "open" || b.Status == "cancelled"
+		if (p.Text != nil || p.Intent != nil || p.AssigneeAgentID != nil || p.Status != nil) && !editable {
+			return fmt.Errorf("%w: the item is %s (cancel its work item to return it to the backlog)", ErrConflict, b.Status)
+		}
+		if p.Text != nil {
+			if strings.TrimSpace(*p.Text) == "" {
+				return badf("write what the item is about")
+			}
+			b.Text = *p.Text
+		}
+		if p.Intent != nil {
+			if !backlogIntents[*p.Intent] {
+				return badf("intent must be do, investigate, discuss or review")
+			}
+			b.Intent = *p.Intent
+		}
+		if p.AssigneeAgentID != nil {
+			if err := m.checkAssignee(ctx, b.ProjectID, *p.AssigneeAgentID); err != nil {
+				return err
+			}
+			b.AssigneeAgentID = *p.AssigneeAgentID
+		}
+		if p.Priority != nil {
+			b.Priority = *p.Priority
+		}
+		if p.Labels != nil {
+			b.Labels = normLabels(*p.Labels)
+		}
+		if p.Status != nil {
+			switch *p.Status {
+			case "open", "cancelled", "done":
+				b.Status = *p.Status
+			default:
+				return badf("status can be set to open, cancelled or done")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return b, backlogErr(err)
+	}
+	m.publishBacklog(ctx, projectID)
+	return b, nil
+}
+
+// RemoveBacklog deletes a non-claimed item and its dependency edges.
+func (m *Manager) RemoveBacklog(ctx context.Context, id string) error {
+	b, err := m.DB.GetBacklog(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := m.DB.DeleteBacklog(ctx, id); err != nil {
+		return backlogErr(err)
+	}
+	m.publishBacklog(ctx, b.ProjectID)
+	return nil
+}
+
+func (m *Manager) AddBacklogDep(ctx context.Context, id, dep string) (store.BacklogItem, error) {
+	b, err := m.DB.AddBacklogDep(ctx, id, dep)
+	if err != nil {
+		return b, backlogErr(err)
+	}
+	m.publishBacklog(ctx, b.ProjectID)
+	return b, nil
+}
+
+func (m *Manager) RemoveBacklogDep(ctx context.Context, id, dep string) (store.BacklogItem, error) {
+	b, err := m.DB.RemoveBacklogDep(ctx, id, dep)
+	if err != nil {
+		return b, err
+	}
+	m.publishBacklog(ctx, b.ProjectID)
+	return b, nil
+}
+
+// ClaimBacklog takes an item into the Purrvisor's own work queue (explicit; never automatic). The claim itself is one
+// database transaction (store.ClaimBacklog); afterwards the new work item is dispatched when the queue is idle, exactly
+// like EnqueueWork.
+func (m *Manager) ClaimBacklog(ctx context.Context, id, agentID string) (store.BacklogItem, store.WorkItem, error) {
+	a, err := m.workAgent(ctx, agentID)
+	if err != nil {
+		return store.BacklogItem{}, store.WorkItem{}, err
+	}
+	b, w, err := m.DB.ClaimBacklog(ctx, id, a.ID)
+	if err != nil {
+		var ce *store.ClaimError
+		if errors.As(err, &ce) {
+			switch ce.Code {
+			case "conflict":
+				return b, w, fmt.Errorf("%w: %s", ErrConflict, ce.Msg)
+			case "forbidden":
+				return b, w, fmt.Errorf("%w: %s", ErrForbidden, ce.Msg)
+			}
+			return b, w, badf("%s", ce.Msg)
+		}
+		return b, w, err
+	}
+	m.armQueueDrained(ctx, a.ID)
+	m.dispatchWork(ctx, a.ID, dispatchAuto)
+	m.publishWork(ctx, a.ID)
+	m.publishBacklog(ctx, b.ProjectID)
+	w, _ = m.DB.GetWorkItem(ctx, w.ID)
+	return b, w, nil
+}
+
+// NextBacklog suggests (never claims) the best item the Purrvisor may claim now. reason explains a nil item.
+func (m *Manager) NextBacklog(ctx context.Context, agentID string) (*store.BacklogItem, string, error) {
+	if _, err := m.workAgent(ctx, agentID); err != nil {
+		return nil, "", err
+	}
+	paused, hold, err := m.DB.WorkFlags(ctx, agentID)
+	if err != nil {
+		return nil, "", err
+	}
+	if paused {
+		return nil, "your work queue is paused: you cannot claim until it is resumed", nil
+	}
+	if hold {
+		return nil, "your work queue is on hold (an item was cancelled): start the next item or resume first", nil
+	}
+	b, ok, err := m.DB.NextBacklog(ctx, agentID)
+	if err != nil || !ok {
+		return nil, "nothing open, unblocked and addressed to you or to Anyone", err
+	}
+	return &b, "", nil
+}

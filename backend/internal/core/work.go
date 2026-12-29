@@ -250,6 +250,7 @@ func (m *Manager) PatchWork(ctx context.Context, id string, p WorkPatch) (store.
 		m.dispatchWork(ctx, w.AgentID, dispatchAuto)
 	}
 	m.publishWork(ctx, w.AgentID)
+	m.publishBacklogOfWork(ctx, id)
 	return m.DB.GetWorkItem(ctx, id)
 }
 
@@ -262,10 +263,14 @@ func (m *Manager) RemoveWork(ctx context.Context, id string) error {
 	if err := m.RequireOwner(ctx, "agent", w.AgentID); err != nil {
 		return err
 	}
+	bl, linked := m.DB.BacklogByWork(ctx, id) // the delete trigger returns it to open
 	if err := m.DB.DeleteWork(ctx, id); err != nil {
 		return badf("the active item cannot be removed: complete, block or cancel it")
 	}
 	m.publishWork(ctx, w.AgentID)
+	if linked {
+		m.publishBacklog(ctx, bl.ProjectID)
+	}
 	return nil
 }
 
@@ -312,6 +317,7 @@ func (m *Manager) TransferWork(ctx context.Context, id, toAgent string) (store.W
 	}
 	m.publishWork(ctx, from)
 	m.publishWork(ctx, toAgent)
+	m.publishBacklogOfWork(ctx, id)
 	return m.DB.GetWorkItem(ctx, id)
 }
 
@@ -367,6 +373,7 @@ func (m *Manager) CompleteWork(ctx context.Context, id string, r WorkReceipt) (w
 	}
 	m.advanceWork(ctx, w.AgentID, true)
 	m.publishWork(ctx, w.AgentID)
+	m.publishBacklogOfWork(ctx, id) // the work_item trigger marked its backlog item done
 	return w, true, nil
 }
 

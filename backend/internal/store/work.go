@@ -122,7 +122,19 @@ func (db *DB) AddWork(ctx context.Context, w WorkItem, pos string) (WorkItem, er
 		return w, err
 	}
 	defer tx.Rollback()
+	if w, err = addWorkTx(ctx, tx, w, pos); err != nil {
+		return w, err
+	}
+	if err := tx.Commit(); err != nil {
+		return w, err
+	}
+	return w, nil
+}
+
+// addWorkTx is AddWork inside the caller's transaction. A preset w.ID is kept (the backlog claim links it first).
+func addWorkTx(ctx context.Context, tx *sql.Tx, w WorkItem, pos string) (WorkItem, error) {
 	var seq int64
+	var err error
 	if pos == "front" {
 		err = tx.QueryRowContext(ctx, `SELECT COALESCE(MIN(seq),1)-1 FROM work_item WHERE agent_id=? AND state IN ('queued','active','waiting','saved')`, w.AgentID).Scan(&seq)
 	} else {
@@ -131,7 +143,10 @@ func (db *DB) AddWork(ctx context.Context, w WorkItem, pos string) (WorkItem, er
 	if err != nil {
 		return w, err
 	}
-	w.ID, w.Seq, w.CreatedAt = NewID(), seq, Now()
+	if w.ID == "" {
+		w.ID = NewID()
+	}
+	w.Seq, w.CreatedAt = seq, Now()
 	if len(w.SourceRef) == 0 {
 		w.SourceRef = json.RawMessage("{}")
 	}
@@ -141,14 +156,9 @@ func (db *DB) AddWork(ctx context.Context, w WorkItem, pos string) (WorkItem, er
 	if w.State == "active" {
 		w.StartedAt = w.CreatedAt
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO work_item(id,agent_id,seq,text,intent,state,source_ref,blocked_reason,assignment_id,created_at,started_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		w.ID, w.AgentID, w.Seq, w.Text, w.Intent, w.State, string(w.SourceRef), w.BlockedReason, nullStr(w.AssignmentID), w.CreatedAt, w.StartedAt); err != nil {
-		return w, err
-	}
-	if err := tx.Commit(); err != nil {
-		return w, err
-	}
-	return w, nil
+	_, err = tx.ExecContext(ctx, `INSERT INTO work_item(id,agent_id,seq,text,intent,state,source_ref,blocked_reason,assignment_id,created_at,started_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		w.ID, w.AgentID, w.Seq, w.Text, w.Intent, w.State, string(w.SourceRef), w.BlockedReason, nullStr(w.AssignmentID), w.CreatedAt, w.StartedAt)
+	return w, err
 }
 
 // ClaimNextWork atomically makes the first ready queued item (not a note) of the agent active, unless one is

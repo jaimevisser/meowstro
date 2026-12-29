@@ -1,0 +1,401 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// BacklogItem is one entry of a project's shared backlog (migration 0030). Blocked / BlockedBy are derived.
+type BacklogItem struct {
+	ID              string   `json:"id"`
+	ProjectID       string   `json:"project_id"`
+	Text            string   `json:"text"`
+	Intent          string   `json:"intent"`            // do | investigate | discuss | review
+	AssigneeAgentID string   `json:"assignee_agent_id"` // "" = Anyone
+	Priority        int      `json:"priority"`          // higher first
+	Labels          []string `json:"labels"`
+	Status          string   `json:"status"` // open | claimed | done | cancelled
+	ClaimedBy       string   `json:"claimed_by"`
+	WorkItemID      string   `json:"work_item_id"`
+	CreatedBy       string   `json:"created_by"`
+	CreatedAt       int64    `json:"created_at"`
+	ClaimedAt       int64    `json:"claimed_at"`
+	DoneAt          int64    `json:"done_at"`
+	DependsOn       []string `json:"depends_on"`
+	Blocked         bool     `json:"blocked"`
+	BlockedBy       []string `json:"blocked_by"`
+}
+
+// Backlog errors the core maps to HTTP statuses.
+var (
+	ErrBacklogCycle   = errors.New("dependency cycle")
+	ErrBacklogProject = errors.New("dependency is in another project")
+	ErrBacklogState   = errors.New("backlog item is not in a state that allows this")
+)
+
+// ClaimError says why a claim was refused. Code: conflict (state clash: lost race, blocked, paused, held),
+// forbidden (not addressed to / no access), bad (not a usable Purrvisor).
+type ClaimError struct{ Code, Msg string }
+
+func (e *ClaimError) Error() string { return e.Msg }
+
+const backlogCols = `id,project_id,text,intent,COALESCE(assignee_agent_id,''),priority,labels,status,COALESCE(claimed_by,''),COALESCE(work_item_id,''),created_by,created_at,claimed_at,done_at`
+
+type queryer interface {
+	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
+	ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error)
+}
+
+func scanBacklog(r interface{ Scan(...any) error }) (BacklogItem, error) {
+	var b BacklogItem
+	var labels string
+	err := r.Scan(&b.ID, &b.ProjectID, &b.Text, &b.Intent, &b.AssigneeAgentID, &b.Priority, &labels, &b.Status, &b.ClaimedBy, &b.WorkItemID, &b.CreatedBy, &b.CreatedAt, &b.ClaimedAt, &b.DoneAt)
+	if json.Unmarshal([]byte(labels), &b.Labels) != nil || b.Labels == nil {
+		b.Labels = []string{}
+	}
+	b.DependsOn, b.BlockedBy = []string{}, []string{}
+	return b, err
+}
+
+// fillDeps sets DependsOn, Blocked and BlockedBy of the items (all of one scope given by `where` on item i).
+func fillDeps(ctx context.Context, q queryer, items []BacklogItem, where string, args ...any) error {
+	rows, err := q.QueryContext(ctx, `SELECT d.item_id, d.depends_on_id, x.status FROM backlog_dep d
+		JOIN backlog_item x ON x.id=d.depends_on_id JOIN backlog_item i ON i.id=d.item_id WHERE `+where+` ORDER BY d.depends_on_id`, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	idx := map[string]int{}
+	for i := range items {
+		idx[items[i].ID] = i
+	}
+	for rows.Next() {
+		var item, dep, st string
+		if err := rows.Scan(&item, &dep, &st); err != nil {
+			return err
+		}
+		if i, ok := idx[item]; ok {
+			items[i].DependsOn = append(items[i].DependsOn, dep)
+			if st != "done" {
+				items[i].BlockedBy = append(items[i].BlockedBy, dep)
+			}
+		}
+	}
+	for i := range items {
+		items[i].Blocked = items[i].Status == "open" && len(items[i].BlockedBy) > 0
+	}
+	return rows.Err()
+}
+
+func getBacklog(ctx context.Context, q queryer, id string) (BacklogItem, error) {
+	b, err := scanBacklog(q.QueryRowContext(ctx, `SELECT `+backlogCols+` FROM backlog_item WHERE id=?`, id))
+	if err != nil {
+		return b, notFound(err)
+	}
+	items := []BacklogItem{b}
+	if err := fillDeps(ctx, q, items, `d.item_id=?`, id); err != nil {
+		return b, err
+	}
+	return items[0], nil
+}
+
+func (db *DB) GetBacklog(ctx context.Context, id string) (BacklogItem, error) {
+	return getBacklog(ctx, db, id)
+}
+
+// BacklogByWork finds the backlog item linked to a work item (false when it is not from the backlog).
+func (db *DB) BacklogByWork(ctx context.Context, workID string) (BacklogItem, bool) {
+	var id string
+	if db.QueryRowContext(ctx, `SELECT id FROM backlog_item WHERE work_item_id=?`, workID).Scan(&id) != nil {
+		return BacklogItem{}, false
+	}
+	b, err := getBacklog(ctx, db, id)
+	return b, err == nil
+}
+
+// ListBacklog returns open and claimed items (priority desc, oldest first) followed by up to `history` finished ones
+// (done / cancelled, newest first). statuses, when set, restricts to those statuses and history is ignored.
+func (db *DB) ListBacklog(ctx context.Context, projectID string, statuses []string, history int) ([]BacklogItem, error) {
+	var items []BacklogItem
+	collect := func(q string, args ...any) error {
+		rows, err := db.QueryContext(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			b, err := scanBacklog(rows)
+			if err != nil {
+				return err
+			}
+			items = append(items, b)
+		}
+		return rows.Err()
+	}
+	if len(statuses) > 0 {
+		ph := strings.TrimSuffix(strings.Repeat("?,", len(statuses)), ",")
+		args := []any{projectID}
+		for _, s := range statuses {
+			args = append(args, s)
+		}
+		if err := collect(`SELECT `+backlogCols+` FROM backlog_item WHERE project_id=? AND status IN (`+ph+`) ORDER BY (status IN ('open','claimed')) DESC, priority DESC, created_at, id`, args...); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := collect(`SELECT `+backlogCols+` FROM backlog_item WHERE project_id=? AND status IN ('open','claimed') ORDER BY priority DESC, created_at, id`, projectID); err != nil {
+			return nil, err
+		}
+		if history > 0 {
+			if err := collect(`SELECT `+backlogCols+` FROM backlog_item WHERE project_id=? AND status IN ('done','cancelled') ORDER BY MAX(done_at,created_at) DESC, id DESC LIMIT ?`, projectID, history); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if items == nil {
+		items = []BacklogItem{}
+		return items, nil
+	}
+	return items, fillDeps(ctx, db, items, `i.project_id=?`, projectID)
+}
+
+// AddBacklog inserts an open item with its dependencies (same project; a new item cannot close a cycle).
+func (db *DB) AddBacklog(ctx context.Context, b BacklogItem) (BacklogItem, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return b, err
+	}
+	defer tx.Rollback()
+	b.ID, b.CreatedAt, b.Status = NewID(), Now(), "open"
+	labels, _ := json.Marshal(nonNil(b.Labels))
+	if _, err := tx.ExecContext(ctx, `INSERT INTO backlog_item(id,project_id,text,intent,assignee_agent_id,priority,labels,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,'open',?,?)`,
+		b.ID, b.ProjectID, b.Text, b.Intent, nullStr(b.AssigneeAgentID), b.Priority, string(labels), b.CreatedBy, b.CreatedAt); err != nil {
+		return b, err
+	}
+	for _, d := range b.DependsOn {
+		if err := addDepTx(ctx, tx, b.ID, d); err != nil {
+			return b, err
+		}
+	}
+	b, err = getBacklog(ctx, tx, b.ID)
+	if err != nil {
+		return b, err
+	}
+	return b, tx.Commit()
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+// UpdateBacklog applies fn to the item and saves the editable fields, compare-and-set on the status read first.
+func (db *DB) UpdateBacklog(ctx context.Context, id string, fn func(*BacklogItem) error) (BacklogItem, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return BacklogItem{}, err
+	}
+	defer tx.Rollback()
+	b, err := getBacklog(ctx, tx, id)
+	if err != nil {
+		return b, err
+	}
+	prev := b.Status
+	if err := fn(&b); err != nil {
+		return b, err
+	}
+	if b.Status == "done" && prev != "done" {
+		b.DoneAt = Now()
+	}
+	labels, _ := json.Marshal(nonNil(b.Labels))
+	res, err := tx.ExecContext(ctx, `UPDATE backlog_item SET text=?,intent=?,assignee_agent_id=?,priority=?,labels=?,status=?,done_at=? WHERE id=? AND status=?`,
+		b.Text, b.Intent, nullStr(b.AssigneeAgentID), b.Priority, string(labels), b.Status, b.DoneAt, id, prev)
+	if err != nil {
+		return b, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return b, ErrBacklogState
+	}
+	if b, err = getBacklog(ctx, tx, id); err != nil {
+		return b, err
+	}
+	return b, tx.Commit()
+}
+
+// DeleteBacklog removes a non-claimed item (its dependency edges go with it, which frees its dependents).
+func (db *DB) DeleteBacklog(ctx context.Context, id string) error {
+	res, err := db.ExecContext(ctx, `DELETE FROM backlog_item WHERE id=? AND status<>'claimed'`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrBacklogState
+	}
+	return nil
+}
+
+func addDepTx(ctx context.Context, tx *sql.Tx, item, dep string) error {
+	var p1, p2 string
+	if err := tx.QueryRowContext(ctx, `SELECT project_id FROM backlog_item WHERE id=?`, item).Scan(&p1); err != nil {
+		return notFound(err)
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT project_id FROM backlog_item WHERE id=?`, dep).Scan(&p2); err != nil {
+		return notFound(err)
+	}
+	if p1 != p2 {
+		return ErrBacklogProject
+	}
+	if item == dep {
+		return fmt.Errorf("%w: an item cannot depend on itself", ErrBacklogCycle)
+	}
+	// the new edge item -> dep closes a cycle when dep already (transitively) depends on item
+	var hit int
+	err := tx.QueryRowContext(ctx, `WITH RECURSIVE r(id) AS (SELECT ? UNION SELECT d.depends_on_id FROM backlog_dep d JOIN r ON d.item_id=r.id) SELECT 1 FROM r WHERE id=? LIMIT 1`, dep, item).Scan(&hit)
+	if err == nil {
+		return ErrBacklogCycle
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO backlog_dep(item_id,depends_on_id) VALUES(?,?)`, item, dep)
+	return err
+}
+
+func (db *DB) AddBacklogDep(ctx context.Context, item, dep string) (BacklogItem, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return BacklogItem{}, err
+	}
+	defer tx.Rollback()
+	if err := addDepTx(ctx, tx, item, dep); err != nil {
+		return BacklogItem{}, err
+	}
+	b, err := getBacklog(ctx, tx, item)
+	if err != nil {
+		return b, err
+	}
+	return b, tx.Commit()
+}
+
+func (db *DB) RemoveBacklogDep(ctx context.Context, item, dep string) (BacklogItem, error) {
+	if _, err := db.ExecContext(ctx, `DELETE FROM backlog_dep WHERE item_id=? AND depends_on_id=?`, item, dep); err != nil {
+		return BacklogItem{}, err
+	}
+	return db.GetBacklog(ctx, item)
+}
+
+// AgentHasProject: the agent works in the project or has it in its access set.
+func agentHasProject(ctx context.Context, q queryer, agentID, projectID string) (bool, error) {
+	var n int
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM agent a WHERE a.id=?1 AND (a.project_id=?2 OR EXISTS (SELECT 1 FROM agent_project p WHERE p.agent_id=a.id AND p.project_id=?2))`, agentID, projectID).Scan(&n)
+	return n > 0, err
+}
+
+func (db *DB) AgentHasProject(ctx context.Context, agentID, projectID string) (bool, error) {
+	return agentHasProject(ctx, db, agentID, projectID)
+}
+
+const unmetDep = `EXISTS (SELECT 1 FROM backlog_dep d JOIN backlog_item x ON x.id=d.depends_on_id WHERE d.item_id=i.id AND x.status<>'done')`
+
+// ClaimBacklog atomically moves an open item into the claimer's work queue, in ONE transaction: eligibility is judged
+// in it (access, addressee, pause/hold, unmet dependencies) and the conditional UPDATE ... WHERE status='open' is the
+// compare-and-set, so competing claims leave exactly one winner and the losers create nothing.
+func (db *DB) ClaimBacklog(ctx context.Context, itemID, agentID string) (BacklogItem, WorkItem, error) {
+	var zw WorkItem
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return BacklogItem{}, zw, err
+	}
+	defer tx.Rollback()
+	var kind, name string
+	var ended int64
+	if err := tx.QueryRowContext(ctx, `SELECT kind,name,ended_at FROM agent WHERE id=?`, agentID).Scan(&kind, &name, &ended); err != nil {
+		return BacklogItem{}, zw, notFound(err)
+	}
+	if kind != "purrvisor" {
+		return BacklogItem{}, zw, &ClaimError{"bad", "only a Purrvisor can claim backlog items"}
+	}
+	if ended != 0 {
+		return BacklogItem{}, zw, &ClaimError{"bad", name + " is archived"}
+	}
+	it, err := getBacklog(ctx, tx, itemID)
+	if err != nil {
+		return it, zw, err
+	}
+	if ok, err := agentHasProject(ctx, tx, agentID, it.ProjectID); err != nil {
+		return it, zw, err
+	} else if !ok {
+		return it, zw, &ClaimError{"forbidden", name + " has no access to this project"}
+	}
+	if it.AssigneeAgentID != "" && it.AssigneeAgentID != agentID {
+		return it, zw, &ClaimError{"forbidden", "this item is addressed to another Purrvisor"}
+	}
+	if it.Status != "open" {
+		msg := "the item is " + it.Status
+		if it.Status == "claimed" {
+			var by string
+			tx.QueryRowContext(ctx, `SELECT name FROM agent WHERE id=?`, it.ClaimedBy).Scan(&by)
+			msg = "already claimed by " + firstNonEmpty(by, it.ClaimedBy)
+		}
+		return it, zw, &ClaimError{"conflict", msg}
+	}
+	if len(it.BlockedBy) > 0 {
+		return it, zw, &ClaimError{"conflict", "blocked by unfinished dependencies: " + strings.Join(it.BlockedBy, ", ")}
+	}
+	var paused, hold int
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT paused FROM work_queue WHERE agent_id=?1),0), COALESCE((SELECT hold FROM work_queue WHERE agent_id=?1),0)`, agentID).Scan(&paused, &hold); err != nil {
+		return it, zw, err
+	}
+	if paused != 0 {
+		return it, zw, &ClaimError{"conflict", "your work queue is paused"}
+	}
+	if hold != 0 {
+		return it, zw, &ClaimError{"conflict", "your work queue is on hold (an item was cancelled): start the next one or resume first"}
+	}
+	w := WorkItem{ID: NewID(), AgentID: agentID, Text: it.Text, Intent: it.Intent, State: "queued", SourceRef: json.RawMessage(fmt.Sprintf(`{"kind":"backlog","id":%q}`, it.ID))}
+	now := Now()
+	res, err := tx.ExecContext(ctx, `UPDATE backlog_item AS i SET status='claimed', claimed_by=?, work_item_id=?, claimed_at=? WHERE i.id=? AND i.status='open' AND (i.assignee_agent_id IS NULL OR i.assignee_agent_id=?) AND NOT `+unmetDep,
+		agentID, w.ID, now, itemID, agentID)
+	if err != nil {
+		return it, zw, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return it, zw, &ClaimError{"conflict", "the item was taken or changed meanwhile"}
+	}
+	if w, err = addWorkTx(ctx, tx, w, "back"); err != nil {
+		return it, zw, err
+	}
+	if it, err = getBacklog(ctx, tx, itemID); err != nil {
+		return it, zw, err
+	}
+	return it, w, tx.Commit()
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// NextBacklog suggests the highest-priority open, unblocked item the agent may claim in the projects it can access.
+func (db *DB) NextBacklog(ctx context.Context, agentID string) (BacklogItem, bool, error) {
+	var id string
+	err := db.QueryRowContext(ctx, `SELECT i.id FROM backlog_item i WHERE i.status='open' AND (i.assignee_agent_id IS NULL OR i.assignee_agent_id=?1)
+		AND (i.project_id IN (SELECT project_id FROM agent_project WHERE agent_id=?1) OR i.project_id IN (SELECT project_id FROM agent WHERE id=?1 AND project_id IS NOT NULL))
+		AND NOT `+unmetDep+` ORDER BY i.priority DESC, i.created_at, i.id LIMIT 1`, agentID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return BacklogItem{}, false, nil
+	}
+	if err != nil {
+		return BacklogItem{}, false, err
+	}
+	b, err := db.GetBacklog(ctx, id)
+	return b, err == nil, err
+}

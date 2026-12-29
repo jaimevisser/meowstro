@@ -1,0 +1,103 @@
+package api
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/jaimevisser/meowstro/backend/internal/core"
+)
+
+// backlogRoutes: the shared project backlog (docs/api.md "Shared backlog").
+func (s *Server) backlogRoutes(p string) {
+	s.handle("GET "+p+"/projects/{id}/backlog", func(w http.ResponseWriter, r *http.Request) error {
+		var statuses []string
+		if v := r.URL.Query().Get("status"); v != "" {
+			statuses = strings.Split(v, ",")
+		}
+		history := 20
+		if n, err := strconv.Atoi(r.URL.Query().Get("history")); err == nil && n >= 0 {
+			history = n
+		}
+		b, err := s.M.Backlog(r.Context(), r.PathValue("id"), statuses, history)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, b)
+	})
+	s.handle("POST "+p+"/projects/{id}/backlog", func(w http.ResponseWriter, r *http.Request) error {
+		var in core.BacklogSpec
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		it, err := s.M.AddBacklog(r.Context(), r.PathValue("id"), "user", in)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, it)
+	})
+	s.handle("GET "+p+"/backlog/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		it, err := s.M.DB.GetBacklog(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, it)
+	})
+	s.handle("PATCH "+p+"/backlog/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		var in core.BacklogPatch
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		it, err := s.M.PatchBacklog(r.Context(), r.PathValue("id"), in)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, it)
+	})
+	s.handle("DELETE "+p+"/backlog/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.M.RemoveBacklog(r.Context(), r.PathValue("id")); err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]bool{"ok": true})
+	})
+	s.handle("POST "+p+"/backlog/{id}/deps", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			DependsOn string `json:"depends_on"`
+		}
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		it, err := s.M.AddBacklogDep(r.Context(), r.PathValue("id"), in.DependsOn)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, it)
+	})
+	s.handle("DELETE "+p+"/backlog/{id}/deps/{dep}", func(w http.ResponseWriter, r *http.Request) error {
+		it, err := s.M.RemoveBacklogDep(r.Context(), r.PathValue("id"), r.PathValue("dep"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, it)
+	})
+	s.handle("POST "+p+"/backlog/{id}/claim", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			AgentID string `json:"agent_id"`
+		}
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		it, wk, err := s.M.ClaimBacklog(r.Context(), r.PathValue("id"), in.AgentID)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]any{"item": it, "work_item": wk})
+	})
+	s.handle("GET "+p+"/agents/{id}/backlog/next", func(w http.ResponseWriter, r *http.Request) error {
+		it, reason, err := s.M.NextBacklog(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]any{"item": it, "reason": reason})
+	})
+}
