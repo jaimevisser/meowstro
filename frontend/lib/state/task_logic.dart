@@ -1,3 +1,4 @@
+import 'package:meowstro/models/event.dart';
 import 'package:meowstro/models/task.dart';
 
 /// Pure rules for the background task list and the heavy task queue (docs/api.md "Heavy task queue").
@@ -8,6 +9,10 @@ String taskStateText(TaskInfo t) {
   if (t.queued) return t.queuePosition == null ? 'queued' : 'queued (position ${t.queuePosition})';
   return t.exitCode != null ? 'exited ${t.exitCode}' : t.state;
 }
+
+/// Whether a `task.*` event changes the queue or a task's state (queued, started, exited, cancelled), so the lists and the
+/// slot count need a refetch. `task.output` is streamed text: the open output view polls it itself, and the lists do not change.
+bool affectsTaskQueue(ApiEvent e) => e.type.startsWith('task.') && e.type != 'task.output';
 
 /// Kill for a running task; a queued one has no process, so its button is Cancel.
 String taskStopLabel(TaskInfo t) => t.queued ? 'Cancel' : 'Kill';

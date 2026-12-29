@@ -21,8 +21,8 @@ class HeavyTasksDialog extends ConsumerWidget {
     return AlertDialog(
       key: const ValueKey('heavy-tasks-dialog'),
       title: const Text('Heavy tasks'),
-      content: SizedBox(
-        width: 460,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460), // narrower screens: the dialog shrinks to fit
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (slots != null) Text(taskSlotsText(slots), style: const TextStyle(color: C.dim, fontSize: 12)),
@@ -66,16 +66,24 @@ class _HeavyRow extends ConsumerWidget {
           ]),
         ),
         const SizedBox(width: 8),
-        Text(taskStateText(t), style: TextStyle(color: t.running ? C.blue : C.dim, fontSize: 12)),
-        if (t.queued)
-          Padding(
-            padding: const EdgeInsets.only(left: 8),
-            child: OutlinedButton(
-              key: ValueKey('heavy-cancel-${t.id}'),
-              onPressed: () => guarded(context, () => ref.read(apiProvider).taskStop(t.id), ok: 'Cancel requested'),
-              child: const Text('Cancel'),
-            ),
+        // a Wrap, so the state and Cancel move under each other on a phone-width dialog instead of overflowing
+        Flexible(
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              Text(taskStateText(t), style: TextStyle(color: t.running ? C.blue : C.dim, fontSize: 12)),
+              if (t.queued)
+                OutlinedButton(
+                  key: ValueKey('heavy-cancel-${t.id}'),
+                  onPressed: () => guarded(context, () => ref.read(apiProvider).taskStop(t.id), ok: 'Cancel requested'),
+                  child: const Text('Cancel'),
+                ),
+            ],
           ),
+        ),
       ]),
     );
   }

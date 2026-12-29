@@ -6,6 +6,7 @@ import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/assignment_logic.dart';
 import 'package:meowstro/state/feed_alerts.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/task_logic.dart';
 import 'package:meowstro/ui/center/project_shell.dart';
 import 'package:meowstro/ui/center/agent_shell.dart';
 import 'package:meowstro/ui/center/boops/boops_page.dart';
@@ -53,10 +54,11 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
   }
 
   void _refreshAll() {
-    for (final p in [projectsProvider, agentsProvider, feedProvider, purrsProvider, boopsProvider, usageProvider, balanceExplainProvider, nodesProvider, mcpServersProvider, gitCredentialsProvider]) {
+    for (final p in [projectsProvider, agentsProvider, feedProvider, purrsProvider, boopsProvider, usageProvider, balanceExplainProvider, nodesProvider, mcpServersProvider, gitCredentialsProvider, nodeTasksProvider, taskSlotsProvider, taskLimitsProvider]) {
       ref.invalidate(p);
     }
     ref.invalidate(workQueueProvider); // every cached queue: events were missed while the connection was down
+    ref.invalidate(tasksProvider); // every cat's task list (a family: all instances)
   }
 
   void _on(ApiEvent e) {
@@ -128,8 +130,8 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
     } else if (t == 'usage.suggestions') {
       // the set of balancing suggestions changed on the node (its payload is only the count)
       ref.invalidate(balanceExplainProvider);
-    } else if (t.startsWith('task.')) {
-      // a task changed state (queued, running, exited, cancelled): the cat's list, its dot and the heavy queue view
+    } else if (affectsTaskQueue(e)) {
+      // a task changed state or position (queued, running, exited, cancelled): the cat's list, its dot and the heavy queue view
       if (e.agentId.isNotEmpty) ref.invalidate(tasksProvider(e.agentId));
       ref.invalidate(agentsProvider); // tasks_running on the cat's dot
       ref.invalidate(nodeTasksProvider);
