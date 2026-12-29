@@ -360,3 +360,59 @@ func TestBacklogSelfAskStatus(t *testing.T) {
 		t.Fatalf("working self-claim: %v", err)
 	}
 }
+
+// Task occupancy: a running-only task and a queued-only heavy task each occupy a Purrvisor for Anyone work (claim
+// refused, next offers none); a queued light task does not; several tasks count once; a named item is still claimable.
+func TestBacklogTaskOccupancy(t *testing.T) {
+	db, n, a, p := setup(t)
+	ctx := context.Background()
+	add := func(assignee string) BacklogItem {
+		b, err := db.AddBacklog(ctx, BacklogItem{ProjectID: p.ID, Text: "t", Intent: "do", AssigneeAgentID: assignee, CreatedBy: "user"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	for _, tc := range []struct {
+		name     string
+		task     *Task
+		occupied bool
+	}{
+		{"running only", &Task{Name: "srv", Command: "x"}, true},
+		{"queued heavy only", &Task{Name: "build", Command: "x", Heavy: true, State: "queued"}, true},
+		{"running heavy", &Task{Name: "build", Command: "x", Heavy: true}, true},
+		{"queued light", &Task{Name: "light", Command: "x", State: "queued"}, false},
+		{"no task", nil, false},
+	} {
+		ag := pv(t, db, n, a, tc.name, p.ID)
+		if tc.task != nil {
+			tc.task.AgentID = ag.ID
+			if _, err := db.CreateTask(ctx, *tc.task); err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "running only" { // a second matching task is not double counted
+				db.CreateTask(ctx, Task{AgentID: ag.ID, Name: "b", Command: "x", Heavy: true, State: "queued"})
+			}
+		}
+		why, _ := db.AgentOccupied(ctx, ag.ID, true)
+		if (why != "") != tc.occupied {
+			t.Fatalf("%s: occupied=%q", tc.name, why)
+		}
+		it := add("")
+		_, _, err := db.ClaimBacklog(ctx, it.ID, ag.ID, true)
+		if tc.occupied {
+			if claimCode(err) != "conflict" {
+				t.Fatalf("%s: Anyone claim: %v", tc.name, err)
+			}
+			if nx, got, _ := db.NextBacklog(ctx, ag.ID, false); got {
+				t.Fatalf("%s: next offered %+v", tc.name, nx)
+			}
+			if _, _, err := db.ClaimBacklog(ctx, add(ag.ID).ID, ag.ID, true); err != nil {
+				t.Fatalf("%s: named claim: %v", tc.name, err)
+			}
+		} else if err != nil {
+			t.Fatalf("%s: free claim: %v", tc.name, err)
+		}
+		db.DeleteBacklog(ctx, it.ID)
+	}
+}

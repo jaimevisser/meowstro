@@ -410,12 +410,11 @@ func (db *DB) NextBacklog(ctx context.Context, agentID string, anyoneOK bool) (B
 	return b, err == nil, err
 }
 
-// AgentHasOpenTasks: the agent has background tasks that occupy it. Today: tasks in state 'running'.
-// TODO(task queue, migration 0031 by Whiskers): once task.heavy exists, narrow/extend this to
-// `heavy=1 AND state IN ('queued','running')`; no schema is added here.
+// agentHasOpenTasks: the agent is occupied by background tasks: any running task, or a heavy task that is queued
+// (waiting for a heavy slot, migration 0030). One EXISTS, so it is counted once per agent however many tasks match.
 func agentHasOpenTasks(ctx context.Context, q queryer, agentID string) (bool, error) {
 	var n int
-	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM task WHERE agent_id=? AND state='running'`, agentID).Scan(&n)
+	err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM task WHERE agent_id=? AND (state='running' OR (heavy=1 AND state IN ('queued','running'))))`, agentID).Scan(&n)
 	return n > 0, err
 }
 
@@ -446,7 +445,7 @@ func agentOccupied(ctx context.Context, q queryer, agentID string, ignoreStatus 
 	if open, err := agentHasOpenTasks(ctx, q, agentID); err != nil {
 		return "", err
 	} else if open {
-		return "has running background tasks", nil
+		return "has running or queued heavy background tasks", nil
 	}
 	return "", nil
 }
