@@ -511,17 +511,51 @@ func (m *Manager) dispatchWork(ctx context.Context, agentID string, opt dispatch
 	if err != nil || a.EndedAt != 0 || a.NodeID != m.NodeID {
 		return nil
 	}
-	w, ok, err := m.DB.ClaimNextWork(ctx, agentID, opt&dispatchIgnorePause != 0, opt&dispatchIgnoreHold != 0)
-	if err != nil {
-		slog.Warn("work dispatch", "agent", agentID, "err", err)
-		return nil
-	}
-	if !ok {
-		return nil
+	var w store.WorkItem
+	for {
+		var ok bool
+		w, ok, err = m.DB.ClaimNextWork(ctx, agentID, opt&dispatchIgnorePause != 0, opt&dispatchIgnoreHold != 0)
+		if err != nil {
+			slog.Warn("work dispatch", "agent", agentID, "err", err)
+			return nil
+		}
+		if !ok {
+			return nil
+		}
+		if !m.backlogAccessLost(ctx, agentID, w) {
+			break
+		}
 	}
 	m.armQueueDrained(ctx, agentID)
 	m.deliverWork(ctx, a, w)
 	return &w
+}
+
+// backlogAccessLost: a backlog-origin item whose project the Purrvisor can no longer reach is not dispatched.
+// It is cancelled (the backlog item reopens for someone else) with a reason, and the queue hold that a cancel of
+// an active item sets is lifted again, since the user did not cancel it. Reports whether it was cancelled.
+func (m *Manager) backlogAccessLost(ctx context.Context, agentID string, w store.WorkItem) bool {
+	var ref struct {
+		Kind      string `json:"kind"`
+		ProjectID string `json:"project_id"`
+	}
+	if json.Unmarshal(w.SourceRef, &ref) != nil || ref.Kind != "backlog" || ref.ProjectID == "" {
+		return false
+	}
+	if ok, err := m.DB.AgentHasProject(ctx, agentID, ref.ProjectID); err != nil || ok {
+		return false
+	}
+	_, changed, err := m.DB.WorkTransition(ctx, w.ID, "cancelled", []string{"active"}, func(x *store.WorkItem, _ string) {
+		x.BlockedReason = "cancelled: the Purrvisor no longer has access to the backlog item's project"
+	})
+	if err != nil || !changed {
+		return false
+	}
+	_ = m.DB.SetWorkHold(ctx, agentID, false)
+	slog.Warn("backlog work cancelled at dispatch: project access lost", "agent", agentID, "work", w.ID, "project", ref.ProjectID)
+	m.publishWork(ctx, agentID)
+	m.publishBacklogProject(ctx, ref.ProjectID)
+	return true
 }
 
 // deliverWork queues the dispatch message for the Purrvisor's next turn. The delivery is acknowledged
@@ -597,6 +631,12 @@ var intentHints = map[string]string{
 
 func workDispatchText(w store.WorkItem) string {
 	var sb strings.Builder
+	if pid, pn := backlogProject(w.SourceRef); pid != "" {
+		if pn == "" {
+			pn = pid
+		}
+		fmt.Fprintf(&sb, "Project: %s (%s). Do this work in that project, not in your primary one.\n\n", pn, pid)
+	}
 	fmt.Fprintf(&sb, "Work queue: your next item (id %s, intent: %s).\n\n%s\n\n%s", w.ID, w.Intent, w.Text, intentHints[w.Intent])
 	if src := describeSourceRef(w.SourceRef); src != "" {
 		fmt.Fprintf(&sb, "\nSource: %s", src)
@@ -606,6 +646,19 @@ func workDispatchText(w store.WorkItem) string {
 	}
 	fmt.Fprintf(&sb, "\n\nWhen the item is really finished, call work_complete with item=%s and a receipt. Waiting for kittens, checks or approval does not finish it; if you are blocked, call work_block with the reason and the next item starts.", w.ID)
 	return sb.String()
+}
+
+// backlogProject reads the project of a backlog-origin source_ref.
+func backlogProject(raw json.RawMessage) (id, name string) {
+	var o struct {
+		Kind    string `json:"kind"`
+		Project string `json:"project_id"`
+		Name    string `json:"project_name"`
+	}
+	if json.Unmarshal(raw, &o) != nil || o.Kind != "backlog" {
+		return "", ""
+	}
+	return o.Project, o.Name
 }
 
 func describeSourceRef(raw json.RawMessage) string {
