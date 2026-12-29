@@ -40,7 +40,7 @@ String ackLine(AssignmentAck ack, int nowMs) {
 /// Events of one cat that can change its assignments or verdict: a report, a task or revision change, a turn, a message.
 /// The open Assignment tab refetches that cat only, so it does not depend on `assignment.updated` being published.
 bool affectsAssignments(ApiEvent e) {
-  if (e.agentId.isEmpty) return false;
+  if (e.agentId.isEmpty || e.type == 'task.output') return false; // streamed output changes no verdict
   const prefixes = ['assignment.', 'agent.', 'task.', 'message.', 'cat_message.', 'feed.'];
   return prefixes.any(e.type.startsWith) || e.type.contains('revision') || e.type.contains('report');
 }

@@ -39,6 +39,10 @@ final accountsProvider = FutureProvider<List<Account>>((ref) => ref.watch(apiPro
 final commandsProvider = FutureProvider.autoDispose.family<List<Command>, String>((ref, agentId) => ref.watch(apiProvider).commands(agent: agentId));
 final changesProvider = FutureProvider.autoDispose.family<ChangeSet, String>((ref, id) => ref.watch(apiProvider).changes(id));
 final tasksProvider = FutureProvider.autoDispose.family<List<TaskInfo>, String>((ref, id) => ref.watch(apiProvider).tasks(id));
+/// Node-wide running and queued tasks (the heavy queue view); refetched on every `task.*` event in `ui/home.dart`.
+final nodeTasksProvider = FutureProvider.autoDispose<List<TaskInfo>>((ref) => ref.watch(apiProvider).nodeTasks());
+final taskSlotsProvider = FutureProvider.autoDispose<TaskSlots>((ref) => ref.watch(apiProvider).taskSlots());
+final taskLimitsProvider = FutureProvider.autoDispose<TaskLimits>((ref) => ref.watch(apiProvider).taskLimits());
 /// Loaded when the Context tab opens (autoDispose: leaving the tab drops it); Refresh invalidates it.
 final agentContextProvider = FutureProvider.autoDispose.family<AgentContext, String>((ref, id) => ref.watch(apiProvider).agentContext(id));
 /// A cat's assignments. 404 means the backend has no assignments for it (older backend): none, not an error.
