@@ -167,7 +167,7 @@ func allTools() []Tool {
 		{Name: "screenshot", Description: "Screenshot a URL (needs a headless browser on this node); returns attachment_id.", Schema: `{"type":"object","properties":{"url":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"}},"required":["url"]}`, Run: toolScreenshot},
 
 		// ---- background tasks ----
-		{Name: "task_start", Description: "Run a long command in a background terminal in your worktree; returns at once, you're notified on exit. Don't poll.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"command":{"type":"string"},"cwd":{"type":"string"},"wake_on":{"type":"object","properties":{"exit":{"type":"boolean"},"match":{"type":"string","description":"regex on output"},"idle_secs":{"type":"integer"},"timeout_secs":{"type":"integer"}}},"detached":{"type":"boolean","description":"keep running after you finish"}},"required":["command"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "task_start", Description: "Background command in your worktree; returns at once, notified on exit. Don't poll.", Schema: `{"type":"object","properties":{"name":{"type":"string"},"command":{"type":"string"},"cwd":{"type":"string"},"wake_on":{"type":"object","properties":{"exit":{"type":"boolean"},"match":{"type":"string","description":"regex on output"},"idle_secs":{"type":"integer"},"timeout_secs":{"type":"integer"}}},"detached":{"type":"boolean","description":"keep running after you finish"},"heavy":{"type":"boolean"}},"required":["command"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var s core.TaskSpec
 			if err := c.Bind(&s); err != nil {
 				return nil, err
@@ -176,12 +176,18 @@ func allTools() []Tool {
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"task_id": t.ID, "name": t.Name, "state": t.State}, nil
+			res := map[string]any{"task_id": t.ID, "name": t.Name, "state": t.State}
+			if t.State == "queued" {
+				res["queue_position"] = t.QueuePos
+				res["note"] = fmt.Sprintf("queued (position %d)", t.QueuePos)
+			}
+			return res, nil
 		}},
 		{Name: "terminal_send", Description: "Type into your shared canvas terminal (the user sees it) and return output once quiet. enter=false sends raw keys (Ctrl-C).", Schema: `{"type":"object","properties":{"text":{"type":"string"},"enter":{"type":"boolean"},"wait_secs":{"type":"integer"},"item_id":{"type":"string","description":"canvas terminal item (default: your own)"}},"required":["text"]}`, Run: toolTerminalSend},
 		{Name: "terminal_read", Description: "Recent output of your shared canvas terminal, including what the user typed.", Schema: `{"type":"object","properties":{"lines":{"type":"integer","description":"default 60"},"item_id":{"type":"string"}}}`, Run: toolTerminalRead},
 		{Name: "task_list", Description: "Your background tasks.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
-			return c.M.DB.ListTasks(ctx, c.Agent.ID)
+			ts, err := c.M.DB.ListTasks(ctx, c.Agent.ID)
+			return c.M.DecorateTasks(ts), err
 		}},
 		{Name: "task_status", Description: "State, exit code and last output lines of a task.", Schema: `{"type":"object","properties":{"task_id":{"type":"string"},"lines":{"type":"integer"}},"required":["task_id"]}`, Run: toolTaskStatus},
 		{Name: "task_output", Description: "Task output incrementally: pass the returned cursor as since to read only new output.", Schema: `{"type":"object","properties":{"task_id":{"type":"string"},"since":{"type":"integer"},"tail":{"type":"integer","description":"only the last N lines"},"grep":{"type":"string","description":"only matching lines (regex)"}},"required":["task_id"]}`, Run: toolTaskOutput},
@@ -1326,6 +1332,7 @@ func toolTaskStatus(ctx context.Context, c *Call) (any, error) {
 		a.Lines = 20
 	}
 	out, _, _ := c.M.DB.TaskOutput(ctx, t.ID, 0)
+	t = c.M.DecorateTasks([]store.Task{t})[0]
 	return map[string]any{"task": t, "last_output": tailLines(core.StripANSI(string(out)), a.Lines)}, nil
 }
 

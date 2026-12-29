@@ -11,11 +11,64 @@ import (
 
 func (db *DB) CreateTask(ctx context.Context, t Task) (Task, error) {
 	t.ID = NewID()
-	t.State = "running"
+	if t.State != "queued" {
+		t.State = "running"
+	}
 	t.StartedAt = Now()
-	_, err := db.ExecContext(ctx, `INSERT INTO task(id,agent_id,name,command,cwd,state,wake_on,detached,started_at,assignment_id,head_start,dirty_start) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-		t.ID, t.AgentID, t.Name, t.Command, t.Cwd, t.State, string(rawOr(t.WakeOn, `{"exit":true}`)), t.Detached, t.StartedAt, t.AssignmentID, t.HeadStart, t.DirtyStart)
+	if t.State == "queued" {
+		t.QueuedAt = t.StartedAt
+	}
+	_, err := db.ExecContext(ctx, `INSERT INTO task(id,agent_id,name,command,cwd,state,wake_on,detached,started_at,assignment_id,head_start,dirty_start,heavy,queued_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		t.ID, t.AgentID, t.Name, t.Command, t.Cwd, t.State, string(rawOr(t.WakeOn, `{"exit":true}`)), t.Detached, t.StartedAt, t.AssignmentID, t.HeadStart, t.DirtyStart, t.Heavy, t.QueuedAt)
 	return t, err
+}
+
+// StartQueuedTask moves a queued task to running; false when it is no longer queued (cancelled).
+func (db *DB) StartQueuedTask(ctx context.Context, id string) (bool, error) {
+	r, err := db.ExecContext(ctx, `UPDATE task SET state='running',started_at=? WHERE id=? AND state='queued'`, Now(), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := r.RowsAffected()
+	return n > 0, nil
+}
+
+// CancelQueuedTask ends a queued task as killed (no process, no exit code); false when it was not queued.
+func (db *DB) CancelQueuedTask(ctx context.Context, id string) (bool, error) {
+	r, err := db.ExecContext(ctx, `UPDATE task SET state='killed',ended_at=? WHERE id=? AND state='queued'`, Now(), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := r.RowsAffected()
+	return n > 0, nil
+}
+
+// TasksInStates lists tasks of the given states node-wide, newest first, with the cat's name.
+func (db *DB) TasksInStates(ctx context.Context, states []string) ([]Task, error) {
+	if len(states) == 0 {
+		return []Task{}, nil
+	}
+	q := `SELECT ` + taskCols + `,COALESCE((SELECT name FROM agent WHERE agent.id=task.agent_id),'') FROM task WHERE state IN (?` + strings.Repeat(",?", len(states)-1) + `) ORDER BY started_at DESC, id DESC`
+	args := make([]any, len(states))
+	for i, s := range states {
+		args[i] = s
+	}
+	rows, err := db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Task{}
+	for rows.Next() {
+		var name string
+		t, err := scanTask(rows, &name)
+		if err != nil {
+			return nil, err
+		}
+		t.AgentName = name
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }
 
 // SetTaskEndRevision records the revision a task ended at (head "" = git unknown).
@@ -29,19 +82,20 @@ func (db *DB) FinishTask(ctx context.Context, id, state string, exit *int) error
 	if exit != nil {
 		code = *exit
 	}
-	_, err := db.ExecContext(ctx, `UPDATE task SET state=?,exit_code=?,ended_at=? WHERE id=? AND state='running'`, state, code, Now(), id)
+	_, err := db.ExecContext(ctx, `UPDATE task SET state=?,exit_code=?,ended_at=? WHERE id=? AND state IN ('running','queued')`, state, code, Now(), id)
 	return err
 }
 
-const taskCols = `id,agent_id,name,command,cwd,state,exit_code,wake_on,detached,started_at,COALESCE(ended_at,0),assignment_id,head_start,head_end,dirty_start,dirty_end`
+const taskCols = `id,agent_id,name,command,cwd,state,exit_code,wake_on,detached,started_at,COALESCE(ended_at,0),assignment_id,head_start,head_end,dirty_start,dirty_end,heavy,queued_at`
 
-func scanTask(r interface{ Scan(...any) error }) (Task, error) {
+func scanTask(r interface{ Scan(...any) error }, extra ...any) (Task, error) {
 	var t Task
 	var code sql.NullInt64
 	var wake string
 	var asg sql.NullString
-	err := r.Scan(&t.ID, &t.AgentID, &t.Name, &t.Command, &t.Cwd, &t.State, &code, &wake, &t.Detached, &t.StartedAt, &t.EndedAt,
-		&asg, &t.HeadStart, &t.HeadEnd, &t.DirtyStart, &t.DirtyEnd)
+	dest := append([]any{&t.ID, &t.AgentID, &t.Name, &t.Command, &t.Cwd, &t.State, &code, &wake, &t.Detached, &t.StartedAt, &t.EndedAt,
+		&asg, &t.HeadStart, &t.HeadEnd, &t.DirtyStart, &t.DirtyEnd, &t.Heavy, &t.QueuedAt}, extra...)
+	err := r.Scan(dest...)
 	if asg.Valid {
 		id := asg.String
 		t.AssignmentID = &id
@@ -76,9 +130,9 @@ func (db *DB) ListTasks(ctx context.Context, agentID string) ([]Task, error) {
 	return out, rows.Err()
 }
 
-// RunningTasks returns running tasks (used on startup to mark orphans failed).
+// RunningTasks returns running and queued tasks (used on startup to mark orphans failed).
 func (db *DB) RunningTasks(ctx context.Context) ([]Task, error) {
-	rows, err := db.QueryContext(ctx, `SELECT `+taskCols+` FROM task WHERE state='running'`)
+	rows, err := db.QueryContext(ctx, `SELECT `+taskCols+` FROM task WHERE state IN ('running','queued')`)
 	if err != nil {
 		return nil, err
 	}

@@ -232,6 +232,10 @@ type Task struct {
 	HeadEnd      string          `json:"head_end"`
 	DirtyStart   int             `json:"dirty_start"`
 	DirtyEnd     int             `json:"dirty_end"`
+	Heavy        bool            `json:"heavy"`
+	QueuedAt     int64           `json:"queued_at,omitempty"`
+	QueuePos     int             `json:"queue_position,omitempty"` // 1-based, only while queued (set by the manager)
+	AgentName    string          `json:"agent_name,omitempty"`     // node-wide listing only
 }
 
 // AssignmentCheck is a command the supervisor declares; a passing run of it verifies a code assignment.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
 	"github.com/jaimevisser/meowstro/backend/internal/gitx"
@@ -293,14 +294,43 @@ func (s *Server) agentRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, ts)
+		return writeJSON(w, s.M.DecorateTasks(ts))
+	})
+	s.handle("GET "+p+"/tasks", func(w http.ResponseWriter, r *http.Request) error {
+		states := []string{"queued", "running"}
+		if q := r.URL.Query().Get("state"); q != "" {
+			states = strings.Split(q, ",")
+		}
+		ts, err := s.M.DB.TasksInStates(r.Context(), states)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, s.M.DecorateTasks(ts))
+	})
+	s.handle("GET "+p+"/node/task-slots", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, s.M.TaskSlots())
+	})
+	s.handle("GET "+p+"/settings/task-limits", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, map[string]int{"heavy_slots": s.M.HeavySlots()})
+	})
+	s.handle("PUT "+p+"/settings/task-limits", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			HeavySlots int `json:"heavy_slots"`
+		}
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		if err := s.M.SetHeavySlots(r.Context(), in.HeavySlots); err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]int{"heavy_slots": s.M.HeavySlots()})
 	})
 	s.handle("GET "+p+"/tasks/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		t, err := s.M.DB.GetTask(r.Context(), r.PathValue("id"))
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, t)
+		return writeJSON(w, s.M.DecorateTasks([]store.Task{t})[0])
 	})
 	s.handle("GET "+p+"/tasks/{id}/output", func(w http.ResponseWriter, r *http.Request) error {
 		since, _ := strconv.Atoi(r.URL.Query().Get("since"))
