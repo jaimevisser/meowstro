@@ -236,13 +236,18 @@ func (m *Manager) drivePlaced(run *placedRun, t store.Task, a store.Agent, proje
 		switch {
 		case cancelReq && !cancelSent:
 			var st int
-			if st, _, err = m.peerCall(ctx, n, "POST", "/mesh/jobs/"+t.ID+"/cancel", nil, nil); err == nil {
+			var old store.Job
+			if st, _, err = m.peerCall(ctx, n, "POST", "/mesh/jobs/"+t.ID+"/cancel", nil, &old); err == nil {
 				cancelSent = true
-				if st == 404 { // the worker never had it
-					end("killed", nil, "cancelled before the job reached the worker")
+				if st == 404 { // no tombstone support: nothing is confirmed, so nothing is claimed
+					end("unknown", nil, fmt.Sprintf("worker %s could not confirm the cancel (unknown job); the job may still arrive", n.Name))
 					return
 				}
-				accepted = true
+				if st >= 300 {
+					end("unknown", nil, fmt.Sprintf("worker %s refused the cancel (%d); the job may still run", n.Name, st))
+					return
+				}
+				accepted = true // the job (or its tombstone) exists now: the poll reports the positive state
 			}
 		case !accepted:
 			var st int
@@ -450,7 +455,8 @@ func (m *Manager) RetryTask(ctx context.Context, taskID string) (store.Task, err
 		switch {
 		case err != nil:
 			return t, fmt.Errorf("%w: cannot confirm the old job on %s (%v); retry when it is reachable", ErrConflict, n.Name, err)
-		case st == 404: // the worker has no such job: confirmed absent
+		case st == 404: // a worker without tombstones: an absence proves nothing (the submit may still be on its way)
+			return t, fmt.Errorf("%w: worker %s cannot confirm the old job (it answered \"unknown job\"); not retried", ErrConflict, n.Name)
 		case st >= 300:
 			return t, fmt.Errorf("%w: worker %s refused to confirm the old job: %s", ErrConflict, n.Name, msg)
 		case old.State == "lost" && old.Unconfirmed:

@@ -163,13 +163,17 @@ func (m *Manager) SubmitJob(ctx context.Context, peer string, req JobRequest) (s
 	if timeout <= 0 || time.Duration(timeout)*time.Second > maxJobTimeout {
 		timeout = int(defaultJobTimeout / time.Second)
 	}
+	m.hook("submit", req.JobID) // test seam: a submit paused right before it is recorded
 	j, created, err := m.DB.CreateJob(ctx, store.Job{ID: req.JobID, Origin: peer, ProjectID: req.Project, BaseHead: req.BaseHead, Snapshot: req.Snapshot,
 		Dirty: req.Dirty, Command: req.Command, Cwd: req.Cwd, TimeoutSecs: timeout})
 	if err != nil {
 		os.Remove(bp)
 		return j, err
 	}
-	if !created { // lost the race with an identical submit
+	if !created { // lost the race with an identical submit, or with a cancel that left a tombstone
+		if j.State != "queued" && j.State != "running" {
+			os.Remove(bp) // (a live job keeps the bundle it is about to read)
+		}
 		return j, nil
 	}
 	id := j.ID
@@ -487,6 +491,11 @@ func (m *Manager) GetJob(ctx context.Context, peer, id string, since int) (JobVi
 // job still not ended is returned as it is (the caller must not treat that as confirmed).
 func (m *Manager) CancelJob(ctx context.Context, peer, id string) (store.Job, error) {
 	j, err := m.DB.GetJob(ctx, id)
+	if errors.Is(err, store.ErrNotFound) && peer != "" && jobIDRE.MatchString(id) {
+		// Unknown id: leave a tombstone, atomically (unique id). A submit of this id that is still on its way finds
+		// the row and never starts; the caller gets a positive `cancelled`, not an absence it would have to guess from.
+		j, _, err = m.DB.CreateJobTombstone(ctx, id, peer)
+	}
 	if err != nil {
 		return j, err
 	}

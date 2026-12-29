@@ -447,6 +447,20 @@ func (db *DB) GetJob(ctx context.Context, id string) (Job, error) {
 	return j, notFound(err)
 }
 
+// CreateJobTombstone atomically records that job id was cancelled before it was ever submitted, so a delayed
+// submit of that id finds the row and never starts. If a row already exists (the submit won) it is returned
+// untouched with created=false.
+func (db *DB) CreateJobTombstone(ctx context.Context, id, origin string) (Job, bool, error) {
+	now := Now()
+	r, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO job(id,origin,project_id,base_head,snapshot,dirty,command,cwd,timeout_secs,state,reason,created_at,ended_at) VALUES(?,?,'','','',0,'','',0,'cancelled','cancelled before submit',?,?)`, id, origin, now, now)
+	if err != nil {
+		return Job{}, false, err
+	}
+	n, _ := r.RowsAffected()
+	j, err := db.GetJob(ctx, id)
+	return j, n > 0, err
+}
+
 // StartJob moves a queued job to running; false when it is no longer queued (cancelled).
 func (db *DB) StartJob(ctx context.Context, id string) (bool, error) {
 	r, err := db.ExecContext(ctx, `UPDATE job SET state='running',started_at=? WHERE id=? AND state='queued'`, Now(), id)

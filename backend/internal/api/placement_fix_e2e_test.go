@@ -21,6 +21,16 @@ import (
 // submitDirect gives the worker a job the way the origin would (a real snapshot bundle), without an origin task.
 func (r *placementRig) submitDirect(id, command string) store.Job {
 	r.a.t.Helper()
+	j, err := r.b.m.SubmitJob(context.Background(), r.a.m.NodeID, r.jobRequest(id, command))
+	if err != nil {
+		r.a.t.Fatal(err)
+	}
+	return j
+}
+
+// jobRequest is what the origin would POST for job id (a real snapshot bundle of the cat's worktree).
+func (r *placementRig) jobRequest(id, command string) core.JobRequest {
+	r.a.t.Helper()
 	ctx := context.Background()
 	snap, err := gitx.Snapshot(ctx, r.wt, id, nil)
 	if err != nil {
@@ -33,12 +43,8 @@ func (r *placementRig) submitDirect(id, command string) store.Job {
 	}
 	raw, _ := os.ReadFile(bundle)
 	os.Remove(bundle)
-	j, err := r.b.m.SubmitJob(ctx, r.a.m.NodeID, core.JobRequest{JobID: id, Project: r.proj.ID, BaseHead: snap.Base, Snapshot: snap.Commit,
-		Bundle: base64.StdEncoding.EncodeToString(raw), Command: command})
-	if err != nil {
-		r.a.t.Fatal(err)
-	}
-	return j
+	return core.JobRequest{JobID: id, Project: r.proj.ID, BaseHead: snap.Base, Snapshot: snap.Commit,
+		Bundle: base64.StdEncoding.EncodeToString(raw), Command: command}
 }
 
 func (r *placementRig) jobState(id string) string {
@@ -168,8 +174,8 @@ func TestPlacedRetryConcurrentAndRepeatedGivesOneReplacement(t *testing.T) {
 	if again.ID != first || len(r.tasksNamed("echo retried-once")) != 2 {
 		t.Fatalf("repeat: %s vs %s, %d tasks", again.ID, first, len(r.tasksNamed("echo retried-once")))
 	}
-	if r.b.count(`SELECT COUNT(*) FROM job`) != 1 {
-		t.Fatal("more than one job was submitted")
+	if r.b.count(`SELECT COUNT(*) FROM job WHERE id=?`, first) != 1 || r.b.count(`SELECT COUNT(*) FROM job WHERE state<>'cancelled'`) != 1 {
+		t.Fatal("more than one job was submitted (the old id only holds a cancelled tombstone)")
 	}
 	// the old task's note is display only
 	if old := r.a.task(tk.ID); !strings.Contains(old.Reason, first) {
@@ -401,4 +407,91 @@ func TestLostUnconfirmedJobStaysUnconfirmedAfterCancel(t *testing.T) {
 	if _, err := r.a.m.DB.RetryReplacement(ctx, tk.ID); err == nil {
 		t.Fatal("a replacement row exists")
 	}
+}
+
+// The original submit is delayed past a cancel + retry: the cancel leaves a tombstone, the late submit finds it and
+// never runs, and only the replacement executes. A worker that answers a bare 404 confirms nothing.
+func TestDelayedOriginalSubmitNeverRunsAlongsideTheReplacement(t *testing.T) {
+	r := newPlacementRig(t)
+	ctx := context.Background()
+	ran := filepath.Join(t.TempDir(), "ran")
+	cmd := `echo "$MEOWSTRO_JOB_ID" >> ` + ran
+	tk := r.seedUnknown(cmd) // the original: a submit of it is still on its way
+	req := r.jobRequest(tk.ID, cmd)
+	paused, release := make(chan struct{}), make(chan struct{})
+	r.b.m.SetJobHook(func(stage, id string) {
+		if stage == "submit" && id == tk.ID {
+			close(paused)
+			<-release
+		}
+	})
+	late := make(chan store.Job, 1)
+	go func() {
+		j, err := r.b.m.SubmitJob(ctx, r.a.m.NodeID, req)
+		if err != nil {
+			t.Error(err)
+		}
+		late <- j
+	}()
+	<-paused
+	var rep store.Task
+	r.a.must("POST", "/tasks/"+tk.ID+"/retry", nil, &rep) // cancel -> tombstone -> replacement
+	if tomb, err := r.b.m.DB.GetJob(ctx, tk.ID); err != nil || tomb.State != "cancelled" || tomb.Reason != "cancelled before submit" {
+		t.Fatalf("tombstone: %+v %v", tomb, err)
+	}
+	done := r.a.waitTask(rep.ID, "replacement ends", func(x store.Task) bool { return x.State != "running" })
+	if done.State != "exited" || rep.ID == tk.ID {
+		t.Fatalf("replacement: %+v", done)
+	}
+	close(release) // now the delayed original arrives
+	j := <-late
+	if j.State != "cancelled" {
+		t.Fatalf("the late submit answered %+v, want the cancelled tombstone", j)
+	}
+	time.Sleep(800 * time.Millisecond)
+	out, _ := os.ReadFile(ran)
+	if got := strings.Fields(string(out)); len(got) != 1 || got[0] != rep.ID {
+		t.Fatalf("jobs that ran: %v (want only the replacement %s)", got, rep.ID)
+	}
+	if r.jobState(tk.ID) != "cancelled" || r.b.count(`SELECT COUNT(*) FROM job`) != 2 {
+		t.Fatalf("original job %s, %d job rows", r.jobState(tk.ID), r.b.count(`SELECT COUNT(*) FROM job`))
+	}
+	if o := r.a.task(tk.ID); o.State != "unknown" { // never a made-up "killed"
+		t.Fatalf("original task: %+v", o)
+	}
+	// only the signing origin may tombstone / cancel an id
+	if _, err := r.b.m.CancelJob(ctx, "someone-else", tk.ID); err == nil {
+		t.Fatal("a foreign node touched the tombstone")
+	}
+}
+
+// 404 answers (a worker without tombstones) never count as confirmation: no retry, no "killed".
+func TestBareNotFoundOnCancelFailsClosed(t *testing.T) {
+	r := newPlacementRig(t)
+	old := http.DefaultClient.Transport
+	http.DefaultClient.Transport = notFoundOnCancel{}
+	t.Cleanup(func() { http.DefaultClient.Transport = old })
+	tk := r.seedUnknown("echo never")
+	if code := r.a.do("POST", "/tasks/"+tk.ID+"/retry", nil, nil); code != 409 {
+		t.Fatalf("retry on a bare 404: %d", code)
+	}
+	if got := r.a.task(tk.ID); got.State != "unknown" || len(r.tasksNamed("echo never")) != 1 {
+		t.Fatalf("task %+v", got)
+	}
+	// and a stop whose cancel the worker only answers with 404 is "unknown", never a made-up "killed"
+	tk2 := r.place("sleep 30")
+	r.a.must("POST", "/tasks/"+tk2.ID+"/stop", nil, nil)
+	got := r.a.waitTask(tk2.ID, "stop settles", func(x store.Task) bool { return x.State != "running" })
+	if got.State != "unknown" || !strings.Contains(got.Reason, "could not confirm") {
+		t.Fatalf("stop: %+v", got)
+	}
+}
+
+type notFoundOnCancel struct{}
+
+func (notFoundOnCancel) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method == "POST" && strings.HasSuffix(req.URL.Path, "/cancel") {
+		return &http.Response{StatusCode: 404, Status: "404 Not Found", Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":{"code":"not_found","message":"not found"}}`)), Request: req}, nil
+	}
+	return http.DefaultTransport.RoundTrip(req)
 }
