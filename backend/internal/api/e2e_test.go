@@ -4199,7 +4199,7 @@ func TestWatchBoops(t *testing.T) {
 	eventually(t, "boops removed", func() bool { _, e1 := get(c.ID); _, e2 := get(d.ID); return e1 != nil && e2 != nil })
 
 	// regular cats may only watch themselves (and their children) through MCP; Purrvisors may watch any cat
-	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool create_boop {"source":"cat_idle","config":{"agent":"Gearbox"},"prompt":"x"}`}, nil)
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool create_boop {"source":"cat_context","config":{"agent":"Gearbox","tokens":900000},"prompt":"x"}`}, nil)
 	eventually(t, "purrvisor watches any cat", func() bool { return len(boops()) == 1 })
 	e.must("DELETE", "/boops/"+boops()[0].ID, nil, nil)
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool create_boop {"source":"cat_idle","config":{"agent":"Boss"},"prompt":"x"}`}, nil)
