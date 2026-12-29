@@ -26,10 +26,13 @@ func TestSnapshotExactTreeMinusSecrets(t *testing.T) {
 		return out
 	}
 	g("init", "-q")
-	w(".gitignore", "ignored.txt\n")
+	w(".gitignore", "ignored.txt\ntracked-ignored.txt\n")
 	w("a.txt", "one\n")
 	w("b.txt", "bee\n")
+	w("tracked-ignored.txt", "v1\n") // tracked although .gitignore matches it now
+	w("cfg/.env.prod", "OLD=1")      // tracked secret
 	g("add", "-A")
+	g("add", "-f", "tracked-ignored.txt")
 	g("commit", "-q", "-m", "base")
 	base := g("rev-parse", "HEAD")
 	w("a.txt", "edited\n")                 // edit
@@ -43,7 +46,9 @@ func TestSnapshotExactTreeMinusSecrets(t *testing.T) {
 	w("accounts/acc/token", "t")
 	w("sub/keep.txt", "kept\n")
 	w("custom-secret.txt", "s")
-	g("add", "a.txt") // the real index is staged differently; the snapshot must not care or change it
+	w("tracked-ignored.txt", "v2 edited\n") // an edit to a tracked-but-ignored file must travel
+	w("cfg/.env.prod", "NEW=2")             // an edit to a tracked secret must not
+	g("add", "a.txt")                       // the real index is staged differently; the snapshot must not care or change it
 	staged := g("diff", "--cached", "--name-only")
 
 	s, err := Snapshot(ctx, dir, "T1", []string{"custom-secret.txt"})
@@ -51,7 +56,7 @@ func TestSnapshotExactTreeMinusSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Fields(g("ls-tree", "-r", "--name-only", s.Commit))
-	want := []string{".gitignore", "a.txt", "new.txt", "sub/keep.txt"}
+	want := []string{".gitignore", "a.txt", "new.txt", "sub/keep.txt", "tracked-ignored.txt"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("snapshot files %v, want %v", got, want)
 	}
@@ -61,7 +66,10 @@ func TestSnapshotExactTreeMinusSecrets(t *testing.T) {
 	if s.Base != base || g("rev-parse", s.Commit+"^") != base {
 		t.Fatal("snapshot is not on top of HEAD")
 	}
-	if s.Dirty != 4 { // a edited, b deleted, new + sub/keep added
+	if g("show", s.Commit+":tracked-ignored.txt") != "v2 edited" {
+		t.Fatal("edit of a tracked, ignored file missing")
+	}
+	if s.Dirty != 6 { // a edited, b deleted, new + sub/keep added, tracked-ignored edited, cfg/.env.prod removed
 		t.Fatalf("dirty %d", s.Dirty)
 	}
 	if after := g("diff", "--cached", "--name-only"); after != staged || g("rev-parse", "HEAD") != base {

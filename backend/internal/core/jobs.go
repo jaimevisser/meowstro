@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -52,16 +51,17 @@ func (m *Manager) WorkerConfig() WorkerConfig {
 	if c.Projects == nil {
 		c.Projects = []string{}
 	}
-	if c.HeavySlots <= 0 {
-		c.HeavySlots = max(1, runtime.NumCPU()/4)
-	}
+	c.HeavySlots = m.HeavySlots() // inbound jobs share the node's heavy slots with local tasks
 	return c
 }
 
 func (m *Manager) SetWorkerConfig(ctx context.Context, c WorkerConfig) (WorkerConfig, error) {
-	if c.HeavySlots < 0 || c.HeavySlots > 64 {
-		return c, badf("heavy_slots must be 1..64")
+	if c.HeavySlots != 0 { // an alias of the node-wide limit (PUT /settings/task-limits): jobs and local tasks share it
+		if err := m.SetHeavySlots(ctx, c.HeavySlots); err != nil {
+			return c, err
+		}
 	}
+	c.HeavySlots = 0
 	if c.Projects == nil {
 		c.Projects = []string{}
 	}
@@ -74,7 +74,6 @@ func (m *Manager) SetWorkerConfig(ctx context.Context, c WorkerConfig) (WorkerCo
 	if err := m.DB.SetSetting(ctx, workerKey, string(b)); err != nil {
 		return c, err
 	}
-	m.pumpJobs()
 	return m.WorkerConfig(), nil
 }
 
@@ -84,7 +83,7 @@ func (m *Manager) WorkerCaps() map[string]any {
 	if !c.Enabled {
 		return nil
 	}
-	_, running, queued := m.jq.positions()
+	_, running, queued := m.hq.positions()
 	return map[string]any{"enabled": true, "projects": c.Projects, "slots_free": max(0, c.HeavySlots-running), "queued": queued}
 }
 
@@ -173,34 +172,23 @@ func (m *Manager) SubmitJob(ctx context.Context, peer string, req JobRequest) (s
 	if !created { // lost the race with an identical submit
 		return j, nil
 	}
-	m.jq.add(&queuedTask{taskID: j.ID, agentID: peer, start: func() error { go m.runJob(j.ID); return nil }})
-	m.pumpJobs()
-	return m.DB.GetJob(ctx, j.ID)
-}
-
-// pumpJobs starts queued jobs while worker slots are free (same slot queue as W-A: FIFO, round-robin across origins).
-func (m *Manager) pumpJobs() {
-	m.mu.Lock()
-	closed := m.closed
-	m.mu.Unlock()
-	if closed {
-		return
-	}
-	m.jq.launch.Lock()
-	defer m.jq.launch.Unlock()
-	for {
-		batch := m.jq.take(m.WorkerConfig().HeavySlots)
-		if len(batch) == 0 {
-			return
-		}
-		for _, e := range batch {
-			if ok, err := m.DB.StartJob(context.Background(), e.taskID); err != nil || !ok {
-				m.jq.release(e.taskID) // cancelled while queued
-				continue
+	id := j.ID
+	m.hq.add(&queuedTask{taskID: id, agentID: "node:" + peer,
+		claim: func() (bool, error) { return m.DB.StartJob(context.Background(), id) },
+		start: func() error {
+			// registered here, under the launch lock, so a cancel never sees a running job without its runner
+			jr := &jobRun{}
+			m.jobMu.Lock()
+			if m.jobRuns == nil {
+				m.jobRuns = map[string]*jobRun{}
 			}
-			e.start()
-		}
-	}
+			m.jobRuns[id] = jr
+			m.jobMu.Unlock()
+			go m.runJob(id, jr)
+			return nil
+		}})
+	m.pumpHeavy()
+	return m.DB.GetJob(ctx, id)
 }
 
 // failJob ends a job that never ran (workspace or snapshot problems): exit code absent, reason says why.
@@ -208,15 +196,12 @@ func (m *Manager) failJob(id, reason string) {
 	m.DB.FinishJob(context.Background(), id, "lost", nil, reason)
 }
 
-func (m *Manager) runJob(id string) {
+func (m *Manager) runJob(id string, jr *jobRun) {
 	ctx, cancel := context.WithCancel(m.ctx)
 	defer cancel()
-	jr := &jobRun{cancel: cancel}
 	m.jobMu.Lock()
-	if m.jobRuns == nil {
-		m.jobRuns = map[string]*jobRun{}
-	}
-	m.jobRuns[id] = jr
+	jr.cancel = cancel
+	pre := jr.cancelled
 	m.jobMu.Unlock()
 	ws := jobDir(m, id)
 	defer func() {
@@ -225,18 +210,34 @@ func (m *Manager) runJob(id string) {
 		m.jobMu.Unlock()
 		os.RemoveAll(ws)
 		os.Remove(filepath.Join(m.Cfg.DataDir, "jobs", id+".bundle"))
-		m.jq.release(id)
-		m.pumpJobs()
+		m.hq.release(id)
+		m.pumpHeavy()
 	}()
-	j, err := m.DB.GetJob(ctx, id)
+	m.hook("promoted", id)
+	j, err := m.DB.GetJob(context.Background(), id) // (not ctx: a cancel must not hide the job)
 	if err != nil {
+		return
+	}
+	m.jobMu.Lock()
+	pre = pre || jr.cancelled
+	m.jobMu.Unlock()
+	if pre {
+		m.DB.FinishJob(context.Background(), id, "cancelled", nil, "cancelled before it started")
 		return
 	}
 	src, err := m.prepareJobWorkspace(ctx, j, ws)
 	if err != nil {
-		m.failJob(id, err.Error())
+		m.jobMu.Lock()
+		was := jr.cancelled
+		m.jobMu.Unlock()
+		if was {
+			m.DB.FinishJob(context.Background(), id, "cancelled", nil, "cancelled")
+		} else {
+			m.failJob(id, err.Error())
+		}
 		return
 	}
+	m.hook("prepared", id)
 	code, timedOut, runErr := m.execJob(ctx, j, ws, src)
 	m.jobMu.Lock()
 	wasCancelled := jr.cancelled
@@ -352,6 +353,12 @@ func (m *Manager) execJob(ctx context.Context, j store.Job, dir, src string) (co
 	cmd.Dir = cwd
 	cmd.Env = jobEnv(dir, j.ID)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	m.jobMu.Lock()
+	cancelled := m.jobRuns[j.ID] != nil && m.jobRuns[j.ID].cancelled
+	m.jobMu.Unlock()
+	if cancelled || ctx.Err() != nil { // cancelled while the workspace was prepared: nothing is ever started
+		return -1, false, errors.New("cancelled before it started")
+	}
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return 0, false, err
@@ -367,7 +374,7 @@ func (m *Manager) execJob(ctx context.Context, j store.Job, dir, src string) (co
 	m.jobMu.Lock()
 	if jr := m.jobRuns[j.ID]; jr != nil {
 		jr.cancel = kill
-		if jr.cancelled { // cancelled while preparing
+		if jr.cancelled { // cancelled between the check and the start
 			kill()
 		}
 	}
@@ -475,7 +482,9 @@ func (m *Manager) GetJob(ctx context.Context, peer, id string, since int) (JobVi
 	return v, nil
 }
 
-// CancelJob serves POST /mesh/jobs/{id}/cancel.
+// CancelJob serves POST /mesh/jobs/{id}/cancel and returns the job once its fate is confirmed: queued jobs end
+// cancelled at once; for a running job the call waits (a few seconds) for the runner to report the end, and a
+// job still not ended is returned as it is (the caller must not treat that as confirmed).
 func (m *Manager) CancelJob(ctx context.Context, peer, id string) (store.Job, error) {
 	j, err := m.DB.GetJob(ctx, id)
 	if err != nil {
@@ -484,27 +493,53 @@ func (m *Manager) CancelJob(ctx context.Context, peer, id string) (store.Job, er
 	if peer == "" || j.Origin != peer {
 		return j, ErrForbidden
 	}
-	switch j.State {
-	case "queued":
-		m.jq.remove(id)
-		if ok, _ := m.DB.FinishJob(ctx, id, "cancelled", nil, "cancelled while queued"); ok {
-			os.Remove(filepath.Join(m.Cfg.DataDir, "jobs", id+".bundle"))
-		}
-	case "running":
-		m.jobMu.Lock()
-		jr := m.jobRuns[id]
-		if jr != nil {
-			jr.cancelled = true
-			jr.cancel()
-		}
-		m.jobMu.Unlock()
-		if jr == nil { // running row without a runner: it belongs to a node that restarted
-			m.DB.FinishJob(ctx, id, "lost", nil, "worker restarted")
+	m.hq.launch.Lock() // serialized with promotion: a job is either still queued here or already has its runner
+	j, err = m.DB.GetJob(ctx, id)
+	if err == nil {
+		switch j.State {
+		case "queued":
+			m.hq.remove(id)
+			if ok, _ := m.DB.FinishJob(ctx, id, "cancelled", nil, "cancelled while queued"); ok {
+				os.Remove(filepath.Join(m.Cfg.DataDir, "jobs", id+".bundle"))
+			}
+		case "running":
+			m.jobMu.Lock()
+			jr := m.jobRuns[id]
+			if jr != nil {
+				jr.cancelled = true
+				if jr.cancel != nil {
+					jr.cancel()
+				}
+			}
+			m.jobMu.Unlock()
+			if jr == nil { // a running row without a runner: left by a node that restarted
+				m.DB.FinishJob(ctx, id, "lost", nil, "worker restarted")
+			}
 		}
 	}
-	m.pumpJobs()
-	return m.DB.GetJob(ctx, id)
+	m.hq.launch.Unlock()
+	if err != nil {
+		return j, err
+	}
+	for i := 0; i < 100; i++ {
+		if j, err = m.DB.GetJob(ctx, id); err != nil || (j.State != "queued" && j.State != "running") {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	m.pumpHeavy()
+	return j, err
 }
+
+func (m *Manager) hook(stage, id string) {
+	if m.jobHook != nil {
+		m.jobHook(stage, id)
+	}
+}
+
+// SetJobHook installs a test seam called while a job is promoted ("promoted", runner registered, workspace not
+// built yet) and right before its process would start ("prepared").
+func (m *Manager) SetJobHook(f func(stage, id string)) { m.jobHook = f }
 
 // reapJobs marks jobs a previous run of this node left behind as lost (their processes died with it).
 func (m *Manager) reapJobs(ctx context.Context) {

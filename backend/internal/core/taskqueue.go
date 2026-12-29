@@ -17,6 +17,7 @@ const taskLimitsKey = "task_limits" // node-local setting {"heavy_slots": n}; ne
 type queuedTask struct {
 	taskID, agentID string
 	start           func() error
+	claim           func() (bool, error) // nil = the task table's queued->running claim; a worker job claims its job row
 }
 
 // slotQueue is the heavy-task scheduler state: slots held by running tasks and the waiting queue. Order is FIFO,
@@ -175,6 +176,16 @@ func (m *Manager) pumpHeavy() {
 // promote claims the task row and launches its process; a failure frees the slot and tells the cat.
 func (m *Manager) promote(e *queuedTask) {
 	ctx := context.Background()
+	if e.claim != nil { // an inbound job of a paired node: it shares the node's heavy slots with local tasks
+		if ok, err := e.claim(); err != nil || !ok {
+			m.hq.release(e.taskID)
+			return
+		}
+		if err := e.start(); err != nil {
+			m.hq.release(e.taskID)
+		}
+		return
+	}
 	ok, err := m.DB.StartQueuedTask(ctx, e.taskID)
 	if err != nil {
 		m.hq.release(e.taskID)

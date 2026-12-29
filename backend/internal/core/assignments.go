@@ -606,6 +606,10 @@ func checkStatus(asg store.Assignment, c store.AssignmentCheck, rev Revision, ta
 		}
 	case latest.HeadStart == "" || latest.HeadStart != latest.HeadEnd || latest.DirtyStart != 0 || latest.DirtyEnd != 0:
 		cs.State, cs.Reason = "stale", "ran on a changed or unknown tree"
+	case latest.NodeID != "" && (latest.Snapshot == "" || latest.SnapshotDirty != 0 || latest.BaseHead != latest.HeadStart):
+		// a placed run counts only when the snapshot it ran on is exactly the clean HEAD tree the cat had at the
+		// start and at the end (edits, deletions and files the snapshot leaves out all make it differ)
+		cs.State, cs.Reason = "stale", "ran on a snapshot that differs from the cat's clean tree"
 	case !rev.OK:
 		cs.State, cs.Reason = "stale", "git state unknown now"
 	case rev.Head != latest.HeadEnd:

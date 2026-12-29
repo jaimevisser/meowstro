@@ -101,11 +101,12 @@ type Manager struct {
 	keyBad   map[string]bool // peers whose advertised key differs from the pinned one
 	ctx      context.Context
 	cancel   context.CancelFunc
-	jq       slotQueue // worker side: queued jobs of paired nodes (docs/work-nodes.md)
+	jobHook  func(stage, id string) // test seam: called while a job is promoted ("promoted") and before it starts ("prepared")
 	jobMu    sync.Mutex
 	jobRuns  map[string]*jobRun
 	placed   map[string]*placedRun // origin side: drivers of placed tasks
 	placedMu sync.Mutex
+	retrying map[string]bool // placed tasks with a retry in progress
 	// PlacedGrace is how long an unreachable worker may stay silent before a placed task ends unknown.
 	placedGrace time.Duration
 	Notify      func(title, body string) // optional OS notification hook

@@ -291,7 +291,8 @@ func (m *Manager) drivePlaced(t store.Task, a store.Agent, project, rel string, 
 			}
 			switch {
 			case !accepted && isDialError(err):
-				if dialFails++; dialFails >= 3 {
+				// "Nothing ran" is only true while no submit can have reached the worker
+				if dialFails++; dialFails >= 3 && !ambiguous {
 					end("failed", nil, fmt.Sprintf("worker %s unreachable: %v. Nothing ran.", n.Name, err))
 					return
 				}
@@ -333,15 +334,23 @@ func (m *Manager) drivePlaced(t store.Task, a store.Agent, project, rel string, 
 // endPlaced finishes a placed task once and tells the cat.
 func (m *Manager) endPlaced(taskID string, n store.Node, state string, code *int, reason string) {
 	ctx := context.Background()
+	t, err := m.DB.GetTask(ctx, taskID)
+	if err != nil || t.State != "running" {
+		return
+	}
+	a, _ := m.DB.GetAgent(ctx, t.AgentID)
+	if a.ID != "" { // the origin's own state at the end, recorded before the task shows as ended: a check passes
+		// only if the cat's tree still is what was snapshotted
+		h, d := m.revisionNow(ctx, a)
+		m.DB.SetTaskEndRevision(ctx, t.ID, h, d)
+	}
 	ok, err := m.DB.FinishPlacedTask(ctx, taskID, state, code, reason)
 	if err != nil || !ok {
 		return
 	}
-	t, err := m.DB.GetTask(ctx, taskID)
-	if err != nil {
+	if t, err = m.DB.GetTask(ctx, taskID); err != nil {
 		return
 	}
-	a, _ := m.DB.GetAgent(ctx, t.AgentID)
 	payload := map[string]any{"task_id": t.ID, "state": state, "node_id": n.ID}
 	if code != nil {
 		payload["exit_code"] = *code
@@ -407,13 +416,35 @@ func (m *Manager) RetryTask(ctx context.Context, taskID string) (store.Task, err
 	if err != nil {
 		return t, err
 	}
-	if t.Snapshot != "" { // a job may exist on the worker: stop it and confirm before running another
-		st, msg, err := m.peerCall(ctx, n, "POST", "/mesh/jobs/"+t.ID+"/cancel", nil, nil)
-		if err != nil {
+	m.placedMu.Lock()
+	if m.retrying == nil {
+		m.retrying = map[string]bool{}
+	}
+	busy := m.retrying[t.ID]
+	m.retrying[t.ID] = true
+	m.placedMu.Unlock()
+	if busy {
+		return t, fmt.Errorf("%w: a retry of this task is already in progress", ErrConflict)
+	}
+	defer func() {
+		m.placedMu.Lock()
+		delete(m.retrying, t.ID)
+		m.placedMu.Unlock()
+	}()
+	if i := strings.Index(t.Reason, "(retried as "); i >= 0 {
+		return t, fmt.Errorf("%w: this task was already retried %s", ErrConflict, t.Reason[i:])
+	}
+	if t.Snapshot != "" { // a job may exist on the worker: it must be confirmed over (never guessed) before another runs
+		var old store.Job
+		st, msg, err := m.peerCall(ctx, n, "POST", "/mesh/jobs/"+t.ID+"/cancel", nil, &old)
+		switch {
+		case err != nil:
 			return t, fmt.Errorf("%w: cannot confirm the old job on %s (%v); retry when it is reachable", ErrConflict, n.Name, err)
-		}
-		if st >= 300 && st != 404 {
+		case st == 404: // the worker has no such job: confirmed absent
+		case st >= 300:
 			return t, fmt.Errorf("%w: worker %s refused to confirm the old job: %s", ErrConflict, n.Name, msg)
+		case old.State != "cancelled" && old.State != "exited" && old.State != "lost":
+			return t, fmt.Errorf("%w: the old job on %s is still %s; not retried", ErrConflict, n.Name, old.State)
 		}
 	}
 	var w WakeOn

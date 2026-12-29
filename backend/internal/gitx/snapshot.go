@@ -46,7 +46,12 @@ func Snapshot(ctx context.Context, dir, id string, extra []string) (Snap, error)
 	defer os.Remove(idx)
 	defer os.Remove(idx + ".lock")
 	ictx := WithEnv(ctx, []string{"GIT_INDEX_FILE=" + idx})
-	args := []string{"add", "-A", "--", "."}
+	// Seed the index from HEAD so tracked files stay tracked even when .gitignore now matches them; `add -A` then
+	// records edits, deletions and untracked files, and the secret excludes are removed from the result.
+	if _, err := Run(ictx, dir, "read-tree", "HEAD"); err != nil {
+		return s, err
+	}
+	var globs []string
 	for _, x := range append(append([]string{}, SecretExcludes...), extra...) {
 		x = strings.TrimSpace(x)
 		if x == "" {
@@ -54,14 +59,21 @@ func Snapshot(ctx context.Context, dir, id string, extra []string) (Snap, error)
 		}
 		if !strings.ContainsAny(x, "*?[") {
 			x = "**/" + strings.TrimPrefix(strings.TrimSuffix(x, "/"), "/")
-			if !strings.HasSuffix(x, "/**") {
-				args = append(args, ":(exclude,glob)"+x, ":(exclude,glob)"+x+"/**")
-				continue
-			}
+			globs = append(globs, x, x+"/**")
+			continue
 		}
-		args = append(args, ":(exclude,glob)"+x)
+		globs = append(globs, x)
 	}
-	if _, err := Run(ictx, dir, args...); err != nil {
+	add := []string{"add", "-A", "--", "."}
+	rm := []string{"rm", "-r", "-q", "--cached", "--ignore-unmatch", "--"}
+	for _, g := range globs {
+		add = append(add, ":(exclude,glob)"+g)
+		rm = append(rm, ":(glob)"+g)
+	}
+	if _, err := Run(ictx, dir, add...); err != nil {
+		return s, err
+	}
+	if _, err := Run(ictx, dir, rm...); err != nil {
 		return s, err
 	}
 	if s.Tree, err = Run(ictx, dir, "write-tree"); err != nil {
