@@ -180,7 +180,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 		}
 	}
 	m.reapJobs(ctx)
-	go m.reattachPlaced()
+	go m.ReattachPlaced()
 	m.initKnowledge()
 	m.initLocalModel()
 	m.reconcileInterrupted(ctx)

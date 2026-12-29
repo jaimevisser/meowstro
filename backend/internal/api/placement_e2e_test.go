@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/gitx"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -328,5 +330,54 @@ func TestPlacedTasksShareWorkerSlots(t *testing.T) {
 	r.b.must("GET", "/info", nil, &info)
 	if !info.Node.Capabilities.Worker.Enabled || info.Node.Capabilities.Worker.SlotsFree != 1 {
 		t.Fatalf("capabilities: %+v", info.Node.Capabilities)
+	}
+}
+
+// Origin restart: the re-attach routine resumes a running placed task whose job is live on the worker (output and
+// exit still arrive), and fails one whose job was never submitted. Run directly on a seeded manager, no real restart.
+func TestPlacedTaskReattachAfterOriginRestart(t *testing.T) {
+	r := newPlacementRig(t)
+	ctx := context.Background()
+	a, b := r.a, r.b
+	// a live job on the worker, submitted before the "restart"
+	tk, err := a.m.DB.CreateTask(ctx, store.Task{AgentID: r.cat.ID, Name: "survivor", Command: "echo before; sleep 2; echo after", Cwd: r.wt,
+		WakeOn: json.RawMessage(`{"exit":true}`), NodeID: b.m.NodeID, Placement: "pinned"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := gitx.Snapshot(ctx, r.wt, tk.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := gitx.SnapshotBundle(ctx, r.wt, tk.ID, snap.Base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(bundle)
+	os.Remove(bundle)
+	if _, err := b.m.SubmitJob(ctx, a.m.NodeID, core.JobRequest{JobID: tk.ID, Project: r.proj.ID, BaseHead: snap.Base, Snapshot: snap.Commit,
+		Bundle: base64.StdEncoding.EncodeToString(raw), Command: tk.Command}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.m.DB.SetTaskSnapshot(ctx, tk.ID, snap.Commit, snap.Base, 0); err != nil {
+		t.Fatal(err)
+	}
+	// a task that crashed before its job was submitted (no snapshot recorded)
+	lost, err := a.m.DB.CreateTask(ctx, store.Task{AgentID: r.cat.ID, Name: "never", Command: "true", Cwd: r.wt, NodeID: b.m.NodeID, Placement: "pinned"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.m.ReattachPlaced()
+	got := a.waitTask(tk.ID, "re-attached task ends", func(x store.Task) bool { return x.State != "running" })
+	out := a.taskOutput(tk.ID)
+	if got.State != "exited" || !strings.Contains(out, "before") || !strings.Contains(out, "after") {
+		t.Fatalf("re-attach: %+v\n%s", got, out)
+	}
+	if n := b.count(`SELECT COUNT(*) FROM job`); n != 1 {
+		t.Fatalf("%d jobs on the worker: the re-attach must not submit again", n)
+	}
+	nv := a.waitTask(lost.ID, "never-submitted fails", func(x store.Task) bool { return x.State != "running" })
+	if nv.State != "failed" || !strings.Contains(nv.Reason, "Nothing ran") {
+		t.Fatalf("never submitted: %+v", nv)
 	}
 }

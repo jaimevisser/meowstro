@@ -426,9 +426,9 @@ func (m *Manager) RetryTask(ctx context.Context, taskID string) (store.Task, err
 	return nt, nil
 }
 
-// reattachPlaced resumes the drivers of placed tasks that were running when the node stopped. A task whose job was
+// ReattachPlaced resumes (at node start; exported so a test can run it without a restart) the drivers of placed tasks that were running when the node stopped. A task whose job was
 // never submitted fails; the others poll their job (the worker keeps running it).
-func (m *Manager) reattachPlaced() {
+func (m *Manager) ReattachPlaced() {
 	ctx := m.ctx
 	ts, err := m.DB.RemoteTasks(ctx)
 	if err != nil {
