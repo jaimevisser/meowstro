@@ -77,6 +77,12 @@ func (db *DB) SetTaskEndRevision(ctx context.Context, id, head string, dirty int
 	return err
 }
 
+// SetTaskStartRevision records the revision a task actually started at (a queued task starts later than it was created).
+func (db *DB) SetTaskStartRevision(ctx context.Context, id, head string, dirty int) error {
+	_, err := db.ExecContext(ctx, `UPDATE task SET head_start=?, dirty_start=? WHERE id=?`, head, dirty, id)
+	return err
+}
+
 func (db *DB) FinishTask(ctx context.Context, id, state string, exit *int) error {
 	var code any
 	if exit != nil {

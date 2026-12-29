@@ -87,6 +87,8 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 		return t, m.launchTask(ctx, a, t, spec, re, env)
 	}
 	m.hq.add(&queuedTask{taskID: t.ID, agentID: agentID, start: func() error {
+		h, d := m.revisionNow(context.Background(), a) // the run starts now, not when it was queued
+		m.DB.SetTaskStartRevision(context.Background(), t.ID, h, d)
 		return m.launchTask(context.Background(), a, t, spec, re, env)
 	}})
 	m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": "queued"})
@@ -254,11 +256,21 @@ func (m *Manager) StopTask(taskID string) error {
 	p := m.ptys[taskID]
 	m.mu.Unlock()
 	if p == nil {
+		// Serialized with promotion: afterwards the task is either cancelled, or its process is registered.
+		m.hq.launch.Lock()
 		if t, err := m.DB.GetTask(context.Background(), taskID); err == nil && t.State == "queued" {
-			m.cancelQueued(context.Background(), t, true)
-			return nil
+			if m.cancelQueued(context.Background(), t, true) {
+				m.hq.launch.Unlock()
+				return nil
+			}
 		}
-		return badf("task is not running")
+		m.mu.Lock()
+		p = m.ptys[taskID]
+		m.mu.Unlock()
+		m.hq.launch.Unlock() // not while killing: the exit callback pumps the queue
+		if p == nil {
+			return badf("task is not running")
+		}
 	}
 	p.Kill()
 	return nil

@@ -22,6 +22,7 @@ type queuedTask struct {
 // slotQueue is the heavy-task scheduler state: slots held by running tasks and the waiting queue. Order is FIFO,
 // round-robin across cats: the next task is the first queued one of the cat that started a heavy task least recently.
 type slotQueue struct {
+	launch  sync.Mutex // serializes promotion (claim + process start) against cancelling a queued task
 	mu      sync.Mutex
 	running map[string]bool
 	queue   []*queuedTask
@@ -148,7 +149,8 @@ func (m *Manager) TaskSlots() map[string]int {
 	return map[string]int{"heavy_slots": m.HeavySlots(), "running": running, "queued": queued}
 }
 
-// pumpHeavy starts queued heavy tasks while slots are free.
+// pumpHeavy starts queued heavy tasks until the slots are full or the queue is empty. A task that cannot start
+// frees its slot at once, so the loop goes on with the next one.
 func (m *Manager) pumpHeavy() {
 	m.mu.Lock()
 	closed := m.closed
@@ -156,18 +158,50 @@ func (m *Manager) pumpHeavy() {
 	if closed {
 		return
 	}
-	for _, e := range m.hq.take(m.HeavySlots()) {
-		ctx := context.Background()
-		ok, err := m.DB.StartQueuedTask(ctx, e.taskID)
-		if err != nil || !ok { // cancelled in the meantime
-			m.hq.release(e.taskID)
-			continue
+	m.hq.launch.Lock()
+	for {
+		batch := m.hq.take(m.HeavySlots())
+		if len(batch) == 0 {
+			break
 		}
-		if err := e.start(); err != nil {
-			m.hq.release(e.taskID)
+		for _, e := range batch {
+			m.promote(e)
 		}
 	}
+	m.hq.launch.Unlock()
 	m.publishQueuePositions()
+}
+
+// promote claims the task row and launches its process; a failure frees the slot and tells the cat.
+func (m *Manager) promote(e *queuedTask) {
+	ctx := context.Background()
+	ok, err := m.DB.StartQueuedTask(ctx, e.taskID)
+	if err != nil {
+		m.hq.release(e.taskID)
+		code := -1
+		m.DB.FinishTask(ctx, e.taskID, "failed", &code)
+		m.failedStart(ctx, e, fmt.Errorf("claim: %w", err))
+		return
+	}
+	if !ok { // cancelled in the meantime
+		m.hq.release(e.taskID)
+		return
+	}
+	if err := e.start(); err != nil {
+		m.hq.release(e.taskID)
+		m.failedStart(ctx, e, err)
+	}
+}
+
+func (m *Manager) failedStart(ctx context.Context, e *queuedTask, cause error) {
+	t, err := m.DB.GetTask(ctx, e.taskID)
+	if err != nil {
+		return
+	}
+	pid := m.projectOfAgent(t.AgentID)
+	m.Bus.Publish("task.updated", t.AgentID, pid, map[string]any{"task_id": t.ID, "state": t.State})
+	m.publishAssignment(ctx, t.AgentID, pid, t.AssignmentID)
+	m.Poke(t.AgentID, fmt.Sprintf("Background task %q (%s) failed to start: %v.", t.Name, t.ID, cause))
 }
 
 // publishQueuePositions tells clients the new positions of the waiting tasks.
