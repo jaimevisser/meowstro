@@ -251,31 +251,57 @@ func allTools() []Tool {
 		{Name: "sync_upstream", Description: "Fetch the project's upstream into this node's replica.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			return "synced", c.M.SyncProject(ctx, c.M.ProjectOf(ctx, c.Agent))
 		}},
-		{Name: "push_branch", Description: "Push your branch. Purrvisors: ref, to, force.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "push_branch", Description: "Push. Purrvisor: ref,to,force,expect,delete", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
-				Ref, To string
-				Force   bool
+				Ref, To, Expect string
+				Force, Delete   bool
 			}
 			c.Bind(&a)
 			wt, err := c.M.DB.AgentWorktree(ctx, c.Agent.ID)
 			if err != nil {
 				return nil, bad("no worktree")
 			}
-			args := []string{"push", "-u"}
-			target := wt.Branch
-			if c.Agent.Kind == "purrvisor" && (a.Ref != "" || a.To != "" || a.Force) {
-				src := ifEmpty(a.Ref, "", wt.Branch)
-				dst := ifEmpty(a.To, "", strings.TrimPrefix(src, "refs/heads/"))
-				if a.Force {
-					args = append(args, "--force-with-lease")
-				}
-				args = append(args, "origin", src+":refs/heads/"+dst)
-				target = dst
-			} else {
-				args = append(args, "origin", wt.Branch)
+			gctx := c.M.GitCtxForProject(ctx, c.M.ProjectOf(ctx, c.Agent))
+			if c.Agent.Kind != "purrvisor" || (a.Ref == "" && a.To == "" && !a.Force && !a.Delete && a.Expect == "") {
+				_, err = gitx.Run(gctx, wt.Path, "push", "-u", "origin", wt.Branch)
+				return "pushed " + wt.Branch, err
 			}
-			_, err = gitx.Run(c.M.GitCtxForProject(ctx, c.M.ProjectOf(ctx, c.Agent)), wt.Path, args...)
-			return "pushed " + target, err
+			// Purrvisors manage their project's repo with full authority.
+			dst := a.To
+			if dst == "" {
+				dst = strings.TrimPrefix(ifEmpty(a.Ref, "", wt.Branch), "refs/heads/")
+			}
+			if !strings.HasPrefix(dst, "refs/") {
+				dst = "refs/heads/" + dst
+			}
+			remoteSHA := func() string {
+				out, _ := gitx.Run(gctx, wt.Path, "ls-remote", "origin", dst)
+				if f := strings.Fields(out); len(f) > 0 {
+					return f[0]
+				}
+				return ""
+			}
+			old := remoteSHA()
+			args := []string{"push"}
+			switch {
+			case a.Delete:
+				args = append(args, "origin", ":"+dst)
+			default:
+				src := ifEmpty(a.Ref, "", wt.Branch)
+				if a.Force || a.Expect != "" {
+					lease := old
+					if a.Expect != "" {
+						lease = a.Expect
+					}
+					args = append(args, "--force-with-lease="+dst+":"+lease)
+				}
+				args = append(args, "origin", src+":"+dst)
+			}
+			_, err = gitx.Run(gctx, wt.Path, args...)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]string{"pushed": dst, "old": old, "new": remoteSHA()}, nil
 		}},
 		{Name: "open_pr", Description: "Open a pull request for your branch through the project's upstream (GitHub PR or GitLab MR).", Schema: `{"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Title, Body string }
@@ -484,7 +510,7 @@ func allTools() []Tool {
 				if err != nil {
 					return nil, err
 				}
-				if w.ID != c.Agent.ID && w.ParentID != c.Agent.ID {
+				if c.Agent.Kind != "purrvisor" && w.ID != c.Agent.ID && w.ParentID != c.Agent.ID {
 					return nil, errors.New("you can only watch yourself and your own children")
 				}
 			}

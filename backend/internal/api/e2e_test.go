@@ -4197,9 +4197,12 @@ func TestWatchBoops(t *testing.T) {
 	eventually(t, "last word", func() bool { return count("Pixel is archived.") == 1 })
 	eventually(t, "boops removed", func() bool { _, e1 := get(c.ID); _, e2 := get(d.ID); return e1 != nil && e2 != nil })
 
-	// cats may only watch themselves (and their children) through MCP
+	// regular cats may only watch themselves (and their children) through MCP; Purrvisors may watch any cat
 	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool create_boop {"source":"cat_idle","config":{"agent":"Gearbox"},"prompt":"x"}`}, nil)
-	eventually(t, "refused", func() bool { return strings.Contains(e.transcript(pv.ID), "only watch yourself and your own children") })
+	eventually(t, "purrvisor watches any cat", func() bool { return len(boops()) == 1 })
+	e.must("DELETE", "/boops/"+boops()[0].ID, nil, nil)
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool create_boop {"source":"cat_idle","config":{"agent":"Boss"},"prompt":"x"}`}, nil)
+	eventually(t, "kitten refused", func() bool { return strings.Contains(e.transcript(ag.ID), "only watch yourself and your own children") })
 	if len(boops()) != 0 {
 		t.Fatalf("boop created: %+v", boops())
 	}
@@ -5393,6 +5396,30 @@ func TestPurrvisorPushBranchUsesPrimaryProject(t *testing.T) {
 	eventually(t, "main force-pushed", func() bool {
 		out, _ := exec.Command("git", "-C", bare, "log", "-1", "--format=%s", "main").Output()
 		return strings.TrimSpace(string(out)) == "rewritten"
+	})
+	// a stale lease is refused, a SHA ref with a matching lease works, a tag can be pushed and deleted
+	head, _ := exec.Command("git", "-C", pv.WorktreePath, "rev-parse", "HEAD").Output()
+	sha := strings.TrimSpace(string(head))
+	run("commit", "--allow-empty", "-m", "two")
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool push_branch {"to":"main","force":true,"expect":"0000000000000000000000000000000000000000"}`}, nil)
+	eventually(t, "stale lease refused", func() bool {
+		return strings.Contains(e.transcript(pv.ID), "stale info") || strings.Contains(e.transcript(pv.ID), "rejected")
+	})
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool push_branch {"ref":"HEAD","to":"main","expect":"` + sha + `"}`}, nil)
+	eventually(t, "main moved on", func() bool {
+		out, _ := exec.Command("git", "-C", bare, "log", "-1", "--format=%s", "main").Output()
+		return strings.TrimSpace(string(out)) == "two"
+	})
+	run("tag", "v1")
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool push_branch {"ref":"refs/tags/v1","to":"refs/tags/v1"}`}, nil)
+	eventually(t, "tag pushed", func() bool {
+		out, _ := exec.Command("git", "-C", bare, "tag", "--list", "v1").Output()
+		return strings.Contains(string(out), "v1")
+	})
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool push_branch {"to":"refs/tags/v1","delete":true}`}, nil)
+	eventually(t, "tag deleted", func() bool {
+		out, _ := exec.Command("git", "-C", bare, "tag", "--list", "v1").Output()
+		return !strings.Contains(string(out), "v1")
 	})
 
 }
