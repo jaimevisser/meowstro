@@ -6,6 +6,7 @@ import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/work_logic.dart';
 import 'package:meowstro/ui/center/work/work_edit_dialog.dart';
+import 'package:meowstro/ui/center/work/source_link.dart';
 import 'package:meowstro/ui/center/work/work_receipt.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
@@ -36,7 +37,7 @@ class WorkRow extends ConsumerWidget {
             const SizedBox(height: 4),
             Wrap(spacing: 6, runSpacing: 4, children: [
               Pill(intentLabel(item.intent)),
-              if (item.hasSource) Pill('from ${item.sourceKind}', icon: Icons.link),
+              if (item.source.kind.isNotEmpty || item.source.id.isNotEmpty) SourceLink(item),
               if (s == 'done' && item.completedAt > 0) Pill('done ${relTime(item.completedAt)}'),
               if (s == 'active' && item.dispatchPending) const Pill('not started yet', icon: Icons.warning_amber_rounded),
               if (s == 'active' && item.startedAt > 0) Pill('started ${relTime(item.startedAt)}'),

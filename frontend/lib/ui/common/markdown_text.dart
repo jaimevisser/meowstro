@@ -17,7 +17,9 @@ Future<void> openMarkdownLink(String? href) async {
 class MarkdownText extends StatelessWidget {
   final String data;
   final double fontSize;
-  const MarkdownText(this.data, {super.key, this.fontSize = 14});
+  /// false when a `SelectionArea` above owns selection (see `QueueableSelection`).
+  final bool selectable;
+  const MarkdownText(this.data, {super.key, this.fontSize = 14, this.selectable = true});
 
   @override
   Widget build(BuildContext context) {
@@ -25,10 +27,10 @@ class MarkdownText extends StatelessWidget {
     final code = mono.copyWith(fontSize: fontSize - 1.5, backgroundColor: C.code);
     return MarkdownBody(
       data: data,
-      selectable: true,
+      selectable: selectable,
       softLineBreak: true,
       onTapLink: (_, href, _) => openMarkdownLink(href),
-      builders: {'pre': _CodeBlockBuilder(code)},
+      builders: {'pre': _CodeBlockBuilder(code, selectable: selectable)},
       styleSheet: MarkdownStyleSheet(
         p: base,
         pPadding: EdgeInsets.zero,
@@ -63,7 +65,8 @@ class MarkdownText extends StatelessWidget {
 /// Fenced code: horizontally scrollable monospace with a copy button.
 class _CodeBlockBuilder extends MarkdownElementBuilder {
   final TextStyle style;
-  _CodeBlockBuilder(this.style);
+  final bool selectable;
+  _CodeBlockBuilder(this.style, {this.selectable = true});
 
   @override
   bool isBlockElement() => true;
@@ -78,7 +81,7 @@ class _CodeBlockBuilder extends MarkdownElementBuilder {
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.fromLTRB(10, 10, 34, 10),
-          child: SelectableText(text, style: style.copyWith(backgroundColor: Colors.transparent)),
+          child: selectable ? SelectableText(text, style: style.copyWith(backgroundColor: Colors.transparent)) : Text(text, style: style.copyWith(backgroundColor: Colors.transparent)),
         ),
         Positioned(
           top: 0,

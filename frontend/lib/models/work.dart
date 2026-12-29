@@ -1,5 +1,26 @@
 import 'package:meowstro/models/json.dart';
 
+/// A work item's link back to where it was captured (`work_item.source_ref`, docs/api.md "Work queue").
+/// Old refs are just `{kind, id}`; newer ones add `agent_id` (the chat a message lives in) and, for a captured
+/// selection, `quote` (the selected text, cut at [maxQuoteChars]) and `quote_truncated`.
+class SourceRef {
+  final String kind, id, agentId, quote;
+  final bool quoteTruncated;
+  const SourceRef({this.kind = '', this.id = '', this.agentId = '', this.quote = '', this.quoteTruncated = false});
+  factory SourceRef.fromJson(Json j) => SourceRef(
+        kind: jStr(j['kind']),
+        id: jStr(j['id']),
+        agentId: jStr(j['agent_id']),
+        quote: jStr(j['quote']),
+        quoteTruncated: j['quote_truncated'] == true,
+      );
+  bool get isEmpty => kind.isEmpty && id.isEmpty;
+  /// Something to point at: a known kind and an id. Anything else (old or foreign formats) is shown but not opened.
+  bool get canOpen => id.isNotEmpty && const {'message', 'purr', 'hairball'}.contains(kind);
+  bool get hasQuote => quote.isNotEmpty;
+  String get label => hasQuote ? 'selection from $kind' : 'from $kind';
+}
+
 /// What a finished work item produced (`work_item.receipt`).
 class WorkReceipt {
   final String outcome, verification, conversation;
@@ -20,7 +41,7 @@ class WorkItem {
   final String id, agentId, text, intent, state, blockedReason, assignmentId;
   /// An active item whose dispatch message never started a turn: it can be redelivered.
   final bool dispatchPending;
-  final String sourceKind, sourceId;
+  final SourceRef source;
   final int seq, createdAt, startedAt, completedAt;
   final WorkReceipt? receipt;
   const WorkItem({
@@ -30,8 +51,7 @@ class WorkItem {
     this.text = '',
     this.intent = 'do',
     this.state = 'queued',
-    this.sourceKind = '',
-    this.sourceId = '',
+    this.source = const SourceRef(),
     this.blockedReason = '',
     this.assignmentId = '',
     this.dispatchPending = false,
@@ -50,8 +70,7 @@ class WorkItem {
       text: jStr(j['text']),
       intent: jStr(j['intent'], 'do'),
       state: jStr(j['state'], 'queued'),
-      sourceKind: jStr(src['kind']),
-      sourceId: jStr(src['id']),
+      source: SourceRef.fromJson(src),
       blockedReason: jStr(j['blocked_reason']),
       assignmentId: jStr(j['assignment_id']),
       dispatchPending: j['dispatch_pending'] == true,
@@ -61,7 +80,9 @@ class WorkItem {
       completedAt: jInt(j['completed_at']),
     );
   }
-  bool get hasSource => sourceKind.isNotEmpty && sourceId.isNotEmpty;
+  String get sourceKind => source.kind;
+  String get sourceId => source.id;
+  bool get hasSource => source.kind.isNotEmpty && source.id.isNotEmpty;
   bool get isOpen => state == 'queued' || state == 'active' || state == 'waiting' || state == 'saved';
 }
 

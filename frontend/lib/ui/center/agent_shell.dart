@@ -35,7 +35,8 @@ class AgentShell extends ConsumerWidget {
         height: 40,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: const BoxDecoration(color: C.panel, border: Border(bottom: BorderSide(color: C.line))),
-        child: Row(children: [
+        // scrolls sideways when the tabs do not fit (phone width, long labels)
+        child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
           ShellTab(icon: Icons.chat_bubble_outline, label: 'Chat', selected: tab == AgentTab.chat, onTap: () => tabs.set(agentId, AgentTab.chat)),
           if (agent.isPurrvisor) ShellTab(icon: Icons.checklist, label: 'Work', badge: pending, selected: tab == AgentTab.work, onTap: () => tabs.set(agentId, AgentTab.work)),
           ShellTab(icon: Icons.forum_outlined, label: 'Messages', selected: tab == AgentTab.messages, onTap: () => tabs.set(agentId, AgentTab.messages)),
@@ -44,7 +45,7 @@ class AgentShell extends ConsumerWidget {
           ShellTab(icon: Icons.bar_chart_outlined, label: 'Stats', selected: tab == AgentTab.stats, onTap: () => tabs.set(agentId, AgentTab.stats)),
           ShellTab(icon: Icons.layers_outlined, label: 'Context', selected: tab == AgentTab.context, onTap: () => tabs.set(agentId, AgentTab.context)),
           ShellTab(icon: Icons.settings_outlined, label: 'Settings', selected: tab == AgentTab.settings, onTap: () => tabs.set(agentId, AgentTab.settings)),
-        ]),
+        ])),
       ),
       Expanded(
         child: switch (tab) {

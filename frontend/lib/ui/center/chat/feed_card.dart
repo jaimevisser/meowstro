@@ -10,11 +10,16 @@ import 'package:meowstro/ui/center/chat/attachment_image.dart';
 import 'package:meowstro/ui/center/chat/reply_field.dart';
 import 'package:meowstro/ui/center/feed/feed_menu.dart';
 import 'package:meowstro/ui/center/work/queue_this_dialog.dart';
+import 'package:meowstro/ui/center/work/source_link.dart';
+import 'package:meowstro/ui/common/queueable_selection.dart';
+import 'package:meowstro/ui/common/secondary_click.dart';
 import 'package:meowstro/ui/common/agent_cat.dart';
 import 'package:meowstro/ui/common/markdown_text.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/state/changes_logic.dart' show nothingToReview, nothingToReviewSet, nothingToReviewText;
 import 'package:meowstro/ui/theme.dart';
+
+String _queueText(FeedItem f) => f.body.isEmpty ? f.title : '${f.title}\n${f.body}';
 
 class FeedCard extends ConsumerWidget {
   final FeedItem f;
@@ -37,7 +42,11 @@ class FeedCard extends ConsumerWidget {
       margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: C.panel, border: Border.all(color: highlighted ? C.accent : C.line, width: highlighted ? 1.5 : 1), borderRadius: BorderRadius.circular(10)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      child: QueueableSelection(
+       contextMenu: false,
+       onQueue: (sel) => showQueueThisDialog(context, text: _queueText(f), selection: sel, sourceKind: 'hairball', sourceId: f.id, fromAgentId: f.agentId),
+       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SourceFocusBanner('hairball', f.id),
         Row(children: [
           if (showAgent) ...[AgentCat(agentId: f.agentId, seed: f.avatarSeed, size: 22), const SizedBox(width: 6), Text('${f.agentName}  ', style: const TextStyle(color: C.dim, fontSize: 12))] else ...[
             const Icon(Icons.notifications_active_outlined, size: 15, color: C.accent),
@@ -45,9 +54,9 @@ class FeedCard extends ConsumerWidget {
           ],
           Expanded(child: Text(f.title, style: const TextStyle(fontWeight: FontWeight.w600))),
           Text(relTime(f.createdAt), style: const TextStyle(color: C.dim, fontSize: 11)),
-          TinyIcon(Icons.playlist_add, 'Queue this', () => showQueueThisDialog(context, text: f.body.isEmpty ? f.title : '${f.title}\n${f.body}', sourceKind: 'hairball', sourceId: f.id, fromAgentId: f.agentId)),
+          TinyIcon(Icons.playlist_add, 'Queue this', () => showQueueThisDialog(context, text: _queueText(f), sourceKind: 'hairball', sourceId: f.id, fromAgentId: f.agentId)),
         ]),
-        if (f.body.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: MarkdownText(f.body, fontSize: 13.5)),
+        if (f.body.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: MarkdownText(f.body, fontSize: 13.5, selectable: false)),
         for (final a in f.attachments) Padding(padding: const EdgeInsets.only(top: 8), child: AttachmentImage(a, width: 360)),
         const SizedBox(height: 10),
         if (nothing) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text(nothingToReviewText, key: ValueKey('nothing-to-review'), style: TextStyle(color: C.dim, fontSize: 12.5))),
@@ -61,12 +70,12 @@ class FeedCard extends ConsumerWidget {
           if (f.diffRef.isNotEmpty && !nothing && !readOnly) OutlinedButton(onPressed: () => ref.read(selectionProvider.notifier).go(AppView.agent, id: f.agentId, feedId: f.id), child: const Text('View diff')),
           TextButton(onPressed: readOnly ? null : () => guarded(context, () => api.dismissFeed(f.id)), child: const Text('Dismiss')),
         ]),
-      ]),
+      ])),
     );
-    return GestureDetector(
-      onSecondaryTapUp: (d) => showFeedMenu(context, ref, f, d.globalPosition, unread: false),
-      onLongPressStart: (d) => showFeedMenu(context, ref, f, d.globalPosition, unread: false),
-      child: card,
+    // right-click: a Listener, because the selectable text inside claims secondary taps in the gesture arena
+    return SecondaryClick(
+      onClick: (at) => showFeedMenu(context, ref, f, at, unread: false),
+      child: GestureDetector(onLongPressStart: (d) => showFeedMenu(context, ref, f, d.globalPosition, unread: false), child: card),
     );
   }
 }
