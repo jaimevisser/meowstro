@@ -41,7 +41,8 @@ class _EditDialogState extends ConsumerState<_EditDialog> {
           FilledButton(
             key: const ValueKey('edit-save'),
             onPressed: () async {
-              final ok = await guarded(context, () => ref.read(apiProvider).patchWork(widget.item.id, {'text': _text.text.trim(), 'intent': intent}));
+              if (_text.text.trim().isEmpty) return; // the node refuses a blank brief; the text itself is sent exactly as typed
+              final ok = await guarded(context, () => ref.read(apiProvider).patchWork(widget.item.id, {'text': _text.text, 'intent': intent}));
               if (ok && context.mounted) Navigator.pop(context);
             },
             child: const Text('Save'),

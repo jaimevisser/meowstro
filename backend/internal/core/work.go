@@ -129,8 +129,8 @@ func (m *Manager) EnqueueWork(ctx context.Context, agentID string, s WorkSpec) (
 	if err != nil {
 		return store.WorkItem{}, err
 	}
-	text := strings.TrimSpace(s.Text)
-	if text == "" {
+	text := s.Text // stored exactly as given (a queued selection keeps its indentation and trailing newline)
+	if strings.TrimSpace(text) == "" {
 		return store.WorkItem{}, badf("write what the item is about")
 	}
 	if s.Intent == "" {
@@ -191,7 +191,7 @@ func (m *Manager) PatchWork(ctx context.Context, id string, p WorkPatch) (store.
 		return w, badf("the item is %s", w.State)
 	}
 	if p.Text != nil {
-		if w.Text = strings.TrimSpace(*p.Text); w.Text == "" {
+		if w.Text = *p.Text; strings.TrimSpace(w.Text) == "" {
 			return w, badf("write what the item is about")
 		}
 	}

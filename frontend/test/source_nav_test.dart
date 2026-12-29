@@ -11,6 +11,7 @@ import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/source_focus.dart';
 import 'package:meowstro/state/source_logic.dart';
+import 'package:meowstro/state/ui_prefs.dart';
 import 'package:meowstro/ui/center/chat/feed_card.dart';
 import 'package:meowstro/ui/center/chat/message_bubble.dart';
 import 'package:meowstro/ui/center/feed/feed_page.dart';
@@ -37,11 +38,15 @@ class FakeNode implements HttpClientAdapter {
   set total(int v) => totals['pv'] = v;
   List<String> getsOf(String agent, {int since = 0}) => [for (final r in requests.skip(since)) if (r.method == 'GET' && r.path == '/agents/$agent/messages') r.path];
   List<J> purrs = [], hairballs = [];
+  /// older pages (`before_seq`) answer 500, like a flaky node
+  bool failOlderPages = false;
+  /// seqs whose message was sent by another cat (hidden in the chat by the "hide cat messages" setting)
+  final fromOther = <int>{};
   String Function(int seq) textOf = (i) => 'row $i';
   List<String> get mutations => [for (final r in requests) if (r.method != 'GET') '${r.method} ${r.path}'];
   List<J> get posted => [for (final r in requests) if (r.method == 'POST' && r.body is Map) Map<String, dynamic>.from(r.body as Map)];
 
-  J _msg(String a, int i) => {'id': a == 'pv' ? 'm$i' : '$a-m$i', 'agent_id': a, 'seq': i, 'role': i.isEven ? 'assistant' : 'user', 'content': [{'type': 'text', 'text': textOf(i)}]};
+  J _msg(String a, int i) => {'id': a == 'pv' ? 'm$i' : '$a-m$i', 'agent_id': a, 'seq': i, 'role': i.isEven ? 'assistant' : 'user', 'content': [{'type': 'text', 'text': textOf(i)}], if (fromOther.contains(i)) 'from': {'id': 'other', 'name': 'Other', 'kind': 'agent'}};
 
   @override
   void close({bool force = false}) {}
@@ -62,6 +67,9 @@ class FakeNode implements HttpClientAdapter {
         final total = totals[a] ?? 0;
         final limit = int.tryParse('${q['limit'] ?? 200}') ?? 200;
         final before = q['before_seq'] == null ? null : int.parse('${q['before_seq']}');
+        if (failOlderPages && q['before_seq'] != null) {
+          return ResponseBody.fromString('{"error":"boom"}', 500, headers: headers);
+        }
         final all = [for (var i = 1; i <= total; i++) if (before == null || i < before) i];
         final page = all.length <= limit ? all : all.sublist(all.length - limit);
         headers['x-has-more-before'] = ['${all.length > page.length}'];
@@ -337,16 +345,71 @@ void main() {
       expect(node.mutations, isEmpty);
     });
 
-    testWidgets('without a seq the read is capped at 16 pages and then says the message is gone', (t) async {
+    testWidgets('without a seq the read is capped at 16 pages and then says it was not found, never that it is gone', (t) async {
       final node = FakeNode()
         ..totals['kk'] = 20000
         ..queue = {'agent_id': 'pv', 'paused': false, 'items': [_item('w1', 'queued', source: {'kind': 'message', 'id': 'kk-gone', 'agent_id': 'kk'})], 'finished': <J>[]};
       await _pumpApp(t, node);
       final mark = node.requests.length;
       await openFrom(t, 'w1');
-      expect(find.text('That message is no longer in the conversation.'), findsOneWidget);
+      expect(find.text(sourceNotFoundHistoryText), findsOneWidget);
+      expect(find.text('That message is no longer in the conversation.'), findsNothing);
       expect(node.getsOf('kk', since: mark).length, 1 + maxSourcePages);
       expect(node.getsOf('pv', since: mark), isEmpty);
+    });
+
+    testWidgets('a page that fails to load stops at once and never claims the message was deleted', (t) async {
+      final node = FakeNode()
+        ..totals['kk'] = 5000
+        ..queue = {'agent_id': 'pv', 'paused': false, 'items': [_item('w1', 'queued', source: {'kind': 'message', 'id': 'kk-m10', 'agent_id': 'kk'})], 'finished': <J>[]};
+      final c = await _pumpApp(t, node);
+      await openFrom(t, 'w1'); // loads the newest page fine ...
+      node.failOlderPages = true;
+      final mark = node.requests.length;
+      await openFrom(t, 'w1'); // ... but the older ones fail
+      expect(find.text(sourceLoadFailedText), findsOneWidget);
+      expect(find.text('That message is no longer in the conversation.'), findsNothing);
+      expect(node.getsOf('kk', since: mark).length, lessThanOrEqualTo(2), reason: 'no retry loop on a failing page');
+      expect(c.read(selectionProvider).id, 'pv');
+      expect(c.read(sourceFocusProvider), isNull);
+      expect(node.mutations, isEmpty);
+    });
+
+    testWidgets('the start of the transcript proves a message absent', (t) async {
+      final node = FakeNode()
+        ..totals['kk'] = 30
+        ..queue = {'agent_id': 'pv', 'paused': false, 'items': [_item('w1', 'queued', source: {'kind': 'message', 'id': 'kk-nope', 'agent_id': 'kk'})], 'finished': <J>[]};
+      await _pumpApp(t, node);
+      await openFrom(t, 'w1');
+      expect(find.text('That message is no longer in the conversation.'), findsOneWidget);
+      expect(node.mutations, isEmpty);
+    });
+
+    testWidgets('a loaded message the chat hides says why instead of staying silent', (t) async {
+      final node = FakeNode()
+        ..total = 60
+        ..fromOther.add(30)
+        ..queue = {'agent_id': 'pv', 'paused': false, 'items': [_item('w1', 'queued', source: {'kind': 'message', 'id': 'm30', 'agent_id': 'pv'})], 'finished': <J>[]};
+      final c = await _pumpApp(t, node);
+      await c.read(hideCatMessagesProvider.notifier).set(true);
+      await t.pumpAndSettle();
+      await openFrom(t, 'w1');
+      expect(find.byKey(const ValueKey('source-reveal-note')), findsOneWidget);
+      expect(find.text(sourceHiddenText), findsOneWidget);
+      expect(t.takeException(), isNull);
+      expect(node.mutations, isEmpty);
+    });
+
+    testWidgets('editing a queued selection saves the text exactly: indentation and the trailing newline stay', (t) async {
+      const code = '    if (x) {\n        go();\n    }\n';
+      final node = FakeNode()..queue = {'agent_id': 'pv', 'paused': false, 'items': [_item('w1', 'queued', text: code)], 'finished': <J>[]};
+      await _pumpApp(t, node);
+      await t.tap(find.byTooltip('Edit'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('edit-save')));
+      await t.pumpAndSettle();
+      final patch = node.requests.where((r) => r.method == 'PATCH').single;
+      expect((patch.body as Map)['text'], code);
     });
 
     testWidgets('a missing message says so calmly, stays put and changes nothing', (t) async {

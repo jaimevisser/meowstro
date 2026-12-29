@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/source_focus.dart';
+import 'package:meowstro/state/source_logic.dart';
 import 'package:meowstro/state/ui_prefs.dart';
 import 'package:meowstro/ui/common/reveal.dart';
 import 'package:meowstro/ui/center/chat/agent_header.dart';
@@ -35,18 +36,28 @@ class _ChatViewState extends ConsumerState<ChatView> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _revealSource(ref.read(sourceFocusProvider)));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _revealSource(ref.read(sourceFocusProvider));
+    });
   }
 
-  /// Scrolls to the message a work item was captured from ("Open the source"). Only moves the view.
-  void _revealSource(SourceFocus? f) {
+  /// Scrolls to the message a work item was captured from ("Open the source"). Only moves the view. A message that is
+  /// loaded but not drawn (hidden by the cat-message filter) or that the list never builds says so in a toast.
+  Future<void> _revealSource(SourceFocus? f) async {
     if (f == null || f.kind != 'message' || !mounted) return;
     final msgs = ref.read(messagesProvider(widget.agentId)).value?.messages;
     final key = _keys[f.id];
     final i = msgs?.indexWhere((m) => m.id == f.id) ?? -1;
-    if (msgs == null || key == null || i < 0) return;
+    if (msgs == null || i < 0) return _sourceToast(sourceNotLoadedText);
+    if (key == null) return _sourceToast(sourceHiddenText);
     // reversed list: offset 0 is the newest message
-    revealKey(_scroll, key, msgs.length < 2 ? 0 : (msgs.length - 1 - i) / (msgs.length - 1));
+    final ok = await revealKey(_scroll, key, msgs.length < 2 ? 0 : (msgs.length - 1 - i) / (msgs.length - 1));
+    if (!ok && mounted) _sourceToast(sourceNotShownText);
+  }
+
+  void _sourceToast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(key: const ValueKey('source-reveal-note'), content: Text(text)));
   }
 
   @override
