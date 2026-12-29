@@ -222,12 +222,12 @@ func (m *Manager) RemoveBacklogDep(ctx context.Context, id, dep string) (store.B
 // ClaimBacklog takes an item into the Purrvisor's own work queue (explicit; never automatic). The claim itself is one
 // database transaction (store.ClaimBacklog); afterwards the new work item is dispatched when the queue is idle, exactly
 // like EnqueueWork.
-func (m *Manager) ClaimBacklog(ctx context.Context, id, agentID string) (store.BacklogItem, store.WorkItem, error) {
+func (m *Manager) ClaimBacklog(ctx context.Context, id, agentID string, selfAsk bool) (store.BacklogItem, store.WorkItem, error) {
 	a, err := m.workAgent(ctx, agentID)
 	if err != nil {
 		return store.BacklogItem{}, store.WorkItem{}, err
 	}
-	b, w, err := m.DB.ClaimBacklog(ctx, id, a.ID)
+	b, w, err := m.DB.ClaimBacklog(ctx, id, a.ID, selfAsk)
 	if err != nil {
 		var ce *store.ClaimError
 		if errors.As(err, &ce) {
@@ -250,7 +250,7 @@ func (m *Manager) ClaimBacklog(ctx context.Context, id, agentID string) (store.B
 }
 
 // NextBacklog suggests (never claims) the best item the Purrvisor may claim now. reason explains a nil item.
-func (m *Manager) NextBacklog(ctx context.Context, agentID string) (*store.BacklogItem, string, error) {
+func (m *Manager) NextBacklog(ctx context.Context, agentID string, selfAsk bool) (*store.BacklogItem, string, error) {
 	if _, err := m.workAgent(ctx, agentID); err != nil {
 		return nil, "", err
 	}
@@ -264,9 +264,17 @@ func (m *Manager) NextBacklog(ctx context.Context, agentID string) (*store.Backl
 	if hold {
 		return nil, "your work queue is on hold (an item was cancelled): start the next item or resume first", nil
 	}
-	b, ok, err := m.DB.NextBacklog(ctx, agentID)
+	why, err := m.DB.AgentOccupied(ctx, agentID, selfAsk)
+	if err != nil {
+		return nil, "", err
+	}
+	b, ok, err := m.DB.NextBacklog(ctx, agentID, why == "")
 	if err != nil || !ok {
-		return nil, "nothing open, unblocked and addressed to you or to Anyone", err
+		reason := "nothing open, unblocked and addressed to you or to Anyone"
+		if why != "" {
+			reason = "nothing open, unblocked and named for you; Anyone items are held back because you " + why
+		}
+		return nil, reason, err
 	}
 	return &b, "", nil
 }

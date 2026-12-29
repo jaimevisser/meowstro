@@ -306,7 +306,7 @@ const unmetDep = `EXISTS (SELECT 1 FROM backlog_dep d JOIN backlog_item x ON x.i
 // ClaimBacklog atomically moves an open item into the claimer's work queue, in ONE transaction: eligibility is judged
 // in it (access, addressee, pause/hold, unmet dependencies) and the conditional UPDATE ... WHERE status='open' is the
 // compare-and-set, so competing claims leave exactly one winner and the losers create nothing.
-func (db *DB) ClaimBacklog(ctx context.Context, itemID, agentID string) (BacklogItem, WorkItem, error) {
+func (db *DB) ClaimBacklog(ctx context.Context, itemID, agentID string, selfAsk bool) (BacklogItem, WorkItem, error) {
 	var zw WorkItem
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -348,6 +348,13 @@ func (db *DB) ClaimBacklog(ctx context.Context, itemID, agentID string) (Backlog
 	if len(it.BlockedBy) > 0 {
 		return it, zw, &ClaimError{"conflict", "blocked by unfinished dependencies: " + strings.Join(it.BlockedBy, ", ")}
 	}
+	if it.AssigneeAgentID == "" { // an item named for the claimer may be taken while busy; "Anyone" work needs a free Purrvisor
+		if why, err := agentOccupied(ctx, tx, agentID, selfAsk); err != nil {
+			return it, zw, err
+		} else if why != "" {
+			return it, zw, &ClaimError{"conflict", name + " " + why + ": not available for Anyone items"}
+		}
+	}
 	var paused, hold int
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT paused FROM work_queue WHERE agent_id=?1),0), COALESCE((SELECT hold FROM work_queue WHERE agent_id=?1),0)`, agentID).Scan(&paused, &hold); err != nil {
 		return it, zw, err
@@ -385,11 +392,11 @@ func firstNonEmpty(a, b string) string {
 }
 
 // NextBacklog suggests the highest-priority open, unblocked item the agent may claim in the projects it can access.
-func (db *DB) NextBacklog(ctx context.Context, agentID string) (BacklogItem, bool, error) {
+func (db *DB) NextBacklog(ctx context.Context, agentID string, anyoneOK bool) (BacklogItem, bool, error) {
 	var id string
-	err := db.QueryRowContext(ctx, `SELECT i.id FROM backlog_item i WHERE i.status='open' AND (i.assignee_agent_id IS NULL OR i.assignee_agent_id=?1)
+	err := db.QueryRowContext(ctx, `SELECT i.id FROM backlog_item i WHERE i.status='open' AND ((i.assignee_agent_id IS NULL AND ?2) OR i.assignee_agent_id=?1)
 		AND (i.project_id IN (SELECT project_id FROM agent_project WHERE agent_id=?1) OR i.project_id IN (SELECT project_id FROM agent WHERE id=?1 AND project_id IS NOT NULL))
-		AND NOT `+unmetDep+` ORDER BY i.priority DESC, i.created_at, i.id LIMIT 1`, agentID).Scan(&id)
+		AND NOT `+unmetDep+` ORDER BY i.priority DESC, i.created_at, i.id LIMIT 1`, agentID, anyoneOK).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return BacklogItem{}, false, nil
 	}
@@ -398,4 +405,49 @@ func (db *DB) NextBacklog(ctx context.Context, agentID string) (BacklogItem, boo
 	}
 	b, err := db.GetBacklog(ctx, id)
 	return b, err == nil, err
+}
+
+// AgentHasOpenTasks: the agent has background tasks that occupy it. Today: tasks in state 'running'.
+// TODO(task queue, migration 0030 by Whiskers): once task.heavy exists, narrow/extend this to
+// `heavy=1 AND state IN ('queued','running')`; no schema is added here.
+func agentHasOpenTasks(ctx context.Context, q queryer, agentID string) (bool, error) {
+	var n int
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM task WHERE agent_id=? AND state='running'`, agentID).Scan(&n)
+	return n > 0, err
+}
+
+func (db *DB) AgentHasOpenTasks(ctx context.Context, agentID string) (bool, error) {
+	return agentHasOpenTasks(ctx, db, agentID)
+}
+
+// agentOccupied says why a Purrvisor does not count as available for "Anyone" work ("" = available): its status is
+// working or waiting (busy outside the work queue, e.g. chatting; skipped with ignoreStatus when the Purrvisor itself
+// asks, because the asking turn is what makes it "working"), it has an active or queued personal work item (explicitly
+// queued personal work always goes first), or it has open background tasks. Access and pause/hold are separate checks.
+func agentOccupied(ctx context.Context, q queryer, agentID string, ignoreStatus bool) (string, error) {
+	var status string
+	if err := q.QueryRowContext(ctx, `SELECT status FROM agent WHERE id=?`, agentID).Scan(&status); err != nil {
+		return "", notFound(err)
+	}
+	if !ignoreStatus && (status == "working" || status == "waiting") {
+		return "is busy outside its work queue (status " + status + ")", nil
+	}
+	var n int
+	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM work_item WHERE agent_id=? AND intent<>'note' AND state IN ('active','queued')`, agentID).Scan(&n); err != nil {
+		return "", err
+	}
+	if n > 0 {
+		return "has active or queued personal work, which goes first", nil
+	}
+	if open, err := agentHasOpenTasks(ctx, q, agentID); err != nil {
+		return "", err
+	} else if open {
+		return "has running background tasks", nil
+	}
+	return "", nil
+}
+
+// AgentOccupied is the exported form of agentOccupied.
+func (db *DB) AgentOccupied(ctx context.Context, agentID string, ignoreStatus bool) (string, error) {
+	return agentOccupied(ctx, db, agentID, ignoreStatus)
 }

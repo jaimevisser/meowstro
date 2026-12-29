@@ -63,10 +63,10 @@ func TestBacklogServiceRules(t *testing.T) {
 	if _, err := m.PatchBacklog(ctx, b.ID, BacklogPatch{Text: &txt}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("edit of a done item: %v", err)
 	}
-	if _, _, err := m.ClaimBacklog(ctx, b.ID, kit.ID); !errors.Is(err, ErrBadRequest) {
+	if _, _, err := m.ClaimBacklog(ctx, b.ID, kit.ID, false); !errors.Is(err, ErrBadRequest) {
 		t.Fatalf("kitten claim: %v", err)
 	}
-	if _, _, err := m.ClaimBacklog(ctx, b.ID, ann.ID); !errors.Is(err, ErrConflict) {
+	if _, _, err := m.ClaimBacklog(ctx, b.ID, ann.ID, false); !errors.Is(err, ErrConflict) {
 		t.Fatalf("claim of a done item: %v", err)
 	}
 }

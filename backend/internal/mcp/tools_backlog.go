@@ -52,14 +52,14 @@ func backlogTools() []Tool {
 			if err := c.Bind(&a); err != nil {
 				return nil, err
 			}
-			b, w, err := c.M.ClaimBacklog(ctx, a.Item, c.Agent.ID)
+			b, w, err := c.M.ClaimBacklog(ctx, a.Item, c.Agent.ID, true)
 			if err != nil {
 				return nil, err
 			}
 			return map[string]any{"item": b, "work_item": w}, nil
 		}},
 		{Name: "backlog_next", PurrvisorOnly: true, Description: "Suggest the highest-priority unblocked backlog item you may claim (never claims).", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
-			b, reason, err := c.M.NextBacklog(ctx, c.Agent.ID)
+			b, reason, err := c.M.NextBacklog(ctx, c.Agent.ID, true)
 			if err != nil {
 				return nil, err
 			}

@@ -6404,6 +6404,7 @@ func TestBacklogWork(t *testing.T) {
 	if winAg.ID == bob.ID {
 		loser = ann
 	}
+	eventually(t, "loser idle", func() bool { return e.status(loser.ID) == "idle" })
 	c, r := claim(anyone.ID, loser.ID)
 	if c != 200 {
 		t.Fatalf("re-claim: %d", c)
@@ -6417,11 +6418,24 @@ func TestBacklogWork(t *testing.T) {
 	if ch := get(child.ID); ch.Blocked || len(ch.DependsOn) != 1 {
 		t.Fatalf("child still blocked: %+v", ch)
 	}
+	eventually(t, "loser idle again", func() bool { return e.status(loser.ID) == "idle" })
 	if c, _ := claim(anyone.ID, loser.ID); c != 409 {
 		t.Fatalf("claim of a done item: %d", c)
 	}
+	// busy outside the work queue (chatting, empty queue): not available for Anyone
+	e.m.DB.SetAgentStatus(ctx, loser.ID, "working", "chatting")
+	if c, _ := claim(child.ID, loser.ID); c != 409 {
+		t.Fatalf("busy Purrvisor claimed Anyone: %d", c)
+	}
+	e.m.DB.SetAgentStatus(ctx, loser.ID, "idle", "")
 	if c, cr := claim(child.ID, loser.ID); c != 200 || cr.WorkItem.State == "" {
 		t.Fatalf("unblocked claim: %d", c)
+	}
+
+	// the claimer now has active personal work: Anyone items wait
+	extra := add(map[string]any{"text": "one more"})
+	if c, _ := claim(extra.ID, loser.ID); c != 409 {
+		t.Fatalf("Anyone claim ahead of personal work: %d", c)
 	}
 
 	// edit / delete rules
