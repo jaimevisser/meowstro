@@ -176,6 +176,9 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 		pmu.Unlock()
 		resetIdle()
 	}, func(code int, killed bool) {
+		if t.Heavy {
+			m.hq.release(t.ID) // the slot is free as soon as the process is gone
+		}
 		pmu.Lock()
 		finished = true
 		if idleT != nil {
@@ -205,7 +208,6 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 			poke(fmt.Sprintf("finished with exit code %d after %s", code, time.Since(started).Round(time.Second)))
 		}
 		if t.Heavy {
-			m.hq.release(t.ID)
 			m.pumpHeavy()
 		}
 	})

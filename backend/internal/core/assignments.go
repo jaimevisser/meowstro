@@ -595,7 +595,7 @@ func checkStatus(asg store.Assignment, c store.AssignmentCheck, rev Revision, ta
 	}
 	cs.TaskID = latest.ID
 	switch {
-	case latest.State == "running":
+	case latest.State == "running" || latest.State == "queued":
 		cs.State = "running"
 	case latest.State == "killed" || latest.State == "timeout" || (latest.State == "failed" && latest.ExitCode == nil):
 		cs.State = "interrupted"

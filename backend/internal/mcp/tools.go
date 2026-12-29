@@ -235,7 +235,7 @@ func allTools() []Tool {
 				if err != nil {
 					return nil, err
 				}
-				if t.State != "running" || time.Now().After(deadline) {
+				if (t.State != "running" && t.State != "queued") || time.Now().After(deadline) {
 					return t, nil
 				}
 				select {

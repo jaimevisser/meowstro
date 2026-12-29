@@ -109,7 +109,7 @@ func failedRuns(asg store.Assignment, tasks []store.Task, root string) int {
 	}
 	var runs []store.Task
 	for _, t := range tasks {
-		if t.AssignmentID != nil && *t.AssignmentID == asg.ID && cmds[t.Command] && filepath.Clean(t.Cwd) == filepath.Clean(root) && t.State != "running" {
+		if t.AssignmentID != nil && *t.AssignmentID == asg.ID && cmds[t.Command] && filepath.Clean(t.Cwd) == filepath.Clean(root) && t.State != "running" && t.State != "queued" {
 			runs = append(runs, t)
 		}
 	}

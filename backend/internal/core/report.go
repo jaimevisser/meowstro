@@ -44,7 +44,7 @@ func observedChecks(tasks []store.Task, err error) ([]CheckRun, string) {
 	}
 	for i := len(tasks) - 1; i >= 0 && len(checks) < maxReportChecks; i-- {
 		t := tasks[i]
-		if t.State == "running" {
+		if t.State == "running" || t.State == "queued" {
 			continue
 		}
 		run := CheckRun{TaskID: t.ID, State: t.State, ExitCode: t.ExitCode, StartedAt: t.StartedAt}
