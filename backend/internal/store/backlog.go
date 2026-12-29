@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// BacklogItem is one entry of a project's shared backlog (migration 0030). Blocked / BlockedBy are derived.
+// BacklogItem is one entry of a project's shared backlog (migration 0031). Blocked / BlockedBy are derived.
 type BacklogItem struct {
 	ID              string   `json:"id"`
 	ProjectID       string   `json:"project_id"`
