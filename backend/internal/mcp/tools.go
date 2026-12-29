@@ -251,7 +251,7 @@ func allTools() []Tool {
 		{Name: "sync_upstream", Description: "Fetch the project's upstream into this node's replica.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			return "synced", c.M.SyncProject(ctx, c.M.ProjectOf(ctx, c.Agent))
 		}},
-		{Name: "push_branch", Description: "Push your branch to the upstream (origin). Purrvisors manage their project's repo with full authority: ref (any local branch/ref, default your branch), to (remote branch, default same name), force (force-with-lease; use for rewritten history).", Schema: `{"type":"object","properties":{"ref":{"type":"string","description":"Purrvisors: local branch or ref to push."},"to":{"type":"string","description":"Purrvisors: remote branch name."},"force":{"type":"boolean","description":"Purrvisors: force-with-lease."}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "push_branch", Description: "Push your branch to origin. Purrvisors: any ref, to=remote branch, force.", Schema: `{"type":"object","properties":{"ref":{"type":"string"},"to":{"type":"string"},"force":{"type":"boolean"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Ref, To string
 				Force   bool
