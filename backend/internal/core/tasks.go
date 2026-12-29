@@ -215,6 +215,9 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 	})
 	if err != nil {
 		code := 127
+		if t.Heavy {
+			m.hq.release(t.ID) // slots reflect the release before the final notification
+		}
 		m.DB.FinishTask(ctx, t.ID, "failed", &code)
 		m.publishAssignment(ctx, agentID, a.ProjectID, t.AssignmentID)
 		m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": "failed", "exit_code": code})

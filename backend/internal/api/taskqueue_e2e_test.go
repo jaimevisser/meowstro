@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jaimevisser/meowstro/backend/internal/core"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -192,4 +193,55 @@ func TestQueuedTasksCountAsActive(t *testing.T) {
 	e.must("POST", "/tasks/"+ts[0].ID+"/stop", nil, nil)
 	eventually(t, "idle boops fired", func() bool { return strings.Count(e.transcript(pv.ID), "Boop!") >= 2 })
 	os.WriteFile(gate+"x1", nil, 0o644)
+}
+
+// The slot is free by the time the final task.updated (exit or failed start) is published.
+func TestHeavySlotReleasedBeforeFinalEvent(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake · rel"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "release"}, &proj)
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID, "name": "Rel", "task": "say hi"}, &ag)
+	e.must("PUT", "/settings/task-limits", map[string]int{"heavy_slots": 1}, nil)
+	events, unsub := e.m.Bus.Subscribe()
+	defer unsub()
+	final := func(id string) int { // running slots seen when the final event of task id arrives
+		deadline := time.After(10 * time.Second)
+		for {
+			select {
+			case ev := <-events:
+				var p struct {
+					TaskID string `json:"task_id"`
+					State  string `json:"state"`
+				}
+				json.Unmarshal(ev.Payload, &p)
+				if ev.Type == "task.updated" && p.TaskID == id && (p.State == "exited" || p.State == "failed") {
+					var s struct {
+						Running int `json:"running"`
+					}
+					e.must("GET", "/node/task-slots", nil, &s)
+					return s.Running
+				}
+			case <-deadline:
+				t.Fatalf("no final event for %s", id)
+			}
+		}
+	}
+	ctx := context.Background()
+	ok, err := e.m.StartTask(ctx, ag.ID, core.TaskSpec{Command: "sleep 0.3", Heavy: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := final(ok.ID); r != 0 {
+		t.Fatalf("running=%d at the exit event", r)
+	}
+	bad, err := e.m.StartTask(ctx, ag.ID, core.TaskSpec{Command: "true", Heavy: true, Cwd: "no/such/dir"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := final(bad.ID); r != 0 {
+		t.Fatalf("running=%d at the failed-start event", r)
+	}
 }
