@@ -642,9 +642,21 @@ func (m *Manager) loop(agentID string, r *runner) {
 		// unacknowledged); otherwise it was cancelled, blocked, completed or moved while it waited and is dropped.
 		var texts, images []string
 		var kept []queuedPrompt
+		var lost [][2]string
+		var retry []string
 		acked := false
 		for _, q := range batch {
 			if q.workID != "" {
+				// final consumption: the authoritative backlog project is checked right before the provider
+				// would get the input (also covers re-delivery and restart recovery)
+				if v, bl := m.backlogGate(m.ctx, agentID, q.workID); v == gateRetry {
+					slog.Warn("backlog access lookup failed; message not sent (item stays dispatch_pending)", "item", q.workID)
+					retry = append(retry, q.workID)
+					continue
+				} else if v == gateLost {
+					lost = append(lost, [2]string{q.workID, bl.ProjectID})
+					continue
+				}
 				ok, err := m.DB.AckWorkDispatch(m.ctx, q.workID, agentID, q.startedAt)
 				if err != nil {
 					slog.Warn("work dispatch ack failed; message not sent (item stays dispatch_pending)", "item", q.workID, "err", err)
@@ -659,6 +671,16 @@ func (m *Manager) loop(agentID string, r *runner) {
 			kept = append(kept, q)
 			texts = append(texts, q.text)
 			images = append(images, q.images...)
+		}
+		if len(lost) > 0 || len(retry) > 0 { // outside the runner lock: they cancel and dispatch
+			r.mu.Unlock()
+			for _, l := range lost {
+				m.loseBacklogWork(m.ctx, agentID, l[0], l[1])
+			}
+			for _, id := range retry {
+				m.retryDeliverLater(agentID, id)
+			}
+			r.mu.Lock()
 		}
 		if len(kept) == 0 { // nothing left to say: no provider turn
 			r.mu.Unlock()

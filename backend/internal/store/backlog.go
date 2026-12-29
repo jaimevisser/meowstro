@@ -109,6 +109,30 @@ func (db *DB) GetBacklog(ctx context.Context, id string) (BacklogItem, error) {
 }
 
 // BacklogByWork finds the backlog item linked to a work item (false when it is not from the backlog).
+// BacklogOfWork is the authoritative backlog link of a work item (read from backlog_item, never from the editable
+// source_ref). found=false with a nil error means the item does not come from the backlog; an error is a failed
+// lookup and must be treated as "unknown" by callers that gate on it.
+func (db *DB) BacklogOfWork(ctx context.Context, workID string) (it BacklogItem, found bool, err error) {
+	var id string
+	switch err := db.QueryRowContext(ctx, `SELECT id FROM backlog_item WHERE work_item_id=?`, workID).Scan(&id); {
+	case errors.Is(err, sql.ErrNoRows):
+		return it, false, nil
+	case err != nil:
+		return it, false, err
+	}
+	if it, err = getBacklog(ctx, db, id); err != nil {
+		return it, false, err
+	}
+	return it, true, nil
+}
+
+// ProjectName returns the name of a project ("" when unknown).
+func (db *DB) ProjectName(ctx context.Context, id string) string {
+	var n string
+	db.QueryRowContext(ctx, `SELECT name FROM project WHERE id=?`, id).Scan(&n)
+	return n
+}
+
 func (db *DB) BacklogByWork(ctx context.Context, workID string) (BacklogItem, bool) {
 	var id string
 	if db.QueryRowContext(ctx, `SELECT id FROM backlog_item WHERE work_item_id=?`, workID).Scan(&id) != nil {

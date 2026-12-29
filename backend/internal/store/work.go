@@ -26,6 +26,8 @@ type WorkItem struct {
 	// DispatchPending: the item is active but its dispatch message has not started a turn yet (derived from
 	// dispatched_at = 0). A node start re-delivers it; POST /work/{id}/redeliver does so by hand.
 	DispatchPending bool `json:"dispatch_pending"`
+
+	noHold bool // set by a WorkTransition callback: a cancel of the active item does not set the queue hold
 }
 
 // ErrWorkState is returned when a transition does not apply to the item's current state.
@@ -322,7 +324,7 @@ func (db *DB) WorkTransition(ctx context.Context, id, to string, from []string, 
 	if k, _ := res.RowsAffected(); k != 1 {
 		return w, false, ErrWorkState
 	}
-	if prev == "active" && to == "cancelled" {
+	if prev == "active" && to == "cancelled" && !w.noHold {
 		// the cancel hold is part of the same transaction: no enqueue or restart can slip in between the two writes
 		if _, err := tx.ExecContext(ctx, `INSERT INTO work_queue(agent_id,hold) VALUES(?,1) ON CONFLICT(agent_id) DO UPDATE SET hold=1`, w.AgentID); err != nil {
 			return w, false, err
@@ -435,4 +437,13 @@ func (db *DB) TransferWork(ctx context.Context, id, toAgent string) (WorkItem, e
 	}
 	w.AgentID, w.Seq = toAgent, seq
 	return w, tx.Commit()
+}
+
+// CancelWorkNoHold cancels an item that the system (not the user) gives up, with a reason. Unlike a cancel by the
+// user it never touches the queue hold, so a hold the user set stays and none is created.
+func (db *DB) CancelWorkNoHold(ctx context.Context, id, reason string) (WorkItem, bool, error) {
+	return db.WorkTransition(ctx, id, "cancelled", []string{"queued", "active", "waiting", "saved"}, func(w *WorkItem, _ string) {
+		w.BlockedReason = reason
+		w.noHold = true
+	})
 }
