@@ -278,3 +278,21 @@ func (db *DB) GetUsage(ctx context.Context, accountID, window string) (used, quo
 	err := db.QueryRowContext(ctx, `SELECT used,quota,resets_at FROM account_usage WHERE account_id=? AND window=?`, accountID, window).Scan(&used, &q, &r)
 	return used, q.Float64, r.Int64, err == nil
 }
+
+// ActiveHeavyTasks lists a cat's heavy tasks that are queued or running (oldest first).
+func (db *DB) ActiveHeavyTasks(ctx context.Context, agentID string) ([]Task, error) {
+	rows, err := db.QueryContext(ctx, `SELECT `+taskCols+` FROM task WHERE agent_id=? AND heavy=1 AND state IN ('queued','running') ORDER BY started_at, id`, agentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Task{}
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}

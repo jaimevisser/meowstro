@@ -1,12 +1,14 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
@@ -146,4 +148,48 @@ func TestHeavyTaskQueue(t *testing.T) {
 	waitState(a, "a6", "running")
 	open("a6")
 	waitState(a, "a6", "exited")
+}
+
+// A cat with only queued tasks is busy: tasks_running counts them and no idle boop fires until they are gone.
+func TestQueuedTasksCountAsActive(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake · qa"}, &acc)
+	var p1, p2 store.Project
+	e.must("POST", "/projects", map[string]any{"name": "idle-home"}, &p1)
+	e.must("POST", "/projects", map[string]any{"name": "slot-holder"}, &p2)
+	var pv, a, b store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{p1.ID}, "name": "Boss", "account_id": acc.ID}, &pv)
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": p2.ID, "account_id": acc.ID, "name": "Holder", "task": "say hi"}, &a)
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": p1.ID, "account_id": acc.ID, "name": "Waiter", "task": "say hi"}, &b)
+	e.must("PUT", "/settings/task-limits", map[string]int{"heavy_slots": 1}, nil)
+	gate := filepath.Join(t.TempDir(), "g")
+	start := func(ag store.Agent, name string) {
+		args, _ := json.Marshal(map[string]any{"name": name, "heavy": true, "command": fmt.Sprintf("while [ ! -f %s ]; do sleep 0.05; done", gate+name)})
+		e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "tool task_start " + string(args)}, nil)
+	}
+	start(a, "x1")
+	eventually(t, "x1 running", func() bool { return e.m.TaskSlots()["running"] == 1 })
+	start(b, "y1")
+	eventually(t, "y1 queued", func() bool { return e.m.TaskSlots()["queued"] == 1 && e.status(b.ID) == "idle" })
+	var got store.Agent
+	e.must("GET", "/agents/"+b.ID, nil, &got)
+	if got.TasksRunning != 1 || got.TasksQueued != 1 {
+		t.Fatalf("tasks_running=%d tasks_queued=%d", got.TasksRunning, got.TasksQueued)
+	}
+	if hv, err := e.m.DB.ActiveHeavyTasks(context.Background(), b.ID); err != nil || len(hv) != 1 || hv[0].State != "queued" {
+		t.Fatalf("ActiveHeavyTasks %+v %v", hv, err)
+	}
+	e.must("POST", "/boops", map[string]any{"name": "Waiter idle", "agent_id": pv.ID, "source": "cat_idle", "config": map[string]any{"agent": b.ID}, "prompt": "go"}, nil)
+	e.must("POST", "/boops", map[string]any{"name": "Project quiet", "agent_id": pv.ID, "source": "project_idle", "config": map[string]any{"project": p1.ID}, "prompt": "go"}, nil)
+	time.Sleep(800 * time.Millisecond)
+	if tr := e.transcript(pv.ID); strings.Contains(tr, "Boop!") {
+		t.Fatalf("idle boop fired with a queued task: %s", tr)
+	}
+	// cancelling the queued task makes the cat idle: both boops fire
+	var ts []store.Task
+	e.must("GET", "/agents/"+b.ID+"/tasks", nil, &ts)
+	e.must("POST", "/tasks/"+ts[0].ID+"/stop", nil, nil)
+	eventually(t, "idle boops fired", func() bool { return strings.Count(e.transcript(pv.ID), "Boop!") >= 2 })
+	os.WriteFile(gate+"x1", nil, 0o644)
 }

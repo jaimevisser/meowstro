@@ -43,15 +43,7 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 	if spec.Command == "" {
 		return store.Task{}, badf("command is required")
 	}
-	nq := 0
-	if ts, err := m.DB.ListTasks(ctx, agentID); err == nil {
-		for _, t := range ts {
-			if t.State == "queued" {
-				nq++
-			}
-		}
-	}
-	if a.TasksRunning+nq >= maxTasksPerAgent {
+	if a.TasksRunning >= maxTasksPerAgent {
 		return store.Task{}, badf("too many running tasks (max %d)", maxTasksPerAgent)
 	}
 	cwd := m.agentCwd(a)

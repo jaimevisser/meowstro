@@ -127,7 +127,8 @@ type Agent struct {
 	Context        string          `json:"context"`
 	Settings       json.RawMessage `json:"settings"`
 	Changes        Changes         `json:"changes"`
-	TasksRunning   int             `json:"tasks_running"`
+	TasksRunning   int             `json:"tasks_running"` // running + queued: a cat with only queued tasks is not idle
+	TasksQueued    int             `json:"tasks_queued"`
 	Epoch          int             `json:"epoch"`
 	CreatedAt      int64           `json:"created_at"`
 	EndedAt        int64           `json:"ended_at,omitempty"`

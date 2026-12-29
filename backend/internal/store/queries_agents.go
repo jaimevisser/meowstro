@@ -14,7 +14,8 @@ import (
 
 const agentSelect = `SELECT a.id,a.name,a.kind,a.avatar_seed,COALESCE(a.project_id,''),COALESCE(a.parent_id,''),COALESCE((SELECT p.name FROM agent p WHERE p.id=a.parent_id),''),a.node_id,n.name,a.account_id,pa.label,pa.protocol,
 	a.status,a.status_text,COALESCE(w.branch,''),COALESCE(w.path,''),COALESCE(a.context,''),a.settings,a.epoch,a.created_at,COALESCE(a.ended_at,0),
-	(SELECT COUNT(*) FROM task t WHERE t.agent_id=a.id AND t.state='running'),
+	(SELECT COUNT(*) FROM task t WHERE t.agent_id=a.id AND t.state IN ('running','queued')),
+	(SELECT COUNT(*) FROM task t WHERE t.agent_id=a.id AND t.state='queued'),
 	COALESCE((SELECT s.context_tokens FROM session s WHERE s.agent_id=a.id ORDER BY s.started_at DESC, s.id DESC LIMIT 1),0),
 	COALESCE((SELECT s.context_window FROM session s WHERE s.agent_id=a.id ORDER BY s.started_at DESC, s.id DESC LIMIT 1),0),
 	COALESCE((SELECT SUM(u.input+u.output+u.cache_read+u.cache_write) FROM turn_usage u WHERE u.agent_id=a.id),0),
@@ -28,7 +29,7 @@ func scanAgent(r interface{ Scan(...any) error }) (Agent, error) {
 	var set, protocol string
 	var credits sql.NullFloat64
 	err := r.Scan(&a.ID, &a.Name, &a.Kind, &a.AvatarSeed, &a.ProjectID, &a.ParentID, &a.ParentName, &a.NodeID, &a.NodeName, &a.AccountID, &a.AccountLabel, &protocol,
-		&a.Status, &a.StatusText, &a.Branch, &a.WorktreePath, &a.Context, &set, &a.Epoch, &a.CreatedAt, &a.EndedAt, &a.TasksRunning, &a.ContextTokens, &a.ContextWindow, &a.TokensTotal, &credits, &a.Replica)
+		&a.Status, &a.StatusText, &a.Branch, &a.WorktreePath, &a.Context, &set, &a.Epoch, &a.CreatedAt, &a.EndedAt, &a.TasksRunning, &a.TasksQueued, &a.ContextTokens, &a.ContextWindow, &a.TokensTotal, &credits, &a.Replica)
 	if credits.Valid {
 		a.CreditsTotal = &credits.Float64
 	}
