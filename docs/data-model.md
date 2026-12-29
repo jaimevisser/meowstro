@@ -103,7 +103,7 @@ Migration `0028_work_queue`. Node-local (not synced; a Purrvisor's queue runs on
 ## Task queue (migration `0030_task_queue`)
 `task` gains `heavy` (0/1) and `queued_at` (unix ms, 0 = never queued). State `queued` is a row with no process; it becomes `running` (and `started_at` is reset) when a heavy slot frees. Cancelled queued tasks end `killed` with no exit code. The slot limit is the node-local `setting` key `task_limits` (`{"heavy_slots": n}`), never synced. The queue itself is in memory: after a restart queued rows are marked `failed` like running ones.
 
-## Task placement (migration `0032_task_placement`)
+## Task placement (migration `0033_task_placement`)
 `task` gains `node_id` (worker node of a placed task, `''` = local), `placement` (`local`|`pinned`), `snapshot` (snapshot commit sha, `''` = not yet / not placed), `base_head`, `snapshot_dirty`, `remote_seq` (last job output chunk mirrored) and `reason`. State `unknown` is added; a placed task is a `running` row with no process until it ends, and a node restart re-attaches to it (`RemoteTasks`) instead of marking it `failed`: no snapshot recorded = never submitted = `failed`. New node-local tables (worker side, never synced): `job(id = origin task id, origin node, project_id, base_head, snapshot, dirty, command, cwd, timeout_secs, state queued|running|exited|cancelled|lost, exit_code, reason, created_at, started_at, ended_at)` and `job_output(job_id FK cascade, seq, data)`. Worker opt-in is the node-local `setting` key `worker` (`{enabled, projects, heavy_slots}`), the per-project extra excludes the key `snapshot_exclude.<project id>`. Job bundles and workspaces live under `<data>/jobs/` and are deleted when a job ends or at the next start.
 
 ## Tool-use stats
