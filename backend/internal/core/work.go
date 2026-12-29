@@ -77,6 +77,15 @@ func (m *Manager) workAgent(ctx context.Context, agentID string) (store.Agent, e
 	return a, nil
 }
 
+// backlogProjectOf is the project of the backlog item a work item was claimed from ("" if none). Call it BEFORE
+// the work item changes: cancelling or deleting it clears the link (database trigger).
+func (m *Manager) backlogProjectOf(ctx context.Context, workID string) string {
+	if b, ok := m.DB.BacklogByWork(ctx, workID); ok {
+		return b.ProjectID
+	}
+	return ""
+}
+
 // WorkItemOf loads an item for a caller that checks ownership itself.
 func (m *Manager) WorkItemOf(ctx context.Context, id string) (store.WorkItem, error) {
 	return m.DB.GetWorkItem(ctx, id)
@@ -190,6 +199,7 @@ func (m *Manager) PatchWork(ctx context.Context, id string, p WorkPatch) (store.
 	if w.State == "done" || w.State == "cancelled" {
 		return w, badf("the item is %s", w.State)
 	}
+	blProject := m.backlogProjectOf(ctx, id) // before a cancel clears the link
 	if p.Text != nil {
 		if w.Text = *p.Text; strings.TrimSpace(w.Text) == "" {
 			return w, badf("write what the item is about")
@@ -250,7 +260,7 @@ func (m *Manager) PatchWork(ctx context.Context, id string, p WorkPatch) (store.
 		m.dispatchWork(ctx, w.AgentID, dispatchAuto)
 	}
 	m.publishWork(ctx, w.AgentID)
-	m.publishBacklogOfWork(ctx, id)
+	m.publishBacklogProject(ctx, blProject)
 	return m.DB.GetWorkItem(ctx, id)
 }
 
@@ -306,6 +316,9 @@ func (m *Manager) TransferWork(ctx context.Context, id, toAgent string) (store.W
 	}
 	from := w.AgentID
 	if w, err = m.DB.TransferWork(ctx, id, toAgent); err != nil {
+		if errors.Is(err, store.ErrWorkFromBacklog) {
+			return w, fmt.Errorf("%w: this item was claimed from the shared backlog; cancel it to return it there (any eligible Purrvisor, or the one it names, can claim it again)", ErrConflict)
+		}
 		if errors.Is(err, store.ErrWorkState) {
 			return w, badf("only queued, saved or waiting items can be transferred")
 		}
@@ -317,7 +330,6 @@ func (m *Manager) TransferWork(ctx context.Context, id, toAgent string) (store.W
 	}
 	m.publishWork(ctx, from)
 	m.publishWork(ctx, toAgent)
-	m.publishBacklogOfWork(ctx, id)
 	return m.DB.GetWorkItem(ctx, id)
 }
 
@@ -358,6 +370,7 @@ func (m *Manager) CompleteWork(ctx context.Context, id string, r WorkReceipt) (w
 	if err := m.workGate(ctx, w); err != nil {
 		return w, false, err
 	}
+	blProject := m.backlogProjectOf(ctx, id)
 	if r.Commits == nil {
 		r.Commits = []string{}
 	}
@@ -373,7 +386,7 @@ func (m *Manager) CompleteWork(ctx context.Context, id string, r WorkReceipt) (w
 	}
 	m.advanceWork(ctx, w.AgentID, true)
 	m.publishWork(ctx, w.AgentID)
-	m.publishBacklogOfWork(ctx, id) // the work_item trigger marked its backlog item done
+	m.publishBacklogProject(ctx, blProject) // the work_item trigger marked its backlog item done
 	return w, true, nil
 }
 

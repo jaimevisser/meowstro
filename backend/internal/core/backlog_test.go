@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
@@ -68,5 +69,26 @@ func TestBacklogServiceRules(t *testing.T) {
 	}
 	if _, _, err := m.ClaimBacklog(ctx, b.ID, ann.ID, false); !errors.Is(err, ErrConflict) {
 		t.Fatalf("claim of a done item: %v", err)
+	}
+
+	// reassigning (the callback must not need a second connection): valid and invalid, bounded by a deadline
+	dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	open2, err := m.AddBacklog(dctx, p.ID, "user", BacklogSpec{Text: "open"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := m.PatchBacklog(dctx, open2.ID, BacklogPatch{AssigneeAgentID: &ann.ID}); err != nil || b.AssigneeAgentID != ann.ID {
+		t.Fatalf("valid reassignment: %+v %v", b, err)
+	}
+	if _, err := m.PatchBacklog(dctx, open2.ID, BacklogPatch{AssigneeAgentID: &kit.ID}); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("kitten reassignment: %v", err)
+	}
+	none := ""
+	if b, err := m.PatchBacklog(dctx, open2.ID, BacklogPatch{AssigneeAgentID: &none}); err != nil || b.AssigneeAgentID != "" {
+		t.Fatalf("back to Anyone: %+v %v", b, err)
+	}
+	if dctx.Err() != nil {
+		t.Fatal("deadline hit: a patch hung")
 	}
 }

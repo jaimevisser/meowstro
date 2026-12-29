@@ -31,6 +31,9 @@ type WorkItem struct {
 // ErrWorkState is returned when a transition does not apply to the item's current state.
 var ErrWorkState = errors.New("work item is not in a state that allows this")
 
+// ErrWorkFromBacklog: the item was claimed from the shared backlog and cannot be transferred.
+var ErrWorkFromBacklog = errors.New("work item was claimed from the backlog")
+
 const workCols = `id,agent_id,seq,text,intent,state,source_ref,blocked_reason,COALESCE(assignment_id,''),receipt,created_at,started_at,dispatched_at,completed_at`
 
 type rowQuerier interface {
@@ -413,6 +416,15 @@ func (db *DB) TransferWork(ctx context.Context, id, toAgent string) (WorkItem, e
 	}
 	if w.State == "active" || w.State == "done" || w.State == "cancelled" {
 		return w, ErrWorkState
+	}
+	// a work item claimed from the shared backlog stays with its claimer: a transfer would bypass the addressee,
+	// project-access and availability rules of the claim (cancel it instead: it returns to the backlog)
+	var linked int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM backlog_item WHERE work_item_id=? AND status='claimed'`, id).Scan(&linked); err != nil {
+		return w, err
+	}
+	if linked > 0 {
+		return w, ErrWorkFromBacklog
 	}
 	var seq int64
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0)+1 FROM work_item WHERE agent_id=? AND state IN ('queued','active','waiting','saved')`, toAgent).Scan(&seq); err != nil {

@@ -241,9 +241,12 @@ func (db *DB) DeleteBacklog(ctx context.Context, id string) error {
 }
 
 func addDepTx(ctx context.Context, tx *sql.Tx, item, dep string) error {
-	var p1, p2 string
-	if err := tx.QueryRowContext(ctx, `SELECT project_id FROM backlog_item WHERE id=?`, item).Scan(&p1); err != nil {
+	var p1, p2, st string
+	if err := tx.QueryRowContext(ctx, `SELECT project_id,status FROM backlog_item WHERE id=?`, item).Scan(&p1, &st); err != nil {
 		return notFound(err)
+	}
+	if st == "claimed" || st == "done" { // it already runs or finished: a new dependency would be silently ignored
+		return ErrBacklogState
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT project_id FROM backlog_item WHERE id=?`, dep).Scan(&p2); err != nil {
 		return notFound(err)
@@ -421,15 +424,16 @@ func (db *DB) AgentHasOpenTasks(ctx context.Context, agentID string) (bool, erro
 }
 
 // agentOccupied says why a Purrvisor does not count as available for "Anyone" work ("" = available): its status is
-// working or waiting (busy outside the work queue, e.g. chatting; skipped with ignoreStatus when the Purrvisor itself
-// asks, because the asking turn is what makes it "working"), it has an active or queued personal work item (explicitly
+// working or waiting (busy outside the work queue, e.g. chatting). ignoreStatus, set when the Purrvisor itself asks
+// (MCP), skips ONLY "working" (the asking turn is what makes it so), never "waiting". It also counts as occupied with an active or queued personal work item (explicitly
 // queued personal work always goes first), or it has open background tasks. Access and pause/hold are separate checks.
 func agentOccupied(ctx context.Context, q queryer, agentID string, ignoreStatus bool) (string, error) {
 	var status string
 	if err := q.QueryRowContext(ctx, `SELECT status FROM agent WHERE id=?`, agentID).Scan(&status); err != nil {
 		return "", notFound(err)
 	}
-	if !ignoreStatus && (status == "working" || status == "waiting") {
+	// a self-asking Purrvisor (MCP) is "working" because of the asking turn itself; waiting is never skipped
+	if status == "waiting" || status == "working" && !ignoreStatus {
 		return "is busy outside its work queue (status " + status + ")", nil
 	}
 	var n int

@@ -6496,3 +6496,94 @@ func TestBacklogMCPTools(t *testing.T) {
 	})
 	eventually(t, "dispatched to Bob", func() bool { return strings.Contains(e.transcript(bob.ID), "Work queue: your next item") })
 }
+
+// Review fixes: live backlog.updated on cancel/complete of the claimed work item, no transfer of claimed work, no new
+// dependencies on a claimed item.
+func TestBacklogWorkCouplingEvents(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "bl-events"}, &proj)
+	mk := func(name string) store.Agent {
+		var a store.Agent
+		e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{proj.ID}, "name": name, "account_id": acc.ID}, &a)
+		return a
+	}
+	ann, bob := mk("Ann"), mk("Bob")
+	add := func(body map[string]any) store.BacklogItem {
+		var b store.BacklogItem
+		e.must("POST", "/projects/"+proj.ID+"/backlog", body, &b)
+		return b
+	}
+	claim := func(id string, a store.Agent) store.WorkItem {
+		var r struct {
+			WorkItem store.WorkItem `json:"work_item"`
+		}
+		e.must("POST", "/backlog/"+id+"/claim", map[string]any{"agent_id": a.ID}, &r)
+		return r.WorkItem
+	}
+	evs, cancel := e.m.Bus.Subscribe()
+	defer cancel()
+	// waits for a backlog.updated of the project in which the item has the wanted status
+	expect := func(item, status string) {
+		t.Helper()
+		deadline := time.After(5 * time.Second)
+		for {
+			select {
+			case ev := <-evs:
+				if ev.Type != "backlog.updated" || ev.ProjectID != proj.ID {
+					continue
+				}
+				var b core.Backlog
+				json.Unmarshal(ev.Payload, &b)
+				for _, it := range b.Items {
+					if it.ID == item && it.Status == status {
+						return
+					}
+				}
+			case <-deadline:
+				t.Fatalf("no backlog.updated with %s %s", item, status)
+			}
+		}
+	}
+	one := add(map[string]any{"text": "one"})
+	w1 := claim(one.ID, ann)
+	expect(one.ID, "claimed")
+	e.must("PATCH", "/work/"+w1.ID, map[string]any{"state": "cancelled"}, nil)
+	expect(one.ID, "open") // the trigger cleared the link first; the event must still go out
+
+	eventually(t, "bob idle", func() bool { return e.status(bob.ID) == "idle" })
+	w2 := claim(one.ID, bob)
+	eventually(t, "bob dispatched", func() bool { return !mustWork(t, e, w2.ID).DispatchPending })
+	two := add(map[string]any{"text": "two", "assignee_agent_id": bob.ID})
+	w3 := claim(two.ID, bob) // named: allowed while Bob is busy; queues behind the active item
+	if w3.State != "queued" {
+		t.Fatalf("named claim %+v", w3)
+	}
+	time.Sleep(500 * time.Millisecond) // let Ann's cancelled first dispatch settle
+	before := strings.Count(e.transcript(ann.ID), "(id "+w3.ID+",")
+	if c := e.do("POST", "/work/"+w3.ID+"/transfer", map[string]any{"agent_id": ann.ID}, nil); c != 409 {
+		t.Fatalf("transfer of claimed work: %d", c)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if x := mustWork(t, e, w3.ID); x.AgentID != bob.ID || x.State != "queued" || strings.Count(e.transcript(ann.ID), "(id "+w3.ID+",") != before {
+		t.Fatalf("rejected transfer mutated or dispatched: %+v", x)
+	}
+	if b, _ := e.m.DB.GetBacklog(context.Background(), two.ID); b.ClaimedBy != bob.ID {
+		t.Fatalf("claimer changed: %+v", b)
+	}
+	// no new dependency on a claimed item
+	if c := e.do("POST", "/backlog/"+two.ID+"/deps", map[string]any{"depends_on": add(map[string]any{"text": "blocker"}).ID}, nil); c != 409 {
+		t.Fatalf("dep on claimed: %d", c)
+	}
+	e.must("POST", "/work/"+w2.ID+"/complete", map[string]any{"receipt": map[string]any{"outcome": "ok"}}, nil)
+	expect(one.ID, "done")
+}
+
+func mustWork(t *testing.T, e *env, id string) store.WorkItem {
+	t.Helper()
+	var w store.WorkItem
+	e.must("GET", "/work/"+id, nil, &w)
+	return w
+}

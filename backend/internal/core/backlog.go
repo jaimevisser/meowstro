@@ -57,11 +57,10 @@ func (m *Manager) publishBacklog(ctx context.Context, projectID string) {
 	}
 }
 
-// publishBacklogOfWork publishes the backlog a work item was claimed from, if any (called after the work item changed;
-// the database triggers have already moved the backlog item).
-func (m *Manager) publishBacklogOfWork(ctx context.Context, workID string) {
-	if b, ok := m.DB.BacklogByWork(ctx, workID); ok {
-		m.publishBacklog(ctx, b.ProjectID)
+// publishBacklogProject publishes a project's backlog when projectID is not "" (see backlogProjectOf).
+func (m *Manager) publishBacklogProject(ctx context.Context, projectID string) {
+	if projectID != "" {
+		m.publishBacklog(ctx, projectID)
 	}
 }
 
@@ -140,9 +139,18 @@ func backlogErr(err error) error {
 // PatchBacklog edits an open or cancelled item; priority and labels also on claimed/done ones. status: cancelled
 // (withdraw an open item), open (reopen a cancelled one), done (finished outside the backlog; unblocks dependents).
 func (m *Manager) PatchBacklog(ctx context.Context, id string, p BacklogPatch) (store.BacklogItem, error) {
-	var projectID string
+	cur, err := m.DB.GetBacklog(ctx, id)
+	if err != nil {
+		return cur, err
+	}
+	// validated before the transaction: UpdateBacklog holds the database's only connection, so the callback must not query
+	if p.AssigneeAgentID != nil {
+		if err := m.checkAssignee(ctx, cur.ProjectID, *p.AssigneeAgentID); err != nil {
+			return cur, err
+		}
+	}
+	projectID := cur.ProjectID
 	b, err := m.DB.UpdateBacklog(ctx, id, func(b *store.BacklogItem) error {
-		projectID = b.ProjectID
 		editable := b.Status == "open" || b.Status == "cancelled"
 		if (p.Text != nil || p.Intent != nil || p.AssigneeAgentID != nil || p.Status != nil) && !editable {
 			return fmt.Errorf("%w: the item is %s (cancel its work item to return it to the backlog)", ErrConflict, b.Status)
@@ -160,9 +168,6 @@ func (m *Manager) PatchBacklog(ctx context.Context, id string, p BacklogPatch) (
 			b.Intent = *p.Intent
 		}
 		if p.AssigneeAgentID != nil {
-			if err := m.checkAssignee(ctx, b.ProjectID, *p.AssigneeAgentID); err != nil {
-				return err
-			}
 			b.AssigneeAgentID = *p.AssigneeAgentID
 		}
 		if p.Priority != nil {

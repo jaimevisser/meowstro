@@ -102,10 +102,14 @@ func TestBacklogClaimRulesAndTriggers(t *testing.T) {
 		t.Fatalf("delete did not reopen: %+v", b)
 	}
 	_, w3, _ := db.ClaimBacklog(ctx, anyone.ID, bob.ID, false)
-	if _, err := db.TransferWork(ctx, w3.ID, ann.ID); err != nil {
-		t.Fatal(err)
+	// a claimed item cannot be transferred (it would bypass the claim's eligibility); nothing changes
+	if _, err := db.TransferWork(ctx, w3.ID, ann.ID); !errors.Is(err, ErrWorkFromBacklog) {
+		t.Fatalf("transfer of a claimed item: %v", err)
 	}
-	if b, _ := db.GetBacklog(ctx, anyone.ID); b.ClaimedBy != ann.ID {
+	if x, _ := db.GetWorkItem(ctx, w3.ID); x.AgentID != bob.ID {
+		t.Fatalf("transfer mutated: %+v", x)
+	}
+	if b, _ := db.GetBacklog(ctx, anyone.ID); b.ClaimedBy != bob.ID {
 		t.Fatalf("transfer: %+v", b)
 	}
 	if _, ok, err := db.WorkTransition(ctx, w3.ID, "active", []string{"queued"}, nil); err != nil || !ok {
@@ -304,5 +308,55 @@ func TestBacklogAvailabilityForAnyone(t *testing.T) {
 	}
 	if c := claim(add(""), tk2, true); c != "conflict" {
 		t.Fatalf("Purrvisor with a running task claimed Anyone: %q", c)
+	}
+}
+
+func TestBacklogNoNewDepsOnClaimedOrDone(t *testing.T) {
+	db, n, a, p := setup(t)
+	ctx := context.Background()
+	ann := pv(t, db, n, a, "Ann", p.ID)
+	mk := func() BacklogItem {
+		b, err := db.AddBacklog(ctx, BacklogItem{ProjectID: p.ID, Text: "x", Intent: "do", CreatedBy: "user"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	blocker, claimed, done := mk(), mk(), mk()
+	if _, _, err := db.ClaimBacklog(ctx, claimed.ID, ann.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpdateBacklog(ctx, done.ID, func(b *BacklogItem) error { b.Status = "done"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{claimed.ID, done.ID} {
+		if _, err := db.AddBacklogDep(ctx, id, blocker.ID); !errors.Is(err, ErrBacklogState) {
+			t.Fatalf("dep on %s: %v", id, err)
+		}
+	}
+	if b, _ := db.GetBacklog(ctx, claimed.ID); len(b.DependsOn) != 0 {
+		t.Fatalf("dependency was stored: %+v", b)
+	}
+}
+
+// A self-asking Purrvisor (MCP) skips only "working", never "waiting".
+func TestBacklogSelfAskStatus(t *testing.T) {
+	db, n, a, p := setup(t)
+	ctx := context.Background()
+	ag := pv(t, db, n, a, "Ann", p.ID)
+	mk := func() BacklogItem {
+		b, _ := db.AddBacklog(ctx, BacklogItem{ProjectID: p.ID, Text: "x", Intent: "do", CreatedBy: "user"})
+		return b
+	}
+	db.SetAgentStatus(ctx, ag.ID, "waiting", "")
+	if _, _, err := db.ClaimBacklog(ctx, mk().ID, ag.ID, true); claimCode(err) != "conflict" {
+		t.Fatalf("waiting self-claim: %v", err)
+	}
+	if _, ok, _ := db.NextBacklog(ctx, ag.ID, false); ok {
+		t.Fatal("next offered Anyone to a waiting Purrvisor")
+	}
+	db.SetAgentStatus(ctx, ag.ID, "working", "")
+	if _, _, err := db.ClaimBacklog(ctx, mk().ID, ag.ID, true); err != nil {
+		t.Fatalf("working self-claim: %v", err)
 	}
 }
