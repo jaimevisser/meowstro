@@ -370,3 +370,28 @@ func TestInboundJobsShareHeavySlotsWithLocalTasks(t *testing.T) {
 		t.Fatalf("task-limits after worker heavy_slots: %+v", ts)
 	}
 }
+
+// A job lost at a worker restart stays unconfirmed however often a cancel is requested (a cancel proves nothing
+// about a process that may still run): retry keeps refusing and no replacement task appears.
+func TestLostUnconfirmedJobStaysUnconfirmedAfterCancel(t *testing.T) {
+	r := newPlacementRig(t)
+	ctx := context.Background()
+	tk := r.seedUnknown("echo orphan")
+	r.b.sql(`INSERT INTO job(id,origin,project_id,base_head,snapshot,command,state,reason,unconfirmed,created_at,started_at,ended_at) VALUES(?,?,?,?,?,?,'lost','worker restarted; the job may still be running',1,1,1,2)`,
+		tk.ID, r.a.m.NodeID, r.proj.ID, strings.Repeat("b", 40), strings.Repeat("a", 40), tk.Command)
+	for i := 0; i < 2; i++ {
+		j, err := r.b.m.CancelJob(ctx, r.a.m.NodeID, tk.ID)
+		if err != nil || j.State != "lost" || !j.Unconfirmed {
+			t.Fatalf("cancel #%d turned the job into %+v (%v)", i, j, err)
+		}
+		if code := r.a.do("POST", "/tasks/"+tk.ID+"/retry", nil, nil); code != 409 {
+			t.Fatalf("retry #%d after cancel: %d", i, code)
+		}
+	}
+	if got := r.a.task(tk.ID); got.State != "unknown" || len(r.tasksNamed(tk.Command)) != 1 {
+		t.Fatalf("task %+v, %d tasks", got, len(r.tasksNamed(tk.Command)))
+	}
+	if _, err := r.a.m.DB.RetryReplacement(ctx, tk.ID); err == nil {
+		t.Fatal("a replacement row exists")
+	}
+}
