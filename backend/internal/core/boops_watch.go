@@ -32,6 +32,7 @@ func (w WatchConfig) once() bool { return w.Once == nil || *w.Once }
 type watchState struct {
 	mu   sync.Mutex
 	trip map[string]bool
+	wake map[string]int // project_idle: 1 = fired, owner's wake not started yet; 2 = owner is running its wake
 }
 
 // ParseWatch parses and checks the config of a watch boop (the watched cat is not looked up).
@@ -156,24 +157,30 @@ func (m *Manager) evalWatchBoop(ctx context.Context, b store.Boop, w WatchConfig
 		m.removeBoop(ctx, b)
 		return
 	}
-	met := watchMet(b.Source, w, a)
+	m.armAndFire(ctx, b, watchMet(b.Source, w, a), w.once())
+}
+
+// armAndFire is the edge logic shared by the level-triggered boops (cat_context, cat_idle, project_idle); the caller
+// holds m.watch.mu. met is the condition now: a boop fires when it turns true, not while it stays true.
+func (m *Manager) armAndFire(ctx context.Context, b store.Boop, met, once bool) (fired bool) {
 	tripped, known := m.watch.trip[b.ID]
 	if !known && met && b.FireCount > 0 {
 		m.watch.trip[b.ID] = true // fired before a restart: stay quiet until the condition was false once
-		return
+		return false
 	}
 	m.watch.trip[b.ID] = met
 	if !met || tripped {
-		return
+		return false
 	}
 	m.fire(ctx, &b)
-	if b.LastError == "" && w.once() {
+	if b.LastError == "" && once {
 		m.removeBoop(ctx, b)
-		return
+		return true
 	}
 	if err := m.DB.SaveBoop(ctx, b); err == nil {
 		m.Bus.Publish("boop.updated", b.AgentID, "", b)
 	}
+	return true
 }
 
 func (m *Manager) removeBoop(ctx context.Context, b store.Boop) {
@@ -194,6 +201,7 @@ func (m *Manager) watchLoop() {
 		case e := <-ch:
 			if (e.Type == "agent.updated" || e.Type == "task.updated") && e.AgentID != "" {
 				m.evalWatchBoops(e.AgentID)
+				m.evalProjectIdleBoops()
 			}
 		}
 	}

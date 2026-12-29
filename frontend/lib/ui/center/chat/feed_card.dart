@@ -9,6 +9,7 @@ import 'package:meowstro/state/replica_logic.dart';
 import 'package:meowstro/ui/center/chat/attachment_image.dart';
 import 'package:meowstro/ui/center/chat/reply_field.dart';
 import 'package:meowstro/ui/center/feed/feed_menu.dart';
+import 'package:meowstro/ui/center/work/queue_this_dialog.dart';
 import 'package:meowstro/ui/common/agent_cat.dart';
 import 'package:meowstro/ui/common/markdown_text.dart';
 import 'package:meowstro/ui/common/widgets.dart';
@@ -44,6 +45,7 @@ class FeedCard extends ConsumerWidget {
           ],
           Expanded(child: Text(f.title, style: const TextStyle(fontWeight: FontWeight.w600))),
           Text(relTime(f.createdAt), style: const TextStyle(color: C.dim, fontSize: 11)),
+          TinyIcon(Icons.playlist_add, 'Queue this', () => showQueueThisDialog(context, text: f.body.isEmpty ? f.title : '${f.title}\n${f.body}', sourceKind: 'hairball', sourceId: f.id, fromAgentId: f.agentId)),
         ]),
         if (f.body.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: MarkdownText(f.body, fontSize: 13.5)),
         for (final a in f.attachments) Padding(padding: const EdgeInsets.only(top: 8), child: AttachmentImage(a, width: 360)),

@@ -596,6 +596,9 @@ type queuedPrompt struct {
 	text   string
 	images []string // attachment ids
 	asgID  string   // structured assignment this prompt opens or runs under ("" for plain)
+	workID string   // work queue item this prompt dispatches ("" for none): acknowledged when its turn starts
+	// startedAt identifies which dispatch of the item the prompt belongs to (see store.AckWorkDispatch)
+	startedAt int64
 }
 
 func (m *Manager) enqueue(agentID, prompt string) { m.enqueueWith(agentID, prompt, nil, "") }
@@ -608,7 +611,7 @@ func (m *Manager) enqueueWith(agentID, prompt string, images []string, asgID str
 	}
 	r := m.runnerFor(agentID)
 	r.mu.Lock()
-	r.queue = append(r.queue, queuedPrompt{prompt, images, asgID})
+	r.queue = append(r.queue, queuedPrompt{text: prompt, images: images, asgID: asgID})
 	start := !r.running
 	r.running = true
 	r.mu.Unlock()
@@ -635,15 +638,40 @@ func (m *Manager) loop(agentID string, r *runner) {
 		}
 		batch, rest := takeBatch(r.queue)
 		r.queue = rest
+		// A work prompt joins the turn only if its atomic claim succeeds now (the item is still active and
+		// unacknowledged); otherwise it was cancelled, blocked, completed or moved while it waited and is dropped.
 		var texts, images []string
+		var kept []queuedPrompt
+		acked := false
 		for _, q := range batch {
+			if q.workID != "" {
+				ok, err := m.DB.AckWorkDispatch(m.ctx, q.workID, agentID, q.startedAt)
+				if err != nil {
+					slog.Warn("work dispatch ack failed; message not sent (item stays dispatch_pending)", "item", q.workID, "err", err)
+					continue
+				}
+				if !ok {
+					slog.Info("work dispatch dropped: item no longer active and unacknowledged", "item", q.workID)
+					continue
+				}
+				acked = true
+			}
+			kept = append(kept, q)
 			texts = append(texts, q.text)
 			images = append(images, q.images...)
 		}
+		if len(kept) == 0 { // nothing left to say: no provider turn
+			r.mu.Unlock()
+			continue
+		}
+		batch = kept
 		prompt := strings.Join(texts, "\n\n")
 		ctx, cancel := context.WithCancel(m.ctx)
 		r.cancel = cancel
 		r.mu.Unlock()
+		if acked {
+			m.publishWork(m.ctx, agentID) // the item is no longer dispatch_pending
+		}
 		m.runTurn(ctx, agentID, prompt, images, batch[0].asgID)
 		cancel()
 	}

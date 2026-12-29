@@ -50,6 +50,15 @@ class _BoopsPageState extends ConsumerState<BoopsPage> {
   }
 }
 
+/// The trigger line of a boop; the watched cat or project is shown by name.
+String _when(WidgetRef ref, Boop b) {
+  String agentName() => ref.watch(agentsProvider).value?.where((a) => a.id == b.watchedId).firstOrNull?.name ?? '';
+  if (b.isWatch) return b.whenWatched(agentName());
+  if (b.isQueueDrained) return b.whenDrained(agentName());
+  if (b.isProjectIdle) return b.whenProject(ref.watch(projectsProvider).value?.where((p) => p.id == b.watchedProject).firstOrNull?.name ?? '');
+  return b.when;
+}
+
 class _BoopCard extends ConsumerWidget {
   final Boop b;
   const _BoopCard(this.b);
@@ -75,8 +84,8 @@ class _BoopCard extends ConsumerWidget {
               const SizedBox(height: 2),
               Wrap(spacing: 6, runSpacing: 4, children: [
                 Pill(b.agentName.isEmpty ? 'cat missing' : b.agentName),
-                Pill(b.isWatch ? b.whenWatched(ref.watch(agentsProvider).value?.where((a) => a.id == b.watchedId).firstOrNull?.name ?? '') : b.when, icon: b.isNodeStart ? Icons.power_settings_new : b.isWatch ? Icons.visibility_outlined : Icons.schedule),
-                if (b.isWatch) Pill(b.once ? 'once' : 'every time', icon: b.once ? Icons.looks_one_outlined : Icons.repeat),
+                Pill(_when(ref, b), icon: b.isNodeStart ? Icons.power_settings_new : b.hasOnce ? Icons.visibility_outlined : Icons.schedule),
+                if (b.hasOnce) Pill(b.once ? 'once' : 'every time', icon: b.once ? Icons.looks_one_outlined : Icons.repeat),
                 if (b.enabled && !b.isNodeStart && b.nextFireAt > 0) Pill('next in ${resetsIn(b.nextFireAt)}'),
                 if (!b.enabled) const Pill('paused'),
                 if (b.lastFiredAt > 0) Pill('last boop ${relTime(b.lastFiredAt)} · ${b.fireCount}×'),
@@ -116,7 +125,7 @@ class _BoopDialog extends ConsumerStatefulWidget {
 
 class _BoopDialogState extends ConsumerState<_BoopDialog> {
   final name = TextEditingController(), prompt = TextEditingController(), every = TextEditingController(text: '30'), tokens = TextEditingController(text: '100000');
-  String? agentId, watchAgent;
+  String? agentId, watchAgent, watchProject;
   String kind = 'daily';
   TimeOfDay time = const TimeOfDay(hour: 9, minute: 0);
   DateTime date = DateTime.now().add(const Duration(days: 1));
@@ -125,6 +134,7 @@ class _BoopDialogState extends ConsumerState<_BoopDialog> {
   late String source;
 
   bool get _watch => source == 'cat_context' || source == 'cat_idle';
+  bool get _hasOnce => _watch || source == 'project_idle' || source == 'queue_drained';
 
   @override
   void initState() {
@@ -136,6 +146,7 @@ class _BoopDialogState extends ConsumerState<_BoopDialog> {
     prompt.text = b.prompt;
     agentId = b.agentId;
     watchAgent = b.watchedId.isEmpty ? null : b.watchedId;
+    watchProject = b.watchedProject.isEmpty ? null : b.watchedProject;
     once = b.once;
     if (jInt(b.config['tokens']) > 0) tokens.text = '${jInt(b.config['tokens'])}';
     final c = b.config;
@@ -166,6 +177,8 @@ class _BoopDialogState extends ConsumerState<_BoopDialog> {
   String get _hhmm => '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
 
   Json _config() {
+    if (source == 'project_idle') return {'project': watchProject ?? '', 'once': once};
+    if (source == 'queue_drained') return {'agent': watchAgent ?? '', 'once': once};
     if (_watch) {
       return {'agent': watchAgent ?? '', if (source == 'cat_context') 'tokens': int.tryParse(tokens.text.trim()) ?? 0, 'once': once};
     }
@@ -185,6 +198,8 @@ class _BoopDialogState extends ConsumerState<_BoopDialog> {
     final agents = (ref.watch(agentsProvider).value ?? const <Agent>[]);
     const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     final order = [1, 2, 3, 4, 5, 6, 0];
+    final projects = ref.watch(projectsProvider).value ?? const <Project>[];
+    final pickable = source == 'queue_drained' ? [for (final a in agents) if (a.isPurrvisor) a] : agents;
     final isNew = widget.existing == null;
     return AlertDialog(
       title: Text(isNew ? 'New boop' : 'Edit boop'),
@@ -212,26 +227,39 @@ class _BoopDialogState extends ConsumerState<_BoopDialog> {
                     const DropdownMenuItem(value: 'node_start', child: Text('On node start')),
                     const DropdownMenuItem(value: 'cat_context', child: Text('Cat context size')),
                     const DropdownMenuItem(value: 'cat_idle', child: Text('Cat idle')),
-                    if (!const {'schedule', 'node_start', 'cat_context', 'cat_idle'}.contains(source)) DropdownMenuItem(value: source, child: Text(source)),
+                    const DropdownMenuItem(value: 'project_idle', child: Text('Project idle')),
+                    const DropdownMenuItem(value: 'queue_drained', child: Text('Work queue drained')),
+                    if (!const {'schedule', 'node_start', 'cat_context', 'cat_idle', 'project_idle', 'queue_drained'}.contains(source)) DropdownMenuItem(value: source, child: Text(source)),
                   ],
                   onChanged: (v) => setState(() => source = v ?? 'schedule'),
                 )),
-            if (_watch) ...[
-              Labeled(
-                  'Watched cat',
-                  DropdownButtonFormField<String>(
-                    key: ValueKey(watchAgent),
-                    initialValue: agents.any((a) => a.id == watchAgent) ? watchAgent : null,
-                    isExpanded: true,
-                    items: [for (final a in agents) DropdownMenuItem(value: a.id, child: Text(a.name))],
-                    onChanged: (v) => setState(() => watchAgent = v),
-                  )),
+            if (_hasOnce) ...[
+              if (source == 'project_idle')
+                Labeled(
+                    'Watched project',
+                    DropdownButtonFormField<String>(
+                      key: ValueKey('project-$watchProject'),
+                      initialValue: projects.any((p) => p.id == watchProject) ? watchProject : null,
+                      isExpanded: true,
+                      items: [for (final p in projects) DropdownMenuItem(value: p.id, child: Text(p.name))],
+                      onChanged: (v) => setState(() => watchProject = v),
+                    ))
+              else
+                Labeled(
+                    source == 'queue_drained' ? 'Purrvisor whose queue to watch' : 'Watched cat',
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(watchAgent),
+                      initialValue: pickable.any((a) => a.id == watchAgent) ? watchAgent : null,
+                      isExpanded: true,
+                      items: [for (final a in pickable) DropdownMenuItem(value: a.id, child: Text(a.name))],
+                      onChanged: (v) => setState(() => watchAgent = v),
+                    )),
               if (source == 'cat_context') Labeled('Context tokens', TextField(controller: tokens, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: '100000'))),
               SwitchListTile(
                 value: once,
                 onChanged: (v) => setState(() => once = v),
                 title: const Text('Once'),
-                subtitle: Text(source == 'cat_context' ? 'Delete the boop after it fires. Off: it fires again each time the cat climbs back to the size.' : 'Delete the boop after it fires. Off: it fires again each time the cat goes idle.', style: const TextStyle(color: C.dim, fontSize: 12)),
+                subtitle: Text(switch (source) { 'cat_context' => 'Delete the boop after it fires. Off: it fires again each time the cat climbs back to the size.', 'project_idle' => 'Delete the boop after it fires. Off: it fires again each time the project goes quiet.', 'queue_drained' => 'Delete the boop after it fires. Off: it fires again each time the queue is emptied by a completed item.', _ => 'Delete the boop after it fires. Off: it fires again each time the cat goes idle.' }, style: const TextStyle(color: C.dim, fontSize: 12)),
                 dense: true,
                 contentPadding: EdgeInsets.zero,
               ),
@@ -287,7 +315,8 @@ class _BoopDialogState extends ConsumerState<_BoopDialog> {
             final api = ref.read(apiProvider);
             final body = {'name': name.text.trim(), 'agent_id': agentId ?? '', 'prompt': prompt.text, 'source': source, 'config': source == 'node_start' ? <String, dynamic>{} : _config()};
             final ok = await guarded(context, () async {
-              if (_watch && watchAgent == null) throw ApiException('Pick the cat to watch');
+              if (source == 'project_idle' && watchProject == null) throw ApiException('Pick the project to watch');
+              if ((_watch || source == 'queue_drained') && watchAgent == null) throw ApiException(source == 'queue_drained' ? 'Pick the Purrvisor to watch' : 'Pick the cat to watch');
               if (isNew) {
                 await api.createBoop(body);
               } else {

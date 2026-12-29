@@ -27,8 +27,13 @@ class Boop {
   bool get isNodeStart => source == 'node_start';
   /// Watch sources poke when another cat reaches a state (`cat_context`, `cat_idle`); `config.agent` is the watched cat.
   bool get isWatch => source == 'cat_context' || source == 'cat_idle';
+  /// `project_idle` watches a project (`config.project`), `queue_drained` a Purrvisor's queue (`config.agent`).
+  bool get isProjectIdle => source == 'project_idle';
+  bool get isQueueDrained => source == 'queue_drained';
+  String get watchedProject => jStr(config['project']);
   /// Watch boops are one-time unless `once` is false (the backend stores it explicitly).
   bool get once => config['once'] != false;
+  bool get hasOnce => isWatch || isProjectIdle || isQueueDrained;
   String get watchedId => jStr(config['agent']);
   /// "When Biscuit reaches 100,000 tokens" / "When Biscuit is idle"; [watched] is the watched cat's name.
   String whenWatched(String watched) {
@@ -37,11 +42,16 @@ class Boop {
     return 'When $who reaches ${_grouped(jInt(config['tokens']))} tokens';
   }
 
+  String whenProject(String project) => 'When ${project.isEmpty ? 'the project' : project} is idle';
+  String whenDrained(String who) => "When ${who.isEmpty ? 'the Purrvisor' : who}'s queue is drained";
+
   static String _grouped(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 
   String get when {
     if (isNodeStart) return 'Every time the node starts';
     if (isWatch) return whenWatched('');
+    if (isProjectIdle) return whenProject('');
+    if (isQueueDrained) return whenDrained('');
     if (source != 'schedule') return source;
     final k = jStr(config['kind']);
     final time = jStr(config['time']);

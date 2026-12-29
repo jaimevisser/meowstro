@@ -13,6 +13,7 @@ import 'package:meowstro/state/composer_logic.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/replica_logic.dart';
+import 'package:meowstro/state/work_logic.dart';
 import 'package:meowstro/ui/center/chat/composer_menu_row.dart';
 import 'package:meowstro/ui/center/chat/composer_seams.dart';
 import 'package:meowstro/ui/common/widgets.dart';
@@ -33,6 +34,7 @@ class _ComposerState extends ConsumerState<Composer> {
   bool _sending = false;
   bool _stopping = false; // a stop was sent; the button waits for the status to change
   Timer? _stopTimer;
+  String _intent = 'do'; // intent chip of the next capture (Purrvisors)
 
   @override
   void initState() {
@@ -54,6 +56,7 @@ class _ComposerState extends ConsumerState<Composer> {
   bool get _working => widget.agent.status == 'working';
   /// Runs on another node: nothing can be sent, stopped or attached here.
   bool get _readOnly => widget.agent.replica;
+  bool get _canCapture => widget.agent.isPurrvisor && !_readOnly;
 
   /// Stops the cat's current turn (the same as the header's Interrupt). The status follows from the backend's event, which can take a moment.
   Future<void> _stop() async {
@@ -196,6 +199,29 @@ class _ComposerState extends ConsumerState<Composer> {
     if (ok && (!mounted || widget.agent.id != a.id)) ref.read(draftsProvider.notifier).set(a.id, '');
   }
 
+  /// Captures the line as a work item of this Purrvisor without sending it to the chat: the Purrvisor is not interrupted.
+  Future<void> _capture(CaptureMode mode) async {
+    final text = _ctl.text.trim();
+    if (text.isEmpty || _sending || !_canCapture) return;
+    final a = widget.agent;
+    final m = effectiveMode(mode, _intent);
+    if (m == CaptureMode.now) return _send(); // an ordinary chat message (images and slash commands as usual)
+    if ((ref.read(draftImagesProvider)[a.id] ?? const <PendingImage>[]).isNotEmpty) {
+      // the queue holds text only: refuse and keep the whole draft
+      toast(context, 'Images can only be sent in the chat. Remove them to queue this, or use Send now.', error: true);
+      return;
+    }
+    setState(() => _sending = true);
+    final ok = await guarded(context, () => ref.read(apiProvider).enqueueWork(a.id, text, intent: _intent, mode: m.wire), ok: m == CaptureMode.later ? 'Saved for later' : m == CaptureMode.now ? 'Sent now' : m == CaptureMode.next ? 'Queued as next' : 'Queued');
+    if (!mounted) return;
+    setState(() => _sending = false);
+    if (ok && widget.agent.id == a.id) {
+      _setText('');
+      setState(() => _intent = 'do');
+    }
+    _focus.requestFocus();
+  }
+
   KeyEventResult _onKey(FocusNode n, KeyEvent e) {
     if (e is! KeyDownEvent) return KeyEventResult.ignored;
     final slash = _slash, ments = _mentions;
@@ -222,6 +248,10 @@ class _ComposerState extends ConsumerState<Composer> {
     // Esc stops a working cat (with a slash/mention menu open, Esc only closes it, as above)
     if (k == LogicalKeyboardKey.escape && _working) {
       _stop();
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.enter && _canCapture && (HardwareKeyboard.instance.isMetaPressed || HardwareKeyboard.instance.isControlPressed)) {
+      _capture(CaptureMode.queue); // Cmd+Enter queues
       return KeyEventResult.handled;
     }
     if (k == LogicalKeyboardKey.enter && !HardwareKeyboard.instance.isShiftPressed) {
@@ -352,6 +382,27 @@ class _ComposerState extends ConsumerState<Composer> {
                 padding: EdgeInsets.zero,
                 onPressed: _stopping ? null : _stop,
               )),
+            if (_canCapture && _intent != 'do')
+              Padding(padding: const EdgeInsets.only(right: 4), child: InputChip(key: const ValueKey('capture-intent'), label: Text(intentLabel(_intent)), visualDensity: VisualDensity.compact, onDeleted: () => setState(() => _intent = 'do'))),
+            if (_canCapture)
+              PopupMenuButton<String>(
+                key: const ValueKey('capture-menu'),
+                tooltip: 'Capture without interrupting (Cmd+Enter queues)',
+                icon: const Icon(Icons.playlist_add, size: 18, color: C.dim),
+                enabled: canSend || _intent != 'do',
+                onSelected: (v) {
+                  if (v.startsWith('intent:')) {
+                    setState(() => _intent = v.substring(7));
+                  } else {
+                    _capture(CaptureMode.values.firstWhere((m) => m.wire == v));
+                  }
+                },
+                itemBuilder: (_) => [
+                  for (final m in CaptureMode.values) PopupMenuItem(value: m.wire, enabled: _ctl.text.trim().isNotEmpty, child: Text(m.label)),
+                  const PopupMenuDivider(),
+                  for (final i in workIntents) CheckedPopupMenuItem(value: 'intent:$i', checked: _intent == i, child: Text(intentLabel(i))),
+                ],
+              ),
             composerBarButton(IconButton(
               icon: _sending ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.arrow_upward, size: 18),
               color: C.accent,

@@ -27,3 +27,4 @@ export 'package:meowstro/models/sync.dart';
 export 'package:meowstro/models/task.dart';
 export 'package:meowstro/models/toy.dart';
 export 'package:meowstro/models/usage.dart';
+export 'package:meowstro/models/work.dart';

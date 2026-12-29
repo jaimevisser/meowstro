@@ -13,6 +13,7 @@ import 'package:meowstro/ui/theme.dart';
 import 'package:meowstro/ui/center/chat/attachment_image.dart';
 import 'package:meowstro/ui/center/chat/feed_card.dart';
 import 'package:meowstro/ui/center/feed/feed_menu.dart';
+import 'package:meowstro/ui/center/work/queue_this_dialog.dart';
 
 /// Main-pane feed: Hairballs (things that need the user) or Purrs (progress updates from Purrvisors).
 class FeedPage extends ConsumerWidget {
@@ -191,6 +192,7 @@ class _PurrCard extends ConsumerWidget {
             ),
             Expanded(child: Text(f.title, style: const TextStyle(fontWeight: FontWeight.w600))),
             Text('${f.agentName} · ${relTime(f.createdAt)}', style: const TextStyle(color: C.dim, fontSize: 11)),
+            TinyIcon(Icons.playlist_add, 'Queue this', () => showQueueThisDialog(context, text: f.body.isEmpty || f.body == f.title ? f.title : '${f.title}\n${f.body}', sourceKind: 'purr', sourceId: f.id, fromAgentId: f.agentId)),
             if (unread) TinyIcon(Icons.check, 'Mark read', () => guarded(context, () => markPurrsRead(ref, [f.id], silent: false).then((_) {}))),
           ]),
           if (f.body.isNotEmpty && f.body != f.title) Padding(padding: const EdgeInsets.only(top: 6), child: MarkdownText(f.body, fontSize: 13.5)),

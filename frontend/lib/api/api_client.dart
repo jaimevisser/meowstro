@@ -115,6 +115,25 @@ class ApiClient {
   Future<void> patchBoop(String id, Json body) => _req('PATCH', '/boops/$id', body: body);
   Future<void> deleteBoop(String id) => _req('DELETE', '/boops/$id');
   Future<void> fireBoop(String id) => _req('POST', '/boops/$id/fire');
+
+  // Work queue of a Purrvisor (docs/api.md "Work queue")
+  Future<WorkQueue> workQueue(String agentId) async => WorkQueue.fromJson(_m(await _req('GET', '/agents/$agentId/work')));
+  Future<WorkItem> enqueueWork(String agentId, String text, {String intent = 'do', String mode = 'queue', Json? sourceRef}) async =>
+      WorkItem.fromJson(_m(await _req('POST', '/agents/$agentId/work', body: {'text': text, 'intent': intent, 'mode': mode, 'source_ref': ?sourceRef})));
+  Future<void> patchWork(String id, Json body) => _req('PATCH', '/work/$id', body: body);
+  Future<void> deleteWork(String id) => _req('DELETE', '/work/$id');
+  Future<WorkQueue> reorderWork(String agentId, List<String> ids) async => WorkQueue.fromJson(_m(await _req('POST', '/agents/$agentId/work/reorder', body: {'ids': ids})));
+  Future<void> transferWork(String id, String toAgentId) => _req('POST', '/work/$id/transfer', body: {'agent_id': toAgentId});
+  Future<void> pauseWork(String agentId) => _req('POST', '/agents/$agentId/work/pause');
+  Future<void> resumeWork(String agentId) => _req('POST', '/agents/$agentId/work/resume');
+  /// `{item, queued}`: `queued` is whether the dispatch message was queued again.
+  Future<({WorkItem item, bool queued})> redeliverWork(String id) async {
+    final m = _m(await _req('POST', '/work/$id/redeliver'));
+    return (item: WorkItem.fromJson(_m(m['item'])), queued: m['queued'] == true);
+  }
+  Future<void> startNextWork(String agentId) => _req('POST', '/agents/$agentId/work/next');
+  Future<void> completeWork(String id, {Json? receipt}) => _req('POST', '/work/$id/complete', body: {'receipt': ?receipt});
+  Future<void> blockWork(String id, String reason) => _req('POST', '/work/$id/block', body: {'reason': reason});
   Future<ToyCatalog> toys() async => ToyCatalog.fromJson(_m(await _req('GET', '/toys')));
   Future<void> setToyDefaults(String kind, List<String> disabled) => _req('PUT', '/toys/defaults', body: {'kind': kind, 'disabled': disabled});
   Future<List<McpServer>> mcpServers() async => _l(await _req('GET', '/mcp-servers'), McpServer.fromJson);
