@@ -250,6 +250,17 @@ func TestSecretsSealedToEachNodeAndNeverInTheClear(t *testing.T) {
 			t.Fatalf("%s %s as a registered peer: %d", rt.method, rt.path, code)
 		}
 	}
+	// job routes: A is no worker, so these are refused (403/404 by design); only their bodies are recorded
+	for _, rt := range []struct{ method, path string }{
+		{"POST", "/mesh/jobs"},
+		{"GET", "/mesh/jobs/unknown"},
+		{"POST", "/mesh/jobs/unknown/cancel"},
+	} {
+		_, body := a.peerCall(b, rt.method, rt.path, []byte(`{}`))
+		rec.mu.Lock()
+		rec.bodies[rt.method+" "+rt.path] = append(rec.bodies[rt.method+" "+rt.path], body)
+		rec.mu.Unlock()
+	}
 	if code, body := a.peerCall(b, "POST", "/mesh/nudge", []byte(`{"node_id":"`+b.m.NodeID+`"}`)); code >= 300 {
 		t.Fatalf("nudge %d %s", code, body)
 	} else {
