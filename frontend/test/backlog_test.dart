@@ -233,4 +233,17 @@ void main() {
     expect(find.byKey(const ValueKey('backlog-labels')), findsOneWidget);
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('a claimed item takes no new dependency; an open one does', (t) async {
+    final node = FakeNode()..items = [item('a', 'Taken', status: 'claimed', claimedBy: 'pv'), item('b', 'Open one')];
+    await pumpTab(t, node);
+    await t.tap(find.byTooltip('Edit').last); // Open comes first, Claimed last
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dep-picker')), findsNothing);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Edit').first);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dep-picker')), findsOneWidget);
+  });
 }

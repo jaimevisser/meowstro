@@ -58,11 +58,8 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       ref.invalidate(p);
     }
     ref.invalidate(workQueueProvider); // every cached queue: events were missed while the connection was down
-<<<<<<< HEAD
     ref.invalidate(tasksProvider); // every cat's task list (a family: all instances)
-=======
     ref.invalidate(backlogProvider);
->>>>>>> f8df8c6 (feat(ui): shared project backlog (typed client, state, Backlog tab))
   }
 
   void _on(ApiEvent e) {

@@ -21,7 +21,7 @@ Future<void> showBacklogEditDialog(
 );
 
 /// Edit text, intent, addressee, priority and labels, and add or remove dependencies. A claimed item only takes
-/// priority and labels (the node refuses the rest); its dependencies stay editable.
+/// priority and labels (the node refuses the rest); no new dependency (it is already running); existing ones can be removed.
 class _EditDialog extends ConsumerStatefulWidget {
   final BacklogItem item;
   final Backlog backlog;
@@ -177,7 +177,7 @@ class _EditDialogState extends ConsumerState<_EditDialog> {
                     ),
                 ],
               ),
-              if (candidates.isNotEmpty)
+              if (candidates.isNotEmpty && widget.item.status != 'claimed')
                 Row(
                   children: [
                     Expanded(
