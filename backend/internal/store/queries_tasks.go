@@ -18,8 +18,8 @@ func (db *DB) CreateTask(ctx context.Context, t Task) (Task, error) {
 	if t.State == "queued" {
 		t.QueuedAt = t.StartedAt
 	}
-	_, err := db.ExecContext(ctx, `INSERT INTO task(id,agent_id,name,command,cwd,state,wake_on,detached,started_at,assignment_id,head_start,dirty_start,heavy,queued_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		t.ID, t.AgentID, t.Name, t.Command, t.Cwd, t.State, string(rawOr(t.WakeOn, `{"exit":true}`)), t.Detached, t.StartedAt, t.AssignmentID, t.HeadStart, t.DirtyStart, t.Heavy, t.QueuedAt)
+	_, err := db.ExecContext(ctx, `INSERT INTO task(id,agent_id,name,command,cwd,state,wake_on,detached,started_at,assignment_id,head_start,dirty_start,heavy,queued_at,node_id,placement) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		t.ID, t.AgentID, t.Name, t.Command, t.Cwd, t.State, string(rawOr(t.WakeOn, `{"exit":true}`)), t.Detached, t.StartedAt, t.AssignmentID, t.HeadStart, t.DirtyStart, t.Heavy, t.QueuedAt, t.NodeID, placementOr(t.Placement))
 	return t, err
 }
 
@@ -92,7 +92,7 @@ func (db *DB) FinishTask(ctx context.Context, id, state string, exit *int) error
 	return err
 }
 
-const taskCols = `id,agent_id,name,command,cwd,state,exit_code,wake_on,detached,started_at,COALESCE(ended_at,0),assignment_id,head_start,head_end,dirty_start,dirty_end,heavy,queued_at`
+const taskCols = `id,agent_id,name,command,cwd,state,exit_code,wake_on,detached,started_at,COALESCE(ended_at,0),assignment_id,head_start,head_end,dirty_start,dirty_end,heavy,queued_at,node_id,placement,snapshot,base_head,snapshot_dirty,remote_seq,reason`
 
 func scanTask(r interface{ Scan(...any) error }, extra ...any) (Task, error) {
 	var t Task
@@ -100,7 +100,7 @@ func scanTask(r interface{ Scan(...any) error }, extra ...any) (Task, error) {
 	var wake string
 	var asg sql.NullString
 	dest := append([]any{&t.ID, &t.AgentID, &t.Name, &t.Command, &t.Cwd, &t.State, &code, &wake, &t.Detached, &t.StartedAt, &t.EndedAt,
-		&asg, &t.HeadStart, &t.HeadEnd, &t.DirtyStart, &t.DirtyEnd, &t.Heavy, &t.QueuedAt}, extra...)
+		&asg, &t.HeadStart, &t.HeadEnd, &t.DirtyStart, &t.DirtyEnd, &t.Heavy, &t.QueuedAt, &t.NodeID, &t.Placement, &t.Snapshot, &t.BaseHead, &t.SnapshotDirty, &t.RemoteSeq, &t.Reason}, extra...)
 	err := r.Scan(dest...)
 	if asg.Valid {
 		id := asg.String
@@ -138,7 +138,7 @@ func (db *DB) ListTasks(ctx context.Context, agentID string) ([]Task, error) {
 
 // RunningTasks returns running and queued tasks (used on startup to mark orphans failed).
 func (db *DB) RunningTasks(ctx context.Context) ([]Task, error) {
-	rows, err := db.QueryContext(ctx, `SELECT `+taskCols+` FROM task WHERE state IN ('running','queued')`)
+	rows, err := db.QueryContext(ctx, `SELECT `+taskCols+` FROM task WHERE state IN ('running','queued') AND node_id=''`)
 	if err != nil {
 		return nil, err
 	}
@@ -299,6 +299,180 @@ func (db *DB) ActiveHeavyTasks(ctx context.Context, agentID string) ([]Task, err
 			return nil, err
 		}
 		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func placementOr(p string) string {
+	if p == "" {
+		return "local"
+	}
+	return p
+}
+
+// RemoteTasks lists the placed tasks that have not ended (re-attached to their jobs at node start).
+func (db *DB) RemoteTasks(ctx context.Context) ([]Task, error) {
+	rows, err := db.QueryContext(ctx, `SELECT `+taskCols+` FROM task WHERE state='running' AND node_id<>''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Task{}
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// SetTaskSnapshot records what a placed task ran on.
+func (db *DB) SetTaskSnapshot(ctx context.Context, id, snapshot, baseHead string, dirty int) error {
+	_, err := db.ExecContext(ctx, `UPDATE task SET snapshot=?,base_head=?,snapshot_dirty=? WHERE id=?`, snapshot, baseHead, dirty, id)
+	return err
+}
+
+// SetTaskRemoteSeq moves the cursor of mirrored job output.
+func (db *DB) SetTaskRemoteSeq(ctx context.Context, id string, seq int) error {
+	_, err := db.ExecContext(ctx, `UPDATE task SET remote_seq=? WHERE id=?`, seq, id)
+	return err
+}
+
+// SetTaskReason records why a running placed task is unreachable ("" clears it).
+func (db *DB) SetTaskReason(ctx context.Context, id, reason string) error {
+	_, err := db.ExecContext(ctx, `UPDATE task SET reason=? WHERE id=?`, reason, id)
+	return err
+}
+
+// FinishPlacedTask ends a running placed task (exited, failed, killed, unknown) once; false when it had ended.
+func (db *DB) FinishPlacedTask(ctx context.Context, id, state string, exit *int, reason string) (bool, error) {
+	var code any
+	if exit != nil {
+		code = *exit
+	}
+	r, err := db.ExecContext(ctx, `UPDATE task SET state=?,exit_code=?,ended_at=?,reason=? WHERE id=? AND state='running'`, state, code, Now(), reason, id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := r.RowsAffected()
+	return n > 0, nil
+}
+
+// ---------- jobs (worker side) ----------
+
+const jobCols = `id,origin,project_id,base_head,snapshot,dirty,command,cwd,timeout_secs,state,exit_code,reason,created_at,started_at,ended_at`
+
+func scanJob(r interface{ Scan(...any) error }) (Job, error) {
+	var j Job
+	var code sql.NullInt64
+	err := r.Scan(&j.ID, &j.Origin, &j.ProjectID, &j.BaseHead, &j.Snapshot, &j.Dirty, &j.Command, &j.Cwd, &j.TimeoutSecs, &j.State, &code, &j.Reason, &j.CreatedAt, &j.StartedAt, &j.EndedAt)
+	if code.Valid {
+		c := int(code.Int64)
+		j.ExitCode = &c
+	}
+	return j, err
+}
+
+// CreateJob inserts a queued job; created=false returns the existing one (idempotent on the origin's task id).
+func (db *DB) CreateJob(ctx context.Context, j Job) (Job, bool, error) {
+	j.State, j.CreatedAt = "queued", Now()
+	r, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO job(id,origin,project_id,base_head,snapshot,dirty,command,cwd,timeout_secs,state,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		j.ID, j.Origin, j.ProjectID, j.BaseHead, j.Snapshot, j.Dirty, j.Command, j.Cwd, j.TimeoutSecs, j.State, j.CreatedAt)
+	if err != nil {
+		return j, false, err
+	}
+	n, _ := r.RowsAffected()
+	if n > 0 {
+		return j, true, nil
+	}
+	cur, err := db.GetJob(ctx, j.ID)
+	return cur, false, err
+}
+
+func (db *DB) GetJob(ctx context.Context, id string) (Job, error) {
+	j, err := scanJob(db.QueryRowContext(ctx, `SELECT `+jobCols+` FROM job WHERE id=?`, id))
+	return j, notFound(err)
+}
+
+// StartJob moves a queued job to running; false when it is no longer queued (cancelled).
+func (db *DB) StartJob(ctx context.Context, id string) (bool, error) {
+	r, err := db.ExecContext(ctx, `UPDATE job SET state='running',started_at=? WHERE id=? AND state='queued'`, Now(), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := r.RowsAffected()
+	return n > 0, nil
+}
+
+// FinishJob ends a queued or running job once; false when it had ended.
+func (db *DB) FinishJob(ctx context.Context, id, state string, exit *int, reason string) (bool, error) {
+	var code any
+	if exit != nil {
+		code = *exit
+	}
+	r, err := db.ExecContext(ctx, `UPDATE job SET state=?,exit_code=?,reason=?,ended_at=? WHERE id=? AND state IN ('queued','running')`, state, code, reason, Now(), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := r.RowsAffected()
+	return n > 0, nil
+}
+
+// ActiveJobs lists jobs that have not ended.
+func (db *DB) ActiveJobs(ctx context.Context) ([]Job, error) {
+	rows, err := db.QueryContext(ctx, `SELECT `+jobCols+` FROM job WHERE state IN ('queued','running')`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Job{}
+	for rows.Next() {
+		j, err := scanJob(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+// PruneJobs deletes ended jobs (and their output) older than the cutoff.
+func (db *DB) PruneJobs(ctx context.Context, before int64) {
+	db.ExecContext(ctx, `DELETE FROM job WHERE state NOT IN ('queued','running') AND ended_at>0 AND ended_at<?`, before)
+}
+
+const maxJobOutputChunks = 4000
+
+// AppendJobOutput stores a chunk of job output and returns its seq.
+func (db *DB) AppendJobOutput(ctx context.Context, jobID string, data []byte) (int, error) {
+	var seq int
+	err := db.QueryRowContext(ctx, `INSERT INTO job_output(job_id,seq,data) VALUES(?,COALESCE((SELECT MAX(seq) FROM job_output WHERE job_id=?),0)+1,?) RETURNING seq`, jobID, jobID, data).Scan(&seq)
+	if err == nil && seq > maxJobOutputChunks {
+		db.ExecContext(ctx, `DELETE FROM job_output WHERE job_id=? AND seq<=?`, jobID, seq-maxJobOutputChunks)
+	}
+	return seq, err
+}
+
+// JobOutput returns the chunks after since, up to about limit bytes.
+func (db *DB) JobOutput(ctx context.Context, jobID string, since, limit int) ([]JobChunk, error) {
+	rows, err := db.QueryContext(ctx, `SELECT seq,data FROM job_output WHERE job_id=? AND seq>? ORDER BY seq`, jobID, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []JobChunk{}
+	size := 0
+	for rows.Next() {
+		var c JobChunk
+		if err := rows.Scan(&c.Seq, &c.Data); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+		if size += len(c.Data); size >= limit {
+			break
+		}
 	}
 	return out, rows.Err()
 }

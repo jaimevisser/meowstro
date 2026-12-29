@@ -217,26 +217,59 @@ type CanvasEdge struct {
 }
 
 type Task struct {
-	ID           string          `json:"id"`
-	AgentID      string          `json:"agent_id"`
-	Name         string          `json:"name"`
-	Command      string          `json:"command"`
-	Cwd          string          `json:"cwd"`
-	State        string          `json:"state"`
-	ExitCode     *int            `json:"exit_code"`
-	WakeOn       json.RawMessage `json:"wake_on"`
-	Detached     bool            `json:"detached"`
-	StartedAt    int64           `json:"started_at"`
-	EndedAt      int64           `json:"ended_at,omitempty"`
-	AssignmentID *string         `json:"assignment_id"` // nil = historical: informational only
-	HeadStart    string          `json:"head_start"`    // "" = git unknown
-	HeadEnd      string          `json:"head_end"`
-	DirtyStart   int             `json:"dirty_start"`
-	DirtyEnd     int             `json:"dirty_end"`
-	Heavy        bool            `json:"heavy"`
-	QueuedAt     int64           `json:"queued_at,omitempty"`
-	QueuePos     int             `json:"queue_position,omitempty"` // 1-based, only while queued (set by the manager)
-	AgentName    string          `json:"agent_name,omitempty"`     // node-wide listing only
+	ID            string          `json:"id"`
+	AgentID       string          `json:"agent_id"`
+	Name          string          `json:"name"`
+	Command       string          `json:"command"`
+	Cwd           string          `json:"cwd"`
+	State         string          `json:"state"`
+	ExitCode      *int            `json:"exit_code"`
+	WakeOn        json.RawMessage `json:"wake_on"`
+	Detached      bool            `json:"detached"`
+	StartedAt     int64           `json:"started_at"`
+	EndedAt       int64           `json:"ended_at,omitempty"`
+	AssignmentID  *string         `json:"assignment_id"` // nil = historical: informational only
+	HeadStart     string          `json:"head_start"`    // "" = git unknown
+	HeadEnd       string          `json:"head_end"`
+	DirtyStart    int             `json:"dirty_start"`
+	DirtyEnd      int             `json:"dirty_end"`
+	Heavy         bool            `json:"heavy"`
+	QueuedAt      int64           `json:"queued_at,omitempty"`
+	QueuePos      int             `json:"queue_position,omitempty"` // 1-based, only while queued (set by the manager)
+	AgentName     string          `json:"agent_name,omitempty"`     // node-wide listing only
+	NodeID        string          `json:"node_id,omitempty"`        // worker node of a placed task ("" = local)
+	NodeName      string          `json:"node_name,omitempty"`      // (set by the manager)
+	Placement     string          `json:"placement"`                // local | pinned
+	Snapshot      string          `json:"snapshot,omitempty"`       // snapshot commit a placed task ran on
+	BaseHead      string          `json:"base_head,omitempty"`
+	SnapshotDirty int             `json:"snapshot_dirty,omitempty"` // uncommitted files in the snapshot
+	RemoteSeq     int             `json:"-"`
+	Reason        string          `json:"reason,omitempty"` // placed tasks: why failed / unknown / unreachable
+}
+
+// Job is the worker side of a placed task: a command run for a paired node against a snapshot.
+type Job struct {
+	ID          string `json:"id"`
+	Origin      string `json:"origin"`
+	ProjectID   string `json:"project"`
+	BaseHead    string `json:"base_head"`
+	Snapshot    string `json:"snapshot"`
+	Dirty       int    `json:"dirty"`
+	Command     string `json:"command"`
+	Cwd         string `json:"cwd"`
+	TimeoutSecs int    `json:"timeout_secs"`
+	State       string `json:"state"` // queued | running | exited | cancelled | lost
+	ExitCode    *int   `json:"exit_code"`
+	Reason      string `json:"reason,omitempty"`
+	CreatedAt   int64  `json:"created_at"`
+	StartedAt   int64  `json:"started_at"`
+	EndedAt     int64  `json:"ended_at"`
+}
+
+// JobChunk is a piece of job output.
+type JobChunk struct {
+	Seq  int    `json:"seq"`
+	Data []byte `json:"data"`
 }
 
 // AssignmentCheck is a command the supervisor declares; a passing run of it verifies a code assignment.
