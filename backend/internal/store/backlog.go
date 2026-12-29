@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// BacklogItem is one entry of a project's shared backlog (migration 0030). Blocked / BlockedBy are derived.
+// BacklogItem is one entry of a project's shared backlog (migration 0031). Blocked / BlockedBy are derived.
 type BacklogItem struct {
 	ID              string   `json:"id"`
 	ProjectID       string   `json:"project_id"`
@@ -411,7 +411,7 @@ func (db *DB) NextBacklog(ctx context.Context, agentID string, anyoneOK bool) (B
 }
 
 // AgentHasOpenTasks: the agent has background tasks that occupy it. Today: tasks in state 'running'.
-// TODO(task queue, migration 0030 by Whiskers): once task.heavy exists, narrow/extend this to
+// TODO(task queue, migration 0031 by Whiskers): once task.heavy exists, narrow/extend this to
 // `heavy=1 AND state IN ('queued','running')`; no schema is added here.
 func agentHasOpenTasks(ctx context.Context, q queryer, agentID string) (bool, error) {
 	var n int
