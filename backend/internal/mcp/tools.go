@@ -251,13 +251,31 @@ func allTools() []Tool {
 		{Name: "sync_upstream", Description: "Fetch the project's upstream into this node's replica.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			return "synced", c.M.SyncProject(ctx, c.M.ProjectOf(ctx, c.Agent))
 		}},
-		{Name: "push_branch", Description: "Push your branch to the upstream (origin).", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "push_branch", Description: "Push your branch to the upstream (origin). Purrvisors manage their project's repo with full authority: ref (any local branch/ref, default your branch), to (remote branch, default same name), force (force-with-lease; use for rewritten history).", Schema: `{"type":"object","properties":{"ref":{"type":"string","description":"Purrvisors: local branch or ref to push."},"to":{"type":"string","description":"Purrvisors: remote branch name."},"force":{"type":"boolean","description":"Purrvisors: force-with-lease."}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct {
+				Ref, To string
+				Force   bool
+			}
+			c.Bind(&a)
 			wt, err := c.M.DB.AgentWorktree(ctx, c.Agent.ID)
 			if err != nil {
 				return nil, bad("no worktree")
 			}
-			_, err = gitx.Run(c.M.GitCtxForProject(ctx, c.M.ProjectOf(ctx, c.Agent)), wt.Path, "push", "-u", "origin", wt.Branch)
-			return "pushed " + wt.Branch, err
+			args := []string{"push", "-u"}
+			target := wt.Branch
+			if c.Agent.Kind == "purrvisor" && (a.Ref != "" || a.To != "" || a.Force) {
+				src := ifEmpty(a.Ref, "", wt.Branch)
+				dst := ifEmpty(a.To, "", strings.TrimPrefix(src, "refs/heads/"))
+				if a.Force {
+					args = append(args, "--force-with-lease")
+				}
+				args = append(args, "origin", src+":refs/heads/"+dst)
+				target = dst
+			} else {
+				args = append(args, "origin", wt.Branch)
+			}
+			_, err = gitx.Run(c.M.GitCtxForProject(ctx, c.M.ProjectOf(ctx, c.Agent)), wt.Path, args...)
+			return "pushed " + target, err
 		}},
 		{Name: "open_pr", Description: "Open a pull request for your branch through the project's upstream (GitHub PR or GitLab MR).", Schema: `{"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Title, Body string }

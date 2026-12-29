@@ -5374,4 +5374,23 @@ func TestPurrvisorPushBranchUsesPrimaryProject(t *testing.T) {
 		out, _ := exec.Command("git", "-C", bare, "branch", "--list", pv.Branch).Output()
 		return strings.Contains(string(out), pv.Branch)
 	})
+	// Full authority: push another ref to main, then force it to rewritten history.
+	run := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", pv.WorktreePath, "-c", "user.name=t", "-c", "user.email=t@t"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	run("commit", "--allow-empty", "-m", "one")
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool push_branch {"to":"main"}`}, nil)
+	eventually(t, "main created", func() bool {
+		out, _ := exec.Command("git", "-C", bare, "branch", "--list", "main").Output()
+		return strings.Contains(string(out), "main")
+	})
+	run("commit", "--amend", "--allow-empty", "-m", "rewritten")
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool push_branch {"to":"main","force":true}`}, nil)
+	eventually(t, "main force-pushed", func() bool {
+		out, _ := exec.Command("git", "-C", bare, "log", "-1", "--format=%s", "main").Output()
+		return strings.TrimSpace(string(out)) == "rewritten"
+	})
 }
