@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/task_logic.dart';
 import 'package:meowstro/ui/center/tasks/task_view.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
@@ -39,7 +40,13 @@ class _TasksTabState extends ConsumerState<TasksTab> {
 
   Widget _taskCard(TaskInfo t) {
     final open = _open == t.id;
-    final (icon, color) = t.running ? (Icons.circle, C.blue) : t.exitCode == 0 ? (Icons.check, C.ok) : (Icons.close, C.bad);
+    final (icon, color) = t.running
+        ? (Icons.circle, C.blue)
+        : t.queued
+            ? (Icons.schedule, C.dim)
+            : t.exitCode == 0
+                ? (Icons.check, C.ok)
+                : (Icons.close, C.bad);
     return Container(
       key: ValueKey('task-${t.id}'),
       margin: const EdgeInsets.symmetric(vertical: 6),
@@ -59,11 +66,15 @@ class _TasksTabState extends ConsumerState<TasksTab> {
                   if (t.name.isNotEmpty) Text(t.command, maxLines: 1, overflow: TextOverflow.ellipsis, style: mono.copyWith(fontSize: 11, color: C.dim)),
                 ]),
               ),
-              Text(t.running ? 'running' : 'exited ${t.exitCode ?? ''}', style: const TextStyle(color: C.dim, fontSize: 12)),
-              if (t.running)
+              Text(taskStateText(t), key: ValueKey('task-state-${t.id}'), style: const TextStyle(color: C.dim, fontSize: 12)),
+              if (t.active)
                 Padding(
                   padding: const EdgeInsets.only(left: 8),
-                  child: OutlinedButton(onPressed: () => guarded(context, () => ref.read(apiProvider).taskStop(t.id), ok: 'Stop requested'), child: const Text('Kill')),
+                  child: OutlinedButton(
+                    key: ValueKey('task-stop-${t.id}'),
+                    onPressed: () => guarded(context, () => ref.read(apiProvider).taskStop(t.id), ok: t.queued ? 'Cancel requested' : 'Stop requested'),
+                    child: Text(taskStopLabel(t)),
+                  ),
                 ),
               Icon(open ? Icons.expand_less : Icons.expand_more, size: 18, color: C.dim),
             ]),

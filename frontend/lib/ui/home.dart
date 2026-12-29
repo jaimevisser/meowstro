@@ -128,9 +128,12 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
     } else if (t == 'usage.suggestions') {
       // the set of balancing suggestions changed on the node (its payload is only the count)
       ref.invalidate(balanceExplainProvider);
-    } else if (t.startsWith('task.') && e.agentId.isNotEmpty) {
-      ref.invalidate(tasksProvider(e.agentId));
+    } else if (t.startsWith('task.')) {
+      // a task changed state (queued, running, exited, cancelled): the cat's list, its dot and the heavy queue view
+      if (e.agentId.isNotEmpty) ref.invalidate(tasksProvider(e.agentId));
       ref.invalidate(agentsProvider); // tasks_running on the cat's dot
+      ref.invalidate(nodeTasksProvider);
+      ref.invalidate(taskSlotsProvider);
     } else if (t == 'message.created' && e.agentId.isNotEmpty) {
       ref.invalidate(agentsProvider); // status/changes may have moved
     }

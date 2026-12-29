@@ -315,6 +315,12 @@ class ApiClient {
 
   Future<void> taskInput(String id, String text) => _req('POST', '/tasks/$id/input', body: {'text': text});
   Future<void> taskStop(String id) => _req('POST', '/tasks/$id/stop');
+  /// Node-wide running and queued tasks (newest first), each with `agent_name`; filter `heavy` for the heavy queue.
+  Future<List<TaskInfo>> nodeTasks({String states = 'queued,running'}) async => _l(await _req('GET', '/tasks', query: {'state': states}), TaskInfo.fromJson);
+  Future<TaskSlots> taskSlots() async => TaskSlots.fromJson(_m(await _req('GET', '/node/task-slots')));
+  Future<TaskLimits> taskLimits() async => TaskLimits.fromJson(_m(await _req('GET', '/settings/task-limits')));
+  /// Saves the heavy slot count; the node answers 400 outside 1..64. Raising it starts queued tasks at once.
+  Future<TaskLimits> setTaskLimits(TaskLimits l) async => TaskLimits.fromJson(_m(await _req('PUT', '/settings/task-limits', body: l.toJson())));
 
   // --- feed
   Future<List<FeedItem>> feed({String state = 'open'}) async => _l(await _req('GET', '/feed', query: {'state': state}), FeedItem.fromJson);
