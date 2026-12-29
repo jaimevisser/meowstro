@@ -23,18 +23,25 @@ typedef J = Map<String, dynamic>;
 /// opening a source only reads, and serves a transcript with the backend's paging rules.
 class FakeNode implements HttpClientAdapter {
   final requests = <({String method, String path, Object? body})>[];
-  J queue = {'agent_id': 'pv', 'paused': false, 'items': <J>[], 'finished': <J>[]};
+  final queues = <String, J>{'pv': {'agent_id': 'pv', 'paused': false, 'items': <J>[], 'finished': <J>[]}, 'pv2': {'agent_id': 'pv2', 'paused': false, 'items': <J>[], 'finished': <J>[]}};
+  J get queue => queues['pv']!;
+  set queue(J q) => queues['pv'] = q;
   List<J> agents = [
     {'id': 'pv', 'name': 'Taco', 'kind': 'purrvisor'},
-    {'id': 'k1', 'name': 'Kit', 'kind': 'kitten'},
+    {'id': 'pv2', 'name': 'Mochi', 'kind': 'purrvisor'},
+    {'id': 'kk', 'name': 'Kit', 'kind': 'agent'},
   ];
+  /// transcript length per cat: messages m1..mN, with the ids prefixed by the cat for anyone but pv
+  final totals = <String, int>{'pv': 450, 'kk': 0, 'pv2': 0};
+  int get total => totals['pv']!;
+  set total(int v) => totals['pv'] = v;
+  List<String> getsOf(String agent, {int since = 0}) => [for (final r in requests.skip(since)) if (r.method == 'GET' && r.path == '/agents/$agent/messages') r.path];
   List<J> purrs = [], hairballs = [];
-  int total = 450; // messages m1..m450 of Taco (m<seq>)
   String Function(int seq) textOf = (i) => 'row $i';
   List<String> get mutations => [for (final r in requests) if (r.method != 'GET') '${r.method} ${r.path}'];
   List<J> get posted => [for (final r in requests) if (r.method == 'POST' && r.body is Map) Map<String, dynamic>.from(r.body as Map)];
 
-  J _msg(int i) => {'id': 'm$i', 'agent_id': 'pv', 'seq': i, 'role': i.isEven ? 'assistant' : 'user', 'content': [{'type': 'text', 'text': textOf(i)}]};
+  J _msg(String a, int i) => {'id': a == 'pv' ? 'm$i' : '$a-m$i', 'agent_id': a, 'seq': i, 'role': i.isEven ? 'assistant' : 'user', 'content': [{'type': 'text', 'text': textOf(i)}]};
 
   @override
   void close({bool force = false}) {}
@@ -48,21 +55,23 @@ class FakeNode implements HttpClientAdapter {
     if (o.method == 'GET') {
       if (o.path == '/agents') {
         data = agents;
-      } else if (o.path == '/agents/pv/work') {
-        data = queue;
-      } else if (o.path == '/agents/pv/messages') {
+      } else if (RegExp(r'^/agents/[^/]+/work$').hasMatch(o.path)) {
+        data = queues[o.path.split('/')[2]] ?? <String, dynamic>{};
+      } else if (RegExp(r'^/agents/[^/]+/messages$').hasMatch(o.path)) {
+        final a = o.path.split('/')[2];
+        final total = totals[a] ?? 0;
         final limit = int.tryParse('${q['limit'] ?? 200}') ?? 200;
         final before = q['before_seq'] == null ? null : int.parse('${q['before_seq']}');
         final all = [for (var i = 1; i <= total; i++) if (before == null || i < before) i];
         final page = all.length <= limit ? all : all.sublist(all.length - limit);
         headers['x-has-more-before'] = ['${all.length > page.length}'];
-        data = [for (final i in page) _msg(i)];
+        data = [for (final i in page) _msg(a, i)];
       } else if (o.path == '/feed') {
         data = q['kind'] == 'purr' ? purrs : hairballs;
       } else {
         data = <J>[];
       }
-    } else if (o.path == '/agents/pv/work') {
+    } else if (o.path.endsWith('/work')) {
       data = {'id': 'new', 'agent_id': 'pv', 'text': 'x', 'state': 'queued'};
     }
     return ResponseBody.fromString(jsonEncode(data), 200, headers: headers);
@@ -276,6 +285,68 @@ void main() {
       expect(find.byKey(const ValueKey('source-focus')), findsOneWidget);
       expect(find.text('Source of a work item'), findsOneWidget, reason: 'an old ref has no quote');
       expect(node.mutations, isEmpty);
+    });
+
+    testWidgets('cross-agent: a kitten\'s message queued into Taco, moved to Mochi, still opens the kitten\'s chat and reads only its pages', (t) async {
+      final node = FakeNode()
+        ..totals['kk'] = 5000
+        ..totals['pv'] = 300
+        ..totals['pv2'] = 300
+        ..textOf = ((i) => 'row $i');
+      // (1) queue from the kitten's message into a Purrvisor's queue
+      await _pumpApp(t, node, home: MessageBubble(Message(id: 'kk-m4300', seq: 4300, role: 'assistant', content: [ContentPart(type: 'text', text: 'kitten says hi')]), const Agent(id: 'kk', name: 'Kit')));
+      await t.tap(find.byTooltip('Queue this'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('queue-submit')));
+      await t.pumpAndSettle();
+      final post = node.requests.firstWhere((r) => r.method == 'POST');
+      expect(post.path, '/agents/pv/work');
+      final ref = (post.body as Map)['source_ref'] as Map<String, dynamic>;
+      expect(ref, {'kind': 'message', 'id': 'kk-m4300', 'agent_id': 'kk', 'seq': 4300});
+
+      // (2) the item sits in Taco's queue, then is transferred to Mochi (the node keeps source_ref); a fresh app opens Mochi's Work tab
+      final node2 = FakeNode()
+        ..totals.addAll({'kk': 5000, 'pv': 300, 'pv2': 300})
+        ..queues['pv2'] = {'agent_id': 'pv2', 'paused': false, 'items': [{..._item('w1', 'queued', source: ref), 'agent_id': 'pv2'}], 'finished': <J>[]};
+      final c = await _pumpApp(t, node2);
+      c.read(selectionProvider.notifier).go(AppView.agent, id: 'pv2');
+      c.read(agentTabProvider.notifier).set('pv2', AgentTab.work);
+      await t.pumpAndSettle();
+      final mark = node2.requests.length;
+      await openFrom(t, 'w1');
+      expect(c.read(selectionProvider).id, 'kk', reason: 'the original cat, not the queue owner');
+      expect(c.read(agentTabProvider)['kk'], AgentTab.chat);
+      expect(find.byKey(const ValueKey('source-focus')), findsOneWidget);
+      expect(find.textContaining('row 4300', findRichText: true), findsWidgets);
+      // (3) only the kitten's transcript was read, and only as far as needed: newest page + 3 older (4801, 4601, 4401, 4201..4400)
+      expect(node2.getsOf('kk', since: mark).length, 4);
+      expect(node2.getsOf('pv', since: mark), isEmpty);
+      expect(node2.getsOf('pv2', since: mark), isEmpty);
+      expect(node2.mutations, isEmpty);
+    });
+
+    testWidgets('with a seq the read stops once past it: a deleted message costs two pages, not all of them', (t) async {
+      final node = FakeNode()
+        ..totals['kk'] = 5000
+        ..queue = {'agent_id': 'pv', 'paused': false, 'items': [_item('w1', 'queued', source: {'kind': 'message', 'id': 'kk-gone', 'agent_id': 'kk', 'seq': 4650})], 'finished': <J>[]};
+      final c = await _pumpApp(t, node);
+      await openFrom(t, 'w1');
+      expect(find.text('That message is no longer in the conversation.'), findsOneWidget);
+      expect(node.getsOf('kk').length, 2);
+      expect(c.read(selectionProvider).id, 'pv');
+      expect(node.mutations, isEmpty);
+    });
+
+    testWidgets('without a seq the read is capped at 16 pages and then says the message is gone', (t) async {
+      final node = FakeNode()
+        ..totals['kk'] = 20000
+        ..queue = {'agent_id': 'pv', 'paused': false, 'items': [_item('w1', 'queued', source: {'kind': 'message', 'id': 'kk-gone', 'agent_id': 'kk'})], 'finished': <J>[]};
+      await _pumpApp(t, node);
+      final mark = node.requests.length;
+      await openFrom(t, 'w1');
+      expect(find.text('That message is no longer in the conversation.'), findsOneWidget);
+      expect(node.getsOf('kk', since: mark).length, 1 + maxSourcePages);
+      expect(node.getsOf('pv', since: mark), isEmpty);
     });
 
     testWidgets('a missing message says so calmly, stays put and changes nothing', (t) async {

@@ -60,7 +60,7 @@ class MessageBubble extends ConsumerWidget {
     final focused = canQueue && (ref.watch(sourceFocusProvider)?.matches('message', m.id) ?? false);
     // selecting text offers "Queue this selection" (the exact selection, linked to this message)
     final content = canQueue
-        ? QueueableSelection(onQueue: (sel) => showQueueThisDialog(context, text: m.plainText, selection: sel, sourceKind: 'message', sourceId: m.id, sourceAgentId: agent.id, fromAgentId: agent.id), child: body)
+        ? QueueableSelection(onQueue: (sel) => showQueueThisDialog(context, text: m.plainText, selection: sel, sourceKind: 'message', sourceId: m.id, sourceAgentId: agent.id, sourceSeq: m.seq, fromAgentId: agent.id), child: body)
         : body;
     final onlyTools = m.content.isNotEmpty && m.content.every((c) => c.type == 'tool_use' || c.type == 'tool_result');
     if (onlyTools) return Padding(padding: const EdgeInsets.only(left: 36, bottom: 4), child: body);
@@ -92,5 +92,5 @@ class _QueueThis extends StatelessWidget {
   final Agent agent;
   const _QueueThis(this.m, this.agent);
   @override
-  Widget build(BuildContext context) => TinyIcon(Icons.playlist_add, 'Queue this', () => showQueueThisDialog(context, text: m.plainText, sourceKind: 'message', sourceId: m.id, sourceAgentId: agent.id, fromAgentId: agent.id), size: 15);
+  Widget build(BuildContext context) => TinyIcon(Icons.playlist_add, 'Queue this', () => showQueueThisDialog(context, text: m.plainText, sourceKind: 'message', sourceId: m.id, sourceAgentId: agent.id, sourceSeq: m.seq, fromAgentId: agent.id), size: 15);
 }

@@ -6,13 +6,16 @@ import 'package:meowstro/models/json.dart';
 class SourceRef {
   final String kind, id, agentId, quote;
   final bool quoteTruncated;
-  const SourceRef({this.kind = '', this.id = '', this.agentId = '', this.quote = '', this.quoteTruncated = false});
+  /// Transcript seq of a message source; 0 when the ref does not say (older refs).
+  final int seq;
+  const SourceRef({this.kind = '', this.id = '', this.agentId = '', this.quote = '', this.quoteTruncated = false, this.seq = 0});
   factory SourceRef.fromJson(Json j) => SourceRef(
         kind: jStr(j['kind']),
         id: jStr(j['id']),
         agentId: jStr(j['agent_id']),
         quote: jStr(j['quote']),
         quoteTruncated: j['quote_truncated'] == true,
+        seq: jInt(j['seq']),
       );
   bool get isEmpty => kind.isEmpty && id.isEmpty;
   /// Something to point at: a known kind and an id. Anything else (old or foreign formats) is shown but not opened.

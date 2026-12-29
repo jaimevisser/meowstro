@@ -12,12 +12,13 @@ import 'package:meowstro/ui/theme.dart';
 /// [fromAgentId] picks the default Purrvisor; [sourceKind]/[sourceId] become the item's `source_ref`, with [sourceAgentId]
 /// (the chat a message lives in) so the link can be opened later. A non-empty [selection] is a text selection: it is the
 /// brief, exactly as selected (no trimming), and goes into the ref as the quoted excerpt.
-Future<void> showQueueThisDialog(BuildContext context, {required String text, String sourceKind = '', String sourceId = '', String fromAgentId = '', String sourceAgentId = '', String selection = ''}) =>
-    showDialog<void>(context: context, builder: (_) => QueueThisDialog(text: selection.isNotEmpty ? selection : text, sourceKind: sourceKind, sourceId: sourceId, fromAgentId: fromAgentId, sourceAgentId: sourceAgentId, selection: selection));
+Future<void> showQueueThisDialog(BuildContext context, {required String text, String sourceKind = '', String sourceId = '', String fromAgentId = '', String sourceAgentId = '', int sourceSeq = 0, String selection = ''}) =>
+    showDialog<void>(context: context, builder: (_) => QueueThisDialog(text: selection.isNotEmpty ? selection : text, sourceKind: sourceKind, sourceId: sourceId, fromAgentId: fromAgentId, sourceAgentId: sourceAgentId, sourceSeq: sourceSeq, selection: selection));
 
 class QueueThisDialog extends ConsumerStatefulWidget {
   final String text, sourceKind, sourceId, fromAgentId, sourceAgentId, selection;
-  const QueueThisDialog({super.key, required this.text, this.sourceKind = '', this.sourceId = '', this.fromAgentId = '', this.sourceAgentId = '', this.selection = ''});
+  final int sourceSeq;
+  const QueueThisDialog({super.key, required this.text, this.sourceKind = '', this.sourceId = '', this.fromAgentId = '', this.sourceAgentId = '', this.sourceSeq = 0, this.selection = ''});
   @override
   ConsumerState<QueueThisDialog> createState() => _QueueThisDialogState();
 }
@@ -53,7 +54,7 @@ class _QueueThisDialogState extends ConsumerState<QueueThisDialog> {
       if (m == CaptureMode.now) {
         await api.sendMessage(to.id, text);
       } else {
-        await api.enqueueWork(to.id, text, intent: intent, mode: m.wire, sourceRef: sourceRef(widget.sourceKind, widget.sourceId, agentId: widget.sourceAgentId, selection: widget.selection));
+        await api.enqueueWork(to.id, text, intent: intent, mode: m.wire, sourceRef: sourceRef(widget.sourceKind, widget.sourceId, agentId: widget.sourceAgentId, seq: widget.sourceSeq, selection: widget.selection));
       }
     }, ok: m == CaptureMode.now ? 'Sent to ${to.name}' : '${m == CaptureMode.later ? 'Saved' : 'Queued'} for ${to.name}');
     if (!mounted) return;

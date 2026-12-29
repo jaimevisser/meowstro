@@ -67,14 +67,18 @@ Future<SourceResult> openSource(ProviderContainer c, SourceRef src, {String fall
 
 Future<SourceResult> _openMessage(ProviderContainer c, SourceRef src, String fallbackAgentId) async {
   final agents = await c.read(agentsProvider.future);
-  final candidates = {if (src.agentId.isNotEmpty) src.agentId else if (fallbackAgentId.isNotEmpty) fallbackAgentId};
-  if (src.agentId.isNotEmpty && fallbackAgentId.isNotEmpty) candidates.add(fallbackAgentId);
+  // The ref names the cat whose chat holds the message: only that chat is ever read, never the queue owner's (the item
+  // may have been queued into, or transferred to, another Purrvisor). Only an old ref without agent_id falls back.
+  final candidates = [if (src.agentId.isNotEmpty) src.agentId else if (fallbackAgentId.isNotEmpty) fallbackAgentId];
   for (final id in candidates) {
     if (!agents.any((a) => a.id == id)) continue; // the cat is gone
     final p = messagesProvider(id);
     var st = await c.read(p.future);
     var pages = 0;
-    while (!st.messages.any((m) => m.id == src.id) && st.hasMoreBefore && pages++ < maxSourcePages) {
+    // reads one page at a time, newest to oldest, and stops when found, when the transcript has gone past the message's
+    // seq (it was deleted), at the start of the transcript, or after [maxSourcePages] extra pages (bounded, 15 x 200)
+    bool pastSeq() => src.seq > 0 && st.messages.isNotEmpty && st.messages.first.seq <= src.seq;
+    while (!st.messages.any((m) => m.id == src.id) && st.hasMoreBefore && !pastSeq() && pages++ < maxSourcePages) {
       await c.read(p.notifier).loadEarlier();
       st = c.read(p).value ?? st;
     }
