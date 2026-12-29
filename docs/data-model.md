@@ -100,7 +100,7 @@ Migration `0028_work_queue`. Node-local (not synced; a Purrvisor's queue runs on
 
 **Stage W3 (migration `0025_assignment_escalation`).** `assignment` gains `unverified_reports` (consecutive `report_done`s that left a code assignment with declared checks unverified; reset by a verified one) and `escalated_at` (when the supervising Purrvisor was told to step in; NULL = not yet, set once). Failed-run streaks are derived from the bound tasks, not stored.
 
-## Task queue (migration `0031_task_queue`)
+## Task queue (migration `0030_task_queue`)
 `task` gains `heavy` (0/1) and `queued_at` (unix ms, 0 = never queued). State `queued` is a row with no process; it becomes `running` (and `started_at` is reset) when a heavy slot frees. Cancelled queued tasks end `killed` with no exit code. The slot limit is the node-local `setting` key `task_limits` (`{"heavy_slots": n}`), never synced. The queue itself is in memory: after a restart queued rows are marked `failed` like running ones.
 
 ## Tool-use stats
