@@ -368,7 +368,10 @@ func (db *DB) ClaimBacklog(ctx context.Context, itemID, agentID string, selfAsk 
 	if hold != 0 {
 		return it, zw, &ClaimError{"conflict", "your work queue is on hold (an item was cancelled): start the next one or resume first"}
 	}
-	w := WorkItem{ID: NewID(), AgentID: agentID, Text: it.Text, Intent: it.Intent, State: "queued", SourceRef: json.RawMessage(fmt.Sprintf(`{"kind":"backlog","id":%q}`, it.ID))}
+	var pname string
+	tx.QueryRowContext(ctx, `SELECT name FROM project WHERE id=?`, it.ProjectID).Scan(&pname)
+	ref, _ := json.Marshal(map[string]string{"kind": "backlog", "id": it.ID, "project_id": it.ProjectID, "project_name": pname})
+	w := WorkItem{ID: NewID(), AgentID: agentID, Text: it.Text, Intent: it.Intent, State: "queued", SourceRef: ref}
 	now := Now()
 	res, err := tx.ExecContext(ctx, `UPDATE backlog_item AS i SET status='claimed', claimed_by=?, work_item_id=?, claimed_at=? WHERE i.id=? AND i.status='open' AND (i.assignee_agent_id IS NULL OR i.assignee_agent_id=?) AND NOT `+unmetDep,
 		agentID, w.ID, now, itemID, agentID)

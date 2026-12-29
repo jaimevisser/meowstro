@@ -6587,3 +6587,75 @@ func mustWork(t *testing.T, e *env, id string) store.WorkItem {
 	e.must("GET", "/work/"+id, nil, &w)
 	return w
 }
+
+// A backlog item of a secondary project carries that project in the work row and in the dispatched prompt, and
+// queued work is not dispatched once the Purrvisor lost access to the project.
+func TestBacklogCrossProject(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var home, other store.Project
+	e.must("POST", "/projects", map[string]any{"name": "home-proj"}, &home)
+	e.must("POST", "/projects", map[string]any{"name": "secondary-proj"}, &other)
+	var ann store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{home.ID, other.ID}, "name": "Ann", "account_id": acc.ID}, &ann)
+	add := func(text string) store.BacklogItem {
+		var b store.BacklogItem
+		e.must("POST", "/projects/"+other.ID+"/backlog", map[string]any{"text": text, "assignee_agent_id": ann.ID}, &b)
+		return b
+	}
+	claim := func(id string) store.WorkItem {
+		var r struct {
+			WorkItem store.WorkItem `json:"work_item"`
+		}
+		e.must("POST", "/backlog/"+id+"/claim", map[string]any{"agent_id": ann.ID}, &r)
+		return r.WorkItem
+	}
+	first, second := add("run tests one"), add("run tests two")
+	w1 := claim(first.ID)
+	var ref map[string]string
+	if err := json.Unmarshal(w1.SourceRef, &ref); err != nil || ref["kind"] != "backlog" || ref["project_id"] != other.ID || ref["project_name"] != "secondary-proj" {
+		t.Fatalf("source_ref %s", w1.SourceRef)
+	}
+	want := "Project: secondary-proj (" + other.ID + ")"
+	eventually(t, "prompt carries the project", func() bool { return strings.Contains(e.transcript(ann.ID), want) })
+	var q struct {
+		Items []store.WorkItem `json:"items"`
+	}
+	e.must("GET", "/agents/"+ann.ID+"/work", nil, &q)
+	for _, it := range q.Items {
+		if it.ID == w1.ID && !strings.Contains(string(it.SourceRef), other.ID) {
+			t.Fatalf("row lacks the project: %s", it.SourceRef)
+		}
+	}
+
+	// the second item waits behind the first; access to the project is removed meanwhile
+	w2 := claim(second.ID)
+	if w2.State != "queued" {
+		t.Fatalf("second should wait: %s", w2.State)
+	}
+	if _, err := e.m.DB.ExecContext(ctx, `DELETE FROM agent_project WHERE agent_id=? AND project_id=?`, ann.ID, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.must("POST", "/work/"+w1.ID+"/complete", map[string]any{"receipt": map[string]any{"outcome": "ok"}}, nil)
+	eventually(t, "queued item cancelled", func() bool {
+		w, err := e.m.DB.GetWorkItem(ctx, w2.ID)
+		return err == nil && w.State == "cancelled"
+	})
+	w, _ := e.m.DB.GetWorkItem(ctx, w2.ID)
+	if !strings.Contains(w.BlockedReason, "no longer has access") {
+		t.Fatalf("reason %q", w.BlockedReason)
+	}
+	if strings.Contains(e.transcript(ann.ID), "(id "+w2.ID+",") {
+		t.Fatal("the item was dispatched without access")
+	}
+	var b store.BacklogItem
+	e.must("GET", "/backlog/"+second.ID, nil, &b)
+	if b.Status != "open" || b.WorkItemID != "" {
+		t.Fatalf("backlog item should reopen: %+v", b)
+	}
+	if paused, hold, _ := e.m.DB.WorkFlags(ctx, ann.ID); hold || paused {
+		t.Fatal("a system cancel must not hold the queue")
+	}
+}
