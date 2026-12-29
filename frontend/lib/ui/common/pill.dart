@@ -17,7 +17,7 @@ class Pill extends StatelessWidget {
           if (dot != null) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.circle, size: 8, color: dot)),
           if (icon != null) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(icon, size: 12, color: C.dim)),
           if (leading != null) Padding(padding: const EdgeInsets.only(right: 4), child: leading),
-          Text(text, style: const TextStyle(fontSize: 11, color: C.dim)),
+          Flexible(child: Text(text, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: C.dim))), // never overflows a narrow row
         ]),
       );
 }

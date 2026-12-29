@@ -3,13 +3,16 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/ui/center/work/source_link.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
 
 /// The receipt of a finished item: outcome, commits, verification, decisions and the conversation.
 class WorkReceiptView extends StatelessWidget {
   final WorkItem item;
-  const WorkReceiptView(this.item, {super.key});
+  /// Closes the dialog showing this view before the source opens.
+  final VoidCallback? beforeOpenSource;
+  const WorkReceiptView(this.item, {super.key, this.beforeOpenSource});
 
   @override
   Widget build(BuildContext context) {
@@ -17,6 +20,7 @@ class WorkReceiptView extends StatelessWidget {
     Widget block(String label, Widget child) => Padding(padding: const EdgeInsets.only(bottom: 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(label, style: const TextStyle(color: C.dim, fontSize: 11.5)), const SizedBox(height: 2), child]));
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       block('Item', Text(item.text)),
+      if (!item.source.isEmpty) block('Source', Align(alignment: Alignment.centerLeft, child: SourceLink(item, beforeOpen: beforeOpenSource))),
       if (r == null || r.isEmpty)
         const Text('No receipt was recorded.', style: TextStyle(color: C.dim))
       else ...[
@@ -34,7 +38,7 @@ Future<void> showReceipt(BuildContext context, WorkItem item) => showDialog<void
     context: context,
     builder: (ctx) => AlertDialog(
           title: Text(item.state == 'cancelled' ? 'Cancelled' : 'Receipt'),
-          content: SizedBox(width: 480, child: SingleChildScrollView(child: WorkReceiptView(item))),
+          content: SizedBox(width: 480, child: SingleChildScrollView(child: WorkReceiptView(item, beforeOpenSource: () => Navigator.pop(ctx)))),
           actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Close"))],
         ));
 

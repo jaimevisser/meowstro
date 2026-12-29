@@ -80,6 +80,12 @@
   .msg.user .bubble { background: #2b3a52; border-color: #3b4f6e; }
   .from { font-size: 12px; font-weight: 600; color: var(--accent); margin: 0 0 3px 2px; }
   .bubble.fromcat { background: rgba(255,159,67,.08); border-color: rgba(255,159,67,.55); }
+  .srcfocus { outline:1.5px solid var(--accent); }
+  .srcbanner { background:rgba(255,160,60,.12); border-radius:6px; padding:4px 8px; margin-bottom:6px; font-size:12px; color:var(--dim); display:flex; gap:6px; align-items:center; }
+  .srcbanner b { margin-left:auto; cursor:pointer; font-weight:normal; }
+  .chip.src { cursor:pointer; text-decoration:underline dotted; }
+  .qsel { position:fixed; z-index:50; background:var(--panel2); border:1px solid var(--accent); border-radius:14px; padding:3px 10px; font-size:12px; cursor:pointer; }
+  .srcnote { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:8px 14px; font-size:13px; z-index:60; }
   .ctabs { display:flex; height:36px; padding:0 12px; border-bottom:1px solid var(--line); background:var(--panel); }
   .ctabs span { padding:0 12px; line-height:36px; font-size:13px; color:var(--dim); cursor:pointer; border-bottom:2px solid transparent; }
   .ctabs span.on { color:var(--text); border-bottom-color:var(--accent); }
@@ -378,7 +384,7 @@ function feedPageHTML(isPurrs){
 function chatHTML(o){
   const isPv=o.id.startsWith('pv-');
   const msgs=isPv?`
-   <div class="msg user"><div class="bubble">Split the storage work and the Flutter shell between two agents, then ping me when the schema needs a decision.</div></div>
+   <div class="msg user"><div class="bubble ${S.srcFocus==='msg'?'srcfocus':''}" id="m-demo">${S.srcFocus==='msg'?'<div class="srcbanner">🔗 Source of a work item: “then ping me when the schema needs a decision”<b data-clearsrc title="Clear highlight">✕</b></div>':''}Split the storage work and the Flutter shell between two agents, then ping me when the schema needs a decision.</div></div>
    <div class="msg">${cat(o.id,32)}<div class="bubble">On it. Spawning <b>two agents</b> in separate worktrees; each gets only the <code>toys</code> its task needs.
      <span class="tool spawn">🐾 spawn_agent(project=meowstro, task="SQLite store", node=macbook)</span>
      <span class="tool spawn">🐾 spawn_agent(project=meowstro, task="Flutter shell", node=lab-box)</span></div></div>
@@ -407,11 +413,11 @@ function workHTML(o){
   const h=(t,n)=>`<div class="meta" style="margin:14px 0 4px"><b>${t} · ${n}</b></div>`;
   return `<div class="chat"><div style="display:flex;align-items:center;gap:8px"><span class="meta" style="flex:1">Capture from the chat box: Cmd+Enter queues. Menu ⊕ beside Send: Send now · Do next · Queue · Save for later, and an intent (Do / Investigate / Discuss / Review / Note).</span><button>Pause after current</button></div>
   ${h('In progress',1)}${row('Fix flaky store test','Investigate · started 12m ago · ⚠ not started yet','⟳ Redeliver · ✓ Mark done · ✕')}
-  ${h('Up next',2)}${row('⠿ Add retry to sync pull','Do · from purr · added 1h ago','↧ Save · ✎ · ⇄ · 🗑')}${row('⠿ Review the canvas PR','Review · from message','↧ Save · ✎ · ⇄ · 🗑')}
+  ${h('Up next',2)}${row('⠿ Add retry to sync pull','Do · <a class="chip src" data-src="msg" title="Open the source: “then ping me when the schema needs a decision”. Changes nothing.">↪ selection from message</a> · added 1h ago','↧ Save · ✎ · ⇄ · 🗑')}${row('⠿ Review the canvas PR','Review · <a class="chip src" data-src="msg">↪ from message</a> · <a class="chip src" data-src="gone">↪ from hairball</a>','↧ Save · ✎ · ⇄ · 🗑')}
   ${h('Waiting for you',1)}${row('Rotate the deploy key','Do','▸ Queue · ✎ · ⇄ · 🗑','<div class="meta" style="color:var(--warn,#e5a23d)">needs the key from you</div>')}
   ${h('Saved for later',1)}${row('Idea: per-cat boop templates','Note','▸ Queue · ✎ · ⇄ · 🗑')}
   ${h('Completed',1)}${row('Document the work queue API','Do · done 2h ago','🧾 Receipt (outcome, commits, verification, decisions, conversation)')}
-  <div class="meta" style="margin-top:10px">Hairballs, Purrs and messages have a ⊕ “Queue this” action that links the item back to its source.</div></div>`}
+  <div class="meta" style="margin-top:10px">Hairballs, Purrs and messages have a ⊕ “Queue this” action that links the item back to its source. Select text in a message, Purr or Hairball and choose <b>Queue this selection</b> (chip below the text, or the selection menu): the dialog opens with the exact selection as an editable brief. The source chips here open the original and highlight it; they never send anything or change the item. A source that is gone (here the hairball) answers with a plain note.</div></div>`}
 function contextHTML(o){
   const layer=(title,src,delivery,size,trunc)=>`<div class="scard" style="display:flex;align-items:center;gap:8px"><div style="flex:1"><b>${title}</b><div class="meta" style="font-family:monospace">${src}</div></div>${delivery?`<span class="chip">${delivery}</span>`:''}${trunc?'<span class="chip">truncated</span>':''}<span class="meta">${size}</span></div>`;
   const sec=(t,rows)=>`<div class="meta" style="margin:16px 0 6px">${t}</div>${rows}`;
@@ -733,6 +739,18 @@ function renderAll(){
   const o=[...projects,...purrvisors,...agents].find(x=>x.id===S.sel);
   const sp=specialHTML();$('center').innerHTML=sp?sp:!o?`<div class="empty"><div style="font-size:42px">🐈</div>Select a project, Purrvisor or agent</div>`:S.sel.startsWith('p-')?canvasHTML(o):chatHTML(o);
   document.querySelectorAll('#center [data-ctab]').forEach(e=>e.onclick=()=>{S.ctab[S.sel]=e.dataset.ctab;renderAll()});
+  const note=t=>{document.querySelectorAll('.srcnote').forEach(n=>n.remove());const n=document.createElement('div');n.className='srcnote';n.textContent=t;document.body.appendChild(n);setTimeout(()=>n.remove(),3500)};
+  document.querySelectorAll('#center [data-src]').forEach(e=>e.onclick=()=>{
+    if(e.dataset.src==='gone'){note('That Hairball was answered or dismissed, so it is no longer listed.');return}
+    S.srcFocus='msg';S.ctab[S.sel]='chat';renderAll();const m=$('m-demo');if(m)m.scrollIntoView({block:'center'})});
+  document.querySelectorAll('#center [data-clearsrc]').forEach(e=>e.onclick=()=>{S.srcFocus=null;renderAll()});
+  document.querySelectorAll('#center .bubble').forEach(b=>b.onmouseup=()=>{
+    document.querySelectorAll('.qsel').forEach(q=>q.remove());
+    const sel=window.getSelection();if(!sel||sel.isCollapsed||!b.contains(sel.anchorNode))return;
+    const r=sel.getRangeAt(0).getBoundingClientRect(),text=sel.toString();
+    const q=document.createElement('div');q.className='qsel';q.textContent='⊕ Queue this selection';q.style.left=r.left+'px';q.style.top=(r.bottom+6)+'px';
+    q.onmousedown=ev=>ev.preventDefault();q.onclick=()=>{q.remove();note('Queue this selection: the brief is prefilled with “'+text+'” exactly as selected, editable. Linked to this message (quoted excerpt).')};
+    document.body.appendChild(q)});
   document.querySelectorAll('#center [data-open]').forEach(e=>e.onclick=()=>select(e.dataset.open));
   const ma=document.querySelector('#center [data-markall]');if(ma)ma.onclick=()=>{purrs.forEach(x=>x.unread=false);renderAll()};
   document.querySelectorAll('#center [data-fid]').forEach(e=>e.oncontextmenu=ev=>{ev.preventDefault();feedMenu(e.dataset.fid,ev.clientX,ev.clientY,e.dataset.purr==='1')});

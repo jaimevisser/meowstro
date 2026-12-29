@@ -8,7 +8,10 @@ import 'package:meowstro/ui/center/chat/cat_bubble.dart';
 import 'package:meowstro/ui/center/chat/system_event_block.dart';
 import 'package:meowstro/ui/center/chat/tool_chip.dart';
 import 'package:meowstro/ui/center/chat/usage_line.dart';
+import 'package:meowstro/state/source_focus.dart';
 import 'package:meowstro/ui/center/work/queue_this_dialog.dart';
+import 'package:meowstro/ui/center/work/source_link.dart';
+import 'package:meowstro/ui/common/queueable_selection.dart';
 import 'package:meowstro/ui/common/tiny_icon.dart';
 import 'package:meowstro/ui/common/cat_painter.dart';
 import 'package:meowstro/ui/common/markdown_text.dart';
@@ -38,7 +41,7 @@ class MessageBubble extends ConsumerWidget {
     for (final c in m.content) {
       switch (c.type) {
         case 'text':
-          if (c.text.isNotEmpty) parts.add(isUser ? SelectableText(c.text, style: const TextStyle(height: 1.45)) : MarkdownText(c.text));
+          if (c.text.isNotEmpty) parts.add(isUser ? Text(c.text, style: const TextStyle(height: 1.45)) : MarkdownText(c.text, selectable: false));
         case 'tool_use':
           parts.add(ToolChip(c));
         case 'tool_result':
@@ -49,9 +52,16 @@ class MessageBubble extends ConsumerWidget {
       }
     }
     if (parts.isEmpty) return const SizedBox.shrink();
+    final canQueue = m.plainText.trim().isNotEmpty && m.id.isNotEmpty && !streaming;
     final body = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (canQueue) SourceFocusBanner('message', m.id),
       for (var i = 0; i < parts.length; i++) Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : 6), child: parts[i]),
     ]);
+    final focused = canQueue && (ref.watch(sourceFocusProvider)?.matches('message', m.id) ?? false);
+    // selecting text offers "Queue this selection" (the exact selection, linked to this message)
+    final content = canQueue
+        ? QueueableSelection(onQueue: (sel) => showQueueThisDialog(context, text: m.plainText, selection: sel, sourceKind: 'message', sourceId: m.id, sourceAgentId: agent.id, sourceSeq: m.seq, fromAgentId: agent.id), child: body)
+        : body;
     final onlyTools = m.content.isNotEmpty && m.content.every((c) => c.type == 'tool_use' || c.type == 'tool_result');
     if (onlyTools) return Padding(padding: const EdgeInsets.only(left: 36, bottom: 4), child: body);
     return Padding(
@@ -64,13 +74,13 @@ class MessageBubble extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             decoration: BoxDecoration(
               color: isUser ? const Color(0xFF2B2A24) : C.panel2,
-              border: Border.all(color: streaming ? C.accent.withValues(alpha: .5) : C.line),
+              border: Border.all(color: focused ? C.accent : streaming ? C.accent.withValues(alpha: .5) : C.line, width: focused ? 1.5 : 1),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: body,
+            child: content,
           ),
         ),
-        if (m.plainText.trim().isNotEmpty && m.id.isNotEmpty) _QueueThis(m, agent),
+        if (canQueue) _QueueThis(m, agent),
       ]),
     );
   }
@@ -82,5 +92,5 @@ class _QueueThis extends StatelessWidget {
   final Agent agent;
   const _QueueThis(this.m, this.agent);
   @override
-  Widget build(BuildContext context) => TinyIcon(Icons.playlist_add, 'Queue this', () => showQueueThisDialog(context, text: m.plainText, sourceKind: 'message', sourceId: m.id, fromAgentId: agent.id), size: 15);
+  Widget build(BuildContext context) => TinyIcon(Icons.playlist_add, 'Queue this', () => showQueueThisDialog(context, text: m.plainText, sourceKind: 'message', sourceId: m.id, sourceAgentId: agent.id, sourceSeq: m.seq, fromAgentId: agent.id), size: 15);
 }

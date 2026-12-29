@@ -1,5 +1,7 @@
 import 'package:meowstro/models/models.dart';
 
+export 'package:meowstro/state/source_logic.dart' show sourceRef;
+
 /// How a captured thought enters the queue; the wire values of `mode` in `POST /agents/{id}/work`.
 enum CaptureMode {
   now('now', 'Send now', 'Sends as a normal chat message now; the queue is untouched'),
@@ -50,9 +52,6 @@ List<String> reorderedIds(List<String> ids, int oldIndex, int newIndex) {
   l.insert(newIndex.clamp(0, l.length - 1), l.removeAt(oldIndex));
   return l;
 }
-
-/// `source_ref` for the capture call; null when there is no source.
-Map<String, dynamic>? sourceRef(String kind, String id) => kind.isEmpty || id.isEmpty ? null : {'kind': kind, 'id': id};
 
 /// The mode actually sent: a note is always saved.
 CaptureMode effectiveMode(CaptureMode m, String intent) => intent == 'note' ? CaptureMode.later : m;

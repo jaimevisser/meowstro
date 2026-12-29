@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/state/source_focus.dart';
 import 'package:meowstro/state/ui_prefs.dart';
+import 'package:meowstro/ui/common/reveal.dart';
 import 'package:meowstro/ui/center/chat/agent_header.dart';
 import 'package:meowstro/ui/center/chat/composer.dart';
 import 'package:meowstro/ui/center/chat/feed_card.dart';
@@ -27,11 +29,24 @@ class _ChatViewState extends ConsumerState<ChatView> {
   // messages on screen keep their place without any measuring.
   final _scroll = ScrollController();
   final List<String> localNotes = [];
+  final _keys = <String, GlobalKey>{}; // one per message, to scroll a work item's source into view
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _revealSource(ref.read(sourceFocusProvider)));
+  }
+
+  /// Scrolls to the message a work item was captured from ("Open the source"). Only moves the view.
+  void _revealSource(SourceFocus? f) {
+    if (f == null || f.kind != 'message' || !mounted) return;
+    final msgs = ref.read(messagesProvider(widget.agentId)).value?.messages;
+    final key = _keys[f.id];
+    final i = msgs?.indexWhere((m) => m.id == f.id) ?? -1;
+    if (msgs == null || key == null || i < 0) return;
+    // reversed list: offset 0 is the newest message
+    revealKey(_scroll, key, msgs.length < 2 ? 0 : (msgs.length - 1 - i) / (msgs.length - 1));
   }
 
   @override
@@ -57,6 +72,7 @@ class _ChatViewState extends ConsumerState<ChatView> {
   @override
   Widget build(BuildContext context) {
     final id = widget.agentId;
+    ref.listen(sourceFocusProvider, (_, f) => WidgetsBinding.instance.addPostFrameCallback((_) => _revealSource(f)));
     final agent = ref.watch(agentsProvider).value?.where((a) => a.id == id).firstOrNull;
     final msgs = ref.watch(messagesProvider(id));
     ref.listen(messagesProvider(id), (prev, next) {
@@ -84,7 +100,7 @@ class _ChatViewState extends ConsumerState<ChatView> {
           data: (st) {
             // in source order, oldest first; the reversed list draws it bottom-up
             final items = <Widget>[
-              ..._bubbles([for (final m in st.messages) if (!hiddenInChat(m, id, hideCatMessages: hideCatMessages)) m], agent),
+              ..._bubbles([for (final m in st.messages) if (!hiddenInChat(m, id, hideCatMessages: hideCatMessages)) m], agent, _keys),
               if (st.streaming.isNotEmpty)
                 MessageBubble(Message(id: 'stream', role: 'assistant', content: [ContentPart(type: 'text', text: st.streaming)]), agent, streaming: true),
               for (final n in localNotes) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(n, style: const TextStyle(color: C.dim, fontSize: 12))),
@@ -121,7 +137,7 @@ String? _shellCommand(Message m) {
 bool _resultOnly(Message m) => m.content.isNotEmpty && m.content.every((c) => c.type == 'tool_result');
 
 /// Message widgets; a built-in shell call and its result are shown together as a terminal block.
-List<Widget> _bubbles(List<Message> msgs, Agent agent) {
+List<Widget> _bubbles(List<Message> msgs, Agent agent, Map<String, GlobalKey> keys) {
   final out = <Widget>[];
   for (var i = 0; i < msgs.length; i++) {
     final cmd = _shellCommand(msgs[i]);
@@ -130,7 +146,7 @@ List<Widget> _bubbles(List<Message> msgs, Agent agent) {
       if (i + 1 < msgs.length && _resultOnly(msgs[i + 1])) res = msgs[++i].plainText;
       out.add(ShellBlock(cmd, res));
     } else {
-      out.add(MessageBubble(msgs[i], agent));
+      out.add(KeyedSubtree(key: keys.putIfAbsent(msgs[i].id, GlobalKey.new), child: MessageBubble(msgs[i], agent)));
     }
   }
   return out;

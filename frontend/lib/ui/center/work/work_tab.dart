@@ -28,17 +28,22 @@ class WorkTab extends ConsumerWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760),
         child: ListView(padding: const EdgeInsets.all(16), children: [
-          Row(children: [
-            Expanded(child: Text(q.paused ? 'Paused after the current item' : q.hold ? 'Held after cancel: nothing starts until you press Start next or Resume' : 'Capture thoughts from the chat box: Cmd+Enter queues.', key: const ValueKey('work-status'), style: TextStyle(color: isStopped(q) ? C.warn : C.dim, fontSize: 12.5))),
-            if (!ro && canStartNext(q))
-              TextButton(key: const ValueKey('work-start-next'), onPressed: () => guarded(context, () => api.startNextWork(agent.id)), child: const Text('Start next')),
-            if (!ro)
-              OutlinedButton.icon(
-                key: const ValueKey('work-pause-toggle'),
-                icon: Icon(isStopped(q) ? Icons.play_arrow : Icons.pause, size: 16),
-                label: Text(isStopped(q) ? 'Resume' : 'Pause after current'),
-                onPressed: () => guarded(context, () => isStopped(q) ? api.resumeWork(agent.id) : api.pauseWork(agent.id)),
-              ),
+          // a Wrap: at phone width the status line and the buttons stack instead of overflowing
+          Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.spaceBetween, children: [
+            ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Text(q.paused ? 'Paused after the current item' : q.hold ? 'Held after cancel: nothing starts until you press Start next or Resume' : 'Capture thoughts from the chat box: Cmd+Enter queues.', key: const ValueKey('work-status'), style: TextStyle(color: isStopped(q) ? C.warn : C.dim, fontSize: 12.5))),
+            Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              if (!ro && canStartNext(q))
+                TextButton(key: const ValueKey('work-start-next'), onPressed: () => guarded(context, () => api.startNextWork(agent.id)), child: const Text('Start next')),
+              if (!ro)
+                OutlinedButton.icon(
+                  key: const ValueKey('work-pause-toggle'),
+                  icon: Icon(isStopped(q) ? Icons.play_arrow : Icons.pause, size: 16),
+                  label: Text(isStopped(q) ? 'Resume' : 'Pause after current'),
+                  onPressed: () => guarded(context, () => isStopped(q) ? api.resumeWork(agent.id) : api.pauseWork(agent.id)),
+                ),
+            ]),
           ]),
           if (sec.isEmpty) const Padding(padding: EdgeInsets.only(top: 48), child: Center(child: Text('Nothing queued.\nType a thought in the chat box and choose Queue or Save for later.', textAlign: TextAlign.center, style: TextStyle(color: C.dim, height: 1.5)))),
           if (sec.inProgress.isNotEmpty) ...[header('In progress', sec.inProgress.length), for (final i in sec.inProgress) WorkRow(i, readOnly: ro)],

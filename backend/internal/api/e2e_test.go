@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -6124,4 +6125,46 @@ func TestWorkRequeueWhilePending(t *testing.T) {
 	if get(b.ID).State != "active" {
 		t.Fatal("B is not active")
 	}
+}
+
+// A work item captured from a text selection keeps its extended source_ref (agent_id, quote, quote_truncated)
+// byte for byte, whitespace and unicode included; old {kind,id} refs and edits of the text leave it alone.
+func TestWorkSourceRefSelection(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Boss", "account_id": acc.ID}, &pv)
+	quote := "  keep  this\n\texactly é 🐾  " + strings.Repeat("x", 990)
+	ref := map[string]any{"kind": "message", "id": "M1", "agent_id": pv.ID, "quote": quote, "quote_truncated": true}
+	var w store.WorkItem
+	e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": "  selected text\n", "mode": "later", "source_ref": ref}, &w)
+	var got store.WorkItem
+	e.must("GET", "/work/"+w.ID, nil, &got)
+	var back map[string]any
+	if err := json.Unmarshal(got.SourceRef, &back); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(back, ref) {
+		t.Fatalf("source_ref changed on the way: %v", back)
+	}
+	e.must("PATCH", "/work/"+w.ID, map[string]any{"text": "edited brief"}, &got)
+	if !reflect.DeepEqual(mustJSONMap(t, got.SourceRef), ref) {
+		t.Fatalf("editing the text must keep the source: %s", got.SourceRef)
+	}
+	// an old-format ref is still accepted as is
+	var old store.WorkItem
+	e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": "old", "mode": "later", "source_ref": map[string]any{"kind": "purr", "id": "P1"}}, &old)
+	if !reflect.DeepEqual(mustJSONMap(t, old.SourceRef), map[string]any{"kind": "purr", "id": "P1"}) {
+		t.Fatalf("old ref: %s", old.SourceRef)
+	}
+}
+
+func mustJSONMap(t *testing.T, raw json.RawMessage) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
 }

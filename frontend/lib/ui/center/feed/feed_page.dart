@@ -8,12 +8,17 @@ import 'package:meowstro/ui/common/agent_cat.dart';
 import 'package:meowstro/ui/common/markdown_text.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/providers.dart';
+import 'package:meowstro/ui/common/reveal.dart';
 import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/state/source_focus.dart';
 import 'package:meowstro/ui/theme.dart';
 import 'package:meowstro/ui/center/chat/attachment_image.dart';
 import 'package:meowstro/ui/center/chat/feed_card.dart';
 import 'package:meowstro/ui/center/feed/feed_menu.dart';
 import 'package:meowstro/ui/center/work/queue_this_dialog.dart';
+import 'package:meowstro/ui/center/work/source_link.dart';
+import 'package:meowstro/ui/common/secondary_click.dart';
+import 'package:meowstro/ui/common/queueable_selection.dart';
 
 /// Main-pane feed: Hairballs (things that need the user) or Purrs (progress updates from Purrvisors).
 class FeedPage extends ConsumerWidget {
@@ -22,7 +27,6 @@ class FeedPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sel = ref.watch(selectionProvider);
     final items = (purrs ? ref.watch(purrsProvider) : ref.watch(feedProvider)).value ?? const <FeedItem>[];
     final readLocally = ref.watch(purrsReadLocallyProvider);
     final unread = items.where((f) => f.state == 'open' && !readLocally.contains(f.id)).toList();
@@ -43,17 +47,57 @@ class FeedPage extends ConsumerWidget {
             )
           : purrs
               ? _PurrList(items)
-              : ListView(padding: const EdgeInsets.all(16), children: [
-                  Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 720),
-                      child: Column(children: [
-                        for (final f in items) FeedCard(f, highlighted: sel.feedId == f.id, showAgent: true),
-                      ]),
-                    ),
-                  ),
-                ]),
+              : _HairballList(items),
     );
+  }
+}
+
+/// The Hairballs list; opening a work item's source scrolls the Hairball into view.
+class _HairballList extends ConsumerStatefulWidget {
+  final List<FeedItem> items;
+  const _HairballList(this.items);
+  @override
+  ConsumerState<_HairballList> createState() => _HairballListState();
+}
+
+class _HairballListState extends ConsumerState<_HairballList> {
+  final _scroll = ScrollController();
+  final _keys = <String, GlobalKey>{};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(ref.read(sourceFocusProvider)));
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _reveal(SourceFocus? f) {
+    if (f == null || f.kind != 'hairball' || !mounted) return;
+    final i = widget.items.indexWhere((x) => x.id == f.id);
+    final key = _keys[f.id];
+    if (i < 0 || key == null) return;
+    revealKey(_scroll, key, widget.items.length < 2 ? 0 : i / (widget.items.length - 1));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sel = ref.watch(selectionProvider);
+    ref.listen(sourceFocusProvider, (_, f) => WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(f)));
+    return ListView(controller: _scroll, padding: const EdgeInsets.all(16), children: [
+      Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Column(children: [
+            for (final f in widget.items) FeedCard(f, key: _keys.putIfAbsent(f.id, GlobalKey.new), highlighted: sel.feedId == f.id, showAgent: true),
+          ]),
+        ),
+      ),
+    ]);
   }
 }
 
@@ -71,6 +115,7 @@ class _PurrListState extends ConsumerState<_PurrList> with WidgetsBindingObserve
   static const _ticksToSee = 6; // 6 × 250 ms = 1.5 s
 
   final _keys = <String, GlobalKey>{};
+  final _scroll = ScrollController();
   final _seenTicks = <String, int>{};
   // Failed dismisses wait until the row leaves the screen and comes back, instead of retrying every tick.
   final _failed = <String>{};
@@ -84,12 +129,23 @@ class _PurrListState extends ConsumerState<_PurrList> with WidgetsBindingObserve
     final state = WidgetsBinding.instance.lifecycleState;
     _focused = state == null || state == AppLifecycleState.resumed;
     _timer = Timer.periodic(_tick, (_) => _check());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(ref.read(sourceFocusProvider)));
+  }
+
+  /// Opening a work item's source scrolls its Purr into view.
+  void _reveal(SourceFocus? f) {
+    if (f == null || f.kind != 'purr' || !mounted) return;
+    final i = widget.items.indexWhere((x) => x.id == f.id);
+    final key = _keys[f.id];
+    if (i < 0 || key == null) return;
+    revealKey(_scroll, key, widget.items.length < 2 ? 0 : i / (widget.items.length - 1));
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -144,7 +200,8 @@ class _PurrListState extends ConsumerState<_PurrList> with WidgetsBindingObserve
   Widget build(BuildContext context) {
     final readLocally = ref.watch(purrsReadLocallyProvider);
     final sel = ref.watch(selectionProvider);
-    return ListView(padding: const EdgeInsets.all(16), children: [
+    ref.listen(sourceFocusProvider, (_, f) => WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(f)));
+    return ListView(controller: _scroll, padding: const EdgeInsets.all(16), children: [
       Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
@@ -163,14 +220,17 @@ class _PurrListState extends ConsumerState<_PurrList> with WidgetsBindingObserve
   }
 }
 
+String _purrText(FeedItem f) => f.body.isEmpty || f.body == f.title ? f.title : '${f.title}\n${f.body}';
+
 class _PurrCard extends ConsumerWidget {
   final FeedItem f;
   final bool unread, highlighted;
   const _PurrCard(this.f, {super.key, required this.unread, this.highlighted = false});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return GestureDetector(
-      onSecondaryTapUp: (d) => showFeedMenu(context, ref, f, d.globalPosition, unread: unread),
+    return SecondaryClick(
+      onClick: (at) => showFeedMenu(context, ref, f, at, unread: unread),
+      child: GestureDetector(
       onLongPressStart: (d) => showFeedMenu(context, ref, f, d.globalPosition, unread: unread),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 300),
@@ -181,7 +241,11 @@ class _PurrCard extends ConsumerWidget {
           border: Border.all(color: unread || highlighted ? C.accent : C.line, width: highlighted ? 1.5 : 1),
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        child: QueueableSelection(
+         contextMenu: false,
+         onQueue: (sel) => showQueueThisDialog(context, text: _purrText(f), selection: sel, sourceKind: 'purr', sourceId: f.id, fromAgentId: f.agentId),
+         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SourceFocusBanner('purr', f.id),
           Row(children: [
             AgentCat(agentId: f.agentId, seed: f.avatarSeed, size: 26),
             const SizedBox(width: 8),
@@ -192,12 +256,13 @@ class _PurrCard extends ConsumerWidget {
             ),
             Expanded(child: Text(f.title, style: const TextStyle(fontWeight: FontWeight.w600))),
             Text('${f.agentName} · ${relTime(f.createdAt)}', style: const TextStyle(color: C.dim, fontSize: 11)),
-            TinyIcon(Icons.playlist_add, 'Queue this', () => showQueueThisDialog(context, text: f.body.isEmpty || f.body == f.title ? f.title : '${f.title}\n${f.body}', sourceKind: 'purr', sourceId: f.id, fromAgentId: f.agentId)),
+            TinyIcon(Icons.playlist_add, 'Queue this', () => showQueueThisDialog(context, text: _purrText(f), sourceKind: 'purr', sourceId: f.id, fromAgentId: f.agentId)),
             if (unread) TinyIcon(Icons.check, 'Mark read', () => guarded(context, () => markPurrsRead(ref, [f.id], silent: false).then((_) {}))),
           ]),
-          if (f.body.isNotEmpty && f.body != f.title) Padding(padding: const EdgeInsets.only(top: 6), child: MarkdownText(f.body, fontSize: 13.5)),
+          if (f.body.isNotEmpty && f.body != f.title) Padding(padding: const EdgeInsets.only(top: 6), child: MarkdownText(f.body, fontSize: 13.5, selectable: false)),
           for (final a in f.attachments) Padding(padding: const EdgeInsets.only(top: 8), child: AttachmentImage(a, width: 360)),
-        ]),
+        ])),
+      ),
       ),
     );
   }
