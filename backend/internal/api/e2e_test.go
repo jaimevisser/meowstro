@@ -6095,6 +6095,9 @@ func TestWorkSourceRefSelection(t *testing.T) {
 	e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": "  selected text\n", "mode": "later", "source_ref": ref}, &w)
 	var got store.WorkItem
 	e.must("GET", "/work/"+w.ID, nil, &got)
+	if got.Text != "  selected text\n" || w.Text != got.Text {
+		t.Fatalf("the brief must be stored exactly as given, got %q (post answered %q)", got.Text, w.Text)
+	}
 	var back map[string]any
 	if err := json.Unmarshal(got.SourceRef, &back); err != nil {
 		t.Fatal(err)
@@ -6102,7 +6105,20 @@ func TestWorkSourceRefSelection(t *testing.T) {
 	if !reflect.DeepEqual(back, ref) {
 		t.Fatalf("source_ref changed on the way: %v", back)
 	}
-	e.must("PATCH", "/work/"+w.ID, map[string]any{"text": "edited brief"}, &got)
+	e.must("PATCH", "/work/"+w.ID, map[string]any{"text": "\tedited brief\n  indented\n"}, &got)
+	if got.Text != "\tedited brief\n  indented\n" {
+		t.Fatalf("an edit must keep the text exactly, got %q", got.Text)
+	}
+	e.must("GET", "/work/"+w.ID, nil, &got)
+	if got.Text != "\tedited brief\n  indented\n" {
+		t.Fatalf("stored edit changed: %q", got.Text)
+	}
+	if code := e.do("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": " \n\t "}, nil); code != 400 {
+		t.Fatalf("blank brief: want 400 got %d", code)
+	}
+	if code := e.do("PATCH", "/work/"+w.ID, map[string]any{"text": "  \n"}, nil); code != 400 {
+		t.Fatalf("blank brief: want 400 got %d", code)
+	}
 	if !reflect.DeepEqual(mustJSONMap(t, got.SourceRef), ref) {
 		t.Fatalf("editing the text must keep the source: %s", got.SourceRef)
 	}
@@ -6112,6 +6128,28 @@ func TestWorkSourceRefSelection(t *testing.T) {
 	if !reflect.DeepEqual(mustJSONMap(t, old.SourceRef), map[string]any{"kind": "purr", "id": "P1"}) {
 		t.Fatalf("old ref: %s", old.SourceRef)
 	}
+}
+
+// A queued selection (code, indentation, trailing newline) is stored and dispatched byte for byte.
+func TestWorkTextKeptExactlyAndDispatched(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Boss", "account_id": acc.ID}, &pv)
+	text := "    if x {\n        return 1\n    }\n"
+	var w store.WorkItem
+	e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": text, "mode": "queue"}, &w)
+	var got store.WorkItem
+	e.must("GET", "/work/"+w.ID, nil, &got)
+	if got.Text != text {
+		t.Fatalf("stored %q, want %q", got.Text, text)
+	}
+	enc, _ := json.Marshal(text)
+	want := string(enc[1 : len(enc)-1])
+	eventually(t, "the dispatch carries the brief byte for byte", func() bool {
+		return strings.Contains(e.transcript(pv.ID), "your next item (id "+w.ID+", intent: do).\\n\\n"+want+"\\n\\n")
+	})
 }
 
 func mustJSONMap(t *testing.T, raw json.RawMessage) map[string]any {
