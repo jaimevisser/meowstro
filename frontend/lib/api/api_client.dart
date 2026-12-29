@@ -321,6 +321,18 @@ class ApiClient {
   Future<TaskLimits> taskLimits() async => TaskLimits.fromJson(_m(await _req('GET', '/settings/task-limits')));
   /// Saves the heavy slot count; the node answers 400 outside 1..64. Raising it starts queued tasks at once.
   Future<TaskLimits> setTaskLimits(TaskLimits l) async => TaskLimits.fromJson(_m(await _req('PUT', '/settings/task-limits', body: l.toJson())));
+  /// Retries a placed task whose outcome is unknown or that failed. Answers the NEW task (a replacement, `retryOf` = this one).
+  /// 409 (worker unconfirmed, job still queued or running, or the task is not retryable) comes as [ApiException] with the node's sentence.
+  Future<TaskInfo> retryTask(String id) async => TaskInfo.fromJson(_m(await _req('POST', '/tasks/$id/retry')));
+
+  // --- worker settings (docs/api.md "Worker settings"): this node runs jobs of paired nodes for the chosen projects
+  Future<WorkerSettings> workerSettings() async => WorkerSettings.fromJson(_m(await _req('GET', '/settings/worker')));
+  /// Saves the worker opt-in; `projects` must exist on this node (else 400 with a sentence).
+  Future<WorkerSettings> setWorkerSettings(WorkerSettings w) async => WorkerSettings.fromJson(_m(await _req('PUT', '/settings/worker', body: w.toJson())));
+  /// Extra glob patterns left out of this node's snapshots of the project (on top of the built-in secret excludes).
+  Future<List<String>> snapshotExclude(String projectId) async => jStrs(_m(await _req('GET', '/projects/$projectId/snapshot-exclude'))['exclude']);
+  Future<List<String>> setSnapshotExclude(String projectId, List<String> exclude) async =>
+      jStrs(_m(await _req('PUT', '/projects/$projectId/snapshot-exclude', body: {'exclude': exclude}))['exclude']);
 
   // --- feed
   Future<List<FeedItem>> feed({String state = 'open'}) async => _l(await _req('GET', '/feed', query: {'state': state}), FeedItem.fromJson);
