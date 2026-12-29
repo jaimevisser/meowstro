@@ -244,7 +244,8 @@ type Task struct {
 	BaseHead      string          `json:"base_head,omitempty"`
 	SnapshotDirty int             `json:"snapshot_dirty,omitempty"` // uncommitted files in the snapshot
 	RemoteSeq     int             `json:"-"`
-	Reason        string          `json:"reason,omitempty"` // placed tasks: why failed / unknown / unreachable
+	Reason        string          `json:"reason,omitempty"`   // placed tasks: why failed / unknown / unreachable (display only)
+	RetryOf       string          `json:"retry_of,omitempty"` // the task this one replaces
 }
 
 // Job is the worker side of a placed task: a command run for a paired node against a snapshot.
@@ -261,6 +262,7 @@ type Job struct {
 	State       string `json:"state"` // queued | running | exited | cancelled | lost
 	ExitCode    *int   `json:"exit_code"`
 	Reason      string `json:"reason,omitempty"`
+	Unconfirmed bool   `json:"unconfirmed,omitempty"` // lost at a worker restart: its process may still be running
 	CreatedAt   int64  `json:"created_at"`
 	StartedAt   int64  `json:"started_at"`
 	EndedAt     int64  `json:"ended_at"`

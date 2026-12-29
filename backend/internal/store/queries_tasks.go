@@ -10,6 +10,14 @@ import (
 // ---------- tasks ----------
 
 func (db *DB) CreateTask(ctx context.Context, t Task) (Task, error) {
+	return insertTask(ctx, db, t)
+}
+
+type execer interface {
+	ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error)
+}
+
+func insertTask(ctx context.Context, x execer, t Task) (Task, error) {
 	t.ID = NewID()
 	if t.State != "queued" {
 		t.State = "running"
@@ -18,9 +26,52 @@ func (db *DB) CreateTask(ctx context.Context, t Task) (Task, error) {
 	if t.State == "queued" {
 		t.QueuedAt = t.StartedAt
 	}
-	_, err := db.ExecContext(ctx, `INSERT INTO task(id,agent_id,name,command,cwd,state,wake_on,detached,started_at,assignment_id,head_start,dirty_start,heavy,queued_at,node_id,placement) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		t.ID, t.AgentID, t.Name, t.Command, t.Cwd, t.State, string(rawOr(t.WakeOn, `{"exit":true}`)), t.Detached, t.StartedAt, t.AssignmentID, t.HeadStart, t.DirtyStart, t.Heavy, t.QueuedAt, t.NodeID, placementOr(t.Placement))
+	t.Placement = placementOr(t.Placement)
+	_, err := x.ExecContext(ctx, `INSERT INTO task(id,agent_id,name,command,cwd,state,wake_on,detached,started_at,assignment_id,head_start,dirty_start,heavy,queued_at,node_id,placement,retry_of) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		t.ID, t.AgentID, t.Name, t.Command, t.Cwd, t.State, string(rawOr(t.WakeOn, `{"exit":true}`)), t.Detached, t.StartedAt, t.AssignmentID, t.HeadStart, t.DirtyStart, t.Heavy, t.QueuedAt, t.NodeID, t.Placement, t.RetryOf)
 	return t, err
+}
+
+// CreateRetryTask creates the replacement of task oldID in one transaction (together with the display note on the
+// old task). A task has at most one replacement (unique index on retry_of): a second, stale or concurrent attempt
+// gets the existing replacement back with created=false and nothing new is written.
+func (db *DB) CreateRetryTask(ctx context.Context, oldID string, nt Task) (Task, bool, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nt, false, err
+	}
+	defer tx.Rollback()
+	var existing string
+	switch err := tx.QueryRowContext(ctx, `SELECT id FROM task WHERE retry_of=?`, oldID).Scan(&existing); {
+	case err == nil:
+		tx.Rollback()
+		t, err := db.GetTask(ctx, existing)
+		return t, false, err
+	case err != sql.ErrNoRows:
+		return nt, false, err
+	}
+	nt.RetryOf = oldID
+	if nt, err = insertTask(ctx, tx, nt); err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") { // lost a race with a writer on another connection
+			tx.Rollback()
+			var id string
+			if e := db.QueryRowContext(ctx, `SELECT id FROM task WHERE retry_of=?`, oldID).Scan(&id); e == nil {
+				t, err := db.GetTask(ctx, id)
+				return t, false, err
+			}
+		}
+		return nt, false, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE task SET reason=? WHERE id=?`, "retried as "+nt.ID, oldID); err != nil {
+		return nt, false, err
+	}
+	return nt, true, tx.Commit()
+}
+
+// RetryReplacement is the task that replaces oldID, if a retry created one.
+func (db *DB) RetryReplacement(ctx context.Context, oldID string) (Task, error) {
+	t, err := scanTask(db.QueryRowContext(ctx, `SELECT `+taskCols+` FROM task WHERE retry_of=?`, oldID))
+	return t, notFound(err)
 }
 
 // StartQueuedTask moves a queued task to running; false when it is no longer queued (cancelled).
@@ -92,7 +143,7 @@ func (db *DB) FinishTask(ctx context.Context, id, state string, exit *int) error
 	return err
 }
 
-const taskCols = `id,agent_id,name,command,cwd,state,exit_code,wake_on,detached,started_at,COALESCE(ended_at,0),assignment_id,head_start,head_end,dirty_start,dirty_end,heavy,queued_at,node_id,placement,snapshot,base_head,snapshot_dirty,remote_seq,reason`
+const taskCols = `id,agent_id,name,command,cwd,state,exit_code,wake_on,detached,started_at,COALESCE(ended_at,0),assignment_id,head_start,head_end,dirty_start,dirty_end,heavy,queued_at,node_id,placement,snapshot,base_head,snapshot_dirty,remote_seq,reason,retry_of`
 
 func scanTask(r interface{ Scan(...any) error }, extra ...any) (Task, error) {
 	var t Task
@@ -100,7 +151,7 @@ func scanTask(r interface{ Scan(...any) error }, extra ...any) (Task, error) {
 	var wake string
 	var asg sql.NullString
 	dest := append([]any{&t.ID, &t.AgentID, &t.Name, &t.Command, &t.Cwd, &t.State, &code, &wake, &t.Detached, &t.StartedAt, &t.EndedAt,
-		&asg, &t.HeadStart, &t.HeadEnd, &t.DirtyStart, &t.DirtyEnd, &t.Heavy, &t.QueuedAt, &t.NodeID, &t.Placement, &t.Snapshot, &t.BaseHead, &t.SnapshotDirty, &t.RemoteSeq, &t.Reason}, extra...)
+		&asg, &t.HeadStart, &t.HeadEnd, &t.DirtyStart, &t.DirtyEnd, &t.Heavy, &t.QueuedAt, &t.NodeID, &t.Placement, &t.Snapshot, &t.BaseHead, &t.SnapshotDirty, &t.RemoteSeq, &t.Reason, &t.RetryOf}, extra...)
 	err := r.Scan(dest...)
 	if asg.Valid {
 		id := asg.String
@@ -362,12 +413,12 @@ func (db *DB) FinishPlacedTask(ctx context.Context, id, state string, exit *int,
 
 // ---------- jobs (worker side) ----------
 
-const jobCols = `id,origin,project_id,base_head,snapshot,dirty,command,cwd,timeout_secs,state,exit_code,reason,created_at,started_at,ended_at`
+const jobCols = `id,origin,project_id,base_head,snapshot,dirty,command,cwd,timeout_secs,state,exit_code,reason,unconfirmed,created_at,started_at,ended_at`
 
 func scanJob(r interface{ Scan(...any) error }) (Job, error) {
 	var j Job
 	var code sql.NullInt64
-	err := r.Scan(&j.ID, &j.Origin, &j.ProjectID, &j.BaseHead, &j.Snapshot, &j.Dirty, &j.Command, &j.Cwd, &j.TimeoutSecs, &j.State, &code, &j.Reason, &j.CreatedAt, &j.StartedAt, &j.EndedAt)
+	err := r.Scan(&j.ID, &j.Origin, &j.ProjectID, &j.BaseHead, &j.Snapshot, &j.Dirty, &j.Command, &j.Cwd, &j.TimeoutSecs, &j.State, &code, &j.Reason, &j.Unconfirmed, &j.CreatedAt, &j.StartedAt, &j.EndedAt)
 	if code.Valid {
 		c := int(code.Int64)
 		j.ExitCode = &c
@@ -413,6 +464,17 @@ func (db *DB) FinishJob(ctx context.Context, id, state string, exit *int, reason
 		code = *exit
 	}
 	r, err := db.ExecContext(ctx, `UPDATE job SET state=?,exit_code=?,reason=?,ended_at=? WHERE id=? AND state IN ('queued','running')`, state, code, reason, Now(), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := r.RowsAffected()
+	return n > 0, nil
+}
+
+// FinishJobLost ends a queued or running job as lost. unconfirmed = its process may still be running (the node
+// that ran it restarted and cannot prove the process group is gone).
+func (db *DB) FinishJobLost(ctx context.Context, id, reason string, unconfirmed bool) (bool, error) {
+	r, err := db.ExecContext(ctx, `UPDATE job SET state='lost',reason=?,unconfirmed=?,ended_at=? WHERE id=? AND state IN ('queued','running')`, reason, unconfirmed, Now(), id)
 	if err != nil {
 		return false, err
 	}

@@ -31,6 +31,8 @@ type TaskSpec struct {
 	Detached bool   `json:"detached"`
 	Heavy    bool   `json:"heavy"`
 	Node     string `json:"node"` // worker node (name or id) to run on; ""/"local" = here
+
+	retryOf string // set by RetryTask: this placed task replaces that one (see startPlaced)
 }
 
 const maxTasksPerAgent = 8

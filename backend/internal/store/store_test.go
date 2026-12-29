@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -273,6 +274,8 @@ func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
 		`INSERT INTO wakeup(id,agent_id,at,note,done) VALUES('W3','` + ag.ID + `',2000,'already fired',1)`,
 		`DROP TABLE job_output`, // 0033 ran at Open and runs again
 		`DROP TABLE job`,
+		`DROP INDEX task_retry_of`,
+		`ALTER TABLE task DROP COLUMN retry_of`,
 		`ALTER TABLE task DROP COLUMN reason`,
 		`ALTER TABLE task DROP COLUMN remote_seq`,
 		`ALTER TABLE task DROP COLUMN snapshot_dirty`,
@@ -404,5 +407,57 @@ func TestTurnUsagePrune(t *testing.T) {
 	}
 	if n, _ := db.PruneTurnUsage(ctx, Now()+1000); n != 1 {
 		t.Fatalf("pruned %d", n)
+	}
+}
+
+// A task has one replacement: repeated, stale and post-reopen attempts get the same row back; nothing new is written.
+func TestCreateRetryTaskIsDurableAndSingle(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "m.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	n := Node{ID: NewID(), Name: "n", IsSelf: true, LastSeenAt: Now()}
+	db.UpsertNode(ctx, n)
+	acc, _ := db.CreateAccount(ctx, Account{Provider: "fake", Protocol: "fake", Label: "f", Command: "true"})
+	ag, err := db.CreateAgent(ctx, Agent{Name: "A", Kind: "agent", NodeID: n.ID, AccountID: acc.ID, Status: "idle"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, _ := db.CreateTask(ctx, Task{AgentID: ag.ID, Name: "o", Command: "c", NodeID: n.ID, Placement: "pinned"})
+	stale, _ := db.GetTask(ctx, old.ID) // a caller that read the old task before anybody retried it
+	repl := Task{AgentID: ag.ID, Name: "o", Command: "c", NodeID: n.ID, Placement: "pinned"}
+	first, created, err := db.CreateRetryTask(ctx, old.ID, repl)
+	if err != nil || !created || first.RetryOf != old.ID {
+		t.Fatalf("first: %+v %v %v", first, created, err)
+	}
+	again, created, err := db.CreateRetryTask(ctx, stale.ID, repl) // the stale caller proceeds
+	if err != nil || created || again.ID != first.ID {
+		t.Fatalf("stale caller: %+v %v %v", again, created, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(path) // reopened store: the link persisted
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	again, created, err = db.CreateRetryTask(ctx, old.ID, repl)
+	if err != nil || created || again.ID != first.ID {
+		t.Fatalf("after reopen: %+v %v %v", again, created, err)
+	}
+	var rows int
+	db.QueryRowContext(ctx, `SELECT COUNT(*) FROM task WHERE retry_of=?`, old.ID).Scan(&rows)
+	if o, _ := db.GetTask(ctx, old.ID); rows != 1 || !strings.Contains(o.Reason, first.ID) {
+		t.Fatalf("%d replacements, old reason %q", rows, o.Reason)
+	}
+	// the index itself refuses a second row even if the transaction logic were bypassed
+	if _, err := db.ExecContext(ctx, `INSERT INTO task(id,agent_id,name,command,cwd,state,wake_on,started_at,retry_of) VALUES('dup',?,'x','c','','running','{}',1,?)`, ag.ID, old.ID); err == nil {
+		t.Fatal("a second replacement row was accepted")
+	}
+	if cur, err := db.RetryReplacement(ctx, old.ID); err != nil || cur.ID != first.ID {
+		t.Fatalf("RetryReplacement: %+v %v", cur, err)
 	}
 }

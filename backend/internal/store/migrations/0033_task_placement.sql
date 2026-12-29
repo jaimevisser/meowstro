@@ -5,7 +5,9 @@ ALTER TABLE task ADD COLUMN snapshot TEXT NOT NULL DEFAULT '';         -- commit
 ALTER TABLE task ADD COLUMN base_head TEXT NOT NULL DEFAULT '';        -- HEAD the snapshot sits on
 ALTER TABLE task ADD COLUMN snapshot_dirty INTEGER NOT NULL DEFAULT 0; -- files that differ from base_head
 ALTER TABLE task ADD COLUMN remote_seq INTEGER NOT NULL DEFAULT 0;     -- last job output chunk mirrored
-ALTER TABLE task ADD COLUMN reason TEXT NOT NULL DEFAULT '';           -- why a placed task failed / is unknown / is unreachable
+ALTER TABLE task ADD COLUMN reason TEXT NOT NULL DEFAULT '';           -- why a placed task failed / is unknown / is unreachable (display only)
+ALTER TABLE task ADD COLUMN retry_of TEXT NOT NULL DEFAULT '';         -- the task this one replaces (POST /tasks/{id}/retry)
+CREATE UNIQUE INDEX task_retry_of ON task(retry_of) WHERE retry_of <> ''; -- a task has at most one replacement
 
 -- Worker side: jobs submitted by paired nodes (job.id = the origin's task id).
 CREATE TABLE job (
@@ -21,6 +23,7 @@ CREATE TABLE job (
   state TEXT NOT NULL,            -- queued | running | exited | cancelled | lost
   exit_code INTEGER,
   reason TEXT NOT NULL DEFAULT '',
+  unconfirmed INTEGER NOT NULL DEFAULT 0, -- lost at a worker restart: the process may still be running
   created_at INTEGER NOT NULL,
   started_at INTEGER NOT NULL DEFAULT 0,
   ended_at INTEGER NOT NULL DEFAULT 0

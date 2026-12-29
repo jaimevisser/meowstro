@@ -99,13 +99,23 @@ func (m *Manager) startPlaced(ctx context.Context, a store.Agent, spec TaskSpec,
 		return store.Task{}, badf("cwd must be inside the worktree")
 	}
 	wake, _ := json.Marshal(spec.WakeOn)
-	t, err := m.DB.CreateTask(ctx, store.Task{AgentID: a.ID, Name: spec.Name, Command: spec.Command, Cwd: cwd, WakeOn: wake, Detached: spec.Detached,
-		AssignmentID: asgID, HeadStart: head, DirtyStart: dirty, NodeID: n.ID, Placement: "pinned"})
+	nt := store.Task{AgentID: a.ID, Name: spec.Name, Command: spec.Command, Cwd: cwd, WakeOn: wake, Detached: spec.Detached,
+		AssignmentID: asgID, HeadStart: head, DirtyStart: dirty, NodeID: n.ID, Placement: "pinned"}
+	var t store.Task
+	if spec.retryOf != "" { // the replacement row, the unique retry_of guard and the old task's note: one transaction
+		var created bool
+		if t, created, err = m.DB.CreateRetryTask(ctx, spec.retryOf, nt); err == nil && !created {
+			t.NodeName = n.Name
+			return t, nil // somebody else's replacement already exists: never a second one
+		}
+	} else {
+		t, err = m.DB.CreateTask(ctx, nt)
+	}
 	if err != nil {
 		return t, err
 	}
 	m.Bus.Publish("task.updated", a.ID, a.ProjectID, map[string]any{"task_id": t.ID, "state": "running", "node_id": n.ID})
-	go m.drivePlaced(t, a, project, rel, n, true)
+	m.startDriver(t, a, project, rel, n, true)
 	t.NodeName = n.Name
 	return t, nil
 }
@@ -177,14 +187,23 @@ func isDialError(err error) bool {
 }
 
 // drivePlaced runs a placed task to its end. submit=false re-attaches to a job submitted before (node restart).
-func (m *Manager) drivePlaced(t store.Task, a store.Agent, project, rel string, n store.Node, submit bool) {
+func (m *Manager) startDriver(t store.Task, a store.Agent, project, rel string, n store.Node, submit bool) bool {
 	run := &placedRun{cancel: make(chan struct{}, 1)}
 	m.placedMu.Lock()
 	if m.placed == nil {
 		m.placed = map[string]*placedRun{}
 	}
+	if m.placed[t.ID] != nil { // one driver per task
+		m.placedMu.Unlock()
+		return false
+	}
 	m.placed[t.ID] = run
 	m.placedMu.Unlock()
+	go m.drivePlaced(run, t, a, project, rel, n, submit)
+	return true
+}
+
+func (m *Manager) drivePlaced(run *placedRun, t store.Task, a store.Agent, project, rel string, n store.Node, submit bool) {
 	defer func() {
 		m.placedMu.Lock()
 		delete(m.placed, t.ID)
@@ -402,10 +421,14 @@ func (m *Manager) stopPlaced(t store.Task) error {
 	return nil
 }
 
-// RetryTask runs a placed task whose outcome is unknown (or that failed) again, as a new task. The old job is
-// first cancelled / confirmed on its worker: while that is not possible the retry is refused, never guessed.
+// RetryTask runs a placed task whose outcome is unknown (or that failed) again, as a new task. The old job is first
+// cancelled on its worker and must be CONFIRMED over (never guessed). The replacement row is created together with
+// its retry_of link in one transaction before anything is dispatched; the unique index on retry_of makes a repeated,
+// stale or concurrent retry return that same replacement (and resume its dispatch if it never got that far).
 func (m *Manager) RetryTask(ctx context.Context, taskID string) (store.Task, error) {
-	t, err := m.DB.GetTask(ctx, taskID)
+	m.retryMu.Lock()
+	defer m.retryMu.Unlock()
+	t, err := m.DB.GetTask(ctx, taskID) // read only after the lock: never a stale view
 	if err != nil {
 		return t, err
 	}
@@ -416,25 +439,12 @@ func (m *Manager) RetryTask(ctx context.Context, taskID string) (store.Task, err
 	if err != nil {
 		return t, err
 	}
-	m.placedMu.Lock()
-	if m.retrying == nil {
-		m.retrying = map[string]bool{}
+	if nt, err := m.DB.RetryReplacement(ctx, t.ID); err == nil { // retried before: the same replacement, dispatched if needed
+		m.resumePlaced(ctx, nt)
+		nt.NodeName = n.Name
+		return nt, nil
 	}
-	busy := m.retrying[t.ID]
-	m.retrying[t.ID] = true
-	m.placedMu.Unlock()
-	if busy {
-		return t, fmt.Errorf("%w: a retry of this task is already in progress", ErrConflict)
-	}
-	defer func() {
-		m.placedMu.Lock()
-		delete(m.retrying, t.ID)
-		m.placedMu.Unlock()
-	}()
-	if i := strings.Index(t.Reason, "(retried as "); i >= 0 {
-		return t, fmt.Errorf("%w: this task was already retried %s", ErrConflict, t.Reason[i:])
-	}
-	if t.Snapshot != "" { // a job may exist on the worker: it must be confirmed over (never guessed) before another runs
+	if t.Snapshot != "" { // a job may exist on the worker: it must be confirmed over before another runs
 		var old store.Job
 		st, msg, err := m.peerCall(ctx, n, "POST", "/mesh/jobs/"+t.ID+"/cancel", nil, &old)
 		switch {
@@ -443,18 +453,37 @@ func (m *Manager) RetryTask(ctx context.Context, taskID string) (store.Task, err
 		case st == 404: // the worker has no such job: confirmed absent
 		case st >= 300:
 			return t, fmt.Errorf("%w: worker %s refused to confirm the old job: %s", ErrConflict, n.Name, msg)
+		case old.State == "lost" && old.Unconfirmed:
+			return t, fmt.Errorf("%w: worker %s restarted; the old job may still be running there; not retried", ErrConflict, n.Name)
 		case old.State != "cancelled" && old.State != "exited" && old.State != "lost":
 			return t, fmt.Errorf("%w: the old job on %s is still %s; not retried", ErrConflict, n.Name, old.State)
 		}
 	}
 	var w WakeOn
 	json.Unmarshal(t.WakeOn, &w)
-	nt, err := m.StartTask(ctx, t.AgentID, TaskSpec{Name: t.Name, Command: t.Command, Cwd: t.Cwd, WakeOn: w, Detached: t.Detached, Node: t.NodeID})
-	if err != nil {
-		return nt, err
+	return m.StartTask(ctx, t.AgentID, TaskSpec{Name: t.Name, Command: t.Command, Cwd: t.Cwd, WakeOn: w, Detached: t.Detached, Node: t.NodeID, retryOf: t.ID})
+}
+
+// resumePlaced dispatches a placed task whose row exists but whose job was never submitted (no snapshot recorded,
+// no driver): a replacement created just before a crash. Safe to repeat: the job id is the task id, and a driver
+// is started at most once per task.
+func (m *Manager) resumePlaced(ctx context.Context, t store.Task) {
+	if t.State != "running" || t.NodeID == "" || t.Snapshot != "" {
+		return
 	}
-	m.DB.SetTaskReason(ctx, t.ID, strings.TrimSpace(t.Reason+" (retried as "+nt.ID+")"))
-	return nt, nil
+	a, err := m.DB.GetAgent(ctx, t.AgentID)
+	if err != nil {
+		return
+	}
+	n, err := m.DB.GetNode(ctx, t.NodeID)
+	if err != nil {
+		return
+	}
+	rel, err := filepath.Rel(m.agentCwdPath(a), t.Cwd)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return
+	}
+	m.startDriver(t, a, m.ProjectOf(ctx, a), rel, n, true)
 }
 
 // ReattachPlaced resumes (at node start; exported so a test can run it without a restart) the drivers of placed tasks that were running when the node stopped. A task whose job was
@@ -472,6 +501,10 @@ func (m *Manager) ReattachPlaced() {
 			continue
 		}
 		if t.Snapshot == "" {
+			if t.RetryOf != "" { // a replacement created just before the stop: its dispatch resumes (nothing was submitted)
+				m.resumePlaced(ctx, t)
+				continue
+			}
 			m.endPlaced(t.ID, n, "failed", nil, "this node restarted before the job was submitted. Nothing ran.")
 			continue
 		}
@@ -479,7 +512,7 @@ func (m *Manager) ReattachPlaced() {
 		if err != nil {
 			continue
 		}
-		go m.drivePlaced(t, a, "", "", n, false)
+		m.startDriver(t, a, "", "", n, false)
 	}
 }
 

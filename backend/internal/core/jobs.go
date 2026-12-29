@@ -512,8 +512,8 @@ func (m *Manager) CancelJob(ctx context.Context, peer, id string) (store.Job, er
 				}
 			}
 			m.jobMu.Unlock()
-			if jr == nil { // a running row without a runner: left by a node that restarted
-				m.DB.FinishJob(ctx, id, "lost", nil, "worker restarted")
+			if jr == nil { // a running row without a runner: left by a node that restarted; its process may live on
+				m.DB.FinishJobLost(ctx, id, "worker restarted; the job may still be running", true)
 			}
 		}
 	}
@@ -541,16 +541,23 @@ func (m *Manager) hook(stage, id string) {
 // built yet) and right before its process would start ("prepared").
 func (m *Manager) SetJobHook(f func(stage, id string)) { m.jobHook = f }
 
-// reapJobs marks jobs a previous run of this node left behind as lost (their processes died with it).
+// reapJobs settles the jobs a previous run of this node left behind. A queued job never started: lost, confirmed.
+// A running one is lost but UNCONFIRMED: the node cannot prove its process group is gone (its own death does not
+// kill it), so the origin is told "may still be running" and refuses to retry it. (A worker could instead record
+// pid + start time and kill the orphan at start; this slice takes the simpler, safer report.)
 func (m *Manager) reapJobs(ctx context.Context) {
 	js, err := m.DB.ActiveJobs(ctx)
 	if err != nil {
 		return
 	}
 	for _, j := range js {
-		m.DB.FinishJob(ctx, j.ID, "lost", nil, "worker restarted")
+		if j.State == "running" {
+			m.DB.FinishJobLost(ctx, j.ID, "worker restarted; the job may still be running", true)
+		} else {
+			m.DB.FinishJobLost(ctx, j.ID, "worker restarted before the job started", false)
+		}
 		os.RemoveAll(jobDir(m, j.ID))
 		os.Remove(filepath.Join(m.Cfg.DataDir, "jobs", j.ID+".bundle"))
-		slog.Warn("job lost at restart", "job", j.ID)
+		slog.Warn("job lost at restart", "job", j.ID, "was", j.State)
 	}
 }

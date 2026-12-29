@@ -106,7 +106,7 @@ type Manager struct {
 	jobRuns  map[string]*jobRun
 	placed   map[string]*placedRun // origin side: drivers of placed tasks
 	placedMu sync.Mutex
-	retrying map[string]bool // placed tasks with a retry in progress
+	retryMu  sync.Mutex // serializes task retries (the unique retry_of index is the durable guard)
 	// PlacedGrace is how long an unreachable worker may stay silent before a placed task ends unknown.
 	placedGrace time.Duration
 	Notify      func(title, body string) // optional OS notification hook

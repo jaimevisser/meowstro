@@ -118,57 +118,128 @@ func TestJobCancelInterleavings(t *testing.T) {
 	}
 }
 
-// Retry needs the old job confirmed over, and only one retry of a task can win.
-func TestPlacedRetryIsConfirmedAndSingle(t *testing.T) {
+func (r *placementRig) tasksNamed(command string) []store.Task {
+	r.a.t.Helper()
+	var ts, out []store.Task
+	r.a.must("GET", "/agents/"+r.cat.ID+"/tasks", nil, &ts)
+	for _, x := range ts {
+		if x.Command == command {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// Retry: N concurrent callers (and later ones) get the one replacement; only one job ever exists for it.
+func TestPlacedRetryConcurrentAndRepeatedGivesOneReplacement(t *testing.T) {
 	r := newPlacementRig(t)
 	tk := r.seedUnknown("echo retried-once")
+	const n = 6
+	ids := make(chan string, n)
 	var wg sync.WaitGroup
-	var ok, conflict, other int32
-	for i := 0; i < 2; i++ {
+	for i := 0; i < n; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			switch r.a.do("POST", "/tasks/"+tk.ID+"/retry", nil, nil) {
-			case 200:
-				atomic.AddInt32(&ok, 1)
-			case 409:
-				atomic.AddInt32(&conflict, 1)
-			default:
-				atomic.AddInt32(&other, 1)
+			var nt store.Task
+			if code := r.a.do("POST", "/tasks/"+tk.ID+"/retry", nil, &nt); code != 200 {
+				t.Errorf("retry answered %d", code)
 			}
+			ids <- nt.ID
 		}()
 	}
 	wg.Wait()
-	if ok != 1 || conflict != 1 || other != 0 {
-		t.Fatalf("two concurrent retries: %d ok, %d conflict, %d other", ok, conflict, other)
-	}
-	eventually(t, "one retried task", func() bool {
-		var ts []store.Task
-		r.a.must("GET", "/agents/"+r.cat.ID+"/tasks", nil, &ts)
-		n := 0
-		for _, x := range ts {
-			if x.Command == "echo retried-once" {
-				n++
-			}
+	close(ids)
+	first := ""
+	for id := range ids {
+		if first == "" {
+			first = id
 		}
-		return n == 2 // the seeded one and exactly one retry
-	})
-	// a task that was retried is not retried again
-	if code := r.a.do("POST", "/tasks/"+tk.ID+"/retry", nil, nil); code != 409 {
-		t.Fatalf("second retry after the first finished: %d", code)
+		if id != first || id == "" || id == tk.ID {
+			t.Fatalf("concurrent retries returned different tasks: %q vs %q", id, first)
+		}
 	}
-	// worker unreachable: the old job cannot be confirmed, so no retry
+	done := r.a.waitTask(first, "replacement ends", func(x store.Task) bool { return x.State != "running" })
+	if done.State != "exited" || done.RetryOf != tk.ID || !strings.Contains(r.a.taskOutput(first), "retried-once") {
+		t.Fatalf("replacement: %+v", done)
+	}
+	var again store.Task // a later repeat, after the replacement finished, is the same task again
+	r.a.must("POST", "/tasks/"+tk.ID+"/retry", nil, &again)
+	if again.ID != first || len(r.tasksNamed("echo retried-once")) != 2 {
+		t.Fatalf("repeat: %s vs %s, %d tasks", again.ID, first, len(r.tasksNamed("echo retried-once")))
+	}
+	if r.b.count(`SELECT COUNT(*) FROM job`) != 1 {
+		t.Fatal("more than one job was submitted")
+	}
+	// the old task's note is display only
+	if old := r.a.task(tk.ID); !strings.Contains(old.Reason, first) {
+		t.Fatalf("old task note: %q", old.Reason)
+	}
+	// worker unreachable: the old job cannot be confirmed, so no replacement is made
 	tk2 := r.seedUnknown("echo never-retried")
 	r.b.stop()
 	if code := r.a.do("POST", "/tasks/"+tk2.ID+"/retry", nil, nil); code != 409 {
 		t.Fatalf("retry with an unreachable worker: %d", code)
 	}
-	var ts []store.Task
-	r.a.must("GET", "/agents/"+r.cat.ID+"/tasks", nil, &ts)
-	for _, x := range ts {
-		if x.Command == "echo never-retried" && x.ID != tk2.ID {
-			t.Fatal("a retry task was created without confirmation")
+	if len(r.tasksNamed("echo never-retried")) != 1 {
+		t.Fatal("a retry task was created without confirmation")
+	}
+}
+
+// A crash after the replacement row was written and before it was dispatched: a repeat retry (or the restart
+// re-attach) resumes that same task; it never makes another, and the job id (= task id) cannot double-submit.
+func TestPlacedRetryResumesAnUndispatchedReplacement(t *testing.T) {
+	r := newPlacementRig(t)
+	ctx := context.Background()
+	for _, via := range []string{"retry", "restart"} {
+		old := r.seedUnknown("echo resumed-" + via)
+		rep, created, err := r.a.m.DB.CreateRetryTask(ctx, old.ID, store.Task{AgentID: r.cat.ID, Name: "seeded", Command: old.Command, Cwd: r.wt, NodeID: r.b.m.NodeID, Placement: "pinned"})
+		if err != nil || !created || rep.Snapshot != "" {
+			t.Fatalf("seed replacement: %+v %v %v", rep, created, err)
 		}
+		time.Sleep(300 * time.Millisecond)
+		if got := r.a.task(rep.ID); got.State != "running" || r.jobState(rep.ID) != "none" {
+			t.Fatalf("setup: the replacement should be waiting for dispatch: %+v", got)
+		}
+		if via == "retry" {
+			var nt store.Task
+			r.a.must("POST", "/tasks/"+old.ID+"/retry", nil, &nt)
+			if nt.ID != rep.ID {
+				t.Fatalf("repeat retry made %s, want the existing %s", nt.ID, rep.ID)
+			}
+		} else {
+			r.a.m.ReattachPlaced()
+		}
+		done := r.a.waitTask(rep.ID, via+": replacement ends", func(x store.Task) bool { return x.State != "running" })
+		if done.State != "exited" || !strings.Contains(r.a.taskOutput(rep.ID), "resumed-"+via) {
+			t.Fatalf("%s: %+v", via, done)
+		}
+		if n := len(r.tasksNamed(old.Command)); n != 2 {
+			t.Fatalf("%s: %d tasks for the command, want the old one and one replacement", via, n)
+		}
+		if n := r.b.count(`SELECT COUNT(*) FROM job WHERE id=?`, rep.ID); n != 1 {
+			t.Fatalf("%s: %d jobs for the replacement", via, n)
+		}
+	}
+}
+
+// The worker restarted and cannot prove the job's process is gone: it reports the job lost-unconfirmed, and the
+// origin refuses to retry (the task stays unknown, no replacement).
+func TestPlacedRetryRefusedWhenWorkerRestartLeftTheJobUnconfirmed(t *testing.T) {
+	r := newPlacementRig(t)
+	tk := r.seedUnknown("echo may-still-run")
+	// a job row "running" with no runner in this process = what a restart leaves behind
+	r.b.sql(`INSERT INTO job(id,origin,project_id,base_head,snapshot,command,state,created_at,started_at) VALUES(?,?,?,?,?,?,'running',1,1)`,
+		tk.ID, r.a.m.NodeID, r.proj.ID, strings.Repeat("b", 40), strings.Repeat("a", 40), tk.Command)
+	if code := r.a.do("POST", "/tasks/"+tk.ID+"/retry", nil, nil); code != 409 {
+		t.Fatalf("retry of an unconfirmed lost job: %d", code)
+	}
+	j, _ := r.b.m.DB.GetJob(context.Background(), tk.ID)
+	if j.State != "lost" || !j.Unconfirmed {
+		t.Fatalf("job: %+v", j)
+	}
+	if got := r.a.task(tk.ID); got.State != "unknown" || len(r.tasksNamed(tk.Command)) != 1 {
+		t.Fatalf("task: %+v", got)
 	}
 }
 
