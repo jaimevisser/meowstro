@@ -388,6 +388,13 @@ func TestLostUnconfirmedJobStaysUnconfirmedAfterCancel(t *testing.T) {
 			t.Fatalf("retry #%d after cancel: %d", i, code)
 		}
 	}
+	// the origin's stop path (POST /tasks/{id}/stop) is no way out either: the task is not running, nothing changes
+	if code := r.a.do("POST", "/tasks/"+tk.ID+"/stop", nil, nil); code < 400 {
+		t.Fatalf("stop of an unknown task answered %d", code)
+	}
+	if j, _ := r.b.m.DB.GetJob(ctx, tk.ID); j.State != "lost" || !j.Unconfirmed {
+		t.Fatalf("job after stop: %+v", j)
+	}
 	if got := r.a.task(tk.ID); got.State != "unknown" || len(r.tasksNamed(tk.Command)) != 1 {
 		t.Fatalf("task %+v, %d tasks", got, len(r.tasksNamed(tk.Command)))
 	}
