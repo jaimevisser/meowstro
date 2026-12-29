@@ -28,6 +28,15 @@ String quoteExcerpt(String quote, {int max = 160}) {
 }
 
 /// Why a source cannot be opened, in one calm sentence (never an error: the source may simply be gone).
+/// Not proof of deletion: the bounded read ended (page cap) or a page could not be loaded.
+const sourceNotFoundHistoryText = "Couldn't find that message in the recent history. It may be older than what was searched. Open the chat and scroll up to look for it.";
+const sourceLoadFailedText = "Couldn't load the conversation to find that message. Try again in a moment.";
+
+/// The chat could not show a message that is loaded: say why instead of staying silent.
+const sourceNotLoadedText = "That message is not in the loaded part of the conversation.";
+const sourceHiddenText = "That message is hidden in this view. It was sent by another cat; the Messages tab shows it.";
+const sourceNotShownText = "Couldn't scroll to that message. Scroll the chat to find it; it is highlighted when it appears.";
+
 String sourceMissingText(String kind, {bool unknownKind = false}) {
   if (unknownKind) return 'This item has no source that can be opened.';
   return switch (kind) {

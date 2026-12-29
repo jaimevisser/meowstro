@@ -75,14 +75,20 @@ Future<SourceResult> _openMessage(ProviderContainer c, SourceRef src, String fal
     final p = messagesProvider(id);
     var st = await c.read(p.future);
     var pages = 0;
-    // reads one page at a time, newest to oldest, and stops when found, when the transcript has gone past the message's
-    // seq (it was deleted), at the start of the transcript, or after [maxSourcePages] extra pages (bounded, 15 x 200)
+    // Reads one page at a time, newest to oldest. Absence is only PROVEN at the start of the transcript or once the
+    // pages have gone past the message's seq. Hitting [maxSourcePages] (15 x 200) or a page that makes no progress
+    // (loadEarlier swallows errors) proves nothing: that is reported as "couldn't find it", never as deleted.
     bool pastSeq() => src.seq > 0 && st.messages.isNotEmpty && st.messages.first.seq <= src.seq;
-    while (!st.messages.any((m) => m.id == src.id) && st.hasMoreBefore && !pastSeq() && pages++ < maxSourcePages) {
+    while (!st.messages.any((m) => m.id == src.id)) {
+      if (!st.hasMoreBefore || pastSeq()) return SourceResult.missing(sourceMissingText('message'));
+      if (pages++ >= maxSourcePages) return const SourceResult.missing(sourceNotFoundHistoryText);
+      final count = st.messages.length, first = st.messages.isEmpty ? 0 : st.messages.first.seq;
       await c.read(p.notifier).loadEarlier();
       st = c.read(p).value ?? st;
+      if (st.messages.length == count && (st.messages.isEmpty ? 0 : st.messages.first.seq) == first) {
+        return const SourceResult.missing(sourceLoadFailedText); // no progress: do not loop, do not claim deletion
+      }
     }
-    if (!st.messages.any((m) => m.id == src.id)) continue;
     c.read(agentTabProvider.notifier).set(id, AgentTab.chat);
     c.read(sourceFocusProvider.notifier).show('message', src.id, quote: src.quote);
     c.read(selectionProvider.notifier).go(AppView.agent, id: id);
