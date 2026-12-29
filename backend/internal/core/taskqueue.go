@@ -180,6 +180,7 @@ func (m *Manager) promote(e *queuedTask) {
 		m.hq.release(e.taskID)
 		code := -1
 		m.DB.FinishTask(ctx, e.taskID, "failed", &code)
+		m.publishFailedStart(ctx, e.taskID, code)
 		m.failedStart(ctx, e, fmt.Errorf("claim: %w", err))
 		return
 	}
@@ -193,14 +194,23 @@ func (m *Manager) promote(e *queuedTask) {
 	}
 }
 
+// publishFailedStart is the one terminal task.updated of a task that never ran (launchTask publishes its own).
+func (m *Manager) publishFailedStart(ctx context.Context, taskID string, code int) {
+	t, err := m.DB.GetTask(ctx, taskID)
+	if err != nil {
+		return
+	}
+	pid := m.projectOfAgent(t.AgentID)
+	m.Bus.Publish("task.updated", t.AgentID, pid, map[string]any{"task_id": t.ID, "state": t.State, "exit_code": code})
+	m.publishAssignment(ctx, t.AgentID, pid, t.AssignmentID)
+}
+
+// failedStart pokes the cat; the task update itself was published where the task failed.
 func (m *Manager) failedStart(ctx context.Context, e *queuedTask, cause error) {
 	t, err := m.DB.GetTask(ctx, e.taskID)
 	if err != nil {
 		return
 	}
-	pid := m.projectOfAgent(t.AgentID)
-	m.Bus.Publish("task.updated", t.AgentID, pid, map[string]any{"task_id": t.ID, "state": t.State})
-	m.publishAssignment(ctx, t.AgentID, pid, t.AssignmentID)
 	m.Poke(t.AgentID, fmt.Sprintf("Background task %q (%s) failed to start: %v.", t.Name, t.ID, cause))
 }
 

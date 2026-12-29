@@ -245,3 +245,41 @@ func TestHeavySlotReleasedBeforeFinalEvent(t *testing.T) {
 		t.Fatalf("running=%d at the failed-start event", r)
 	}
 }
+
+// A heavy task that fails to start publishes exactly one terminal task.updated.
+func TestFailedHeavyStartPublishesOneTerminalUpdate(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake · one"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "one"}, &proj)
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID, "name": "One", "task": "say hi"}, &ag)
+	events, unsub := e.m.Bus.Subscribe()
+	defer unsub()
+	bad, err := e.m.StartTask(context.Background(), ag.ID, core.TaskSpec{Command: "true", Heavy: true, Cwd: "no/such/dir"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(600 * time.Millisecond)
+	n := 0
+	for {
+		select {
+		case ev := <-events:
+			var p struct {
+				TaskID string `json:"task_id"`
+				State  string `json:"state"`
+			}
+			json.Unmarshal(ev.Payload, &p)
+			if ev.Type == "task.updated" && p.TaskID == bad.ID && p.State == "failed" {
+				n++
+			}
+			continue
+		default:
+		}
+		break
+	}
+	if n != 1 {
+		t.Fatalf("%d terminal updates, want 1", n)
+	}
+}

@@ -88,7 +88,13 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 	}
 	m.hq.add(&queuedTask{taskID: t.ID, agentID: agentID, start: func() error {
 		h, d := m.revisionNow(context.Background(), a) // the run starts now, not when it was queued
-		m.DB.SetTaskStartRevision(context.Background(), t.ID, h, d)
+		if err := m.DB.SetTaskStartRevision(context.Background(), t.ID, h, d); err != nil {
+			// never launch with the revision of the enqueue time
+			code := -1
+			m.DB.FinishTask(context.Background(), t.ID, "failed", &code)
+			m.publishFailedStart(context.Background(), t.ID, code)
+			return fmt.Errorf("record start revision: %w", err)
+		}
 		return m.launchTask(context.Background(), a, t, spec, re, env)
 	}})
 	m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": "queued"})
