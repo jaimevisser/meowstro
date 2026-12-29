@@ -1,0 +1,241 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"sync"
+	"testing"
+)
+
+func pv(t *testing.T, db *DB, n Node, a Account, name string, projects ...string) Agent {
+	t.Helper()
+	x, err := db.CreateAgent(context.Background(), Agent{Name: name, Kind: "purrvisor", ProjectIDs: projects, NodeID: n.ID, AccountID: a.ID, Status: "idle"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return x
+}
+
+func claimCode(err error) string {
+	var ce *ClaimError
+	if errors.As(err, &ce) {
+		return ce.Code
+	}
+	if err != nil {
+		return "other:" + err.Error()
+	}
+	return ""
+}
+
+func TestBacklogClaimRulesAndTriggers(t *testing.T) {
+	db, n, a, p := setup(t)
+	ctx := context.Background()
+	other, _ := db.CreateProject(ctx, Project{Name: "other"})
+	ann, bob, out := pv(t, db, n, a, "Ann", p.ID), pv(t, db, n, a, "Bob", p.ID), pv(t, db, n, a, "Out", other.ID)
+	add := func(text, assignee string, deps ...string) BacklogItem {
+		b, err := db.AddBacklog(ctx, BacklogItem{ProjectID: p.ID, Text: text, Intent: "do", AssigneeAgentID: assignee, CreatedBy: "user", DependsOn: deps})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	named, anyone := add("named", ann.ID), add("anyone", "")
+	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, named.ID, bob.ID); return err }()); c != "forbidden" {
+		t.Fatalf("named item claimed by another: %q", c)
+	}
+	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, anyone.ID, out.ID); return err }()); c != "forbidden" {
+		t.Fatalf("no project access: %q", c)
+	}
+	// pause and hold stop a claim
+	db.SetWorkPaused(ctx, bob.ID, true)
+	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, anyone.ID, bob.ID); return err }()); c != "conflict" {
+		t.Fatalf("paused claimer: %q", c)
+	}
+	db.SetWorkPaused(ctx, bob.ID, false)
+	db.SetWorkHold(ctx, bob.ID, true)
+	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, anyone.ID, bob.ID); return err }()); c != "conflict" {
+		t.Fatalf("held claimer: %q", c)
+	}
+	db.SetWorkHold(ctx, bob.ID, false)
+	if it, _ := db.GetBacklog(ctx, anyone.ID); it.Status != "open" {
+		t.Fatalf("refused claims changed the item: %+v", it)
+	}
+
+	// dependencies: blocked until the claimed work item is completed
+	dep := add("child", "", anyone.ID)
+	if !dep.Blocked || len(dep.BlockedBy) != 1 {
+		t.Fatalf("not blocked: %+v", dep)
+	}
+	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, dep.ID, bob.ID); return err }()); c != "conflict" {
+		t.Fatalf("blocked claim: %q", c)
+	}
+	if nx, ok, _ := db.NextBacklog(ctx, bob.ID); !ok || nx.ID != anyone.ID {
+		t.Fatalf("next %+v %v", nx, ok)
+	}
+	got, w, err := db.ClaimBacklog(ctx, anyone.ID, bob.ID)
+	if err != nil || got.Status != "claimed" || got.WorkItemID != w.ID || w.AgentID != bob.ID || w.State != "queued" {
+		t.Fatalf("claim: %v %+v %+v", err, got, w)
+	}
+	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, anyone.ID, ann.ID); return err }()); c != "conflict" {
+		t.Fatalf("second claim: %q", c)
+	}
+	if d, _ := db.GetBacklog(ctx, dep.ID); !d.Blocked {
+		t.Fatal("a claimed dependency must still block")
+	}
+	// cancelling the work item returns the backlog item to open
+	if _, _, err := db.WorkTransition(ctx, w.ID, "cancelled", []string{"queued"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := db.GetBacklog(ctx, anyone.ID); b.Status != "open" || b.ClaimedBy != "" || b.WorkItemID != "" {
+		t.Fatalf("not reopened: %+v", b)
+	}
+	// deleting returns it too; completion marks done and unblocks
+	_, w2, err := db.ClaimBacklog(ctx, anyone.ID, ann.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteWork(ctx, w2.ID); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := db.GetBacklog(ctx, anyone.ID); b.Status != "open" {
+		t.Fatalf("delete did not reopen: %+v", b)
+	}
+	_, w3, _ := db.ClaimBacklog(ctx, anyone.ID, bob.ID)
+	if _, err := db.TransferWork(ctx, w3.ID, ann.ID); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := db.GetBacklog(ctx, anyone.ID); b.ClaimedBy != ann.ID {
+		t.Fatalf("transfer: %+v", b)
+	}
+	if _, ok, err := db.WorkTransition(ctx, w3.ID, "active", []string{"queued"}, nil); err != nil || !ok {
+		t.Fatal(err)
+	}
+	if _, _, err := db.WorkTransition(ctx, w3.ID, "done", []string{"active"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := db.GetBacklog(ctx, anyone.ID); b.Status != "done" || b.DoneAt == 0 || b.WorkItemID != w3.ID {
+		t.Fatalf("not done: %+v", b)
+	}
+	if d, _ := db.GetBacklog(ctx, dep.ID); d.Blocked {
+		t.Fatalf("still blocked: %+v", d)
+	}
+	if _, _, err := db.ClaimBacklog(ctx, dep.ID, ann.ID); err != nil {
+		t.Fatalf("unblocked claim: %v", err)
+	}
+}
+
+func TestBacklogCycles(t *testing.T) {
+	db, _, _, p := setup(t)
+	ctx := context.Background()
+	other, _ := db.CreateProject(ctx, Project{Name: "other"})
+	mk := func(pid string, deps ...string) BacklogItem {
+		b, err := db.AddBacklog(ctx, BacklogItem{ProjectID: pid, Text: "x", Intent: "do", CreatedBy: "user", DependsOn: deps})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	a := mk(p.ID)
+	b := mk(p.ID, a.ID)
+	c := mk(p.ID, b.ID)
+	for _, tc := range [][2]string{{a.ID, c.ID}, {a.ID, b.ID}, {a.ID, a.ID}} {
+		if _, err := db.AddBacklogDep(ctx, tc[0], tc[1]); !errors.Is(err, ErrBacklogCycle) {
+			t.Fatalf("%v: want cycle, got %v", tc, err)
+		}
+	}
+	if _, err := db.AddBacklogDep(ctx, c.ID, mk(other.ID).ID); !errors.Is(err, ErrBacklogProject) {
+		t.Fatalf("cross-project: %v", err)
+	}
+	if _, err := db.AddBacklogDep(ctx, c.ID, a.ID); err != nil { // diamond, not a cycle
+		t.Fatal(err)
+	}
+	if _, err := db.RemoveBacklogDep(ctx, b.ID, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AddBacklogDep(ctx, a.ID, c.ID); !errors.Is(err, ErrBacklogCycle) { // c still depends on a directly
+		t.Fatalf("want cycle: %v", err)
+	}
+	if err := db.DeleteBacklog(ctx, a.ID); err != nil { // deleting frees dependents
+		t.Fatal(err)
+	}
+	if c2, _ := db.GetBacklog(ctx, c.ID); len(c2.DependsOn) != 1 || c2.DependsOn[0] != b.ID {
+		t.Fatalf("%+v", c2)
+	}
+}
+
+func TestBacklogParallelClaims(t *testing.T) {
+	db, n, a, p := setup(t)
+	ctx := context.Background()
+	it, _ := db.AddBacklog(ctx, BacklogItem{ProjectID: p.ID, Text: "race", Intent: "do", CreatedBy: "user"})
+	var ags []Agent
+	for i := 0; i < 12; i++ {
+		ags = append(ags, pv(t, db, n, a, "P"+string(rune('A'+i)), p.ID))
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	wins, conflicts := 0, 0
+	for _, ag := range ags {
+		wg.Add(1)
+		go func(id string) {
+			defer wg.Done()
+			_, _, err := db.ClaimBacklog(ctx, it.ID, id)
+			mu.Lock()
+			defer mu.Unlock()
+			switch c := claimCode(err); c {
+			case "":
+				wins++
+			case "conflict":
+				conflicts++
+			default:
+				t.Errorf("unexpected %q", c)
+			}
+		}(ag.ID)
+	}
+	wg.Wait()
+	var nw int
+	db.QueryRowContext(ctx, `SELECT COUNT(*) FROM work_item WHERE source_ref LIKE '%'||?||'%'`, it.ID).Scan(&nw)
+	if wins != 1 || conflicts != len(ags)-1 || nw != 1 {
+		t.Fatalf("wins %d conflicts %d work items %d", wins, conflicts, nw)
+	}
+}
+
+func TestBacklogSurvivesReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "b.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	n := Node{ID: NewID(), Name: "n", IsSelf: true, LastSeenAt: Now()}
+	db.UpsertNode(ctx, n)
+	acc, _ := db.CreateAccount(ctx, Account{Provider: "fake", Protocol: "fake", Label: "f", Command: "true"})
+	p, _ := db.CreateProject(ctx, Project{Name: "p"})
+	ann := pv(t, db, n, acc, "Ann", p.ID)
+	first, _ := db.AddBacklog(ctx, BacklogItem{ProjectID: p.ID, Text: "one", Intent: "do", CreatedBy: "user"})
+	second, _ := db.AddBacklog(ctx, BacklogItem{ProjectID: p.ID, Text: "two", Intent: "do", CreatedBy: "user", DependsOn: []string{first.ID}})
+	_, w, err := db.ClaimBacklog(ctx, first.ID, ann.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if db, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	b, err := db.GetBacklog(ctx, first.ID)
+	if err != nil || b.Status != "claimed" || b.WorkItemID != w.ID || b.ClaimedBy != ann.ID {
+		t.Fatalf("after reopen: %+v %v", b, err)
+	}
+	if s, _ := db.GetBacklog(ctx, second.ID); !s.Blocked || len(s.DependsOn) != 1 {
+		t.Fatalf("deps lost: %+v", s)
+	}
+	if _, _, err := db.ClaimBacklog(ctx, first.ID, ann.ID); claimCode(err) != "conflict" {
+		t.Fatalf("re-claim after reopen: %v", err)
+	}
+	var nw int
+	db.QueryRowContext(ctx, `SELECT COUNT(*) FROM work_item`).Scan(&nw)
+	if nw != 1 {
+		t.Fatalf("work items %d", nw)
+	}
+}

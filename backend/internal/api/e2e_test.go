@@ -6210,3 +6210,275 @@ func mustJSONMap(t *testing.T, raw json.RawMessage) map[string]any {
 	}
 	return m
 }
+
+// Shared backlog: capture, eligibility, atomic claim into the personal work queue, dependencies, return rules, restart.
+func TestBacklogWork(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj, other store.Project
+	e.must("POST", "/projects", map[string]any{"name": "backlog-home"}, &proj)
+	e.must("POST", "/projects", map[string]any{"name": "elsewhere"}, &other)
+	mkpv := func(name string, pids ...string) store.Agent {
+		var a store.Agent
+		e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": pids, "name": name, "account_id": acc.ID}, &a)
+		return a
+	}
+	ann, bob, out := mkpv("Ann", proj.ID), mkpv("Bob", proj.ID), mkpv("Out", other.ID)
+	var kit store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "name": "Kit", "account_id": acc.ID, "parent_id": ann.ID}, &kit)
+	base := "/projects/" + proj.ID + "/backlog"
+	add := func(body map[string]any) store.BacklogItem {
+		var b store.BacklogItem
+		e.must("POST", base, body, &b)
+		return b
+	}
+	get := func(id string) store.BacklogItem {
+		var b store.BacklogItem
+		e.must("GET", "/backlog/"+id, nil, &b)
+		return b
+	}
+	claim := func(id, agent string) (int, struct {
+		Item     store.BacklogItem `json:"item"`
+		WorkItem store.WorkItem    `json:"work_item"`
+	}) {
+		var r struct {
+			Item     store.BacklogItem `json:"item"`
+			WorkItem store.WorkItem    `json:"work_item"`
+		}
+		return e.do("POST", "/backlog/"+id+"/claim", map[string]any{"agent_id": agent}, &r), r
+	}
+	dispatches := func(a store.Agent) int { return strings.Count(e.transcript(a.ID), "Work queue: your next item") }
+	complete := func(id string) {
+		e.must("POST", "/work/"+id+"/complete", map[string]any{"receipt": map[string]any{"outcome": "ok"}}, nil)
+	}
+
+	// capture + validation
+	if c := e.do("POST", base, map[string]any{"text": "  \n"}, nil); c != 400 {
+		t.Fatalf("blank: %d", c)
+	}
+	if c := e.do("POST", base, map[string]any{"text": "x", "intent": "note"}, nil); c != 400 {
+		t.Fatalf("note intent: %d", c)
+	}
+	if c := e.do("POST", base, map[string]any{"text": "x", "assignee_agent_id": out.ID}, nil); c != 400 {
+		t.Fatalf("assignee without project access: %d", c)
+	}
+	if c := e.do("POST", base, map[string]any{"text": "x", "assignee_agent_id": kit.ID}, nil); c != 400 {
+		t.Fatalf("assignee kitten: %d", c)
+	}
+	named := add(map[string]any{"text": "  for Ann\n", "assignee_agent_id": ann.ID, "priority": 5, "labels": []string{"a", "a", " b "}})
+	if named.Text != "  for Ann\n" || named.AssigneeAgentID != ann.ID || named.Priority != 5 || len(named.Labels) != 2 || named.CreatedBy != "user" || named.Status != "open" {
+		t.Fatalf("named %+v", named)
+	}
+	anyone := add(map[string]any{"text": "for anyone", "priority": 1})
+	child := add(map[string]any{"text": "after anyone", "depends_on": []string{anyone.ID}, "priority": 9})
+	if !child.Blocked || len(child.BlockedBy) != 1 {
+		t.Fatalf("child %+v", child)
+	}
+	var bl core.Backlog
+	e.must("GET", base, nil, &bl)
+	if len(bl.Items) != 3 || bl.Items[0].ID != child.ID || bl.Items[1].ID != named.ID {
+		t.Fatalf("order %+v", bl.Items)
+	}
+
+	// cycle rejection over REST
+	if c := e.do("POST", "/backlog/"+anyone.ID+"/deps", map[string]any{"depends_on": child.ID}, nil); c != 400 {
+		t.Fatalf("cycle: %d", c)
+	}
+	if c := e.do("POST", "/backlog/"+anyone.ID+"/deps", map[string]any{"depends_on": anyone.ID}, nil); c != 400 {
+		t.Fatalf("self dep: %d", c)
+	}
+
+	// eligibility
+	if c, _ := claim(named.ID, bob.ID); c != 403 {
+		t.Fatalf("named for Ann claimed by Bob: %d", c)
+	}
+	if c, _ := claim(anyone.ID, out.ID); c != 403 {
+		t.Fatalf("no project access: %d", c)
+	}
+	if c, _ := claim(anyone.ID, kit.ID); c != 400 {
+		t.Fatalf("kitten claim: %d", c)
+	}
+	if c, _ := claim(child.ID, bob.ID); c != 409 {
+		t.Fatalf("blocked claim: %d", c)
+	}
+	e.must("POST", "/agents/"+bob.ID+"/work/pause", nil, nil)
+	if c, _ := claim(anyone.ID, bob.ID); c != 409 {
+		t.Fatalf("paused claimer: %d", c)
+	}
+	var nx struct {
+		Item   *store.BacklogItem
+		Reason string
+	}
+	e.must("GET", "/agents/"+bob.ID+"/backlog/next", nil, &nx)
+	if nx.Item != nil || nx.Reason == "" {
+		t.Fatalf("next while paused: %+v", nx)
+	}
+	e.must("POST", "/agents/"+bob.ID+"/work/resume", nil, nil)
+	e.must("GET", "/agents/"+bob.ID+"/backlog/next", nil, &nx)
+	if nx.Item == nil || nx.Item.ID != anyone.ID { // Bob: not Ann's item, child is blocked
+		t.Fatalf("next for Bob: %+v", nx)
+	}
+	e.must("GET", "/agents/"+ann.ID+"/backlog/next", nil, &nx)
+	if nx.Item == nil || nx.Item.ID != named.ID {
+		t.Fatalf("next for Ann (priority): %+v", nx)
+	}
+	if get(anyone.ID).Status != "open" || dispatches(bob) != 0 {
+		t.Fatal("a refused claim or a suggestion changed something")
+	}
+
+	// competing claims: exactly one wins, no double dispatch
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	codes := map[int]int{}
+	winner := ""
+	for _, a := range []store.Agent{ann, bob, ann, bob, ann, bob} {
+		wg.Add(1)
+		go func(a store.Agent) {
+			defer wg.Done()
+			c, r := claim(anyone.ID, a.ID)
+			mu.Lock()
+			codes[c]++
+			if c == 200 {
+				winner = a.ID
+				if r.Item.Status != "claimed" || r.WorkItem.ID == "" || r.Item.WorkItemID != r.WorkItem.ID {
+					t.Errorf("winner %+v", r)
+				}
+			}
+			mu.Unlock()
+		}(a)
+	}
+	wg.Wait()
+	if codes[200] != 1 || codes[409] != 5 {
+		t.Fatalf("codes %v", codes)
+	}
+	won := get(anyone.ID)
+	if won.Status != "claimed" || won.ClaimedBy != winner {
+		t.Fatalf("won %+v", won)
+	}
+	var wq core.WorkQueue
+	e.must("GET", "/agents/"+winner+"/work", nil, &wq)
+	if len(wq.Items) != 1 || wq.Items[0].ID != won.WorkItemID || wq.Items[0].State != "active" {
+		t.Fatalf("queue %+v", wq.Items)
+	}
+	winAg := ann
+	if winner == bob.ID {
+		winAg = bob
+	}
+	eventually(t, "dispatched", func() bool { return dispatches(winAg) >= 1 })
+	time.Sleep(300 * time.Millisecond)
+	if dispatches(ann) != 0 && dispatches(bob) != 0 {
+		t.Fatal("both Purrvisors were dispatched")
+	}
+	n1 := dispatches(ann) + dispatches(bob) // the winner's notification, however many transcript lines it takes
+	if !strings.Contains(e.transcript(winAg.ID), "for anyone") {
+		t.Fatal("dispatch lacks the item text")
+	}
+
+	// restart: a new Manager on the same DB keeps the state and never re-dispatches
+	m2, err := core.New(e.m.Cfg, e.m.DB, events.New(e.m.DB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m2.Close()
+	m2.ResumeQueues()
+	m2.ResumeQueues()
+	time.Sleep(300 * time.Millisecond)
+	if n := dispatches(ann) + dispatches(bob); n != n1 || get(anyone.ID).Status != "claimed" || get(child.ID).Blocked != true {
+		t.Fatalf("after restart: %d dispatches, %+v", n, get(anyone.ID))
+	}
+	if b, err := e.m.DB.GetBacklog(ctx, anyone.ID); err != nil || b.WorkItemID != won.WorkItemID {
+		t.Fatalf("link lost: %+v %v", b, err)
+	}
+
+	// cancelling the work item returns it to open (and the claimer is on hold); the other Purrvisor can take it
+	e.must("PATCH", "/work/"+won.WorkItemID, map[string]any{"state": "cancelled"}, nil)
+	if b := get(anyone.ID); b.Status != "open" || b.ClaimedBy != "" || b.WorkItemID != "" {
+		t.Fatalf("not returned: %+v", b)
+	}
+	if c, _ := claim(anyone.ID, winAg.ID); c != 409 {
+		t.Fatalf("claim while on hold: %d", c)
+	}
+	loser := bob
+	if winAg.ID == bob.ID {
+		loser = ann
+	}
+	c, r := claim(anyone.ID, loser.ID)
+	if c != 200 {
+		t.Fatalf("re-claim: %d", c)
+	}
+	// completing it marks the backlog item done and unblocks the dependent
+	eventually(t, "re-dispatched", func() bool { return dispatches(loser) >= 1 })
+	complete(r.WorkItem.ID)
+	if b := get(anyone.ID); b.Status != "done" || b.DoneAt == 0 {
+		t.Fatalf("not done: %+v", b)
+	}
+	if ch := get(child.ID); ch.Blocked || len(ch.DependsOn) != 1 {
+		t.Fatalf("child still blocked: %+v", ch)
+	}
+	if c, _ := claim(anyone.ID, loser.ID); c != 409 {
+		t.Fatalf("claim of a done item: %d", c)
+	}
+	if c, cr := claim(child.ID, loser.ID); c != 200 || cr.WorkItem.State == "" {
+		t.Fatalf("unblocked claim: %d", c)
+	}
+
+	// edit / delete rules
+	if c := e.do("PATCH", "/backlog/"+child.ID, map[string]any{"text": "no"}, nil); c != 409 {
+		t.Fatalf("edit of a claimed item: %d", c)
+	}
+	var pr store.BacklogItem
+	e.must("PATCH", "/backlog/"+child.ID, map[string]any{"priority": 3}, &pr)
+	if pr.Priority != 3 {
+		t.Fatalf("priority %+v", pr)
+	}
+	if c := e.do("DELETE", "/backlog/"+child.ID, nil, nil); c != 409 {
+		t.Fatalf("delete of a claimed item: %d", c)
+	}
+	e.must("PATCH", "/backlog/"+named.ID, map[string]any{"status": "cancelled"}, nil)
+	if c, _ := claim(named.ID, ann.ID); c != 409 {
+		t.Fatalf("claim of a cancelled item: %d", c)
+	}
+	e.must("PATCH", "/backlog/"+named.ID, map[string]any{"status": "open", "assignee_agent_id": ""}, nil)
+	e.must("DELETE", "/backlog/"+named.ID, nil, nil)
+	if c := e.do("GET", "/backlog/"+named.ID, nil, nil); c != 404 {
+		t.Fatalf("deleted: %d", c)
+	}
+}
+
+// The MCP tools: add, list, claim, next.
+func TestBacklogMCPTools(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "mcp-backlog"}, &proj)
+	var ann, bob store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{proj.ID}, "name": "Ann", "account_id": acc.ID}, &ann)
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{proj.ID}, "name": "Bob", "account_id": acc.ID}, &bob)
+	say := func(a store.Agent, call string) {
+		e.must("POST", "/agents/"+a.ID+"/messages", map[string]string{"text": "tool " + call}, nil)
+	}
+	say(ann, `backlog_add {"text":"mcp item","assignee":"bob","priority":2}`)
+	eventually(t, "item captured", func() bool {
+		var bl core.Backlog
+		e.must("GET", "/projects/"+proj.ID+"/backlog", nil, &bl)
+		return len(bl.Items) == 1 && bl.Items[0].AssigneeAgentID == bob.ID && bl.Items[0].CreatedBy == ann.ID
+	})
+	var bl core.Backlog
+	e.must("GET", "/projects/"+proj.ID+"/backlog", nil, &bl)
+	id := bl.Items[0].ID
+	say(ann, `backlog_claim {"item":"`+id+`"}`) // addressed to Bob: refused
+	eventually(t, "refused", func() bool { return strings.Contains(e.transcript(ann.ID), "addressed to another Purrvisor") })
+	say(bob, `backlog_next {}`)
+	eventually(t, "next suggests it", func() bool { return strings.Contains(e.transcript(bob.ID), id) })
+	say(bob, `backlog_list {}`)
+	say(bob, `backlog_claim {"item":"`+id+`"}`)
+	eventually(t, "claimed", func() bool {
+		var b store.BacklogItem
+		e.must("GET", "/backlog/"+id, nil, &b)
+		return b.Status == "claimed" && b.ClaimedBy == bob.ID
+	})
+	eventually(t, "dispatched to Bob", func() bool { return strings.Contains(e.transcript(bob.ID), "Work queue: your next item") })
+}

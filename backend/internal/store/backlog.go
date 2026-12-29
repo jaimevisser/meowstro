@@ -315,7 +315,7 @@ func (db *DB) ClaimBacklog(ctx context.Context, itemID, agentID string) (Backlog
 	defer tx.Rollback()
 	var kind, name string
 	var ended int64
-	if err := tx.QueryRowContext(ctx, `SELECT kind,name,ended_at FROM agent WHERE id=?`, agentID).Scan(&kind, &name, &ended); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT kind,name,COALESCE(ended_at,0) FROM agent WHERE id=?`, agentID).Scan(&kind, &name, &ended); err != nil {
 		return BacklogItem{}, zw, notFound(err)
 	}
 	if kind != "purrvisor" {

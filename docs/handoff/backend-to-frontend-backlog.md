@@ -1,0 +1,8 @@
+# Shared backlog: backend is ready, UI and Dart client are open
+
+Backend slice 1 is done (migration 0030). Contract: [api.md](../api.md) "Shared backlog". The follow-up needs a typed client in `frontend/lib/api` and a UI; nothing in the Flutter code was touched.
+
+- REST: `GET/POST /projects/{id}/backlog`, `GET/PATCH/DELETE /backlog/{id}`, `POST /backlog/{id}/deps`, `DELETE /backlog/{id}/deps/{dep}`, `POST /backlog/{id}/claim {agent_id}`, `GET /agents/{id}/backlog/next`.
+- WS event `backlog.updated` (project scoped, payload `{project_id, items}`); a claim also publishes `work.updated` for the claimer.
+- Claim errors: 409 (lost race, blocked, claimer paused/held, item not open), 403 (named for someone else, no project access), 400 (not a Purrvisor).
+- Delete this note when the client and UI exist.
