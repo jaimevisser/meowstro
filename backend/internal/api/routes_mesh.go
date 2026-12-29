@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -119,6 +120,35 @@ func (s *Server) meshRoutes(p string) {
 		w.Header().Set("Content-Type", "application/x-git-bundle")
 		_, err = io.Copy(w, f)
 		return err
+	})
+	// Placed tasks (docs/work-nodes.md W-B): only a paired node's signed call may submit, read or cancel a job.
+	s.handle("POST "+p+"/mesh/jobs", func(w http.ResponseWriter, r *http.Request) error {
+		var in core.JobRequest
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		j, err := s.M.SubmitJob(r.Context(), auth.PeerOf(r.Context()), in)
+		if err != nil {
+			return err
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		return json.NewEncoder(w).Encode(j)
+	})
+	s.handle("GET "+p+"/mesh/jobs/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		since, _ := strconv.Atoi(r.URL.Query().Get("since"))
+		v, err := s.M.GetJob(r.Context(), auth.PeerOf(r.Context()), r.PathValue("id"), since)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, v)
+	})
+	s.handle("POST "+p+"/mesh/jobs/{id}/cancel", func(w http.ResponseWriter, r *http.Request) error {
+		j, err := s.M.CancelJob(r.Context(), auth.PeerOf(r.Context()), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, j)
 	})
 	// A node introduces itself with the pairing key; its key is pinned on first use (docs/sync.md stage 4b).
 	s.handle("POST "+p+"/mesh/register", func(w http.ResponseWriter, r *http.Request) error {

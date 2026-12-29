@@ -32,11 +32,11 @@ func TestSnapshotExactTreeMinusSecrets(t *testing.T) {
 	g("add", "-A")
 	g("commit", "-q", "-m", "base")
 	base := g("rev-parse", "HEAD")
-	w("a.txt", "edited\n")                       // edit
-	os.Remove(filepath.Join(dir, "b.txt"))       // deletion
-	w("new.txt", "untracked\n")                  // untracked
-	w("ignored.txt", "x")                        // ignored
-	w(".env", "TOKEN=1")                         // secrets
+	w("a.txt", "edited\n")                 // edit
+	os.Remove(filepath.Join(dir, "b.txt")) // deletion
+	w("new.txt", "untracked\n")            // untracked
+	w("ignored.txt", "x")                  // ignored
+	w(".env", "TOKEN=1")                   // secrets
 	w("sub/.env.local", "TOKEN=2")
 	w("deploy/server.pem", "KEY")
 	w(".claude/settings.json", "{}")

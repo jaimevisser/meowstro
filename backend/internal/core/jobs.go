@@ -1,0 +1,521 @@
+package core
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/jaimevisser/meowstro/backend/internal/gitx"
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+// Worker side of explicit placement (docs/work-nodes.md W-B): a paired node submits a job (a command plus an exact
+// snapshot of a cat's worktree); this node runs it in a disposable workspace and serves output and state back.
+
+const (
+	workerKey         = "worker" // node-local setting {"enabled", "projects", "heavy_slots"}
+	maxJobBundleBytes = 5 << 20  // the bundle travels inline in a signed call (8 MiB cap, base64)
+	maxJobOutputBytes = 32 << 20
+	defaultJobTimeout = 30 * time.Minute
+	maxJobTimeout     = 24 * time.Hour
+	jobOutputPage     = 256 << 10
+	jobRetention      = 24 * time.Hour
+	jobIDLen          = 64
+)
+
+var jobIDRE = regexp.MustCompile(`^[0-9A-Za-z_-]{1,64}$`)
+
+// WorkerConfig is the opt-in of this node to run jobs of paired nodes.
+type WorkerConfig struct {
+	Enabled    bool     `json:"enabled"`
+	Projects   []string `json:"projects"`
+	HeavySlots int      `json:"heavy_slots,omitempty"`
+}
+
+func (m *Manager) WorkerConfig() WorkerConfig {
+	var c WorkerConfig
+	if raw, err := m.DB.GetSetting(context.Background(), workerKey); err == nil {
+		json.Unmarshal([]byte(raw), &c)
+	}
+	if c.Projects == nil {
+		c.Projects = []string{}
+	}
+	if c.HeavySlots <= 0 {
+		c.HeavySlots = max(1, runtime.NumCPU()/4)
+	}
+	return c
+}
+
+func (m *Manager) SetWorkerConfig(ctx context.Context, c WorkerConfig) (WorkerConfig, error) {
+	if c.HeavySlots < 0 || c.HeavySlots > 64 {
+		return c, badf("heavy_slots must be 1..64")
+	}
+	if c.Projects == nil {
+		c.Projects = []string{}
+	}
+	for _, p := range c.Projects {
+		if _, err := m.DB.GetProject(ctx, p); err != nil {
+			return c, badf("unknown project %q", p)
+		}
+	}
+	b, _ := json.Marshal(c)
+	if err := m.DB.SetSetting(ctx, workerKey, string(b)); err != nil {
+		return c, err
+	}
+	m.pumpJobs()
+	return m.WorkerConfig(), nil
+}
+
+// WorkerCaps is what a node advertises in node.capabilities.worker (nil when it is not a worker).
+func (m *Manager) WorkerCaps() map[string]any {
+	c := m.WorkerConfig()
+	if !c.Enabled {
+		return nil
+	}
+	_, running, queued := m.jq.positions()
+	return map[string]any{"enabled": true, "projects": c.Projects, "slots_free": max(0, c.HeavySlots-running), "queued": queued}
+}
+
+// JobRequest is POST /mesh/jobs.
+type JobRequest struct {
+	JobID       string `json:"job_id"`
+	Project     string `json:"project"`
+	BaseHead    string `json:"base_head"`
+	Snapshot    string `json:"snapshot"`
+	Dirty       int    `json:"dirty"`
+	Bundle      string `json:"bundle"` // base64 git bundle of base_head..snapshot
+	Command     string `json:"command"`
+	Cwd         string `json:"cwd"`
+	TimeoutSecs int    `json:"timeout_secs"`
+}
+
+// JobView is GET /mesh/jobs/{id}.
+type JobView struct {
+	store.Job
+	Chunks  []store.JobChunk `json:"chunks"`
+	LastSeq int              `json:"last_seq"`
+	More    bool             `json:"more"`
+}
+
+type jobRun struct {
+	cancel    func()
+	cancelled bool
+}
+
+func jobDir(m *Manager, id string) string { return filepath.Join(m.Cfg.DataDir, "jobs", id) }
+
+// SubmitJob accepts a job from a paired node. Idempotent on JobID: a repeat returns the existing job and never
+// starts a second run.
+func (m *Manager) SubmitJob(ctx context.Context, peer string, req JobRequest) (store.Job, error) {
+	if peer == "" {
+		return store.Job{}, ErrForbidden
+	}
+	if !jobIDRE.MatchString(req.JobID) || !shaRE.MatchString(req.BaseHead) || !shaRE.MatchString(req.Snapshot) || strings.TrimSpace(req.Command) == "" || req.Project == "" {
+		return store.Job{}, badf("job_id, project, base_head, snapshot and command are required")
+	}
+	if j, err := m.DB.GetJob(ctx, req.JobID); err == nil {
+		if j.Origin != peer {
+			return store.Job{}, ErrForbidden
+		}
+		return j, nil
+	}
+	c := m.WorkerConfig()
+	if !c.Enabled {
+		return store.Job{}, fmt.Errorf("%w: this node is not a worker", ErrForbidden)
+	}
+	allowed := false
+	for _, p := range c.Projects {
+		allowed = allowed || p == req.Project
+	}
+	if !allowed {
+		return store.Job{}, fmt.Errorf("%w: project not authorized on this worker", ErrForbidden)
+	}
+	if _, err := m.DB.GetNode(ctx, peer); err != nil {
+		return store.Job{}, fmt.Errorf("%w: unknown node", ErrForbidden)
+	}
+	bundle, err := base64.StdEncoding.DecodeString(req.Bundle)
+	if err != nil || len(bundle) == 0 {
+		return store.Job{}, badf("bundle is required (base64 git bundle)")
+	}
+	if len(bundle) > maxJobBundleBytes {
+		return store.Job{}, fmt.Errorf("%w: snapshot bundle over %d bytes", ErrTooLarge, maxJobBundleBytes)
+	}
+	m.DB.PruneJobs(ctx, store.Now()-int64(jobRetention/time.Millisecond))
+	if err := os.MkdirAll(filepath.Join(m.Cfg.DataDir, "jobs"), 0o700); err != nil {
+		return store.Job{}, err
+	}
+	bp := filepath.Join(m.Cfg.DataDir, "jobs", req.JobID+".bundle")
+	if err := os.WriteFile(bp, bundle, 0o600); err != nil {
+		return store.Job{}, err
+	}
+	timeout := req.TimeoutSecs
+	if timeout <= 0 || time.Duration(timeout)*time.Second > maxJobTimeout {
+		timeout = int(defaultJobTimeout / time.Second)
+	}
+	j, created, err := m.DB.CreateJob(ctx, store.Job{ID: req.JobID, Origin: peer, ProjectID: req.Project, BaseHead: req.BaseHead, Snapshot: req.Snapshot,
+		Dirty: req.Dirty, Command: req.Command, Cwd: req.Cwd, TimeoutSecs: timeout})
+	if err != nil {
+		os.Remove(bp)
+		return j, err
+	}
+	if !created { // lost the race with an identical submit
+		return j, nil
+	}
+	m.jq.add(&queuedTask{taskID: j.ID, agentID: peer, start: func() error { go m.runJob(j.ID); return nil }})
+	m.pumpJobs()
+	return m.DB.GetJob(ctx, j.ID)
+}
+
+// pumpJobs starts queued jobs while worker slots are free (same slot queue as W-A: FIFO, round-robin across origins).
+func (m *Manager) pumpJobs() {
+	m.mu.Lock()
+	closed := m.closed
+	m.mu.Unlock()
+	if closed {
+		return
+	}
+	m.jq.launch.Lock()
+	defer m.jq.launch.Unlock()
+	for {
+		batch := m.jq.take(m.WorkerConfig().HeavySlots)
+		if len(batch) == 0 {
+			return
+		}
+		for _, e := range batch {
+			if ok, err := m.DB.StartJob(context.Background(), e.taskID); err != nil || !ok {
+				m.jq.release(e.taskID) // cancelled while queued
+				continue
+			}
+			e.start()
+		}
+	}
+}
+
+// failJob ends a job that never ran (workspace or snapshot problems): exit code absent, reason says why.
+func (m *Manager) failJob(id, reason string) {
+	m.DB.FinishJob(context.Background(), id, "lost", nil, reason)
+}
+
+func (m *Manager) runJob(id string) {
+	ctx, cancel := context.WithCancel(m.ctx)
+	defer cancel()
+	jr := &jobRun{cancel: cancel}
+	m.jobMu.Lock()
+	if m.jobRuns == nil {
+		m.jobRuns = map[string]*jobRun{}
+	}
+	m.jobRuns[id] = jr
+	m.jobMu.Unlock()
+	ws := jobDir(m, id)
+	defer func() {
+		m.jobMu.Lock()
+		delete(m.jobRuns, id)
+		m.jobMu.Unlock()
+		os.RemoveAll(ws)
+		os.Remove(filepath.Join(m.Cfg.DataDir, "jobs", id+".bundle"))
+		m.jq.release(id)
+		m.pumpJobs()
+	}()
+	j, err := m.DB.GetJob(ctx, id)
+	if err != nil {
+		return
+	}
+	src, err := m.prepareJobWorkspace(ctx, j, ws)
+	if err != nil {
+		m.failJob(id, err.Error())
+		return
+	}
+	code, timedOut, runErr := m.execJob(ctx, j, ws, src)
+	m.jobMu.Lock()
+	wasCancelled := jr.cancelled
+	m.jobMu.Unlock()
+	switch {
+	case wasCancelled:
+		m.DB.FinishJob(context.Background(), id, "cancelled", nil, "cancelled")
+	case runErr != nil:
+		m.failJob(id, runErr.Error())
+	case timedOut:
+		c := 124
+		m.DB.FinishJob(context.Background(), id, "exited", &c, fmt.Sprintf("timed out after %ds", j.TimeoutSecs))
+	case ctx.Err() != nil:
+		m.failJob(id, "worker stopped")
+	default:
+		m.DB.FinishJob(context.Background(), id, "exited", &code, "")
+	}
+}
+
+// prepareJobWorkspace builds <data>/jobs/<id>/ws at the snapshot: the project replica supplies the history
+// (fetched from the origin when this worker has none or lacks base_head), the bundle the snapshot itself.
+func (m *Manager) prepareJobWorkspace(ctx context.Context, j store.Job, dir string) (string, error) {
+	repo, err := m.workerRepo(ctx, j)
+	if err != nil {
+		return "", err
+	}
+	src := filepath.Join(dir, "ws")
+	for _, d := range []string{src, filepath.Join(dir, "home"), filepath.Join(dir, "tmp")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return "", err
+		}
+	}
+	if _, err := gitx.Run(ctx, src, "init", "-q"); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(src, ".git", "objects", "info", "alternates"), []byte(filepath.Join(repo, "objects")+"\n"), 0o600); err != nil {
+		os.MkdirAll(filepath.Join(src, ".git", "objects", "info"), 0o700)
+		if err := os.WriteFile(filepath.Join(src, ".git", "objects", "info", "alternates"), []byte(filepath.Join(repo, "objects")+"\n"), 0o600); err != nil {
+			return "", err
+		}
+	}
+	bundle := filepath.Join(m.Cfg.DataDir, "jobs", j.ID+".bundle")
+	if _, err := gitx.Run(ctx, src, "fetch", "-q", bundle, gitx.SnapRef(j.ID)+":refs/meowstro/snapshot"); err != nil {
+		return "", fmt.Errorf("base_missing: the snapshot does not apply to this worker's history of the project (%v)", err)
+	}
+	if got, err := gitx.Run(ctx, src, "rev-parse", "refs/meowstro/snapshot"); err != nil || got != j.Snapshot {
+		return "", errors.New("snapshot mismatch: the bundle does not hold the announced snapshot")
+	}
+	if _, err := gitx.Run(ctx, src, "-c", "advice.detachedHead=false", "checkout", "-q", "-f", "--detach", j.Snapshot); err != nil {
+		return "", err
+	}
+	return src, nil
+}
+
+// workerRepo is this node's replica of the job's project with base_head in it.
+func (m *Manager) workerRepo(ctx context.Context, j store.Job) (string, error) {
+	p, err := m.DB.GetProject(ctx, j.ProjectID)
+	if err != nil {
+		return "", fmt.Errorf("base_missing: this worker does not know the project yet (sync first)")
+	}
+	origin, err := m.DB.GetNode(ctx, j.Origin)
+	if err != nil {
+		return "", err
+	}
+	has := func() (string, bool) {
+		repo, err := m.localRepo(ctx, p.ID)
+		if err != nil {
+			return "", false
+		}
+		_, err = gitx.Run(ctx, repo, "cat-file", "-e", j.BaseHead+"^{commit}")
+		return repo, err == nil
+	}
+	if repo, ok := has(); ok {
+		return repo, nil
+	}
+	if _, err := m.localRepo(ctx, p.ID); err != nil { // no replica yet: clone it from the origin
+		if err := m.cloneReplica(ctx, origin, p); err != nil {
+			return "", fmt.Errorf("base_missing: cannot fetch the project from %s: %v", origin.Name, err)
+		}
+	} else if p.UpstreamKind == "none" {
+		if err := m.refreshReplica(ctx, origin, p); err != nil {
+			return "", fmt.Errorf("base_missing: cannot refresh the project from %s: %v", origin.Name, err)
+		}
+	}
+	if repo, ok := has(); ok {
+		return repo, nil
+	}
+	return "", fmt.Errorf("base_missing: commit %s is not in this worker's replica of the project", shortSha(j.BaseHead))
+}
+
+func shortSha(s string) string {
+	if len(s) > 8 {
+		return s[:8]
+	}
+	return s
+}
+
+// jobEnv is the scrubbed environment of a job: its own PATH, HOME and TMPDIR inside the job dir, no provider
+// variables, no git credential, no node token.
+func jobEnv(dir, id string) []string {
+	path := os.Getenv("PATH")
+	if path == "" {
+		path = "/usr/local/bin:/usr/bin:/bin"
+	}
+	return []string{"PATH=" + path, "HOME=" + filepath.Join(dir, "home"), "TMPDIR=" + filepath.Join(dir, "tmp"), "TERM=xterm-256color",
+		"LANG=C.UTF-8", "CI=1", "MEOWSTRO_JOB_ID=" + id, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"}
+}
+
+// execJob runs the command in its own process group, mirrors the output into the job and enforces the timeout.
+func (m *Manager) execJob(ctx context.Context, j store.Job, dir, src string) (code int, timedOut bool, err error) {
+	cwd := resolveInside(src, j.Cwd)
+	cmd := exec.Command("sh", "-c", j.Command)
+	cmd.Dir = cwd
+	cmd.Env = jobEnv(dir, j.ID)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return 0, false, err
+	}
+	cmd.Stdout, cmd.Stderr = pw, pw
+	if err := cmd.Start(); err != nil {
+		pw.Close()
+		pr.Close()
+		return 0, false, err
+	}
+	pw.Close()
+	kill := func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	m.jobMu.Lock()
+	if jr := m.jobRuns[j.ID]; jr != nil {
+		jr.cancel = kill
+		if jr.cancelled { // cancelled while preparing
+			kill()
+		}
+	}
+	m.jobMu.Unlock()
+	var pmu sync.Mutex
+	var pending []byte
+	total := 0
+	flush := func() {
+		pmu.Lock()
+		data := pending
+		pending = nil
+		pmu.Unlock()
+		if len(data) > 0 {
+			m.DB.AppendJobOutput(context.Background(), j.ID, data)
+		}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		buf := make([]byte, 32<<10)
+		for {
+			n, rerr := pr.Read(buf)
+			if n > 0 {
+				pmu.Lock()
+				if total < maxJobOutputBytes {
+					pending = append(pending, buf[:n]...)
+					total += n
+				}
+				big := len(pending) > 64<<10
+				pmu.Unlock()
+				if big {
+					flush()
+				}
+			}
+			if rerr != nil {
+				return
+			}
+		}
+	}()
+	tick := time.NewTicker(200 * time.Millisecond)
+	stopTick := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-tick.C:
+				flush()
+			case <-stopTick:
+				return
+			}
+		}
+	}()
+	timer := time.AfterFunc(time.Duration(j.TimeoutSecs)*time.Second, func() {
+		m.jobMu.Lock()
+		timedOut = true
+		m.jobMu.Unlock()
+		kill()
+	})
+	go func() { // a stopped node kills its jobs
+		select {
+		case <-ctx.Done():
+			kill()
+		case <-done:
+		}
+	}()
+	werr := cmd.Wait()
+	timer.Stop()
+	<-done
+	pr.Close()
+	tick.Stop()
+	close(stopTick)
+	flush()
+	m.jobMu.Lock()
+	to := timedOut
+	m.jobMu.Unlock()
+	var ee *exec.ExitError
+	switch {
+	case werr == nil:
+		return 0, to, nil
+	case errors.As(werr, &ee):
+		return ee.ExitCode(), to, nil
+	default:
+		return -1, to, werr
+	}
+}
+
+// GetJob serves GET /mesh/jobs/{id}?since=: state and the output chunks after since. Only the origin may ask.
+func (m *Manager) GetJob(ctx context.Context, peer, id string, since int) (JobView, error) {
+	j, err := m.DB.GetJob(ctx, id)
+	if err != nil {
+		return JobView{}, err
+	}
+	if peer == "" || j.Origin != peer {
+		return JobView{}, ErrForbidden
+	}
+	chunks, err := m.DB.JobOutput(ctx, id, since, jobOutputPage)
+	if err != nil {
+		return JobView{}, err
+	}
+	v := JobView{Job: j, Chunks: chunks, LastSeq: since}
+	if n := len(chunks); n > 0 {
+		v.LastSeq = chunks[n-1].Seq
+	}
+	more, _ := m.DB.JobOutput(ctx, id, v.LastSeq, 1)
+	v.More = len(more) > 0
+	return v, nil
+}
+
+// CancelJob serves POST /mesh/jobs/{id}/cancel.
+func (m *Manager) CancelJob(ctx context.Context, peer, id string) (store.Job, error) {
+	j, err := m.DB.GetJob(ctx, id)
+	if err != nil {
+		return j, err
+	}
+	if peer == "" || j.Origin != peer {
+		return j, ErrForbidden
+	}
+	switch j.State {
+	case "queued":
+		m.jq.remove(id)
+		if ok, _ := m.DB.FinishJob(ctx, id, "cancelled", nil, "cancelled while queued"); ok {
+			os.Remove(filepath.Join(m.Cfg.DataDir, "jobs", id+".bundle"))
+		}
+	case "running":
+		m.jobMu.Lock()
+		jr := m.jobRuns[id]
+		if jr != nil {
+			jr.cancelled = true
+			jr.cancel()
+		}
+		m.jobMu.Unlock()
+		if jr == nil { // running row without a runner: it belongs to a node that restarted
+			m.DB.FinishJob(ctx, id, "lost", nil, "worker restarted")
+		}
+	}
+	m.pumpJobs()
+	return m.DB.GetJob(ctx, id)
+}
+
+// reapJobs marks jobs a previous run of this node left behind as lost (their processes died with it).
+func (m *Manager) reapJobs(ctx context.Context) {
+	js, err := m.DB.ActiveJobs(ctx)
+	if err != nil {
+		return
+	}
+	for _, j := range js {
+		m.DB.FinishJob(ctx, j.ID, "lost", nil, "worker restarted")
+		os.RemoveAll(jobDir(m, j.ID))
+		os.Remove(filepath.Join(m.Cfg.DataDir, "jobs", j.ID+".bundle"))
+		slog.Warn("job lost at restart", "job", j.ID)
+	}
+}

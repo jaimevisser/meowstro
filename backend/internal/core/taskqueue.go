@@ -234,9 +234,19 @@ func (m *Manager) projectOfAgent(agentID string) string {
 // DecorateTasks sets queue_position on queued tasks.
 func (m *Manager) DecorateTasks(ts []store.Task) []store.Task {
 	pos, _, _ := m.hq.positions()
+	names := map[string]string{}
 	for i := range ts {
 		if ts[i].State == "queued" {
 			ts[i].QueuePos = pos[ts[i].ID]
+		}
+		if id := ts[i].NodeID; id != "" {
+			if _, ok := names[id]; !ok {
+				names[id] = id
+				if n, err := m.DB.GetNode(context.Background(), id); err == nil {
+					names[id] = n.Name
+				}
+			}
+			ts[i].NodeName = names[id]
 		}
 	}
 	return ts

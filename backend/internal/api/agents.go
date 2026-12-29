@@ -325,6 +325,46 @@ func (s *Server) agentRoutes(p string) {
 		}
 		return writeJSON(w, map[string]int{"heavy_slots": s.M.HeavySlots()})
 	})
+	s.handle("GET "+p+"/settings/worker", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, s.M.WorkerConfig())
+	})
+	s.handle("PUT "+p+"/settings/worker", func(w http.ResponseWriter, r *http.Request) error {
+		var in core.WorkerConfig
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		c, err := s.M.SetWorkerConfig(r.Context(), in)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, c)
+	})
+	s.handle("GET "+p+"/projects/{id}/snapshot-exclude", func(w http.ResponseWriter, r *http.Request) error {
+		l := s.M.SnapshotExclude(r.Context(), r.PathValue("id"))
+		if l == nil {
+			l = []string{}
+		}
+		return writeJSON(w, map[string]any{"exclude": l})
+	})
+	s.handle("PUT "+p+"/projects/{id}/snapshot-exclude", func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			Exclude []string `json:"exclude"`
+		}
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		if err := s.M.SetSnapshotExclude(r.Context(), r.PathValue("id"), in.Exclude); err != nil {
+			return err
+		}
+		return writeJSON(w, map[string]any{"exclude": in.Exclude})
+	})
+	s.handle("POST "+p+"/tasks/{id}/retry", func(w http.ResponseWriter, r *http.Request) error {
+		t, err := s.M.RetryTask(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, s.M.DecorateTasks([]store.Task{t})[0])
+	})
 	s.handle("GET "+p+"/tasks/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		t, err := s.M.DB.GetTask(r.Context(), r.PathValue("id"))
 		if err != nil {

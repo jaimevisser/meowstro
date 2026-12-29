@@ -101,8 +101,15 @@ type Manager struct {
 	keyBad   map[string]bool // peers whose advertised key differs from the pinned one
 	ctx      context.Context
 	cancel   context.CancelFunc
-	Notify   func(title, body string) // optional OS notification hook
-	Local    *localmodel.Service      // the on-demand local model (inert without a local-llm account)
+	jq       slotQueue // worker side: queued jobs of paired nodes (docs/work-nodes.md)
+	jobMu    sync.Mutex
+	jobRuns  map[string]*jobRun
+	placed   map[string]*placedRun // origin side: drivers of placed tasks
+	placedMu sync.Mutex
+	// PlacedGrace is how long an unreachable worker may stay silent before a placed task ends unknown.
+	placedGrace time.Duration
+	Notify      func(title, body string) // optional OS notification hook
+	Local       *localmodel.Service      // the on-demand local model (inert without a local-llm account)
 }
 
 // ErrBadRequest marks user errors (HTTP 400).
@@ -172,6 +179,8 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 			db.FinishTask(ctx, t.ID, "failed", &code)
 		}
 	}
+	m.reapJobs(ctx)
+	go m.reattachPlaced()
 	m.initKnowledge()
 	m.initLocalModel()
 	m.reconcileInterrupted(ctx)
@@ -234,6 +243,15 @@ func (m *Manager) upsertSelf() error {
 		name = v // renamed by the user
 	}
 	return m.DB.UpsertNode(m.ctx, store.Node{ID: m.NodeID, Name: name, IsSelf: true, Capabilities: caps, LastSeenAt: store.Now()})
+}
+
+// CapsNow is Caps plus the live worker advertisement.
+func (m *Manager) CapsNow() any {
+	c := struct {
+		store.Capabilities
+		Worker map[string]any `json:"worker,omitempty"`
+	}{m.Caps, m.WorkerCaps()}
+	return c
 }
 
 // RefreshCapabilities probes the environment (docker mode, git, gh, browser).

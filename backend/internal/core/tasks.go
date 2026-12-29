@@ -30,6 +30,7 @@ type TaskSpec struct {
 	WakeOn   WakeOn `json:"wake_on"`
 	Detached bool   `json:"detached"`
 	Heavy    bool   `json:"heavy"`
+	Node     string `json:"node"` // worker node (name or id) to run on; ""/"local" = here
 }
 
 const maxTasksPerAgent = 8
@@ -73,6 +74,11 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 		asgID = &id
 	}
 	startHead, startDirty := m.revisionNow(ctx, a)
+	if wn, local, err := m.placementNode(ctx, spec.Node); err != nil {
+		return store.Task{}, err
+	} else if !local {
+		return m.startPlaced(ctx, a, spec, wn, cwd, asgID, startHead, startDirty)
+	}
 	heavy := m.isHeavy(ctx, agentID, asgID, spec)
 	nt := store.Task{AgentID: agentID, Name: spec.Name, Command: spec.Command, Cwd: cwd, WakeOn: wake, Detached: spec.Detached,
 		AssignmentID: asgID, HeadStart: startHead, DirtyStart: startDirty, Heavy: heavy}
@@ -265,6 +271,9 @@ func (m *Manager) StopTask(taskID string) error {
 	p := m.ptys[taskID]
 	m.mu.Unlock()
 	if p == nil {
+		if t, err := m.DB.GetTask(context.Background(), taskID); err == nil && t.NodeID != "" && t.State == "running" {
+			return m.stopPlaced(t)
+		}
 		// Serialized with promotion: afterwards the task is either cancelled, or its process is registered.
 		m.hq.launch.Lock()
 		if t, err := m.DB.GetTask(context.Background(), taskID); err == nil && t.State == "queued" {

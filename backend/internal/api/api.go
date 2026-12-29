@@ -123,7 +123,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, core.ErrForbidden):
 		status, code = http.StatusForbidden, "forbidden"
 	}
-	msg := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(err.Error(), core.ErrBadRequest.Error()+": "), core.ErrConflict.Error()+": "), core.ErrTooLarge.Error()+": ")
+	msg := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(err.Error(), core.ErrBadRequest.Error()+": "), core.ErrConflict.Error()+": "), core.ErrTooLarge.Error()+": "), core.ErrForbidden.Error()+": ")
 	if status == http.StatusInternalServerError {
 		slog.Error("api error", "err", err)
 	}
@@ -164,7 +164,7 @@ func (s *Server) routes() {
 		if err != nil {
 			return err
 		}
-		n.Capabilities, _ = json.Marshal(s.M.Caps)
+		n.Capabilities, _ = json.Marshal(s.M.CapsNow())
 		return writeJSON(w, map[string]any{"node": n, "version": s.M.Cfg.Version, "identity": s.M.IdentityDoc()})
 	})
 
