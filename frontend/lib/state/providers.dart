@@ -1,5 +1,6 @@
 // Barrel for the app state providers. One file per concern; see docs/ui/code-map.md.
 export 'package:meowstro/state/api_providers.dart';
+export 'package:meowstro/state/backlog.dart';
 export 'package:meowstro/state/cat_messages.dart';
 export 'package:meowstro/state/canvas_state.dart';
 export 'package:meowstro/state/drafts.dart';

@@ -58,7 +58,11 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       ref.invalidate(p);
     }
     ref.invalidate(workQueueProvider); // every cached queue: events were missed while the connection was down
+<<<<<<< HEAD
     ref.invalidate(tasksProvider); // every cat's task list (a family: all instances)
+=======
+    ref.invalidate(backlogProvider);
+>>>>>>> f8df8c6 (feat(ui): shared project backlog (typed client, state, Backlog tab))
   }
 
   void _on(ApiEvent e) {
@@ -103,6 +107,10 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
     } else if (t == 'work.updated') {
       // the payload is the whole queue of the Purrvisor: replace the cached one, no refetch
       if (e.agentId.isNotEmpty) ref.read(workQueueProvider(e.agentId).notifier).applyEvent(e.payload);
+    } else if (t == 'backlog.updated') {
+      // the payload is the whole backlog of the project: replace the cached one, no refetch
+      final pid = (e.payload['project_id'] ?? e.projectId).toString();
+      if (pid.isNotEmpty) ref.read(backlogProvider(pid).notifier).applyEvent(e.payload);
     } else if (t == 'sync.updated') {
       ref.invalidate(syncStatusProvider);
     } else if (t == 'node.status') {
@@ -204,7 +212,7 @@ class CenterPane extends ConsumerWidget {
     return Container(
       color: C.bg,
       child: switch (sel.view) {
-        AppView.project || AppView.projectFiles || AppView.projectGit || AppView.projectLogs || AppView.projectSettings => ProjectShell(sel.id, sel.view, key: ValueKey('project-${sel.id}')),
+        AppView.project || AppView.projectFiles || AppView.projectGit || AppView.projectLogs || AppView.projectBacklog || AppView.projectSettings => ProjectShell(sel.id, sel.view, key: ValueKey('project-${sel.id}')),
         AppView.agent => AgentShell(sel.id, key: ValueKey('chat-${sel.id}')),
         AppView.hairballs => const FeedPage(purrs: false),
         AppView.purrs => const FeedPage(purrs: true),
