@@ -364,6 +364,19 @@ function logsBodyHTML(pid){
   <div style="display:flex;gap:6px;padding:0 16px 8px;flex-wrap:wrap">${['All',...Object.keys(KCAT)].map(c=>`<span class="pill" style="${c==='All'?'':'color:'+col(c)}">${c}</span>`).join('')}</div>
   <div class="chat">${days.map(([d,r])=>`<div class="meta" style="font-weight:600;padding:4px 0;border-bottom:1px solid var(--line)">${d}</div>`+r.map(l=>`<div style="display:flex;gap:10px;padding:5px 0"><span style="font-family:monospace;color:var(--dim);width:44px">${l.ts}</span><span class="pill" style="color:${col(l.cat)};border-color:${col(l.cat)}">${l.cat}</span><div style="flex:1">${l.text}${pid?'':`<div class="meta">${l.p?projects.find(p=>p.id===l.p).name:'General'}</div>`}</div></div>`).join('')).join('')}</div>`;
 }
+function backlogHTML(id){const p=projects.find(x=>x.id===id)||projects[0];
+  const row=(txt,pills,extra,acts)=>`<div style="display:flex;gap:8px;align-items:flex-start;padding:8px 10px;margin:6px 0;border:1px solid var(--line);border-radius:10px;background:var(--panel)"><div style="flex:1;min-width:0"><div>${txt}</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">${pills.map(x=>`<span class="pill">${x}</span>`).join('')}</div>${extra}</div>${acts}</div>`;
+  const claim='<button class="primary" title="Claim for a Purrvisor (menu)">Claim ▾</button>';
+  return projectTabs(p,'backlog')+`<div class="chat" style="max-width:760px">
+  <div class="sub" style="margin:8px 0">2 ready to claim. Capturing never interrupts anyone; Claim is always your choice.</div>
+  <div style="display:flex;gap:8px"><input placeholder="Capture an item, Enter adds it" style="flex:1"><button title="Intent, priority, labels, addressee">⚙</button><button class="primary">Add</button></div>
+  <div class="meta" style="font-weight:600;margin-top:14px">Open · 3</div>
+  ${row('Fix flaky pairing test',['Do','Priority 5','test','For anyone'],'',claim+' ✎ ⊘ 🗑')}
+  ${row('Write the pairing docs',['Do','For Taco'],'',claim+' ✎ ⊘ 🗑')}
+  ${row('Ship the release',['Do','Priority 1','For anyone','🔒 Blocked'],'<div style="color:var(--warn);font-size:12.5px;margin-top:6px">Blocked by “Fix flaky pairing test”, “Write the pairing docs”</div>',claim+' ✎ ⊘ 🗑')}
+  <div class="meta" style="font-weight:600;margin-top:14px">Claimed · 1</div>
+  ${row('Add key rotation',['Investigate'],'<div class="sub" style="margin-top:6px">Claimed by Mochi <a>Open in Work</a></div>','✎')}
+  <div class="sub" style="margin-top:10px">A refused claim says why in plain words: just claimed by someone else, blocked by unfinished items, the Purrvisor's queue is paused or held, busy right now, addressed to someone else.</div></div>`}
 function logsHTML(id){const p=projects.find(x=>x.id===id)||projects[0];return projectTabs(p,'logs')+logsBodyHTML(p.id)}
 function knowledgePageHTML(){
   const tab=(k,l,ic)=>`<button class="ptab ${(S.kTab||'logs')===k?'on':''}" data-ktab="${k}">${ic} ${l}</button>`;
@@ -481,7 +494,7 @@ function messagesHTML(o,isPv){
 /* ---------- canvas (center pane; full prototype lives in canvas.html) ---------- */
 function projectTabs(p,tab){
   const t=(k,go,ic,l)=>`<button class="ptab ${tab===k?'on':''}" data-go="${go}">${ic} ${l}</button>`;
-  return `<div class="tabs"><span class="title">${p.name}</span><span class="pill">${p.sub}</span>${t('canvas',p.id,'▦','Canvas')}${t('files','files:'+p.id,'🗂','Files')}${t('git','git:'+p.id,'⑂','Git')}${t('logs','logs:'+p.id,'📓','Logs')}${t('set','set:'+p.id,'⚙','Settings')}</div>`;
+  return `<div class="tabs"><span class="title">${p.name}</span><span class="pill">${p.sub}</span>${t('canvas',p.id,'▦','Canvas')}${t('files','files:'+p.id,'🗂','Files')}${t('git','git:'+p.id,'⑂','Git')}${t('logs','logs:'+p.id,'📓','Logs')}${t('backlog','backlog:'+p.id,'☑','Backlog')}${t('set','set:'+p.id,'⚙','Settings')}</div>`;
 }
 function canvasHTML(p){
   return projectTabs(p,'canvas')+`
@@ -720,6 +733,7 @@ function specialHTML(){const s=S.sel;
   if(s==='boops')return boopsPageHTML();
   if(s==='knowledge')return knowledgePageHTML();
   if(s.startsWith('logs:'))return logsHTML(s.slice(5));
+  if(s.startsWith('backlog:'))return backlogHTML(s.slice(8));
   if(s.startsWith('files:'))return filesHTML(s.slice(6));if(s.startsWith('git:'))return gitHTML(s.slice(4));
   if(s.startsWith('set:')){const id=s.slice(4);return id.startsWith('p-')?projectSettingsHTML(id):purrvisorSettingsHTML(id)}
   if(s==='new:project')return newProjectHTML();if(s==='new:purrvisor')return purrvisorSettingsHTML(null);if(s==='new:agent')return newAgentHTML();

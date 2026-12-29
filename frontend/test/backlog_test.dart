@@ -188,7 +188,7 @@ void main() {
     expect(find.textContaining('blocked by unfinished items'), findsOneWidget);
     node.claimError = (status: 403, message: 'addressed to someone else');
     await claim('Mochi');
-    expect(find.textContaining('addressed to'), findsOneWidget);
+    expect(find.textContaining('may not claim this item'), findsOneWidget);
     expect(node.mutations.where((m) => m.endsWith('/claim')).length, 5);
     expect(node.requests.where((r) => r.path.endsWith('/claim')).map((r) => (r.body as Map)['agent_id']), ['pv', 'pv', 'pv', 'pv2', 'pv2']);
     // success
