@@ -54,17 +54,20 @@ func (m *Manager) placementNode(ctx context.Context, ref string) (n store.Node, 
 		return n, false, err
 	}
 	var names []string
+	self := false
 	for _, x := range ns {
-		if x.ID == ref || strings.EqualFold(x.Name, ref) {
-			if x.IsSelf {
-				return n, true, nil
-			}
+		match := x.ID == ref || strings.EqualFold(x.Name, ref)
+		switch {
+		case x.IsSelf:
+			self = self || match
+		case match && n.ID == "":
 			n = x
-			break
-		}
-		if !x.IsSelf {
+		default:
 			names = append(names, x.Name)
 		}
+	}
+	if n.ID == "" && self {
+		return n, true, nil
 	}
 	if n.ID == "" {
 		return n, false, badf("unknown node %q (paired nodes: %s)", ref, strings.Join(names, ", "))

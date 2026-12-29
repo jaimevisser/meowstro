@@ -36,6 +36,8 @@ The cat, its conversation and its provider account stay on the node it lives on 
 - Disconnect after submit: the origin task goes `unreachable` and keeps polling; if the job's fate cannot be learned the task ends `unknown`. **An unknown outcome is never retried automatically**; retry is an explicit act (`POST /tasks/{id}/retry`), which first asks the worker to cancel/confirm the old job id.
 - Cancellation, timeout and origin restart: the origin re-attaches to non-terminal jobs by `job_id` on start.
 
+**Built (slice 2).** Differences from the plan above: the bundle travels inline in the signed call (5 MiB cap); placed tasks support `wake_on: exit` only; artifacts are not collected yet; `unreachable` is a `reason` on a still-`running` task (the only new state is `unknown`); the per-project `snapshot_exclude` is a node-local setting (`PUT /projects/{id}/snapshot-exclude`); a project default `task_placement` is not built; `requires`/toolchain checks wait for W-C (capabilities carry `worker {enabled, projects, slots_free, queued}`, `os`, `arch`). Contract: [api.md](api.md) (Placed tasks, Peer-only), migration `0032_task_placement`.
+
 ## W-C: automatic placement
 
 `node: auto` filters workers by `requires {os, arch, toolchains, docker}` and project authorization, then picks the lowest load (`slots_free`, `queued`); the local node competes as a candidate. A job needing macOS stays local on a Mac origin. The choice and the reason are recorded on the task. If no candidate qualifies the task fails (for `auto`, local is just one candidate: it runs locally if it qualifies).
