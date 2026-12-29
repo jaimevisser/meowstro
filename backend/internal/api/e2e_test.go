@@ -4552,11 +4552,15 @@ func TestReportEvidenceNeverRepublishesCommands(t *testing.T) {
 		t.Fatalf("supervisor delivery leaks the command or lacks the task id:\n%s", tr)
 	}
 	var reply string
-	for _, r := range e.toolResults(kid.ID) {
-		if strings.Contains(r, `"verification"`) {
-			reply = r
+	// the supervisor can be told before the kid's own tool reply is recorded
+	eventually(t, "report_done reply recorded", func() bool {
+		for _, r := range e.toolResults(kid.ID) {
+			if strings.Contains(r, `"verification"`) {
+				reply = r
+			}
 		}
-	}
+		return reply != ""
+	})
 	if reply == "" || strings.Contains(reply, secret) || !strings.Contains(reply, `"observed"`) {
 		t.Fatalf("report_done reply leaks the command or lacks observed: %q", reply)
 	}
