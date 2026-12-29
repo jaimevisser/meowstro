@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -36,6 +37,8 @@ class FakeNode implements HttpClientAdapter {
   final requests = <({String method, String path, Object? body})>[];
   List<J> items = [];
   ({int status, String message})? claimError;
+  /// when set, a claim waits for it (the row can be disposed meanwhile)
+  Completer<void>? claimGate;
   List<String> get mutations => [for (final r in requests) if (r.method != 'GET') '${r.method} ${r.path}'];
 
   @override
@@ -54,6 +57,7 @@ class FakeNode implements HttpClientAdapter {
       return _json(n, 201);
     }
     if (o.method == 'POST' && o.path.endsWith('/claim')) {
+      await claimGate?.future;
       final e = claimError;
       if (e != null) return _json({'error': {'code': 'x', 'message': e.message}}, e.status);
       return _json({'item': item('a', 'x', status: 'claimed', claimedBy: 'pv'), 'work_item': {'id': 'w1'}});
@@ -245,5 +249,49 @@ void main() {
     await t.tap(find.byTooltip('Edit').first);
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('dep-picker')), findsOneWidget);
+  });
+
+  testWidgets('a row disposed while its claim is in flight: no exception, the refusal is still told', (t) async {
+    final node = FakeNode()
+      ..items = [item('a', 'Take me')]
+      ..claimGate = Completer<void>()
+      ..claimError = (status: 409, message: 'claimed by Mochi');
+    final pc = await pumpTab(t, node);
+    await t.tap(find.byKey(const ValueKey('claim-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Claim for Taco'));
+    await t.pump();
+    // the event that someone else took it removes the row before the node answers
+    pc.read(backlogProvider('p1').notifier).applyEvent({'project_id': 'p1', 'items': [item('a', 'Take me', status: 'claimed', claimedBy: 'pv2')]});
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('claim-menu')), findsNothing);
+    node.claimGate!.complete();
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.textContaining('Too late: this item was just claimed by Mochi'), findsOneWidget);
+  });
+
+  testWidgets('Claim is disabled on a blocked item and says why; a named item is claimed only by its addressee', (t) async {
+    final node = FakeNode()
+      ..items = [
+        item('b', 'Base', createdAt: 1),
+        item('c', 'Roof', blocked: true, blockedBy: ['b'], createdAt: 2),
+        item('n', 'For Mochi', assignee: 'pv2', createdAt: 3),
+      ];
+    await pumpTab(t, node);
+    final menus = find.byKey(const ValueKey('claim-menu'));
+    expect(t.widget<PopupMenuButton<Agent>>(menus.at(1)).enabled, isFalse);
+    expect(t.widget<PopupMenuButton<Agent>>(menus.at(1)).tooltip, 'Blocked by “Base”');
+    await t.tap(menus.at(0)); // Anyone: both Purrvisors
+    await t.pumpAndSettle();
+    expect(find.text('Claim for Taco'), findsOneWidget);
+    expect(find.text('Claim for Mochi'), findsOneWidget);
+    await t.tapAt(const Offset(5, 5));
+    await t.pumpAndSettle();
+    await t.tap(menus.at(2)); // named for Mochi
+    await t.pumpAndSettle();
+    expect(find.text('Claim for Mochi'), findsOneWidget);
+    expect(find.text('Claim for Taco'), findsNothing);
+    expect(node.mutations, isEmpty);
   });
 }

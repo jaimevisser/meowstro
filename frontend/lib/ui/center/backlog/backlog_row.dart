@@ -17,37 +17,22 @@ class BacklogRow extends ConsumerWidget {
   final List<Agent> pvs;
   const BacklogRow(this.item, this.backlog, this.pvs, {super.key});
 
-  String _name(WidgetRef ref, String id) =>
-      (ref.read(agentsProvider).value ?? const <Agent>[])
-          .where((a) => a.id == id)
-          .firstOrNull
-          ?.name ??
-      'another Purrvisor';
-
+  /// Everything that outlives an await is captured before it (container, messenger, names): the row may be moved or
+  /// disposed by a `backlog.updated` before the node answers, and a [WidgetRef] must not be read then.
   Future<void> _claim(BuildContext context, WidgetRef ref, Agent pv) async {
+    final container = ProviderScope.containerOf(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final api = ref.read(apiProvider);
+    final agents = ref.read(agentsProvider).value ?? const <Agent>[];
+    String nameOf(String id) => agents.where((a) => a.id == id).firstOrNull?.name ?? 'another Purrvisor';
     try {
-      await ref.read(apiProvider).claimBacklogItem(item.id, pv.id);
-      ref.invalidate(backlogProvider(item.projectId));
-      ref.invalidate(workQueueProvider(pv.id));
-      if (context.mounted) {
-        toast(context, 'Claimed by ${pv.name}. It is in its work queue.');
-      }
+      await api.claimBacklogItem(item.id, pv.id);
+      container.invalidate(backlogProvider(item.projectId));
+      container.invalidate(workQueueProvider(pv.id));
+      toastOn(messenger, 'Claimed by ${pv.name}. It is in its work queue.');
     } catch (e) {
-      ref.invalidate(
-        backlogProvider(item.projectId),
-      ); // a lost race: show who has it now
-      if (context.mounted) {
-        toast(
-          context,
-          claimErrorText(
-            e,
-            claimer: pv.name,
-            item: item,
-            nameOf: (id) => _name(ref, id),
-          ),
-          error: true,
-        );
-      }
+      container.invalidate(backlogProvider(item.projectId)); // a lost race: show who has it now
+      toastOn(messenger, claimErrorText(e, claimer: pv.name, item: item, nameOf: nameOf), error: true);
     }
   }
 
@@ -57,14 +42,22 @@ class BacklogRow extends ConsumerWidget {
     final s = item.status;
     final finished = s == 'done' || s == 'cancelled';
     Future<void> run(Future<Object?> Function() f) async {
-      final ok = await guarded(context, () async => await f());
-      if (ok) ref.invalidate(backlogProvider(item.projectId));
+      final container = ProviderScope.containerOf(context);
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      try {
+        await f();
+        container.invalidate(backlogProvider(item.projectId));
+      } catch (e) {
+        toastOn(messenger, '$e', error: true);
+      }
     }
 
     final agents = ref.watch(agentsProvider).value ?? const <Agent>[];
     String nameOf(String id) =>
         agents.where((a) => a.id == id).firstOrNull?.name ?? 'a Purrvisor';
     final blocked = item.isOpen && item.blocked;
+    // a named item can only be claimed by its addressee; an Anyone item by any Purrvisor of the project
+    final claimers = item.anyone ? pvs : [for (final a in pvs) if (a.id == item.assigneeAgentId) a];
     return Container(
       key: ValueKey('backlog-${item.id}'),
       margin: const EdgeInsets.symmetric(vertical: 4),
@@ -158,27 +151,7 @@ class BacklogRow extends ConsumerWidget {
               ],
             ),
           ),
-          if (item.isOpen)
-            PopupMenuButton<Agent>(
-              key: const ValueKey('claim-menu'),
-              tooltip: 'Claim for a Purrvisor',
-              enabled: pvs.isNotEmpty,
-              onSelected: (a) => _claim(context, ref, a),
-              itemBuilder: (_) => [
-                for (final a in pvs)
-                  PopupMenuItem(value: a, child: Text('Claim for ${a.name}')),
-              ],
-              child: Padding(
-                padding: const EdgeInsets.all(6),
-                child: Text(
-                  'Claim',
-                  style: TextStyle(
-                    color: pvs.isEmpty ? C.line : C.accent,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
+          if (item.isOpen) _claimMenu(context, ref, blocked, claimers),
           if (item.isOpen || s == 'claimed' || s == 'cancelled')
             TinyIcon(
               Icons.edit_outlined,
@@ -208,6 +181,19 @@ class BacklogRow extends ConsumerWidget {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _claimMenu(BuildContext context, WidgetRef ref, bool blocked, List<Agent> claimers) {
+    final why = blocked ? blockedLabel(item, backlog) : claimers.isEmpty ? 'The Purrvisor this item is for is not available here' : 'Claim for a Purrvisor';
+    final enabled = !blocked && claimers.isNotEmpty;
+    return PopupMenuButton<Agent>(
+      key: const ValueKey('claim-menu'),
+      tooltip: why,
+      enabled: enabled,
+      onSelected: (a) => _claim(context, ref, a),
+      itemBuilder: (_) => [for (final a in claimers) PopupMenuItem(value: a, child: Text('Claim for ${a.name}'))],
+      child: Padding(padding: const EdgeInsets.all(6), child: Text('Claim', style: TextStyle(color: enabled ? C.accent : C.line, fontWeight: FontWeight.w600))),
     );
   }
 }
