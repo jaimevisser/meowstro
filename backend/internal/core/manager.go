@@ -84,6 +84,7 @@ type Manager struct {
 	sy       syncState
 	mu       sync.Mutex
 	turns    sync.WaitGroup // one per running agent turn loop (see loop); Close waits for them
+	hq       slotQueue      // heavy-task scheduler
 	closed   bool           // guarded by mu: no turn loop starts after Close begins
 	runners  map[string]*runner
 	turnAsg  sync.Map          // agent id -> assignment id active when its current turn started ("" = none)

@@ -55,7 +55,9 @@ func (m *Manager) DeleteProject(ctx context.Context, id string) error {
 func (m *Manager) stopAllTasks(ctx context.Context, agentID string) {
 	ts, _ := m.DB.ListTasks(ctx, agentID)
 	for _, t := range ts {
-		if t.State == "running" {
+		if t.State == "queued" {
+			m.cancelQueued(ctx, t, false)
+		} else if t.State == "running" {
 			_ = m.StopTask(t.ID)
 		}
 	}

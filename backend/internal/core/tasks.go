@@ -29,6 +29,7 @@ type TaskSpec struct {
 	Cwd      string `json:"cwd"`
 	WakeOn   WakeOn `json:"wake_on"`
 	Detached bool   `json:"detached"`
+	Heavy    bool   `json:"heavy"`
 }
 
 const maxTasksPerAgent = 8
@@ -42,7 +43,15 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 	if spec.Command == "" {
 		return store.Task{}, badf("command is required")
 	}
-	if a.TasksRunning >= maxTasksPerAgent {
+	nq := 0
+	if ts, err := m.DB.ListTasks(ctx, agentID); err == nil {
+		for _, t := range ts {
+			if t.State == "queued" {
+				nq++
+			}
+		}
+	}
+	if a.TasksRunning+nq >= maxTasksPerAgent {
 		return store.Task{}, badf("too many running tasks (max %d)", maxTasksPerAgent)
 	}
 	cwd := m.agentCwd(a)
@@ -72,14 +81,38 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 		asgID = &id
 	}
 	startHead, startDirty := m.revisionNow(ctx, a)
-	t, err := m.DB.CreateTask(ctx, store.Task{AgentID: agentID, Name: spec.Name, Command: spec.Command, Cwd: cwd, WakeOn: wake, Detached: spec.Detached,
-		AssignmentID: asgID, HeadStart: startHead, DirtyStart: startDirty})
+	heavy := m.isHeavy(ctx, agentID, asgID, spec)
+	nt := store.Task{AgentID: agentID, Name: spec.Name, Command: spec.Command, Cwd: cwd, WakeOn: wake, Detached: spec.Detached,
+		AssignmentID: asgID, HeadStart: startHead, DirtyStart: startDirty, Heavy: heavy}
+	if heavy {
+		nt.State = "queued"
+	}
+	t, err := m.DB.CreateTask(ctx, nt)
 	if err != nil {
 		return t, err
 	}
+	if !heavy {
+		return t, m.launchTask(ctx, a, t, spec, re, env)
+	}
+	m.hq.add(&queuedTask{taskID: t.ID, agentID: agentID, start: func() error {
+		return m.launchTask(context.Background(), a, t, spec, re, env)
+	}})
+	m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": "queued"})
+	m.pumpHeavy()
+	cur, err := m.DB.GetTask(ctx, t.ID)
+	if err != nil {
+		return t, err
+	}
+	return m.DecorateTasks([]store.Task{cur})[0], nil
+}
+
+// launchTask starts the process of a task whose row is already running; its timers start here. A heavy task
+// frees its slot when it ends.
+func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, spec TaskSpec, re *regexp.Regexp, env []string) error {
+	agentID := a.ID
 
 	cmd := exec.Command("sh", "-c", spec.Command)
-	cmd.Dir = cwd
+	cmd.Dir = t.Cwd
 	cmd.Env = append(m.withProjectCredential(ctx, a, m.withAttribution(ctx, a, env)), "TERM=xterm-256color", "MEOWSTRO_TASK_ID="+t.ID)
 
 	var (
@@ -179,12 +212,17 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 		if spec.WakeOn.Exit != nil && *spec.WakeOn.Exit && !killed {
 			poke(fmt.Sprintf("finished with exit code %d after %s", code, time.Since(started).Round(time.Second)))
 		}
+		if t.Heavy {
+			m.hq.release(t.ID)
+			m.pumpHeavy()
+		}
 	})
 	if err != nil {
 		code := 127
 		m.DB.FinishTask(ctx, t.ID, "failed", &code)
 		m.publishAssignment(ctx, agentID, a.ProjectID, t.AssignmentID)
-		return t, fmt.Errorf("start task: %w", err)
+		m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": "failed", "exit_code": code})
+		return fmt.Errorf("start task: %w", err)
 	}
 	m.mu.Lock()
 	m.ptys[t.ID] = p
@@ -213,7 +251,7 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 		}()
 	}
 	m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": "running"})
-	return t, nil
+	return nil
 }
 
 // StopTask terminates a running task.
@@ -222,6 +260,10 @@ func (m *Manager) StopTask(taskID string) error {
 	p := m.ptys[taskID]
 	m.mu.Unlock()
 	if p == nil {
+		if t, err := m.DB.GetTask(context.Background(), taskID); err == nil && t.State == "queued" {
+			m.cancelQueued(context.Background(), t, true)
+			return nil
+		}
 		return badf("task is not running")
 	}
 	p.Kill()
@@ -251,7 +293,9 @@ func (m *Manager) PTY(id string) *PTY {
 func (m *Manager) killAgentTasks(ctx context.Context, agentID string) {
 	ts, _ := m.DB.ListTasks(ctx, agentID)
 	for _, t := range ts {
-		if t.State == "running" && !t.Detached {
+		if t.State == "queued" {
+			m.cancelQueued(ctx, t, false)
+		} else if t.State == "running" && !t.Detached {
 			m.StopTask(t.ID)
 		}
 	}
