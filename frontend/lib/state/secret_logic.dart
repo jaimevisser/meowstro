@@ -12,13 +12,13 @@ const secretValueMax = 64 * 1024;
 /// Why a name cannot be used, or null when it is fine. Reserved names are the node's call (it answers 400 with the sentence).
 String? secretNameError(String name) {
   if (name.isEmpty) {
-    return 'Give the variable a name, like GITHUB_TOKEN.';
+    return 'Give the variable a name, like STRIPE_API_KEY.';
   }
   if (name.length > secretNameMax) {
     return 'Keep the name to $secretNameMax characters or fewer.';
   }
   if (!_envName.hasMatch(name)) {
-    return 'Use capitals, digits and _ only, starting with a letter (like GITHUB_TOKEN).';
+    return 'Use capitals, digits and _ only, starting with a letter (like STRIPE_API_KEY).';
   }
   return null;
 }

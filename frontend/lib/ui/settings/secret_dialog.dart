@@ -156,7 +156,7 @@ class _SecretDialogState extends ConsumerState<SecretDialog> {
                   controller: name,
                   style: mono,
                   autocorrect: false,
-                  decoration: const InputDecoration(hintText: 'GITHUB_TOKEN'),
+                  decoration: const InputDecoration(hintText: 'STRIPE_API_KEY'),
                   onChanged: (_) => setState(() => error = null),
                 ),
               )

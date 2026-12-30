@@ -504,7 +504,7 @@ function gitHTML(id){
 function secretsHTML(scope){
   const rows=scope==='p1'
     ?[['DEPLOY_KEY','Deploy key for lab-box','project','•••• set',true]]
-    :[['GITHUB_TOKEN','Push and PR access','global','•••• set',true],['OPENAI_API_KEY','','global','not set',false]];
+    :[['STRIPE_API_KEY','Payments API key','global','•••• set',true],['OPENAI_API_KEY','','global','not set',false]];
   const list=rows.map(r=>`<div class="scard" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b><code>${r[0]}</code></b> <span class="chip">${r[2]}</span> <span class="chip">${r[3]}</span> <span class="meta">${r[1]}${r[1]?' · ':''}${r[4]?'exposed to cats':'not exposed'}</span></div><label class="meta"><input type="checkbox" ${r[4]?'checked':''}> expose</label><button>Replace value</button><button title="Edit">✎</button><button title="Delete">🗑</button></div>`).join('');
   return `<div class="sh">Secrets</div><div class="meta">Cats get these as environment variables in their turns, tasks and terminals. A project secret overrides a global one with the same name. Values are stored on this node and never shown again.</div>
   <div class="btns" style="margin:8px 0"><button class="primary">＋ Add secret</button></div>${list}`;
@@ -616,7 +616,7 @@ function settingsHTML(){
   <div class="scard"><div style="display:flex;align-items:center;gap:10px"><b><code>playwright</code></b><span class="chip">stdio</span><span class="chip">2 cats</span><span style="flex:1"></span><button title="Edit">✎</button><button title="Delete">🗑</button></div><div class="meta">npx @playwright/mcp@latest --extension --user-data-dir /Users/me/pw-profile</div><div class="meta">Playwright driving your own browser</div></div>
   <div class="btns" style="margin-top:10px"><button class="primary">＋ Add server</button></div>
   <div class="meta" style="margin-top:14px">The add form starts from the Playwright (your browser) preset, which fills in the command, arguments and PLAYWRIGHT_MCP_EXECUTABLE_PATH. Replace the &lt;profile-path&gt; and &lt;browser-path&gt; placeholders before saving.</div>`;
-  const secretsTab=`${secretsHTML('')}<div class="meta" style="margin-top:10px">Add: name in capitals (GITHUB_TOKEN), description, expose, value (obscured). A name taken or reserved (PATH, HOME, GH_TOKEN…) is refused with the node's sentence.</div>`;
+  const secretsTab=`${secretsHTML('')}<div class="meta" style="margin-top:10px">Add: name in capitals (STRIPE_API_KEY), description, expose, value (obscured). A name taken or reserved (PATH, HOME, GH_TOKEN…) is refused with the node's sentence.</div>`;
   const tabs=[['accounts','Accounts',acc],['toybox','Toybox',toybox+toolUseSec],['nodes','Cat Trees',nodes],['storage','Storage',storage],['connection','Connection',conn],['ui','UI',uiTab],['mcp','MCP servers',mcpTab],['secrets','Secrets',secretsTab]];
   return `<div class="tabs"><span class="title">Settings</span></div>
   <div class="settings"><div class="stabs">${tabs.map(t=>`<button data-tab="${t[0]}" class="${S.tab===t[0]?'on':''}">${t[1]}</button>`).join('')}</div>${tabs.find(t=>t[0]===S.tab)[2]}</div>`;
