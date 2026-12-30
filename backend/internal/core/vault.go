@@ -272,6 +272,13 @@ func (r *redactor) Push(b []byte) []byte {
 	return buf
 }
 
+// reset drops a held-back tail (nil-safe).
+func (r *redactor) reset() {
+	if r != nil {
+		r.carry = nil
+	}
+}
+
 // redactJSON redacts the JSON form of a message (raw and JSON-escaped values).
 func redactJSON(vs []vaultSecret, raw []byte) []byte {
 	r := newRedactor(vs)
@@ -354,4 +361,13 @@ func (m *Manager) AgentSecrets(ctx context.Context, a store.Agent) []SecretInfo 
 func (m *Manager) index(ctx context.Context, a store.Agent, kind, refID, title, body string) {
 	rd := newRedactor(m.vaultFor(ctx, a.ProjectID))
 	m.DB.Index(ctx, kind, refID, string(rd.replaceAll([]byte(title))), string(rd.replaceAll([]byte(body))))
+}
+
+// RedactArgs replaces the cat's vault values in the JSON arguments of one of its MCP tool calls, so nothing a cat
+// echoes into a note, canvas item, purr or message is stored or synced with a value in it.
+func (m *Manager) RedactArgs(ctx context.Context, a store.Agent, args json.RawMessage) json.RawMessage {
+	if len(args) == 0 {
+		return args
+	}
+	return redactJSON(m.vaultFor(ctx, a.ProjectID), args)
 }

@@ -185,7 +185,7 @@ func (s *Server) handle(ctx context.Context, agentID string, req rpcReq) map[str
 			if t.Name != p.Name {
 				continue
 			}
-			res, err := t.Run(ctx, &Call{M: s.M, Agent: a, Args: p.Arguments})
+			res, err := t.Run(ctx, &Call{M: s.M, Agent: a, Args: s.M.RedactArgs(ctx, a, p.Arguments)})
 			s.M.Bus.Publish("mcp.call", a.ID, a.ProjectID, map[string]any{"tool": t.Name, "error": errString(err)})
 			if err != nil {
 				return ok(map[string]any{"content": []map[string]any{{"type": "text", "text": errorJSON(err)}}, "isError": true})

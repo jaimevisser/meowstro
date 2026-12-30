@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -383,4 +385,66 @@ func TestVaultDeleteThenRecreateAcrossNodes(t *testing.T) {
 		syncBoth(a, b)
 		return b.count(`SELECT COUNT(*) FROM vault_secret WHERE id=?`, s.ID) == 1 && b.vaultValue(s.ID) == "BAR-VALUE-THREE-3333"
 	})
+}
+
+// What a cat echoes into a purr, a canvas item or a note never carries a vault value: not in the database, not in
+// the memory repo, not in any /mesh/ response; the marker is stored instead.
+func TestVaultValueRedactedInMCPToolArguments(t *testing.T) {
+	const val = "ECHOED-VAULT-VALUE-9f8e7d6c"
+	rec := recordMesh(t)
+	ns := startNodes(t, 2)
+	a, b := ns[0], ns[1]
+	var acc store.Account
+	a.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	a.must("POST", "/projects", map[string]any{"name": "echo"}, &proj)
+	a.must("POST", "/secrets", map[string]any{"name": "ECHO_KEY", "value": val}, nil)
+	var ag store.Agent
+	a.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID, "task": "wait"}, &ag)
+	eventually(t, "cat idle first", func() bool {
+		var x store.Agent
+		a.must("GET", "/agents/"+ag.ID, nil, &x)
+		return x.Status == "idle"
+	})
+	a.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool post_purr {"title":"T","markdown":"key is ` + val + `"}` + "\n" +
+		`tool canvas_add {"type":"note","data":{"title":"n","text":"key ` + val + `"}}` + "\n" +
+		`tool log_note {"text":"note with ` + val + `"}`}, nil)
+	eventually(t, "cat did the calls", func() bool {
+		var x store.Agent
+		a.must("GET", "/agents/"+ag.ID, nil, &x)
+		return x.Status == "idle" && a.count(`SELECT COUNT(*) FROM canvas_item`) == 1
+	})
+	if n := a.count(`SELECT COUNT(*) FROM feed_item WHERE body LIKE '%‹secret:ECHO_KEY›%'`); n != 1 {
+		t.Errorf("purr marker: %d", n)
+	}
+	if n := a.count(`SELECT COUNT(*) FROM canvas_item WHERE data LIKE '%‹secret:ECHO_KEY›%'`); n != 1 {
+		t.Errorf("canvas marker: %d", n)
+	}
+	for i := 0; i < 3; i++ {
+		syncBoth(a, b)
+	}
+	eventually(t, "canvas item on B", func() bool {
+		syncBoth(a, b)
+		return b.count(`SELECT COUNT(*) FROM canvas_item WHERE data LIKE '%‹secret:ECHO_KEY›%'`) == 1
+	})
+	for _, n := range ns {
+		if hits := n.dbHasText(val); len(hits) != 0 {
+			t.Errorf("value in the database of a node: %v", hits)
+		}
+		filepath.WalkDir(n.m.Cfg.DataDir, func(p string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() && !strings.HasSuffix(p, ".db") && !strings.Contains(p, "-wal") && !strings.Contains(p, "-shm") && !strings.HasSuffix(p, "node.key") {
+				if bs, _ := os.ReadFile(p); strings.Contains(string(bs), val) {
+					t.Errorf("value in file %s", p)
+				}
+			}
+			return nil
+		})
+	}
+	for route, bs := range rec.snapshot() {
+		for _, body := range bs {
+			if strings.Contains(body, val) {
+				t.Errorf("value in a response of %s", route)
+			}
+		}
+	}
 }
