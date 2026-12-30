@@ -292,6 +292,8 @@ func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
 		`DROP TRIGGER attachment_set_size`, // 0020 ran at Open and runs again
 		`ALTER TABLE attachment DROP COLUMN size`,
 		`ALTER TABLE attachment DROP COLUMN blob_state`,
+		`DROP TABLE issue_link`, // 0035 ran at Open and runs again
+		`DROP TABLE issue_sync`,
 		`DROP TABLE backlog_dep`, // 0031 ran at Open and runs again (its triggers go with work_item)
 		`DROP TABLE backlog_item`,
 		`DROP TABLE work_queue`, // 0028 ran at Open and runs again

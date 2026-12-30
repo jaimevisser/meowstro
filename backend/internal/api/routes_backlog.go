@@ -101,3 +101,32 @@ func (s *Server) backlogRoutes(p string) {
 		return writeJSON(w, map[string]any{"item": it, "reason": reason})
 	})
 }
+
+// issueSyncRoutes: tracker issues -> backlog items (docs/api.md "Issue sync").
+func (s *Server) issueSyncRoutes(p string) {
+	s.handle("GET "+p+"/projects/{id}/issue-sync", func(w http.ResponseWriter, r *http.Request) error {
+		st, err := s.M.IssueSync(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, st)
+	})
+	s.handle("PUT "+p+"/projects/{id}/issue-sync", func(w http.ResponseWriter, r *http.Request) error {
+		var in core.IssueSyncPatch
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		st, err := s.M.PutIssueSync(r.Context(), r.PathValue("id"), in)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, st)
+	})
+	s.handle("POST "+p+"/projects/{id}/issue-sync/run", func(w http.ResponseWriter, r *http.Request) error {
+		st, err := s.M.RunIssueSync(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, st)
+	})
+}

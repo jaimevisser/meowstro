@@ -250,6 +250,9 @@ func (m *Manager) ClaimBacklog(ctx context.Context, id, agentID string, selfAsk 
 	m.dispatchWork(ctx, a.ID, dispatchAuto)
 	m.publishWork(ctx, a.ID)
 	m.publishBacklog(ctx, b.ProjectID)
+	if b.Issue != nil {
+		m.issueComment(b.ProjectID, b.ID, "Claimed by "+a.Name+" (Meowstro); work is queued.")
+	}
 	w, _ = m.DB.GetWorkItem(ctx, w.ID)
 	return b, w, nil
 }

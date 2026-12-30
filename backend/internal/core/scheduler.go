@@ -30,6 +30,7 @@ func (m *Manager) scheduler() {
 				m.compactOps()
 			}
 			if n%15 == 0 {
+				go m.issueSyncDue()
 				m.upsertSelf()
 				go m.pollPeers()
 			}
