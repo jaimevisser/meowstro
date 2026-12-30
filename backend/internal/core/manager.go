@@ -72,6 +72,10 @@ func (c Config) StateRoot() string {
 // Manager owns all runtime state of a node.
 type Manager struct {
 	watch  watchState
+	// termLocks holds one *sync.Mutex per canvas terminal item: EnsureCanvasTerminal gets-or-creates the
+	// shell under it, so two callers (a cat's terminal_send and the user opening the card) cannot both
+	// find no shell and start one each, splitting the "shared" terminal in two.
+	termLocks sync.Map
 	Cfg    Config
 	DB     *store.DB
 	Bus    *events.Bus

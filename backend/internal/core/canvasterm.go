@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
@@ -16,6 +17,9 @@ import (
 // starting one if there is none (new card, or the node restarted). The shell runs in the worktree of the
 // card's agent, otherwise in the project's work folder.
 func (m *Manager) EnsureCanvasTerminal(ctx context.Context, itemID string) (string, error) {
+	mu, _ := m.termLocks.LoadOrStore(itemID, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
 	it, err := m.DB.GetCanvasItem(ctx, itemID)
 	if err != nil {
 		return "", err
