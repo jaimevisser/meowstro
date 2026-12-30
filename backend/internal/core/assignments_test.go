@@ -254,7 +254,7 @@ func TestDeliveredTextBrief(t *testing.T) {
 	if strings.Count(got, "add retries") != 1 {
 		t.Fatalf("goal repeated:\n%s", got)
 	}
-	for _, want := range []string{"Commit your work before starting the checks", "clean tree whose HEAD", "ask your supervisor with ask_user"} {
+	for _, want := range []string{"Commit your work before starting the checks", "clean tree whose HEAD", "ask your supervisor with ask_user", "piping it through tee, tail or grep"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("checked brief lacks %q:\n%s", want, got)
 		}

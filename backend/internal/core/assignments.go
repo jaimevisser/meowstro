@@ -282,7 +282,7 @@ func assignmentBrief(asg store.Assignment, cwd string) string {
 		for _, c := range req {
 			fmt.Fprintf(&b, "- %s: %s\n", c.Label, c.Command)
 		}
-		b.WriteString("Commit your work before starting the checks with task_start: 'verified' needs every required check to pass on a clean tree whose HEAD is the one you report. If a check cannot be run, ask your supervisor with ask_user instead of skipping it.\n")
+		b.WriteString("Commit your work before starting the checks with task_start: 'verified' needs every required check to pass on a clean tree whose HEAD is the one you report. Start each check with task_start using exactly the command shown: piping it through tee, tail or grep (or wrapping it) makes a different command that does not count as the check. If a check cannot be run, ask your supervisor with ask_user instead of skipping it.\n")
 	}
 	if len(ref) > 0 {
 		fmt.Fprintf(&b, "Reference commands (informational: nothing requires you to run them and no verification depends on them; they would run in %s):\n", cwd)
