@@ -123,6 +123,7 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 	cmd.Dir = t.Cwd
 	cmd.Env = append(m.withProjectCredential(ctx, a, m.withAttribution(ctx, a, env)), "TERM=xterm-256color", "MEOWSTRO_TASK_ID="+t.ID)
 
+	rd := newRedactor(m.vaultFor(ctx, a.ProjectID)) // output is stored with vault values replaced (held-back tail until it can be decided)
 	var (
 		pmu      sync.Mutex
 		pending  []byte
@@ -134,7 +135,7 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 	)
 	flush := func() {
 		pmu.Lock()
-		data := pending
+		data := rd.Push(pending)
 		pending = nil
 		pmu.Unlock()
 		if len(data) == 0 {
@@ -197,6 +198,9 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 		}
 		pmu.Lock()
 		finished = true
+		if rd != nil {
+			rd.final = true
+		}
 		if idleT != nil {
 			idleT.Stop()
 		}

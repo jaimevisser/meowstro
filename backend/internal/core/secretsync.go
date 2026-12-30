@@ -25,6 +25,7 @@ const (
 	kindGitSecret     = "git_credential_secret"
 	kindMcp           = "mcp_server"
 	kindAccountEnv    = "account_env"
+	kindVault         = "vault_secret"
 )
 
 type secretItem struct {
@@ -56,6 +57,10 @@ func (m *Manager) secretItems(ctx context.Context) []secretItem {
 			}
 		case kindGitSecret:
 			if ct, err := m.DB.GitCredentialSecret(ctx, v.OwnerID, m.NodeID); err == nil {
+				plain, _ = m.open(ct)
+			}
+		case kindVault:
+			if ct, err := m.DB.VaultValue(ctx, v.OwnerID, m.NodeID); err == nil {
 				plain, _ = m.open(ct)
 			}
 		case kindMcp:
@@ -232,6 +237,18 @@ func (m *Manager) applyEnvelope(ctx context.Context, from store.Node, senderKey 
 		if err := m.DB.PutGitCredentialSecret(ctx, e.OwnerID, m.NodeID, ct); err != nil {
 			return false, err
 		}
+	case kindVault:
+		if done = m.DB.HasRow(ctx, "vault_secret", e.OwnerID); !done {
+			return false, nil
+		}
+		ct, err := m.seal(plain)
+		if err != nil {
+			return false, err
+		}
+		if err := m.DB.PutVaultValue(ctx, e.OwnerID, m.NodeID, ct); err != nil {
+			return false, err
+		}
+		m.Bus.Publish("secrets.changed", "", "", map[string]string{"id": e.OwnerID})
 	case kindMcp:
 		if done, err = m.DB.SetMcpSecret(ctx, e.OwnerID, e.EnvName, string(plain)); err != nil || !done {
 			return false, err

@@ -69,6 +69,8 @@ var syncTables = []syncTable{
 	{Name: "canvas_item", PK: "id", Cols: []string{"project_id", "type", "x", "y", "w", "h", "z", "data", "created_at", "updated_at"}, hasProject: true},
 	{Name: "canvas_edge", PK: "id", Cols: []string{"project_id", "from_item", "to_item", "label"}, hasProject: true},
 	{Name: "git_credential", PK: "id", Cols: []string{"kind", "label", "host", "username", "created_at"}},
+	// the non-secret half of a vault secret; the value travels as a sealed envelope (kind vault_secret)
+	{Name: "vault_secret", PK: "id", Cols: []string{"project_id", "name", "description", "expose", "created_at", "updated_at"}, hasProject: true},
 	{Name: "setting", PK: "key", Cols: []string{"value"}, Filter: "%s.key IN (" + quoteList(SyncedSettingKeys) + ")"},
 	// the non-secret half of an account: replica agents point at it (the login stays in account_node, secrets never sync)
 	{Name: "provider_account", PK: "id", Cols: []string{"provider", "protocol", "label", "credential_kind", "command", "created_at", "settings"}}, // env never syncs: it is free-form and may hold a secret (decision 6)
@@ -120,7 +122,7 @@ var syncExcluded = map[string][]string{"attachment": {"data", "blob_state"}, "pr
 var syncNotSynced = map[string]string{
 	"node": "local: holds pairing keys (receivers create stubs)", "account_node": "local login", "account_secret": "secret: travels only as an envelope sealed to each node (4b)",
 	"account_usage": "per node", "task": "node-local", "task_output": "node-local", "job": "node-local (worker side of a placed task)", "job_output": "node-local", "assignment": "node-local (task bindings and verification are per node)", "assignment_review": "node-local (belongs to an assignment)", "work_item": "node-local (a Purrvisor queue runs on its node)", "work_queue": "node-local", "backlog_item": "node-local (claims land in node-local work queues)", "backlog_dep": "node-local (belongs to backlog_item)", "issue_sync": "node-local (the poller runs on the node that owns the project)", "issue_link": "node-local (belongs to backlog_item)", "event": "node-local (decision 5)", "wakeup": "gone (boops)",
-	"git_credential_secret": "secret: travels only as an envelope sealed to each node (4b)", "secret_envelope": "local: ciphertext sealed to one peer (4b)", "secret_version": "local", "knowledge_entry": "rebuilt locally from the memory repo",
+	"git_credential_secret": "secret: travels only as an envelope sealed to each node (4b)", "vault_secret_value": "secret: sealed per node, travels only as a vault_secret envelope (4b)", "secret_envelope": "local: ciphertext sealed to one peer (4b)", "secret_version": "local", "knowledge_entry": "rebuilt locally from the memory repo",
 	"node_key": "local: pinned peer identities (4b)", "sync_peer": "local", "sync_state": "local", "oplog": "local", "crdt_clock": "local", "sync_cursor": "local", "sync_ack": "local", "sync_parked": "local", "sync_snapshot": "local", "sync_backfill": "local", "oplog_horizon": "local",
 }
 

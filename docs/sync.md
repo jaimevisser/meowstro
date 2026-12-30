@@ -17,7 +17,7 @@
 | Class | Tables / files | Writer | Strategy | Stage |
 |---|---|---|---|---|
 | Memory repo | `<data>/memory/**.md` (+ `knowledge_*` index, rebuilt locally) | node of the cat | git merge, append-only files | 1 |
-| Shared, multi-writer | `project`, `canvas_item`, `canvas_edge`, `agent` (metadata cols), `agent_project`, `feed_item` (state/answer), `boop`, `git_credential` (no secret), whitelisted `setting` keys | any node/UI | oplog, per-column LWW (HLC) | 2 |
+| Shared, multi-writer | `project`, `canvas_item`, `canvas_edge`, `agent` (metadata cols), `agent_project`, `feed_item` (state/answer), `boop`, `git_credential` (no secret), `vault_secret` (no value), whitelisted `setting` keys | any node/UI | oplog, per-column LWW (HLC) | 2 |
 | Owned, append-mostly | `session`, `message`, `turn_usage`, `cat_message`, `cat_message_cc`, `cat_pair`, `feed_attachment`, `project_replica` (no `repo_path`), `worktree` (no `path`), `agent` runtime cols (`status`, `context_tokens`, `ended_at` ...) | the agent's owner node (`agent.node_id`) | same oplog in *pointer* mode, apply only from the owner, no clock | 3 |
 | Blobs | `attachment` by sha256 | owner | on-demand + background fetch | 3 |
 | Not synced | see stage 4 | | | 4 |
@@ -90,7 +90,7 @@ Replaces the table lists below where they differ. Same oplog engine as stage 2; 
 | lww (stage 2 engine) | `project`, `canvas_item`, `canvas_edge`, `git_credential`, `setting` (whitelist), **new: `provider_account`** (non-secret columns: provider, protocol, label, credential_kind, command, env, settings) | any node | per-column LWW; secrets stay out (`account_secret`, `account_node` are never synced) |
 | owned (pointer mode) | `agent`, `agent_project`, `worktree` (no `path`), `project_replica` (no `repo_path`), `session`, `message`, `turn_usage`, `cat_message`, `cat_message_cc`, `cat_pair`, `feed_item`, `feed_attachment`, `boop`, `attachment` (metadata) | the node that owns the agent: `agent.node_id`; `worktree`/`project_replica`: the row's `node_id`; `attachment`: its origin | op carries `(tbl, pk)` only; the serving node inlines the current row; the receiver upserts, no clock; **rejected unless `op.origin` is the owner** (counted in `/sync/status`, parked as `rejected`) |
 | node stub | `node` | none | never synced; when an op references a node id we do not know, the receiver inserts a stub row (`id`, name `node <id8>`, no url, no token) so the FKs hold; the name is refreshed from `/mesh/cursors.node_name` |
-| not synced | `account_node`, `account_secret`, `account_usage`, `mcp_server`, `git_credential_secret`, `task`, `task_output`, `event`, `knowledge_*`, `search_index` | | |
+| not synced | `account_node`, `account_secret`, `account_usage`, `mcp_server`, `git_credential_secret`, `vault_secret_value`, `task`, `task_output`, `event`, `knowledge_*`, `search_index` | | |
 
 Why `provider_account` is shared: `agent.account_id` is a FK; a replica agent needs its account row to display "claude · personal". Only the logical, non-secret row syncs; whether a node can *use* the account is still `account_node` (local login).
 
@@ -244,3 +244,7 @@ Stages 1 and 2 are independent and can be built in parallel; roadmap M3's "oplog
 ## UI implication
 
 The app can connect to several nodes and merges their views; when one node is down its agents show an *unreachable* badge, or *moved* if failed over.
+
+## Vault secrets (credential vault)
+
+`vault_secret` (id, project_id, name, description, expose, timestamps) is a shared LWW table in the registry; it carries no value. The id is derived from (scope, name) and the name is immutable: concurrent creates of one name on two unpaired/offline nodes are the same row, so the unique `(scope, name)` index never makes an op fail to apply; description/expose merge per column. Delete then re-create (on any node) reuses the id: the re-create is an insert newer than the tombstone, which the applier honours (a delete wins only over older edits), so the secret comes back everywhere. Both nodes may hold a different value after a concurrent create; the envelope with the higher version (write time) replaces the other, so they converge on the later write (an exact-millisecond tie keeps each node's own until the next rotation). `vault_secret_value` is node-local (sealed with `node.key`, never in the oplog or a snapshot). The value travels as a 4b `secret_envelope` of kind `vault_secret` (owner = secret id, env_name empty), sealed to each paired node, applied only when the `vault_secret` row has arrived (else deferred, like `git_credential_secret`). Deleting the secret drops the value and the envelopes; a peer that already opened a value keeps it until the delete syncs (rotate = replace the value). Placed tasks run on a worker without vault secrets.

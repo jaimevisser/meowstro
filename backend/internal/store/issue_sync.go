@@ -94,13 +94,6 @@ func (db *DB) EnabledIssueSyncs(ctx context.Context) ([]IssueSync, error) {
 	return out, nil
 }
 
-func b2i(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
 const issueLinkCols = `id,project_id,provider,host,repo,number,url,title,COALESCE(backlog_item_id,''),state,remote_updated,content_hash,gate_actor,note`
 
 const issueLinkInsCols = `id,project_id,provider,host,repo,number,url,title,backlog_item_id,state,remote_updated,content_hash,gate_actor,note`

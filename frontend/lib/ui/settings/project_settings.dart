@@ -11,6 +11,7 @@ import 'package:meowstro/ui/theme.dart';
 import 'package:meowstro/ui/settings/form_helpers.dart';
 import 'package:meowstro/ui/settings/mcp_server_picker.dart';
 import 'package:meowstro/ui/settings/repo_credential_picker.dart';
+import 'package:meowstro/ui/settings/secrets_section.dart';
 import 'package:meowstro/ui/settings/snapshot_exclude_section.dart';
 
 class ProjectSettingsScreen extends ConsumerStatefulWidget {
@@ -143,6 +144,8 @@ class _ProjectSettingsState extends ConsumerState<ProjectSettingsScreen> {
               ]),
               const SizedBox(height: 18),
               SnapshotExcludeSection(p.id),
+              const SizedBox(height: 18),
+              SecretsSection(projectId: p.id),
             ]),
           ),
         ),
