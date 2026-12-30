@@ -12,6 +12,12 @@
 # package per CPU). Extra go test flags can go in GATE_GO_FLAGS (e.g. "-run TestFoo -count=1").
 set -uo pipefail
 
+# macOS: keep the machine from idle-sleeping during the run. Go's timers (and so -timeout) use the monotonic
+# clock, which stops while the Mac sleeps, so a sleeping run neither progresses nor times out.
+if [ -z "${GATE_CAFFEINATED:-}" ] && command -v caffeinate >/dev/null 2>&1; then
+	GATE_CAFFEINATED=1 exec caffeinate -i "$0" "$@"
+fi
+
 root=$(cd "$(dirname "$0")/.." && pwd)
 what=${1:-all}
 case $what in all|backend|frontend) ;; *) echo "usage: $0 [all|backend|frontend]" >&2; exit 2;; esac
