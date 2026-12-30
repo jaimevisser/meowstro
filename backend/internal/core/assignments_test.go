@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -564,7 +565,10 @@ func TestTaskInWorktreeBindsToDeclaredCheck(t *testing.T) {
 			if _, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "g", Checks: []store.AssignmentCheck{{Label: "ok", Command: "true"}}}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := m.StartTask(ctx, kid.ID, TaskSpec{Command: "true", Cwd: cwd}); err != nil {
+			// no exit wake: a wake turn still running when the next subtest opens its assignment would pin
+			// the turn's (older) assignment, and StartTask rightly binds to the running turn's assignment
+			noWake := false
+			if _, err := m.StartTask(ctx, kid.ID, TaskSpec{Command: "true", Cwd: cwd, WakeOn: WakeOn{Exit: &noWake}}); err != nil {
 				t.Fatal(err)
 			}
 			var v Verification
@@ -579,7 +583,16 @@ func TestTaskInWorktreeBindsToDeclaredCheck(t *testing.T) {
 				time.Sleep(50 * time.Millisecond)
 			}
 			if got, want := v.Checks[0].State != "missing", name != "subdir"; got != want {
-				t.Fatalf("cwd %q: check %+v", cwd, v.Checks[0])
+				tasks, _ := db.ListTasks(ctx, kid.ID)
+				var runs []string
+				for _, tk := range tasks {
+					asg := "<nil>"
+					if tk.AssignmentID != nil {
+						asg = *tk.AssignmentID
+					}
+					runs = append(runs, fmt.Sprintf("%s asg=%s cwd=%q state=%s", tk.ID, asg, tk.Cwd, tk.State))
+				}
+				t.Fatalf("cwd %q: check %+v\nassignment %s, runs:\n%s", cwd, v.Checks[0], v.AssignmentID, strings.Join(runs, "\n"))
 			}
 		})
 	}
