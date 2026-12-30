@@ -7,6 +7,7 @@ import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/work_logic.dart';
 import 'package:meowstro/ui/center/backlog/backlog_edit_dialog.dart';
+import 'package:meowstro/ui/common/markdown_text.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
 
@@ -105,6 +106,15 @@ class BacklogRow extends ConsumerWidget {
                         'done${item.doneAt > 0 ? ' ${relTime(item.doneAt)}' : ''}',
                       ),
                     if (s == 'cancelled') const Pill('cancelled'),
+                    if (item.issue != null)
+                      Tooltip(
+                        message: item.issue!.url.isEmpty ? 'Imported from a tracker issue' : 'Open ${item.issue!.url}',
+                        child: InkWell(
+                          key: const ValueKey('issue-badge'),
+                          onTap: item.issue!.url.isEmpty ? null : () => openMarkdownLink(item.issue!.url),
+                          child: Pill(item.issue!.label, icon: Icons.open_in_new),
+                        ),
+                      ),
                     if (blocked)
                       Pill(
                         'Blocked',
@@ -113,6 +123,11 @@ class BacklogRow extends ConsumerWidget {
                       ),
                   ],
                 ),
+                if (item.issue != null && item.issue!.note.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(item.issue!.note, key: const ValueKey('issue-note'), style: const TextStyle(color: C.warn, fontSize: 12.5)),
+                  ),
                 if (blocked)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),

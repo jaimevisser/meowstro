@@ -135,6 +135,11 @@ class ApiClient {
   Future<void> completeWork(String id, {Json? receipt}) => _req('POST', '/work/$id/complete', body: {'receipt': ?receipt});
   Future<void> blockWork(String id, String reason) => _req('POST', '/work/$id/block', body: {'reason': reason});
 
+  // --- issue sync (docs/api.md "Issue sync"); upstream failures land in `last_error`, not in an HTTP error
+  Future<IssueSync> issueSync(String projectId) async => IssueSync.fromJson(_m(await _req('GET', '/projects/$projectId/issue-sync')));
+  Future<IssueSync> putIssueSync(String projectId, Json body) async => IssueSync.fromJson(_m(await _req('PUT', '/projects/$projectId/issue-sync', body: body)));
+  Future<IssueSync> runIssueSync(String projectId) async => IssueSync.fromJson(_m(await _req('POST', '/projects/$projectId/issue-sync/run')));
+
   // --- shared backlog (docs/api.md "Shared backlog")
   Future<Backlog> backlog(String projectId, {String? status, int? history}) async =>
       Backlog.fromJson(_m(await _req('GET', '/projects/$projectId/backlog', query: {'status': ?status, 'history': ?history})));
