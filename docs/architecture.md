@@ -30,7 +30,8 @@ A **node** is one backend instance. The UI connects to one or more nodes; nodes 
 | `internal/canvas` | canvas item/edge CRUD, terminal attach |
 | `internal/sandbox` | docker capability detection and per-agent container isolation |
 | `internal/feed` | Hairballs (needs-you) and Purrs (updates) feeds, attachments |
-| `cmd/meowstro` | entrypoint; `serve`, `token` and `pair` subcommands (`pair` prints the pairing key) |
+| `cmd/meowstro` | entrypoint; `serve`, `token` and `pair` subcommands (`pair` prints the pairing key); `secret` is the cats' on-demand vault helper (`internal/secretcli`) |
+| `internal/secretcli` | `meowstro secret run/get`: fetches vault secrets from the node a cat runs under (`POST /cat/secrets`) and runs a command with them |
 | `app/mac` | menu-bar wrapper (see [Packaging](#packaging)) |
 
 ## Node mesh
@@ -134,6 +135,8 @@ Flutter, Riverpod, three resizable panes (`multi_split_view`). Canvas via a cust
 ## Security notes
 
 Agents execute code. Mitigations: worktree-scoped cwd, per-account homes, docker modes above, per-agent MCP tokens, node tokens stored hashed on the receiving side, permission requests (ACP) surfaced as feed items instead of auto-approved by default.
+
+**Vault secrets on demand.** Vault secrets are not in a cat's env by default (mode `on_demand`; `auto` is the opt-in old behaviour). Every cat process gets `MEOWSTRO_NODE_URL` and `MEOWSTRO_CAT_TOKEN` (a per-cat token that can only fetch secrets, separate from the MCP token) and a `meowstro` wrapper in `<data>/hooks-bin` (first on its `PATH`) that execs the node binary's `secret` subcommand. `meowstro secret run NAME -- cmd` asks the node (`POST /cat/secrets`) and starts `cmd` with the values in its env only. The node checks scope, `expose`, `kittens` and the mode on every fetch (so revocation is immediate), asks the user for `ask` secrets through an approval Hairball, and logs each decision in `vault_access` (an ask whose helper went away is closed and logged `abandoned`). Existing secrets became `on_demand` too (migration 0035 default). Masking covers every value the cat could fetch. Honest limit: the token is in the env of every process the cat starts, so a child process can fetch the secrets the cat can (logged, and `ask` still needs the user); the point is that values are no longer inherited silently, a revoke applies at once, and who fetched what is on record.
 
 ## Full shutdown
 

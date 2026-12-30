@@ -516,12 +516,19 @@ function gitHTML(id){
 
 /* ---------- vault (Settings > Secrets, and a project's Secrets section): values are never shown ---------- */
 function secretsHTML(scope){
+  // [name, description, scope, value, exposed, mode, kittens, access log lines]
   const rows=scope==='p1'
-    ?[['DEPLOY_KEY','Deploy key for lab-box','project','•••• set',true]]
-    :[['STRIPE_API_KEY','Payments API key','global','•••• set',true],['OPENAI_API_KEY','','global','not set',false]];
-  const list=rows.map(r=>`<div class="scard" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b><code>${r[0]}</code></b> <span class="chip">${r[2]}</span> <span class="chip">${r[3]}</span> <span class="meta">${r[1]}${r[1]?' · ':''}${r[4]?'exposed to cats':'not exposed'}</span></div><label class="meta"><input type="checkbox" ${r[4]?'checked':''}> expose</label><button>Replace value</button><button title="Edit">✎</button><button title="Delete">🗑</button></div>`).join('');
-  return `<div class="sh">Secrets</div><div class="meta">Cats get these as environment variables in their turns, tasks and terminals. A project secret overrides a global one with the same name. Values are stored on this node and never shown again.</div>
-  <div class="btns" style="margin:8px 0"><button class="primary">＋ Add secret</button></div>${list}`;
+    ?[['DEPLOY_KEY','Deploy key for lab-box','project','•••• set',true,'Ask me',false,['✓ Ann · granted after asking · "release build" · 2m ago','⊘ Biscuit · denied: kittens not allowed · 1h ago']]]
+    :[['STRIPE_API_KEY','Payments API key','global','•••• set',true,'On demand',true,['✓ Biscuit · granted · "run payment tests" · just now','⊘ Mochi · denied: cat of another project · 3h ago']],['SENTRY_DSN','','global','•••• set',true,'Auto',true,[]],['OPENAI_API_KEY','','global','not set',false,'On demand',true,[]]];
+  const list=rows.map((r,i)=>`<div class="scard"><div style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b><code>${r[0]}</code></b> <span class="chip">${r[2]}</span> <span class="chip">${r[3]}</span> <span class="chip">${r[5]==='Ask me'?'✋':r[5]==='Auto'?'⚡':'🔑'} ${r[5]}</span>${r[6]?'':' <span class="chip">no kittens</span>'} <span class="meta">${r[1]}${r[1]?' · ':''}${r[4]?'exposed to cats':'not exposed'}</span></div><label class="meta"><input type="checkbox" ${r[4]?'checked':''}> expose</label><button>Replace value</button><button title="Access log" onclick="this.closest('.scard').querySelector('.acc').hidden^=1">🕘</button><button title="Edit">✎</button><button title="Delete">🗑</button></div>
+  <div class="acc meta" hidden style="margin-top:6px;border-top:1px solid var(--line);padding-top:6px"><b>${r[0]}: access log</b><br>${r[7].length?r[7].join('<br>'):(r[5]==='Auto'?'No fetches yet. Auto secrets are in the cat\'s environment from the start, so only fetches with <code>meowstro secret</code> show here.':'No cat has asked for it yet.')}</div></div>`).join('');
+  return `<div class="sh">Secrets</div><div class="meta">Cats fetch these when a command needs them (<code>meowstro secret run NAME -- cmd</code>), so only that command gets the value; every fetch is logged. Ask waits for you to allow it; Auto puts it in every process's environment at start. A project secret overrides a global one with the same name. Values are stored on this node and never shown again.</div>
+  <div class="btns" style="margin:8px 0"><button class="primary">＋ Add secret</button></div>${list}
+  <div class="scard form"><b>Add secret</b> <span class="meta">(form)</span><br><span class="meta">Name</span> <code>STRIPE_API_KEY</code> · <span class="meta">Description</span> · <label class="meta"><input type="checkbox" checked> Expose to cats</label><br>
+  <span class="meta">How cats get it</span> <span class="btns"><button class="primary">On demand</button><button>Ask me</button><button>Auto</button></span><br>
+  <span class="meta">Cats fetch it with <code>meowstro secret</code> when a command needs it; only that command gets it. Logged.</span><br>
+  <label class="meta"><input type="checkbox" checked> Kittens may use it</label> <span class="meta">Off: only Purrvisors can fetch it; a Purrvisor's kittens are refused.</span><br>
+  <span class="meta">Value (optional)</span> <code>••••••••</code></div>`;
 }
 /* ---------- settings (mirrors the Flutter app: Accounts · Toybox (with Tool use) · Cat Trees · Storage · Connection · UI · MCP servers · Secrets) ---------- */
 S.tab='accounts';S.open={};S.wiz=null;
@@ -630,7 +637,7 @@ function settingsHTML(){
   <div class="scard"><div style="display:flex;align-items:center;gap:10px"><b><code>playwright</code></b><span class="chip">stdio</span><span class="chip">2 cats</span><span style="flex:1"></span><button title="Edit">✎</button><button title="Delete">🗑</button></div><div class="meta">npx @playwright/mcp@latest --extension --user-data-dir /Users/me/pw-profile</div><div class="meta">Playwright driving your own browser</div></div>
   <div class="btns" style="margin-top:10px"><button class="primary">＋ Add server</button></div>
   <div class="meta" style="margin-top:14px">The add form starts from the Playwright (your browser) preset, which fills in the command, arguments and PLAYWRIGHT_MCP_EXECUTABLE_PATH. Replace the &lt;profile-path&gt; and &lt;browser-path&gt; placeholders before saving.</div>`;
-  const secretsTab=`${secretsHTML('')}<div class="meta" style="margin-top:10px">Add: name in capitals (STRIPE_API_KEY), description, expose, value (obscured). A name taken or reserved (PATH, HOME, GH_TOKEN…) is refused with the node's sentence.</div>`;
+  const secretsTab=`${secretsHTML('')}<div class="meta" style="margin-top:10px">Add: name in capitals (STRIPE_API_KEY), description, expose, how cats get it (On demand by default, Ask me, Auto), kittens, value (obscured). A name taken or reserved (PATH, HOME, GH_TOKEN…) is refused with the node's sentence. An <b>Ask me</b> fetch shows up as a Hairball: "Allow Biscuit to read secret DEPLOY_KEY?" with the reason and the command, Allow / Deny; no answer in 5 minutes denies it.</div>`;
   const tabs=[['accounts','Accounts',acc],['toybox','Toybox',toybox+toolUseSec],['nodes','Cat Trees',nodes],['storage','Storage',storage],['connection','Connection',conn],['ui','UI',uiTab],['mcp','MCP servers',mcpTab],['secrets','Secrets',secretsTab]];
   return `<div class="tabs"><span class="title">Settings</span></div>
   <div class="settings"><div class="stabs">${tabs.map(t=>`<button data-tab="${t[0]}" class="${S.tab===t[0]?'on':''}">${t[1]}</button>`).join('')}</div>${tabs.find(t=>t[0]===S.tab)[2]}</div>`;

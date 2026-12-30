@@ -34,6 +34,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [~] Slash-command registry: node commands, provider passthrough, prompt templates, custom markdown commands (M2)
 - [x] Provider accounts with isolated HOME per node login (M2)
 - [~] Portable-token credentials synced encrypted to nodes (Claude setup-token, Copilot/GitHub tokens) (M3)
+- [x] Credential vault with on-demand secrets: `meowstro secret run NAME -- cmd` (only that command gets the value), modes on_demand (default) / ask (user approves each fetch) / auto (env at spawn), kittens switch, immediate revocation, per-secret access log (tests: `TestVaultOnDemandRunAndScope`, `TestVaultAskApprovedAndTimedOut`, `TestVaultRevokedMidSession`, `secretcli`, `test/secrets_test.dart`)
 - [ ] Copilot provider (M4)
 - [~] Login wizard: pick a provider, node runs the CLI login (claude `auth login`/`setup-token`, gh device flow for Copilot), client opens the browser; no protocol choice, no terminal (M2). Parsers unit-tested, fake provider e2e-tested; real CLI flows unverified on this machine
 - [~] Claude headless stream-json adapter (M2)
