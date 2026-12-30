@@ -87,8 +87,15 @@ Two node-local columns on `message` (not in the sync column list, so replicas ke
 - Not removed: `attachment` (blobs are shared by sha256), `event` rows.
 - Folders on this node (core, outside the DB): `repos/<project>.git` (from the stored replica path), `work/<project>/` and `scratch/<project>/` (cat scratch folders and canvas terminals). Only paths strictly inside those roots are removed.
 
+## Migrations
 
-Numbered `NNNN_name.sql`, applied in order inside a transaction, tracked via `PRAGMA user_version`. Never edit an applied migration.
+Files in `backend/internal/store/migrations/`, tracked by **name** in `schema_migrations(name TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL)` (`checksum` = sha256 hex of the file). The migrator (`store/migrate.go`) creates that table itself; it is not a numbered migration. Node-local, not synced (`syncNotSynced`).
+
+- **Naming:** new migrations are `YYYYMMDDHHMM_slug.sql` (UTC time of writing, lowercase `[a-z0-9_]` slug), so two branches never pick the same name. `0001`..`0036` keep their 4-digit names and sort before the dated ones; that set is frozen (`TestMigrationNames` fails on a new 4-digit file, a duplicate prefix or an invalid date).
+- **Apply:** every file whose name is not recorded, in name order, each in its own transaction together with its `schema_migrations` row. A migration from a branch merged later applies even if a newer-named one already ran, so a migration must not depend on a sibling branch's migration it does not sort after.
+- **Never edit an applied migration:** a recorded migration whose checksum no longer matches its file stops startup with an error naming the file. A recorded name without a file (a database opened by an older or other build) is logged as a warning.
+- **Carry-over:** a database from the positional migrator (before schema_migrations) has `schema_migrations` missing or empty and `PRAGMA user_version = N > 0`; the first N files are then recorded as applied, with their current checksums, in one transaction, without running them. N larger than the number of 4-digit files is refused (that database came from a newer build).
+- `PRAGMA user_version` is still kept equal to the number of applied migrations, so older tools and notes that read it see a sensible value; it is consulted only for the carry-over.
 
 ## boop
 
