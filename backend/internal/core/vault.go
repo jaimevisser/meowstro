@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"sort"
 	"strings"
@@ -23,13 +24,14 @@ const (
 )
 
 var vaultReserved = map[string]bool{"PATH": true, "HOME": true, "USER": true, "SHELL": true, "TERM": true, "PWD": true, "TMPDIR": true,
-	"GH_TOKEN": true, "GH_HOST": true, "GITLAB_TOKEN": true, "GITLAB_HOST": true}
+	"GH_TOKEN": true, "GH_HOST": true, "GITLAB_TOKEN": true, "GITLAB_HOST": true, "GITHUB_TOKEN": true, "COPILOT_GITHUB_TOKEN": true}
 
 func vaultNameOK(n string) error {
 	if !vaultNameRe.MatchString(n) {
 		return badf("name must match ^[A-Z][A-Z0-9_]*$ (max 64)")
 	}
-	if vaultReserved[n] || strings.HasPrefix(n, "MEOWSTRO_") || strings.HasPrefix(n, "GIT_") || strings.HasPrefix(n, "LD_") || strings.HasPrefix(n, "DYLD_") {
+	if vaultReserved[n] || strings.HasPrefix(n, "MEOWSTRO_") || strings.HasPrefix(n, "GIT_") || strings.HasPrefix(n, "LD_") || strings.HasPrefix(n, "DYLD_") ||
+		strings.HasPrefix(n, "CLAUDE_") || strings.HasPrefix(n, "ANTHROPIC_") || strings.HasPrefix(n, "COPILOT_") {
 		return badf("%s is reserved", n)
 	}
 	return nil
@@ -64,7 +66,7 @@ func (m *Manager) ListSecrets(ctx context.Context, projectID string) ([]store.Va
 }
 
 type SecretInput struct {
-	Name        *string `json:"name"`
+	Name        *string `json:"name"` // create only: a name never changes (PUT: 400 if it differs)
 	Description *string `json:"description"`
 	Expose      *bool   `json:"expose"`
 	Value       *string `json:"value"`
@@ -113,12 +115,9 @@ func (m *Manager) UpdateSecret(ctx context.Context, id string, in SecretInput) (
 	if err != nil {
 		return cur, err
 	}
-	name, desc, exp := cur.Name, cur.Description, cur.Expose
-	if in.Name != nil {
-		name = strings.TrimSpace(*in.Name)
-		if err := vaultNameOK(name); err != nil {
-			return cur, err
-		}
+	desc, exp := cur.Description, cur.Expose
+	if in.Name != nil && strings.TrimSpace(*in.Name) != cur.Name {
+		return cur, badf("a secret's name cannot be changed (delete it and create a new one)")
 	}
 	if in.Value != nil {
 		if err := vaultValueOK(*in.Value); err != nil {
@@ -131,10 +130,7 @@ func (m *Manager) UpdateSecret(ctx context.Context, id string, in SecretInput) (
 	if in.Expose != nil {
 		exp = *in.Expose
 	}
-	if err := m.DB.UpdateVaultSecret(ctx, id, name, desc, exp); err != nil {
-		if store.IsUnique(err) {
-			return cur, fmt.Errorf("%w: a secret named %s already exists in this scope", ErrConflict, name)
-		}
+	if err := m.DB.UpdateVaultSecret(ctx, id, desc, exp); err != nil {
 		return cur, err
 	}
 	return m.finishSecret(ctx, id, in.Value)
@@ -201,9 +197,19 @@ func (m *Manager) vaultFor(ctx context.Context, projectID string) []vaultSecret 
 	return out
 }
 
-// withVault adds the cat's vault secrets to env.
+// withVault adds the cat's vault secrets to env. A secret never overrides a key env already has (account env, git
+// credential, attribution): it is skipped and only its name is logged.
 func (m *Manager) withVault(ctx context.Context, a store.Agent, env []string) []string {
+	have := make(map[string]bool, len(env))
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		have[k] = true
+	}
 	for _, v := range m.vaultFor(ctx, a.ProjectID) {
+		if have[v.Name] {
+			slog.Warn("vault secret skipped: the name is already in the cat's env", "name", v.Name, "agent", a.ID)
+			continue
+		}
 		env = append(env, v.Name+"="+v.Value)
 	}
 	return env

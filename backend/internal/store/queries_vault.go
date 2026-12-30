@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"strings"
 )
 
@@ -33,12 +34,32 @@ func IsUnique(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
 }
 
+// VaultSecretID is the id of the secret (scope, name): derived, so the same name created on two nodes is one row
+// that merges by LWW instead of two rows that collide on the unique (scope, name) index when synced. Looks like a ULID.
+func VaultSecretID(projectID, name string) string {
+	h := sha256.Sum256([]byte("vault_secret\x00" + projectID + "\x00" + name))
+	const alpha = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+	out := make([]byte, 26)
+	var acc, bits, n int
+	for _, b := range h[:17] {
+		acc, bits = acc<<8|int(b), bits+8
+		for bits >= 5 && n < 26 {
+			bits -= 5
+			out[n] = alpha[acc>>bits&31]
+			n++
+		}
+		acc &= 1<<bits - 1
+	}
+	return string(out)
+}
+
 func (db *DB) CreateVaultSecret(ctx context.Context, v VaultSecret) (VaultSecret, error) {
-	v.ID, v.CreatedAt, v.UpdatedAt = NewID(), Now(), Now()
+	scope := ""
 	pid := any(nil)
 	if v.ProjectID != nil {
-		pid = *v.ProjectID
+		pid, scope = *v.ProjectID, *v.ProjectID
 	}
+	v.ID, v.CreatedAt, v.UpdatedAt = VaultSecretID(scope, v.Name), Now(), Now()
 	_, err := db.ExecContext(ctx, `INSERT INTO vault_secret(id,project_id,name,description,expose,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`,
 		v.ID, pid, v.Name, v.Description, b2i(v.Expose), v.CreatedAt, v.UpdatedAt)
 	return v, err
@@ -75,8 +96,8 @@ func (db *DB) ListVaultSecrets(ctx context.Context, projectID, nodeID string) ([
 }
 
 // UpdateVaultSecret changes the shared columns.
-func (db *DB) UpdateVaultSecret(ctx context.Context, id, name, description string, expose bool) error {
-	_, err := db.ExecContext(ctx, `UPDATE vault_secret SET name=?,description=?,expose=?,updated_at=? WHERE id=?`, name, description, b2i(expose), Now(), id)
+func (db *DB) UpdateVaultSecret(ctx context.Context, id, description string, expose bool) error {
+	_, err := db.ExecContext(ctx, `UPDATE vault_secret SET description=?,expose=?,updated_at=? WHERE id=?`, description, b2i(expose), Now(), id)
 	return err
 }
 

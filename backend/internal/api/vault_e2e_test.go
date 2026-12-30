@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
@@ -130,6 +131,11 @@ func TestVaultCRUDDeliveryAndRedaction(t *testing.T) {
 		{"/secrets", map[string]any{"name": "PATH", "value": "x"}, 400},
 		{"/secrets", map[string]any{"name": "MEOWSTRO_X", "value": "x"}, 400},
 		{"/secrets", map[string]any{"name": "GIT_ASKPASS", "value": "x"}, 400},
+		{"/secrets", map[string]any{"name": "CLAUDE_CODE_X", "value": "x"}, 400},
+		{"/secrets", map[string]any{"name": "ANTHROPIC_API_KEY", "value": "x"}, 400},
+		{"/secrets", map[string]any{"name": "COPILOT_FOO", "value": "x"}, 400},
+		{"/secrets", map[string]any{"name": "GITHUB_TOKEN", "value": "x"}, 400},
+		{"/secrets", map[string]any{"name": "COPILOT_GITHUB_TOKEN", "value": "x"}, 400},
 		{"/secrets", map[string]any{"name": "EMPTY_ONE", "value": ""}, 400},
 		{"/secrets", map[string]any{"name": "OVERLAP_KEY", "value": "again"}, 409},
 		{"/secrets?project=" + proj.ID, map[string]any{"name": "OVERLAP_KEY"}, 409},
@@ -162,15 +168,18 @@ func TestVaultCRUDDeliveryAndRedaction(t *testing.T) {
 		t.Fatalf("unknown project list: %d", code)
 	}
 
-	// update: metadata only keeps the value; a rename clash is 409
+	// update: metadata only keeps the value; a name never changes (400)
 	var upd vaultItem
 	code, raw = e.vaultCall("PUT", "/secrets/"+pOverlap.ID, map[string]any{"description": "changed"}, &upd)
 	record(raw)
 	if code != 200 || upd.Description != "changed" || !upd.HasValue || upd.Name != "OVERLAP_KEY" {
 		t.Fatalf("update: %d %s", code, raw)
 	}
-	if code, _ := e.vaultCall("PUT", "/secrets/"+pOverlap.ID, map[string]any{"name": "SPLIT_KEY"}, nil); code != 409 {
-		t.Fatalf("rename clash: %d", code)
+	if code, _ := e.vaultCall("PUT", "/secrets/"+pOverlap.ID, map[string]any{"name": "SPLIT_KEY"}, nil); code != 400 {
+		t.Fatalf("rename: %d", code)
+	}
+	if code, _ := e.vaultCall("PUT", "/secrets/"+pOverlap.ID, map[string]any{"name": "OVERLAP_KEY", "description": "same name is fine"}, nil); code != 200 {
+		t.Fatalf("PUT with the unchanged name: %d", code)
 	}
 	if code, _ := e.vaultCall("PUT", "/secrets/"+pOverlap.ID, map[string]any{"value": ""}, nil); code != 400 {
 		t.Fatalf("empty value on update: %d", code)
@@ -279,4 +288,99 @@ func TestVaultRotationAndDeleteSync(t *testing.T) {
 			t.Fatalf("envelopes of a deleted secret survived: %d", n)
 		}
 	}
+}
+
+// A vault secret never overrides a key the account env already sets: the account value wins in a task's env.
+func TestVaultSecretDoesNotOverrideAccountEnv(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake", "env": map[string]string{"CLASH_KEY": "ACCOUNT-VALUE-aa11"}}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "clash"}, &proj)
+	e.must("POST", "/secrets", map[string]any{"name": "CLASH_KEY", "value": "VAULT-VALUE-bb22"}, nil)
+	e.must("POST", "/secrets", map[string]any{"name": "FREE_KEY", "value": "VAULT-FREE-cc33"}, nil)
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID,
+		"task": `tool task_start {"name":"env","command":"echo C=$CLASH_KEY F=$FREE_KEY"}`}, &ag)
+	var tasks []store.Task
+	eventually(t, "env task ends", func() bool {
+		e.must("GET", "/agents/"+ag.ID+"/tasks", nil, &tasks)
+		return len(tasks) == 1 && tasks[0].State != "running" && tasks[0].State != "queued"
+	})
+	var out struct{ Output string }
+	e.must("GET", "/tasks/"+tasks[0].ID+"/output", nil, &out)
+	if !strings.Contains(out.Output, "C=ACCOUNT-VALUE-aa11") || !strings.Contains(out.Output, "F=‹secret:FREE_KEY›") || strings.Contains(out.Output, "VAULT-VALUE") {
+		t.Fatalf("task output: %q", out.Output)
+	}
+}
+
+func vaultRows(e *env, name string) (n int, id string) {
+	n = e.count(`SELECT COUNT(*) FROM vault_secret WHERE name=? AND project_id IS NULL`, name)
+	e.m.DB.QueryRowContext(context.Background(), `SELECT COALESCE(MAX(id),'') FROM vault_secret WHERE name=? AND project_id IS NULL`, name).Scan(&id)
+	return
+}
+
+// A and B create the same name while unpaired, then pair: one row on both, the LWW winner's value on both, and sync
+// keeps applying other ops.
+func TestVaultConcurrentCreateConverges(t *testing.T) {
+	a, b := newEnv(t), newEnv(t)
+	var sa, sb vaultItem
+	a.must("POST", "/secrets", map[string]any{"name": "FOO", "value": "VALUE-FROM-A-1111"}, &sa)
+	time.Sleep(5 * time.Millisecond)
+	b.must("POST", "/secrets", map[string]any{"name": "FOO", "value": "VALUE-FROM-B-2222"}, &sb)
+	if sa.ID != sb.ID {
+		t.Fatalf("ids differ: %s %s", sa.ID, sb.ID)
+	}
+	var p store.Project
+	a.must("POST", "/projects", map[string]any{"name": "after-pair"}, &p) // must still sync afterwards
+	pairLate(a, b)
+	for i := 0; i < 4; i++ {
+		syncBoth(a, b)
+	}
+	eventually(t, "converged", func() bool {
+		syncBoth(a, b)
+		na, _ := vaultRows(a, "FOO")
+		nb, _ := vaultRows(b, "FOO")
+		va, vb := a.vaultValue(sa.ID), b.vaultValue(sa.ID)
+		return na == 1 && nb == 1 && va != "" && va == vb && b.count(`SELECT COUNT(*) FROM project WHERE id=?`, p.ID) == 1
+	})
+	if v := a.vaultValue(sa.ID); v != "VALUE-FROM-B-2222" { // B wrote last: its envelope version is higher
+		t.Errorf("winner: %q", v)
+	}
+	var ra, rb struct{ D string }
+	a.m.DB.QueryRowContext(context.Background(), `SELECT description FROM vault_secret WHERE id=?`, sa.ID).Scan(&ra.D)
+	b.m.DB.QueryRowContext(context.Background(), `SELECT description FROM vault_secret WHERE id=?`, sa.ID).Scan(&rb.D)
+	if ra != rb {
+		t.Errorf("rows differ: %+v %+v", ra, rb)
+	}
+}
+
+// Delete on A, re-create of the same name on B (or on A itself): the secret comes back everywhere.
+func TestVaultDeleteThenRecreateAcrossNodes(t *testing.T) {
+	ns := startNodes(t, 2)
+	a, b := ns[0], ns[1]
+	var s vaultItem
+	a.must("POST", "/secrets", map[string]any{"name": "BAR", "value": "BAR-VALUE-ONE-1111"}, &s)
+	eventually(t, "B has it", func() bool { syncBoth(a, b); return b.vaultValue(s.ID) == "BAR-VALUE-ONE-1111" })
+	a.must("DELETE", "/secrets/"+s.ID, nil, nil)
+	eventually(t, "B dropped it", func() bool { syncBoth(a, b); return b.count(`SELECT COUNT(*) FROM vault_secret WHERE id=?`, s.ID) == 0 })
+	// B re-creates it
+	var s2 vaultItem
+	time.Sleep(5 * time.Millisecond)
+	b.must("POST", "/secrets", map[string]any{"name": "BAR", "value": "BAR-VALUE-TWO-2222"}, &s2)
+	if s2.ID != s.ID {
+		t.Fatalf("re-create id %s != %s", s2.ID, s.ID)
+	}
+	eventually(t, "A has the re-created secret", func() bool {
+		syncBoth(a, b)
+		return a.count(`SELECT COUNT(*) FROM vault_secret WHERE id=?`, s.ID) == 1 && a.vaultValue(s.ID) == "BAR-VALUE-TWO-2222" && b.vaultValue(s.ID) == "BAR-VALUE-TWO-2222"
+	})
+	// and the other way round: A deletes again and re-creates itself
+	a.must("DELETE", "/secrets/"+s.ID, nil, nil)
+	time.Sleep(5 * time.Millisecond)
+	a.must("POST", "/secrets", map[string]any{"name": "BAR", "value": "BAR-VALUE-THREE-3333"}, nil)
+	eventually(t, "B has the third value", func() bool {
+		syncBoth(a, b)
+		return b.count(`SELECT COUNT(*) FROM vault_secret WHERE id=?`, s.ID) == 1 && b.vaultValue(s.ID) == "BAR-VALUE-THREE-3333"
+	})
 }
