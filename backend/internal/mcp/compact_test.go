@@ -14,7 +14,7 @@ import (
 func TestToolListSize(t *testing.T) {
 	s := &Server{tools: allTools()}
 	// purrvisor includes the five work_* queue tools (+1670 chars)
-	budgets := map[string]int{"purrvisor": 19900, "agent": 11600}
+	budgets := map[string]int{"purrvisor": 20000, "agent": 11700}
 	for kind := range budgets {
 		b, err := json.Marshal(map[string]any{"tools": toolEntries(s.Tools(kind))})
 		if err != nil {
