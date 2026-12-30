@@ -6426,7 +6426,10 @@ func TestBacklogWork(t *testing.T) {
 	if winAg.ID == bob.ID {
 		loser = ann
 	}
-	eventually(t, "loser idle", func() bool { return e.status(loser.ID) == "idle" })
+	// idle means the turn loop is done too: a dispatched turn may not have started (status still idle) yet,
+	// and would flip the status to working under the direct status writes below
+	settled := func() bool { return e.status(loser.ID) == "idle" && !e.m.LoopBusyForTest(loser.ID) }
+	eventually(t, "loser idle", settled)
 	c, r := claim(anyone.ID, loser.ID)
 	if c != 200 {
 		t.Fatalf("re-claim: %d", c)
@@ -6440,7 +6443,7 @@ func TestBacklogWork(t *testing.T) {
 	if ch := get(child.ID); ch.Blocked || len(ch.DependsOn) != 1 {
 		t.Fatalf("child still blocked: %+v", ch)
 	}
-	eventually(t, "loser idle again", func() bool { return e.status(loser.ID) == "idle" })
+	eventually(t, "loser idle again", settled)
 	if c, _ := claim(anyone.ID, loser.ID); c != 409 {
 		t.Fatalf("claim of a done item: %d", c)
 	}
@@ -6451,7 +6454,8 @@ func TestBacklogWork(t *testing.T) {
 	}
 	e.m.DB.SetAgentStatus(ctx, loser.ID, "idle", "")
 	if c, cr := claim(child.ID, loser.ID); c != 200 || cr.WorkItem.State == "" {
-		t.Fatalf("unblocked claim: %d %v\ntranscript: %s", c, cr.Error, e.transcript(loser.ID))
+		tr := e.transcript(loser.ID)
+		t.Fatalf("unblocked claim: %d %v\ntranscript tail: %s", c, cr.Error, tr[max(0, len(tr)-2500):])
 	}
 
 	// the claimer now has active personal work: Anyone items wait

@@ -111,6 +111,9 @@ func (m *Manager) loopBusy(agentID string) bool {
 	return r.running || len(r.queue) > 0
 }
 
+// LoopBusyForTest exposes loopBusy: a cat's status can still read idle while a dispatched turn waits to start.
+func (m *Manager) LoopBusyForTest(agentID string) bool { return m.loopBusy(agentID) }
+
 // watchHeadline is the sentence that names the watched cat and the numbers.
 func (m *Manager) watchHeadline(ctx context.Context, b store.Boop) string {
 	w, err := ParseWatch(b.Source, b.Config)
