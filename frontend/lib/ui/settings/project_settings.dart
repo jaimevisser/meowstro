@@ -11,6 +11,7 @@ import 'package:meowstro/ui/theme.dart';
 import 'package:meowstro/ui/settings/form_helpers.dart';
 import 'package:meowstro/ui/settings/mcp_server_picker.dart';
 import 'package:meowstro/ui/settings/repo_credential_picker.dart';
+import 'package:meowstro/ui/settings/snapshot_exclude_section.dart';
 
 class ProjectSettingsScreen extends ConsumerStatefulWidget {
   final String projectId;
@@ -140,6 +141,8 @@ class _ProjectSettingsState extends ConsumerState<ProjectSettingsScreen> {
                 const SizedBox(width: 10),
                 const Text('Archive/remove is not in the API yet.', style: TextStyle(color: C.dim, fontSize: 11.5)),
               ]),
+              const SizedBox(height: 18),
+              SnapshotExcludeSection(p.id),
             ]),
           ),
         ),

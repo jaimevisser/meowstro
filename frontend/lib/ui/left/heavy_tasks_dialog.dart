@@ -7,6 +7,7 @@ import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/task_logic.dart';
 import 'package:meowstro/ui/common/toast.dart';
 import 'package:meowstro/ui/left/heavy_slots_form.dart';
+import 'package:meowstro/ui/left/worker_settings_form.dart';
 import 'package:meowstro/ui/theme.dart';
 
 /// The node-wide heavy queue: the heavy tasks running now, then the ones waiting for a slot (Cancel on those), and the
@@ -40,6 +41,10 @@ class HeavyTasksDialog extends ConsumerWidget {
             const Divider(height: 1),
             const SizedBox(height: 12),
             const HeavySlotsForm(),
+            const SizedBox(height: 16),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            const WorkerSettingsForm(),
           ]),
         ),
       ),

@@ -1,9 +1,12 @@
 import 'package:meowstro/models/json.dart';
+import 'package:meowstro/models/worker.dart';
 
 class NodeCaps {
   final String os, arch, dockerMode;
   final bool inContainer, git, gh, browser;
-  const NodeCaps({this.os = '', this.arch = '', this.dockerMode = 'none', this.inContainer = false, this.git = false, this.gh = false, this.browser = false});
+  /// Null when the node does not advertise worker capabilities (not a worker, or an older node).
+  final WorkerCaps? worker;
+  const NodeCaps({this.os = '', this.arch = '', this.dockerMode = 'none', this.inContainer = false, this.git = false, this.gh = false, this.browser = false, this.worker});
   factory NodeCaps.fromJson(Json j) => NodeCaps(
         os: jStr(j['os']),
         arch: jStr(j['arch']),
@@ -12,6 +15,7 @@ class NodeCaps {
         git: j['git'] == true,
         gh: j['gh'] == true,
         browser: j['browser'] == true,
+        worker: j['worker'] is Map ? WorkerCaps.fromJson(jMap(j['worker'])) : null,
       );
 }
 

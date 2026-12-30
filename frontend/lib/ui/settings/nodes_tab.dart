@@ -5,6 +5,7 @@ import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/sync_logic.dart';
+import 'package:meowstro/state/task_logic.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/add_node_dialog.dart';
 import 'package:meowstro/ui/settings/general_instructions.dart';
@@ -50,6 +51,7 @@ class NodesTab extends ConsumerWidget {
                     if (n.caps.inContainer) const Pill('container'),
                     if (n.caps.gh) const Pill('gh'),
                     if (n.caps.browser) const Pill('browser'),
+                    if (n.caps.worker?.enabled ?? false) Pill('worker · ${workerSlotsText(n.caps.worker!)}', key: ValueKey('worker-${n.id}')),
                     if (!n.online && n.lastSeenAt > 0) Pill('seen ${relTime(n.lastSeenAt)}'),
                     if (n.fingerprint.isNotEmpty) Tooltip(message: 'Compare with the same cat tree\'s card out of band', child: Pill('fingerprint ${n.fingerprint}', key: ValueKey('fingerprint-${n.id}'))),
                   ]),

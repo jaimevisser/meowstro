@@ -43,6 +43,10 @@ final tasksProvider = FutureProvider.autoDispose.family<List<TaskInfo>, String>(
 final nodeTasksProvider = FutureProvider.autoDispose<List<TaskInfo>>((ref) => ref.watch(apiProvider).nodeTasks());
 final taskSlotsProvider = FutureProvider.autoDispose<TaskSlots>((ref) => ref.watch(apiProvider).taskSlots());
 final taskLimitsProvider = FutureProvider.autoDispose<TaskLimits>((ref) => ref.watch(apiProvider).taskLimits());
+/// This node's worker opt-in (the Litter box dialog "Work for other nodes"); read when the dialog opens, saved by its form.
+final workerSettingsProvider = FutureProvider.autoDispose<WorkerSettings>((ref) => ref.watch(apiProvider).workerSettings());
+/// The snapshot excludes of one project (project settings); read when the section opens, saved by its editor.
+final snapshotExcludeProvider = FutureProvider.autoDispose.family<List<String>, String>((ref, id) => ref.watch(apiProvider).snapshotExclude(id));
 /// Loaded when the Context tab opens (autoDispose: leaving the tab drops it); Refresh invalidates it.
 final agentContextProvider = FutureProvider.autoDispose.family<AgentContext, String>((ref, id) => ref.watch(apiProvider).agentContext(id));
 /// A cat's assignments. 404 means the backend has no assignments for it (older backend): none, not an error.
