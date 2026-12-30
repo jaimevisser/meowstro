@@ -31,9 +31,11 @@ const (
 	mkGit  = "MARK-GIT-TOKEN-91d0ee"
 	mkMcpE = "MARK-MCP-ENV-5e6a17"
 	mkMcpH = "MARK-MCP-HDR-c04b2d"
+	mkVltG = "MARK-VAULT-GLOBAL-3d71f0"
+	mkVltP = "MARK-VAULT-PROJECT-8a02c6"
 )
 
-var allMarkers = []string{mkAcct, mkEnv, mkGit, mkMcpE, mkMcpH}
+var allMarkers = []string{mkAcct, mkEnv, mkGit, mkMcpE, mkMcpH, mkVltG, mkVltP}
 
 // recorder keeps every response body of a /mesh/ call that any node makes (the nodes call each other through
 // http.DefaultClient).
@@ -167,8 +169,18 @@ func containsAny(hay string, markers []string) string {
 }
 
 type secretFixture struct {
-	acct store.Account
-	cred store.GitCredential
+	acct           store.Account
+	cred           store.GitCredential
+	vaultG, vaultP vaultItem
+}
+
+// vaultValue is the vault value this node holds (opened), "" when it has none.
+func (e *env) vaultValue(id string) string {
+	ct, err := e.m.DB.VaultValue(context.Background(), id, e.m.NodeID)
+	if err != nil {
+		return ""
+	}
+	return e.openLocal(ct)
 }
 
 func (f *secretFixture) setup(t *testing.T, a *env) {
@@ -182,6 +194,10 @@ func (f *secretFixture) setup(t *testing.T, a *env) {
 	if err := a.m.DB.PutGitCredentialSecret(context.Background(), f.cred.ID, a.m.NodeID, a.sealLocal(mkGit)); err != nil {
 		t.Fatal(err)
 	}
+	var vp store.Project
+	a.must("POST", "/projects", map[string]any{"name": "vault-proj"}, &vp)
+	a.must("POST", "/secrets", map[string]any{"name": "VAULT_GLOBAL_KEY", "value": mkVltG}, &f.vaultG)
+	a.must("POST", "/secrets?project="+vp.ID, map[string]any{"name": "VAULT_PROJECT_KEY", "value": mkVltP}, &f.vaultP)
 	a.must("PUT", "/mcp-servers/ex", map[string]any{"type": "stdio", "command": "npx", "env": map[string]string{"K": mkMcpE}}, nil)
 	a.must("PUT", "/mcp-servers/exh", map[string]any{"type": "http", "url": "https://h.example/mcp", "headers": map[string]string{"Authorization": mkMcpH}}, nil)
 }
@@ -195,7 +211,8 @@ func (f *secretFixture) check(t *testing.T, e *env, name string) {
 		}
 		env, _ := v["env"].(map[string]any)
 		hd, _ := w["headers"].(map[string]any)
-		return e.accountToken(f.acct.ID) == mkAcct && e.gitToken(f.cred.ID) == mkGit && env["K"] == mkMcpE && hd["Authorization"] == mkMcpH &&
+		return e.vaultValue(f.vaultG.ID) == mkVltG && e.vaultValue(f.vaultP.ID) == mkVltP &&
+			e.accountToken(f.acct.ID) == mkAcct && e.gitToken(f.cred.ID) == mkGit && env["K"] == mkMcpE && hd["Authorization"] == mkMcpH &&
 			e.count(`SELECT COUNT(*) FROM provider_account WHERE id=? AND env LIKE ?`, f.acct.ID, "%"+mkEnv+"%") == 1
 	})
 }
@@ -310,6 +327,11 @@ func TestSecretsSealedToEachNodeAndNeverInTheClear(t *testing.T) {
 				if n.count(`SELECT COUNT(*) FROM secret_envelope WHERE instr(CAST(ciphertext AS TEXT), ?)>0`, m) != 0 {
 					t.Errorf("marker %s in an envelope", m)
 				}
+			}
+		}
+		for _, m := range []string{mkVltG, mkVltP} {
+			if hits := n.dbHasText(m); len(hits) != 0 {
+				t.Errorf("vault marker %s outside the sealed table on %s: %v", m, n.m.NodeID, hits)
 			}
 		}
 		if s := containsAny(n.logTexts(), allMarkers); s != "" {

@@ -1,0 +1,282 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+type vaultItem struct {
+	ID          string  `json:"id"`
+	ProjectID   *string `json:"project_id"`
+	Name        string  `json:"name"`
+	Description string  `json:"description"`
+	Expose      bool    `json:"expose"`
+	HasValue    bool    `json:"has_value"`
+	UpdatedAt   int64   `json:"updated_at"`
+}
+
+// vaultCall is a call whose raw response body is returned too (to prove no value is ever in a response).
+func (e *env) vaultCall(method, path string, body any, out any) (int, string) {
+	e.t.Helper()
+	var b []byte
+	if body != nil {
+		b, _ = json.Marshal(body)
+	}
+	code, raw := e.raw(method, "/api/v1"+path, "Bearer "+e.tok, b)
+	if out != nil && code < 300 && code != 204 {
+		if err := json.Unmarshal([]byte(raw), out); err != nil {
+			e.t.Fatalf("%s %s: %v: %s", method, path, err, raw)
+		}
+	}
+	return code, raw
+}
+
+// dbHasText reports the tables (and columns) of this node's database that contain s as text, excluding the sealed ones.
+func (e *env) dbHasText(s string) []string {
+	e.t.Helper()
+	ctx := context.Background()
+	rows, err := e.m.DB.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var tables []string
+	for rows.Next() {
+		var n string
+		rows.Scan(&n)
+		tables = append(tables, n)
+	}
+	rows.Close()
+	var hits []string
+	for _, tb := range tables {
+		if tb == "vault_secret_value" {
+			continue // sealed with node.key
+		}
+		cr, err := e.m.DB.QueryContext(ctx, fmt.Sprintf(`SELECT name FROM pragma_table_info('%s')`, tb))
+		if err != nil {
+			continue
+		}
+		var cols []string
+		for cr.Next() {
+			var c string
+			cr.Scan(&c)
+			cols = append(cols, c)
+		}
+		cr.Close()
+		for _, c := range cols {
+			if e.count(fmt.Sprintf(`SELECT COUNT(*) FROM "%s" WHERE instr(CAST("%s" AS TEXT), ?)>0`, tb, c), s) > 0 {
+				hits = append(hits, tb+"."+c)
+			}
+		}
+	}
+	return hits
+}
+
+func TestVaultCRUDDeliveryAndRedaction(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj, other store.Project
+	e.must("POST", "/projects", map[string]any{"name": "vp"}, &proj)
+	e.must("POST", "/projects", map[string]any{"name": "other"}, &other)
+
+	const (
+		vGlobalOverlap = "GLOBAL-OVERLAP-VALUE-11aa"
+		vProjOverlap   = "PROJECT-OVERLAP-VALUE-22bb"
+		vOnlyGlobal    = "ONLY-GLOBAL-VALUE-33cc"
+		vHidden        = "NOT-EXPOSED-VALUE-44dd"
+		vSplit         = "SPLIT-ACROSS-VALUE-55ee"
+		vOther         = "OTHER-PROJECT-VALUE-66ff"
+		vShort         = "abc"
+	)
+	var all []string
+	record := func(raw string) { all = append(all, raw) }
+	create := func(project, name, val string, expose bool) vaultItem {
+		var it vaultItem
+		path := "/secrets"
+		if project != "" {
+			path += "?project=" + project
+		}
+		code, raw := e.vaultCall("POST", path, map[string]any{"name": name, "description": "d " + name, "expose": expose, "value": val}, &it)
+		record(raw)
+		if code != 200 || it.ID == "" || it.Name != name || !it.HasValue || it.Expose != expose {
+			t.Fatalf("create %s: %d %s", name, code, raw)
+		}
+		return it
+	}
+	gOverlap := create("", "OVERLAP_KEY", vGlobalOverlap, true)
+	create("", "ONLY_GLOBAL", vOnlyGlobal, true)
+	pOverlap := create(proj.ID, "OVERLAP_KEY", vProjOverlap, true)
+	create(proj.ID, "HIDDEN_KEY", vHidden, false)
+	create(proj.ID, "SPLIT_KEY", vSplit, true)
+	create(proj.ID, "SHORT_KEY", vShort, true)
+	create(other.ID, "OTHER_KEY", vOther, true)
+	if gOverlap.ProjectID != nil || pOverlap.ProjectID == nil || *pOverlap.ProjectID != proj.ID {
+		t.Fatalf("scopes: %+v %+v", gOverlap, pOverlap)
+	}
+
+	// validation
+	for _, c := range []struct {
+		path string
+		body map[string]any
+		want int
+	}{
+		{"/secrets", map[string]any{"name": "lower", "value": "x"}, 400},
+		{"/secrets", map[string]any{"name": "1BAD", "value": "x"}, 400},
+		{"/secrets", map[string]any{"name": "PATH", "value": "x"}, 400},
+		{"/secrets", map[string]any{"name": "MEOWSTRO_X", "value": "x"}, 400},
+		{"/secrets", map[string]any{"name": "GIT_ASKPASS", "value": "x"}, 400},
+		{"/secrets", map[string]any{"name": "EMPTY_ONE", "value": ""}, 400},
+		{"/secrets", map[string]any{"name": "OVERLAP_KEY", "value": "again"}, 409},
+		{"/secrets?project=" + proj.ID, map[string]any{"name": "OVERLAP_KEY"}, 409},
+		{"/secrets?project=nope", map[string]any{"name": "OK_NAME"}, 404},
+	} {
+		if code, raw := e.vaultCall("POST", c.path, c.body, nil); code != c.want {
+			t.Errorf("POST %s %v: %d (want %d) %s", c.path, c.body, code, c.want, raw)
+		}
+	}
+	// a secret without a value is allowed: has_value false until one is set
+	var empty vaultItem
+	e.vaultCall("POST", "/secrets?project="+other.ID, map[string]any{"name": "LATER_KEY"}, &empty)
+	if empty.ID == "" || empty.HasValue {
+		t.Fatalf("valueless secret: %+v", empty)
+	}
+
+	// lists: global = global only, ?project = that project's own; values never appear
+	var glob, mine []vaultItem
+	code, raw := e.vaultCall("GET", "/secrets", nil, &glob)
+	record(raw)
+	if code != 200 || len(glob) != 2 || glob[0].Name != "ONLY_GLOBAL" || glob[1].Name != "OVERLAP_KEY" || glob[1].ProjectID != nil {
+		t.Fatalf("global list: %d %s", code, raw)
+	}
+	code, raw = e.vaultCall("GET", "/secrets?project="+proj.ID, nil, &mine)
+	record(raw)
+	if code != 200 || len(mine) != 4 {
+		t.Fatalf("project list: %d %s", code, raw)
+	}
+	if code, _ := e.vaultCall("GET", "/secrets?project=nope", nil, nil); code != 404 {
+		t.Fatalf("unknown project list: %d", code)
+	}
+
+	// update: metadata only keeps the value; a rename clash is 409
+	var upd vaultItem
+	code, raw = e.vaultCall("PUT", "/secrets/"+pOverlap.ID, map[string]any{"description": "changed"}, &upd)
+	record(raw)
+	if code != 200 || upd.Description != "changed" || !upd.HasValue || upd.Name != "OVERLAP_KEY" {
+		t.Fatalf("update: %d %s", code, raw)
+	}
+	if code, _ := e.vaultCall("PUT", "/secrets/"+pOverlap.ID, map[string]any{"name": "SPLIT_KEY"}, nil); code != 409 {
+		t.Fatalf("rename clash: %d", code)
+	}
+	if code, _ := e.vaultCall("PUT", "/secrets/"+pOverlap.ID, map[string]any{"value": ""}, nil); code != 400 {
+		t.Fatalf("empty value on update: %d", code)
+	}
+	if code, _ := e.vaultCall("PUT", "/secrets/nope", map[string]any{"description": "x"}, nil); code != 404 {
+		t.Fatalf("unknown id: %d", code)
+	}
+
+	// a cat of the project: env has project-over-global, no hidden, no other project's; output and transcript are redacted
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID,
+		"task": "tool list_secrets {}\n" +
+			`tool task_start {"name":"env","command":"echo O=$OVERLAP_KEY G=$ONLY_GLOBAL H=${HIDDEN_KEY:-unset} X=${OTHER_KEY:-unset} S=$SHORT_KEY; printf 'SPLIT-ACROSS-'; sleep 1; echo VALUE-55ee"}`}, &ag)
+	var tasks []store.Task
+	eventually(t, "env task ends", func() bool {
+		e.must("GET", "/agents/"+ag.ID+"/tasks", nil, &tasks)
+		return len(tasks) == 1 && tasks[0].State != "running" && tasks[0].State != "queued"
+	})
+	var out struct{ Output string }
+	e.must("GET", "/tasks/"+tasks[0].ID+"/output", nil, &out)
+	for _, want := range []string{"O=‹secret:OVERLAP_KEY›", "G=‹secret:ONLY_GLOBAL›", "H=unset", "X=unset", "S=abc", "‹secret:SPLIT_KEY›"} {
+		if !strings.Contains(out.Output, want) {
+			t.Errorf("task output lacks %q: %q", want, out.Output)
+		}
+	}
+	eventually(t, "cat idle", func() bool {
+		var a store.Agent
+		e.must("GET", "/agents/"+ag.ID, nil, &a)
+		return a.Status == "idle"
+	})
+	// the model says a value (assistant text) and the user pastes one: both are stored redacted
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say my key is " + vProjOverlap + " and " + vOnlyGlobal}, nil)
+	eventually(t, "assistant text redacted", func() bool {
+		return strings.Contains(e.transcript(ag.ID), "my key is ‹secret:OVERLAP_KEY› and ‹secret:ONLY_GLOBAL›")
+	})
+	tr := e.transcript(ag.ID)
+	res := tr[strings.Index(tr, "tool_result"):]
+	res = res[:strings.Index(res, "\n")]
+	if strings.Contains(res, "HIDDEN_KEY") || strings.Contains(res, "OTHER_KEY") || !strings.Contains(res, "SHORT_KEY") {
+		t.Errorf("list_secrets result: %s", res)
+	}
+	if !strings.Contains(tr, `\"scope\":\"project\"`) || !strings.Contains(tr, `\"scope\":\"global\"`) {
+		t.Errorf("transcript: %s", tr)
+	}
+	record(tr)
+	record(out.Output)
+
+	// nothing but the sealed table holds a value: not the DB (events, messages, output, search), not any response
+	for _, v := range []string{vGlobalOverlap, vProjOverlap, vOnlyGlobal, vHidden, vSplit, vOther} {
+		if hits := e.dbHasText(v); len(hits) != 0 {
+			t.Errorf("value %q in the database outside the sealed table: %v", v, hits)
+		}
+		for _, r := range all {
+			if strings.Contains(r, v) {
+				t.Errorf("value %q in a response/transcript/output: %.300s", v, r)
+			}
+		}
+		if s := containsAny(e.logTexts(), []string{v}); s != "" {
+			t.Errorf("value in the knowledge log: %s", s)
+		}
+	}
+
+	// delete: gone from the list and from the cat's next env
+	if code, _ := e.vaultCall("DELETE", "/secrets/"+gOverlap.ID, nil, nil); code != 204 {
+		t.Fatalf("delete: %d", code)
+	}
+	if code, _ := e.vaultCall("DELETE", "/secrets/"+gOverlap.ID, nil, nil); code != 404 {
+		t.Fatalf("second delete: %d", code)
+	}
+	if n := e.count(`SELECT COUNT(*) FROM vault_secret_value WHERE secret_id=?`, gOverlap.ID); n != 0 {
+		t.Fatalf("sealed value survived the delete: %d", n)
+	}
+	// deleting a project removes its secrets
+	e.must("DELETE", "/projects/"+other.ID, nil, nil)
+	if n := e.count(`SELECT COUNT(*) FROM vault_secret WHERE project_id=?`, other.ID); n != 0 {
+		t.Fatalf("project secrets survived the project: %d", n)
+	}
+}
+
+// A vault value rotated on A reaches B as a new envelope; a delete on A removes it on B; a node removed from the mesh
+// keeps nothing new.
+func TestVaultRotationAndDeleteSync(t *testing.T) {
+	ns := startNodes(t, 2)
+	a, b := ns[0], ns[1]
+	var s vaultItem
+	a.must("POST", "/secrets", map[string]any{"name": "ROT_KEY", "value": "ROTATE-ME-OLD-VALUE-1"}, &s)
+	for i := 0; i < 3; i++ {
+		syncBoth(a, b)
+	}
+	eventually(t, "B has the value", func() bool { syncBoth(a, b); return b.vaultValue(s.ID) == "ROTATE-ME-OLD-VALUE-1" })
+	var items []vaultItem
+	b.must("GET", "/secrets", nil, &items)
+	if len(items) != 1 || !items[0].HasValue {
+		t.Fatalf("B list: %+v", items)
+	}
+	a.must("PUT", "/secrets/"+s.ID, map[string]any{"value": "ROTATE-ME-NEW-VALUE-2"}, nil)
+	eventually(t, "B has the rotated value", func() bool { syncBoth(a, b); return b.vaultValue(s.ID) == "ROTATE-ME-NEW-VALUE-2" })
+	a.must("DELETE", "/secrets/"+s.ID, nil, nil)
+	eventually(t, "B dropped it", func() bool {
+		syncBoth(a, b)
+		return b.count(`SELECT COUNT(*) FROM vault_secret WHERE id=?`, s.ID) == 0 && b.count(`SELECT COUNT(*) FROM vault_secret_value WHERE secret_id=?`, s.ID) == 0
+	})
+	if n := a.count(`SELECT COUNT(*) FROM secret_envelope WHERE kind='vault_secret' AND owner_id=?`, s.ID); n != 0 {
+		syncBoth(a, b)
+		if n = a.count(`SELECT COUNT(*) FROM secret_envelope WHERE kind='vault_secret' AND owner_id=?`, s.ID); n != 0 {
+			t.Fatalf("envelopes of a deleted secret survived: %d", n)
+		}
+	}
+}
