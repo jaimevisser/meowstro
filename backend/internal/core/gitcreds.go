@@ -346,9 +346,9 @@ func (m *Manager) withProjectCredential(ctx context.Context, a store.Agent, env 
 		return env
 	}
 	if c, tok, ok := m.projectCredential(ctx, p); ok {
-		return credEnv(c, tok, env)
+		env = credEnv(c, tok, env)
 	}
-	return env
+	return m.withVault(ctx, a, env) // vault secrets of the project (and global ones), docs/api.md "Vault"
 }
 
 // repoPath is "owner/name" (or the GitLab group path) of an upstream URL.

@@ -584,7 +584,7 @@ func (m *Manager) addMessageFrom(ctx context.Context, a store.Agent, role string
 	if err != nil {
 		return store.Message{}, false
 	}
-	msg, err := m.DB.AddMessageFrom(ctx, s.ID, role, content, fromAgentID)
+	msg, err := m.DB.AddMessageFrom(ctx, s.ID, role, m.redactContent(ctx, a, content), fromAgentID)
 	if err != nil {
 		return store.Message{}, false
 	}

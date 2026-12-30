@@ -532,6 +532,9 @@ func allTools() []Tool {
 			}
 			return mine, err
 		}},
+		{Name: "list_secrets", Description: "Vault env names (no values).", Schema: `{"type":"object"}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			return c.M.AgentSecrets(ctx, c.Agent), nil
+		}},
 		{Name: "delete_boop", Description: "Delete one of your boops.", Schema: `{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ ID string }
 			if err := c.Bind(&a); err != nil {
