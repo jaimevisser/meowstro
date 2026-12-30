@@ -312,10 +312,17 @@ func TestPlacedTasksShareWorkerSlots(t *testing.T) {
 		j, err := r.b.m.DB.GetJob(context.Background(), t2.ID)
 		return err == nil && j.State == "queued"
 	})
+	// each result reaches the origin on its own, so t2's exit may land there before t1's: wait for both, and
+	// judge the single slot by the worker's own job times
 	d2 := r.a.waitTask(t2.ID, "second ends", func(x store.Task) bool { return x.State != "running" })
-	d1 := r.a.task(t1.ID)
-	if d2.State != "exited" || d1.State != "exited" || !strings.Contains(r.a.taskOutput(t2.ID), "second") || d1.EndedAt > d2.EndedAt {
+	d1 := r.a.waitTask(t1.ID, "first ends", func(x store.Task) bool { return x.State != "running" })
+	if d2.State != "exited" || d1.State != "exited" || !strings.Contains(r.a.taskOutput(t2.ID), "second") {
 		t.Fatalf("t1 %+v\nt2 %+v", d1, d2)
+	}
+	j1, err1 := r.b.m.DB.GetJob(context.Background(), t1.ID)
+	j2, err2 := r.b.m.DB.GetJob(context.Background(), t2.ID)
+	if err1 != nil || err2 != nil || j1.EndedAt == 0 || j2.StartedAt < j1.EndedAt {
+		t.Fatalf("one slot must run the jobs one after the other: j1 %+v (%v)\nj2 %+v (%v)", j1, err1, j2, err2)
 	}
 	var info struct {
 		Node struct {
