@@ -28,6 +28,8 @@ type BacklogItem struct {
 	DependsOn       []string `json:"depends_on"`
 	Blocked         bool     `json:"blocked"`
 	BlockedBy       []string `json:"blocked_by"`
+	// Issue is set for items imported from a tracker issue (issue sync); additive.
+	Issue *IssueLink `json:"issue,omitempty"`
 }
 
 // Backlog errors the core maps to HTTP statuses.
@@ -100,6 +102,11 @@ func getBacklog(ctx context.Context, q queryer, id string) (BacklogItem, error) 
 	items := []BacklogItem{b}
 	if err := fillDeps(ctx, q, items, `d.item_id=?`, id); err != nil {
 		return b, err
+	}
+	if l, ok, err := issueLinkOfItem(ctx, q, id); err != nil {
+		return b, err
+	} else if ok {
+		items[0].Issue = &l
 	}
 	return items[0], nil
 }
@@ -184,7 +191,23 @@ func (db *DB) ListBacklog(ctx context.Context, projectID string, statuses []stri
 		items = []BacklogItem{}
 		return items, nil
 	}
-	return items, fillDeps(ctx, db, items, `i.project_id=?`, projectID)
+	if err := fillDeps(ctx, db, items, `i.project_id=?`, projectID); err != nil {
+		return nil, err
+	}
+	if links, err := db.ListIssueLinks(ctx, projectID); err == nil && len(links) > 0 {
+		byItem := map[string]IssueLink{}
+		for _, l := range links {
+			if l.BacklogItemID != "" {
+				byItem[l.BacklogItemID] = l
+			}
+		}
+		for i := range items {
+			if l, ok := byItem[items[i].ID]; ok {
+				items[i].Issue = &l
+			}
+		}
+	}
+	return items, nil
 }
 
 // AddBacklog inserts an open item with its dependencies (same project; a new item cannot close a cycle).
@@ -394,7 +417,11 @@ func (db *DB) ClaimBacklog(ctx context.Context, itemID, agentID string, selfAsk 
 	}
 	var pname string
 	tx.QueryRowContext(ctx, `SELECT name FROM project WHERE id=?`, it.ProjectID).Scan(&pname)
-	ref, _ := json.Marshal(map[string]string{"kind": "backlog", "id": it.ID, "project_id": it.ProjectID, "project_name": pname})
+	refMap := map[string]any{"kind": "backlog", "id": it.ID, "project_id": it.ProjectID, "project_name": pname}
+	if l, ok, err := issueLinkOfItem(ctx, tx, it.ID); err == nil && ok {
+		refMap["issue"] = map[string]any{"provider": l.Provider, "host": l.Host, "repo": l.Repo, "number": l.Number, "url": l.URL}
+	}
+	ref, _ := json.Marshal(refMap)
 	w := WorkItem{ID: NewID(), AgentID: agentID, Text: it.Text, Intent: it.Intent, State: "queued", SourceRef: ref}
 	now := Now()
 	res, err := tx.ExecContext(ctx, `UPDATE backlog_item AS i SET status='claimed', claimed_by=?, work_item_id=?, claimed_at=? WHERE i.id=? AND i.status='open' AND (i.assignee_agent_id IS NULL OR i.assignee_agent_id=?) AND NOT `+unmetDep,
