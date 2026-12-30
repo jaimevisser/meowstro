@@ -339,6 +339,7 @@ func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
 		`ALTER TABLE session DROP COLUMN context_window`, // 0013 ran at Open and runs again
 		`ALTER TABLE session DROP COLUMN context_tokens`,
 		`DROP INDEX message_role_created`, // 0011 ran at Open and runs again
+		`DROP TABLE schema_migrations`,    // a positional-era database: carried over as 0001..0008
 		`PRAGMA user_version = 8`,
 	} {
 		if _, err := db.Exec(q); err != nil {

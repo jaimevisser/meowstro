@@ -124,6 +124,7 @@ var syncNotSynced = map[string]string{
 	"account_usage": "per node", "task": "node-local", "task_output": "node-local", "job": "node-local (worker side of a placed task)", "job_output": "node-local", "assignment": "node-local (task bindings and verification are per node)", "assignment_review": "node-local (belongs to an assignment)", "work_item": "node-local (a Purrvisor queue runs on its node)", "work_queue": "node-local", "backlog_item": "node-local (claims land in node-local work queues)", "backlog_dep": "node-local (belongs to backlog_item)", "issue_sync": "node-local (the poller runs on the node that owns the project)", "issue_link": "node-local (belongs to backlog_item)", "event": "node-local (decision 5)", "wakeup": "gone (boops)",
 	"git_credential_secret": "secret: travels only as an envelope sealed to each node (4b)", "vault_secret_value": "secret: sealed per node, travels only as a vault_secret envelope (4b)", "vault_access": "node-local (the access log of the node the cat fetched on)", "secret_envelope": "local: ciphertext sealed to one peer (4b)", "secret_version": "local", "knowledge_entry": "rebuilt locally from the memory repo",
 	"node_key": "local: pinned peer identities (4b)", "sync_peer": "local", "sync_state": "local", "oplog": "local", "crdt_clock": "local", "sync_cursor": "local", "sync_ack": "local", "sync_parked": "local", "sync_snapshot": "local", "sync_backfill": "local", "oplog_horizon": "local",
+	"schema_migrations": "local: which migration files this node's binary applied",
 }
 
 func quoteList(ss []string) string {

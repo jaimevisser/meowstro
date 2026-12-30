@@ -6,8 +6,6 @@ import (
 	"database/sql"
 	"embed"
 	"errors"
-	"fmt"
-	"sort"
 	"time"
 
 	"github.com/oklog/ulid/v2"
@@ -28,6 +26,19 @@ type DB struct {
 // Open opens (creating if needed) the database at path and applies migrations.
 // Use ":memory:" for tests.
 func Open(path string) (*DB, error) {
+	db, err := openRaw(path)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.migrate(migrationFiles()); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+// openRaw opens the database without applying migrations.
+func openRaw(path string) (*DB, error) {
 	dsn := path
 	if path == ":memory:" {
 		dsn = "file::memory:?cache=shared&_pragma=foreign_keys(1)"
@@ -41,54 +52,7 @@ func Open(path string) (*DB, error) {
 	// SQLite is a single-writer database; one connection avoids "database is locked"
 	// and makes :memory: databases coherent.
 	sdb.SetMaxOpenConns(1)
-	db := &DB{sdb}
-	if err := db.migrate(); err != nil {
-		sdb.Close()
-		return nil, err
-	}
-	return db, nil
-}
-
-func (db *DB) migrate() error {
-	entries, err := migrationsFS.ReadDir("migrations")
-	if err != nil {
-		return err
-	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-	sort.Strings(names)
-	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		return err
-	}
-	for i, name := range names {
-		n := i + 1
-		if n <= version {
-			continue
-		}
-		body, err := migrationsFS.ReadFile("migrations/" + name)
-		if err != nil {
-			return err
-		}
-		tx, err := db.Begin()
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(string(body)); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("migration %s: %w", name, err)
-		}
-		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", n)); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-	}
-	return nil
+	return &DB{sdb}, nil
 }
 
 // NewID returns a new ULID.
