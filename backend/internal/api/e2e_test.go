@@ -6260,10 +6260,12 @@ func TestBacklogWork(t *testing.T) {
 	claim := func(id, agent string) (int, struct {
 		Item     store.BacklogItem `json:"item"`
 		WorkItem store.WorkItem    `json:"work_item"`
+		Error    any               `json:"error"`
 	}) {
 		var r struct {
 			Item     store.BacklogItem `json:"item"`
 			WorkItem store.WorkItem    `json:"work_item"`
+			Error    any               `json:"error"`
 		}
 		return e.do("POST", "/backlog/"+id+"/claim", map[string]any{"agent_id": agent}, &r), r
 	}
@@ -6447,7 +6449,7 @@ func TestBacklogWork(t *testing.T) {
 	}
 	e.m.DB.SetAgentStatus(ctx, loser.ID, "idle", "")
 	if c, cr := claim(child.ID, loser.ID); c != 200 || cr.WorkItem.State == "" {
-		t.Fatalf("unblocked claim: %d", c)
+		t.Fatalf("unblocked claim: %d %v\ntranscript: %s", c, cr.Error, e.transcript(loser.ID))
 	}
 
 	// the claimer now has active personal work: Anyone items wait
