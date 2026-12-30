@@ -7,7 +7,7 @@ Meowstro: agent orchestration. Go backend ("node", `backend/`), Flutter frontend
 - Isolation: one home dir per provider account; agents run only in their worktree; no host Docker socket unless the node says `docker: host`.
 - Naming: "Purrvisor" in UI/docs (`purrvisor` kind in code); cats are "retired", tools are "toys".
 - UI changes update `docs/ui/storyboard.md` and `docs/ui/prototype/`.
-- API contract: `docs/api.md`; keep backend and frontend in sync; new endpoints get an e2e test in the matching `backend/internal/api/e2e_<area>_test.go` (shared harness in `e2e_harness_test.go`; `provider.Fake` scripts agents).
+- API contract: `docs/api.md`; keep backend and frontend in sync; new endpoints get an e2e test in the matching `backend/internal/api/e2e_<area>_test.go` (shared helpers in `e2e_helpers_test.go`; `provider.Fake` scripts agents).
 - Cross-boundary (backend ↔ frontend) changes: note in `docs/handoff/` (check it at task start and before shipping; delete handled notes).
 - Checks: `scripts/gate.sh` (gofmt, go vet, go test -race with a 20m timeout, flutter analyze, flutter test; `backend`/`frontend` for one side; exits non-zero on any failure, works from a cat shell). Report real output. Go tests that run git call `testenv.Clean()` in `TestMain`, so a cat's git env cannot leak in; never skip a failing test.
 - Install locally: `scripts/install-mac.sh`.
