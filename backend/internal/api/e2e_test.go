@@ -6925,14 +6925,16 @@ func TestVaultAskApprovedAndTimedOut(t *testing.T) {
 	var s vaultItem
 	e.must("POST", "/secrets?project="+proj.ID, map[string]any{"name": "ASK_KEY", "value": vAsk, "mode": "ask"}, &s)
 
-	openApproval := func() store.FeedItem {
+	seen := map[string]bool{}
+	openApproval := func() store.FeedItem { // a NEW open approval for ASK_KEY (never one of an earlier fetch)
 		var f store.FeedItem
 		eventually(t, "approval Hairball", func() bool {
 			var items []store.FeedItem
 			e.must("GET", "/feed?state=open", nil, &items)
 			for _, it := range items {
-				if it.Kind == "approval" && strings.Contains(it.Title, "ASK_KEY") {
+				if it.Kind == "approval" && strings.Contains(it.Title, "ASK_KEY") && !seen[it.ID] {
 					f = it
+					seen[it.ID] = true
 					return true
 				}
 			}
@@ -6999,11 +7001,20 @@ func TestVaultAskApprovedAndTimedOut(t *testing.T) {
 			e.must("POST", "/tasks/"+tk.ID+"/stop", nil, nil)
 		}
 	}
-	eventually(t, "abandoned ask logged and its Hairball closed", func() bool {
+	deadline := time.Now().Add(20 * time.Second)
+	for {
 		a := e.secretAccess(s.ID)
 		fi, _ := e.m.DB.GetFeedItem(context.Background(), f4.ID)
-		return len(a) == 4 && a[0].Why == "abandoned" && a[0].Asked && fi.State != "open"
-	})
+		if len(a) == 4 && a[0].Why == "abandoned" && a[0].Asked && fi.State != "open" {
+			break
+		}
+		if time.Now().After(deadline) {
+			var tk []store.Task
+			e.must("GET", "/agents/"+ag.ID+"/tasks", nil, &tk)
+			t.Fatalf("abandoned ask not logged/closed: access=%+v feed=%s tasks=%+v", a, fi.State, tk)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	if hits := e.dbHasText(vAsk); len(hits) != 0 {
 		t.Errorf("value in the database: %v", hits)
 	}

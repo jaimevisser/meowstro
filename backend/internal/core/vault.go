@@ -477,6 +477,7 @@ func (m *Manager) FetchSecrets(ctx context.Context, agentID string, in SecretFet
 }
 
 func (m *Manager) logAccess(ctx context.Context, e store.VaultAccess, secrets []store.VaultSecret) {
+	ctx = context.WithoutCancel(ctx) // an abandoned ask is logged after the helper's request context was cancelled
 	if len(secrets) == 0 {
 		if _, err := m.DB.AddVaultAccess(ctx, e); err != nil {
 			slog.Warn("vault access log", "err", err)
