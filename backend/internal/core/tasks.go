@@ -123,7 +123,7 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 	cmd.Dir = t.Cwd
 	cmd.Env = append(m.withProjectCredential(ctx, a, m.withAttribution(ctx, a, env)), "TERM=xterm-256color", "MEOWSTRO_TASK_ID="+t.ID)
 
-	rd := newRedactor(m.vaultFor(ctx, a.ProjectID)) // output is stored with vault values replaced (held-back tail until it can be decided)
+	rd := newRedactor(m.catVault(ctx, a)) // output is stored with vault values replaced (held-back tail until it can be decided)
 	var (
 		pmu      sync.Mutex
 		pending  []byte

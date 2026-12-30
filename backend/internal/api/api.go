@@ -42,7 +42,8 @@ func New(m *core.Manager, a *auth.Authenticator) *Server {
 func (s *Server) Handler() http.Handler {
 	api := s.Auth.Middleware(s.mux)
 	root := http.NewServeMux()
-	root.Handle("/mcp/", s.MCP) // authenticated by the per-agent token
+	root.Handle("/mcp/", s.MCP)                   // authenticated by the per-agent token
+	root.HandleFunc("/cat/secrets", s.catSecrets) // authenticated by the per-cat secrets token
 	root.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	root.Handle("/", api)
 	return cors(root)
@@ -171,6 +172,7 @@ func (s *Server) routes() {
 	s.nodeRoutes(p)
 	s.accountRoutes(p)
 	s.projectRoutes(p)
+	s.vaultRoutes(p)
 	s.canvasRoutes(p)
 	s.agentRoutes(p)
 	s.assignmentRoutes(p)

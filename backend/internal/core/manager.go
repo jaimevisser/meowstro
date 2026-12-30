@@ -48,6 +48,9 @@ type Config struct {
 	App          AppControl     // quits/relaunches the desktop app around a node shutdown (set by main; nil = only the node exits)
 	Exit         func(code int) // ends the process after a shutdown (set by main; tests fake it)
 	StartBoops   bool           // fire the node_start boops shortly after start (main sets it; tests call FireStartBoops themselves)
+	// SecretHelper is a binary with the `secret` subcommand (the node binary; main sets it). The node puts a
+	// `meowstro` wrapper for it on every cat's PATH; empty = no wrapper.
+	SecretHelper string
 }
 
 // AccountsRoot is where provider account homes live.
@@ -83,33 +86,36 @@ type Manager struct {
 	ToolsOn func(ctx context.Context, a store.Agent) map[string]bool
 
 	usageState
-	kn       knowledgeState
-	sy       syncState
-	mu       sync.Mutex
-	turns    sync.WaitGroup // one per running agent turn loop (see loop); Close waits for them
-	hq       slotQueue      // heavy-task scheduler
-	closed   bool           // guarded by mu: no turn loop starts after Close begins
-	runners  map[string]*runner
-	turnAsg  sync.Map          // agent id -> assignment id active when its current turn started ("" = none)
-	tokens   map[string]string // mcp token -> agent id
-	agentTok map[string]string // agent id -> mcp token
-	catMu    sync.Mutex        // serialises the rate/loop checks and counters of cat messages
-	waiters  map[string]chan string
-	ptys     map[string]*PTY
-	logins   map[string]*Login
-	changes  map[string]changeCache
-	key      []byte
-	ident    *seal.Identity // Ed25519 + X25519 node identity (docs/sync.md stage 4b)
-	kmu      sync.Mutex
-	keyBad   map[string]bool // peers whose advertised key differs from the pinned one
-	ctx      context.Context
-	cancel   context.CancelFunc
-	jobHook  func(stage, id string) // test seam: called while a job is promoted ("promoted") and before it starts ("prepared")
-	jobMu    sync.Mutex
-	jobRuns  map[string]*jobRun
-	placed   map[string]*placedRun // origin side: drivers of placed tasks
-	placedMu sync.Mutex
-	retryMu  sync.Mutex // serializes task retries (the unique retry_of index is the durable guard)
+	kn              knowledgeState
+	sy              syncState
+	mu              sync.Mutex
+	turns           sync.WaitGroup // one per running agent turn loop (see loop); Close waits for them
+	hq              slotQueue      // heavy-task scheduler
+	closed          bool           // guarded by mu: no turn loop starts after Close begins
+	runners         map[string]*runner
+	turnAsg         sync.Map          // agent id -> assignment id active when its current turn started ("" = none)
+	tokens          map[string]string // mcp token -> agent id
+	agentTok        map[string]string // agent id -> mcp token
+	secTokens       map[string]string // secrets token -> agent id (POST /cat/secrets)
+	secTok          map[string]string // agent id -> secrets token
+	vaultAskTimeout time.Duration     // 0 = VaultAskTimeout
+	catMu           sync.Mutex        // serialises the rate/loop checks and counters of cat messages
+	waiters         map[string]chan string
+	ptys            map[string]*PTY
+	logins          map[string]*Login
+	changes         map[string]changeCache
+	key             []byte
+	ident           *seal.Identity // Ed25519 + X25519 node identity (docs/sync.md stage 4b)
+	kmu             sync.Mutex
+	keyBad          map[string]bool // peers whose advertised key differs from the pinned one
+	ctx             context.Context
+	cancel          context.CancelFunc
+	jobHook         func(stage, id string) // test seam: called while a job is promoted ("promoted") and before it starts ("prepared")
+	jobMu           sync.Mutex
+	jobRuns         map[string]*jobRun
+	placed          map[string]*placedRun // origin side: drivers of placed tasks
+	placedMu        sync.Mutex
+	retryMu         sync.Mutex // serializes task retries (the unique retry_of index is the durable guard)
 	// PlacedGrace is how long an unreachable worker may stay silent before a placed task ends unknown.
 	placedGrace time.Duration
 	Notify      func(title, body string) // optional OS notification hook
@@ -150,7 +156,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{Cfg: cfg, DB: db, Bus: bus, runners: map[string]*runner{}, tokens: map[string]string{}, agentTok: map[string]string{},
+	m := &Manager{Cfg: cfg, DB: db, Bus: bus, runners: map[string]*runner{}, tokens: map[string]string{}, agentTok: map[string]string{}, secTokens: map[string]string{}, secTok: map[string]string{},
 		waiters: map[string]chan string{}, ptys: map[string]*PTY{}, changes: map[string]changeCache{}, ctx: ctx, cancel: cancel}
 	var err error
 	if m.key, err = loadKey(filepath.Join(cfg.DataDir, "node.key")); err != nil {

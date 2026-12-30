@@ -13,19 +13,21 @@ type VaultSecret struct {
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
 	Expose      bool    `json:"expose"`
+	Mode        string  `json:"mode"`    // auto | on_demand | ask
+	Kittens     bool    `json:"kittens"` // false: agent-kind cats are denied
 	HasValue    bool    `json:"has_value"`
 	CreatedAt   int64   `json:"-"`
 	UpdatedAt   int64   `json:"updated_at"`
 }
 
-const vaultCols = `s.id,s.project_id,s.name,s.description,s.expose,s.created_at,s.updated_at,
+const vaultCols = `s.id,s.project_id,s.name,s.description,s.expose,s.mode,s.kittens,s.created_at,s.updated_at,
 	EXISTS(SELECT 1 FROM vault_secret_value v WHERE v.secret_id=s.id AND v.node_id=?)`
 
 func scanVault(sc interface{ Scan(...any) error }) (VaultSecret, error) {
 	var v VaultSecret
-	var exp int
-	err := sc.Scan(&v.ID, &v.ProjectID, &v.Name, &v.Description, &exp, &v.CreatedAt, &v.UpdatedAt, &v.HasValue)
-	v.Expose = exp != 0
+	var exp, kit int
+	err := sc.Scan(&v.ID, &v.ProjectID, &v.Name, &v.Description, &exp, &v.Mode, &kit, &v.CreatedAt, &v.UpdatedAt, &v.HasValue)
+	v.Expose, v.Kittens = exp != 0, kit != 0
 	return v, err
 }
 
@@ -60,8 +62,8 @@ func (db *DB) CreateVaultSecret(ctx context.Context, v VaultSecret) (VaultSecret
 		pid, scope = *v.ProjectID, *v.ProjectID
 	}
 	v.ID, v.CreatedAt, v.UpdatedAt = VaultSecretID(scope, v.Name), Now(), Now()
-	_, err := db.ExecContext(ctx, `INSERT INTO vault_secret(id,project_id,name,description,expose,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`,
-		v.ID, pid, v.Name, v.Description, b2i(v.Expose), v.CreatedAt, v.UpdatedAt)
+	_, err := db.ExecContext(ctx, `INSERT INTO vault_secret(id,project_id,name,description,expose,mode,kittens,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+		v.ID, pid, v.Name, v.Description, b2i(v.Expose), v.Mode, b2i(v.Kittens), v.CreatedAt, v.UpdatedAt)
 	return v, err
 }
 
@@ -95,9 +97,10 @@ func (db *DB) ListVaultSecrets(ctx context.Context, projectID, nodeID string) ([
 	return out, rows.Err()
 }
 
-// UpdateVaultSecret changes the shared columns.
-func (db *DB) UpdateVaultSecret(ctx context.Context, id, description string, expose bool) error {
-	_, err := db.ExecContext(ctx, `UPDATE vault_secret SET description=?,expose=?,updated_at=? WHERE id=?`, description, b2i(expose), Now(), id)
+// UpdateVaultSecret changes the shared columns (description, expose, mode, kittens).
+func (db *DB) UpdateVaultSecret(ctx context.Context, v VaultSecret) error {
+	_, err := db.ExecContext(ctx, `UPDATE vault_secret SET description=?,expose=?,mode=?,kittens=?,updated_at=? WHERE id=?`,
+		v.Description, b2i(v.Expose), v.Mode, b2i(v.Kittens), Now(), v.ID)
 	return err
 }
 
@@ -137,12 +140,12 @@ func (db *DB) VaultSecretsFor(ctx context.Context, projectID, nodeID string) ([]
 	cts := map[string][]byte{}
 	for rows.Next() {
 		var v VaultSecret
-		var exp int
+		var exp, kit int
 		var ct []byte
-		if err := rows.Scan(&v.ID, &v.ProjectID, &v.Name, &v.Description, &exp, &v.CreatedAt, &v.UpdatedAt, &v.HasValue, &ct); err != nil {
+		if err := rows.Scan(&v.ID, &v.ProjectID, &v.Name, &v.Description, &exp, &v.Mode, &kit, &v.CreatedAt, &v.UpdatedAt, &v.HasValue, &ct); err != nil {
 			return nil, nil, err
 		}
-		v.Expose = exp != 0
+		v.Expose, v.Kittens = exp != 0, kit != 0
 		if ct != nil {
 			out = append(out, v)
 			cts[v.ID] = ct
@@ -165,6 +168,87 @@ func (db *DB) ListVaultSecretsFor(ctx context.Context, projectID, nodeID string)
 			return nil, err
 		}
 		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// VaultSecretsNamed returns every secret called name, in any scope (to log a denied fetch against the secret the
+// cat could not have: another project's).
+func (db *DB) VaultSecretsNamed(ctx context.Context, name, nodeID string) ([]VaultSecret, error) {
+	rows, err := db.QueryContext(ctx, `SELECT `+vaultCols+` FROM vault_secret s WHERE s.name=? ORDER BY s.project_id`, nodeID, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []VaultSecret
+	for rows.Next() {
+		v, err := scanVault(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// VaultAccess is one on-demand fetch of a vault secret by a cat (node-local; never a value).
+type VaultAccess struct {
+	ID        string  `json:"id"`
+	SecretID  *string `json:"secret_id"`
+	Name      string  `json:"name"`
+	ProjectID *string `json:"project_id"`
+	AgentID   string  `json:"agent_id"`
+	AgentName string  `json:"agent_name"`
+	Reason    string  `json:"reason"`
+	Outcome   string  `json:"outcome"` // granted | denied
+	Asked     bool    `json:"asked"`
+	Why       string  `json:"why,omitempty"`
+	At        int64   `json:"at"`
+}
+
+// vaultAccessKeep is how many entries are kept per secret (and for unknown names, per name).
+const vaultAccessKeep = 200
+
+// AddVaultAccess records a fetch and prunes the oldest entries of the same secret (or name) beyond vaultAccessKeep.
+func (db *DB) AddVaultAccess(ctx context.Context, a VaultAccess) (VaultAccess, error) {
+	a.ID = NewID()
+	if a.At == 0 {
+		a.At = Now()
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO vault_access(id,secret_id,name,project_id,agent_id,agent_name,reason,outcome,asked,why,at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		a.ID, a.SecretID, a.Name, a.ProjectID, a.AgentID, a.AgentName, a.Reason, a.Outcome, b2i(a.Asked), a.Why, a.At); err != nil {
+		return a, err
+	}
+	if a.SecretID != nil {
+		db.ExecContext(ctx, `DELETE FROM vault_access WHERE secret_id=? AND id NOT IN (SELECT id FROM vault_access WHERE secret_id=? ORDER BY at DESC, id DESC LIMIT ?)`,
+			*a.SecretID, *a.SecretID, vaultAccessKeep)
+	} else {
+		db.ExecContext(ctx, `DELETE FROM vault_access WHERE secret_id IS NULL AND name=? AND id NOT IN (SELECT id FROM vault_access WHERE secret_id IS NULL AND name=? ORDER BY at DESC, id DESC LIMIT ?)`,
+			a.Name, a.Name, vaultAccessKeep)
+	}
+	return a, nil
+}
+
+// ListVaultAccess returns the newest entries of one secret, newest first.
+func (db *DB) ListVaultAccess(ctx context.Context, secretID string, limit int) ([]VaultAccess, error) {
+	if limit <= 0 || limit > vaultAccessKeep {
+		limit = vaultAccessKeep
+	}
+	rows, err := db.QueryContext(ctx, `SELECT id,secret_id,name,project_id,agent_id,agent_name,reason,outcome,asked,why,at FROM vault_access
+		WHERE secret_id=? ORDER BY at DESC, id DESC LIMIT ?`, secretID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []VaultAccess{}
+	for rows.Next() {
+		var a VaultAccess
+		var asked int
+		if err := rows.Scan(&a.ID, &a.SecretID, &a.Name, &a.ProjectID, &a.AgentID, &a.AgentName, &a.Reason, &a.Outcome, &asked, &a.Why, &a.At); err != nil {
+			return nil, err
+		}
+		a.Asked = asked != 0
+		out = append(out, a)
 	}
 	return out, rows.Err()
 }

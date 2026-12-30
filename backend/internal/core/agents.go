@@ -852,8 +852,8 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 	var final string
 	var isErr bool
 	tu := newTurnTokens()
-	delta := newRedactor(m.vaultFor(bg, a.ProjectID)) // live text goes out with vault values replaced (nil = none)
-	var compacted int64                               // context size after a compaction, when the provider reports it
+	delta := newRedactor(m.catVault(bg, a)) // live text goes out with vault values replaced (nil = none)
+	var compacted int64                     // context size after a compaction, when the provider reports it
 	err = ad.Run(ctx, spec, func(ev provider.Event) {
 		switch ev.Kind {
 		case provider.EvSession:

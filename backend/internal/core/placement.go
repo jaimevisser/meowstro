@@ -281,7 +281,7 @@ func (m *Manager) drivePlaced(run *placedRun, t store.Task, a store.Agent, proje
 					return
 				default:
 					for _, c := range v.Chunks {
-						if s, err := m.DB.AppendTaskOutput(ctx, t.ID, newRedactor(m.vaultFor(ctx, a.ProjectID)).replaceAll(c.Data)); err == nil {
+						if s, err := m.DB.AppendTaskOutput(ctx, t.ID, newRedactor(m.catVault(ctx, a)).replaceAll(c.Data)); err == nil {
 							m.Bus.Publish("task.output", t.AgentID, a.ProjectID, map[string]any{"task_id": t.ID, "seq": s})
 						}
 					}

@@ -19,6 +19,9 @@ type FeedSpec struct {
 	Options     []string
 	Attachments []string
 	DiffRef     any
+	// KeepStatus leaves the cat's status alone (a secret ask from a running command: the cat is still working, and
+	// AnswerFeed only resets a "waiting" status).
+	KeepStatus bool
 }
 
 // PostFeed creates a feed item and notifies the UI.
@@ -53,7 +56,7 @@ func (m *Manager) PostFeed(ctx context.Context, s FeedSpec) (store.FeedItem, err
 		return f, err
 	}
 	m.index(ctx, a, "feed", f.ID, f.Title, f.Body)
-	if s.Kind == "question" || s.Kind == "approval" {
+	if (s.Kind == "question" || s.Kind == "approval") && !s.KeepStatus {
 		m.setStatus(a, "waiting", truncate(s.Title, 120))
 	}
 	m.Bus.Publish("feed.created", a.ID, a.ProjectID, f)

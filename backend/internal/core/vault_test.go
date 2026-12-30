@@ -40,7 +40,7 @@ func TestVaultNeverOverridesEnvAndReservesProviderPrefixes(t *testing.T) {
 	}
 	for _, n := range []string{"SAME_KEY", "FREE_KEY"} {
 		n := n
-		if _, err := m.CreateSecret(ctx, "", SecretInput{Name: &n, Value: ptr("vault-" + n)}); err != nil {
+		if _, err := m.CreateSecret(ctx, "", SecretInput{Name: &n, Value: ptr("vault-" + n), Mode: ptr(VaultAuto)}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -532,8 +532,8 @@ func allTools() []Tool {
 			}
 			return mine, err
 		}},
-		{Name: "list_secrets", Description: "Vault env names (no values).", Schema: `{"type":"object"}`, Run: func(ctx context.Context, c *Call) (any, error) {
-			return c.M.AgentSecrets(ctx, c.Agent), nil
+		{Name: "list_secrets", Description: "Vault secrets+modes. Use meowstro secret run; ask: task_start or 6min+ timeout.", Schema: `{"type":"object"}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			return map[string]any{"secrets": c.M.AgentSecrets(ctx, c.Agent), "use": core.SecretUsage}, nil
 		}},
 		{Name: "delete_boop", Description: "Delete one of your boops.", Schema: `{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ ID string }
@@ -549,7 +549,7 @@ func allTools() []Tool {
 			}
 			return "ok", nil
 		}},
-		{Name: "approve", Description: "Permission prompt tool: asks the user to allow a tool call (used by the provider, not by you).", Schema: `{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"}},"required":["tool_name"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "approve", Description: "Permission prompt (used by the provider, not you).", Schema: `{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"}},"required":["tool_name"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				ToolName string          `json:"tool_name"`
 				Input    json.RawMessage `json:"input"`

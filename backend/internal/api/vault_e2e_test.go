@@ -104,7 +104,7 @@ func TestVaultCRUDDeliveryAndRedaction(t *testing.T) {
 		if project != "" {
 			path += "?project=" + project
 		}
-		code, raw := e.vaultCall("POST", path, map[string]any{"name": name, "description": "d " + name, "expose": expose, "value": val}, &it)
+		code, raw := e.vaultCall("POST", path, map[string]any{"name": name, "description": "d " + name, "expose": expose, "value": val, "mode": "auto"}, &it)
 		record(raw)
 		if code != 200 || it.ID == "" || it.Name != name || !it.HasValue || it.Expose != expose {
 			t.Fatalf("create %s: %d %s", name, code, raw)
@@ -299,8 +299,8 @@ func TestVaultSecretDoesNotOverrideAccountEnv(t *testing.T) {
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake", "env": map[string]string{"CLASH_KEY": "ACCOUNT-VALUE-aa11"}}, &acc)
 	var proj store.Project
 	e.must("POST", "/projects", map[string]any{"name": "clash"}, &proj)
-	e.must("POST", "/secrets", map[string]any{"name": "CLASH_KEY", "value": "VAULT-VALUE-bb22"}, nil)
-	e.must("POST", "/secrets", map[string]any{"name": "FREE_KEY", "value": "VAULT-FREE-cc33"}, nil)
+	e.must("POST", "/secrets", map[string]any{"name": "CLASH_KEY", "value": "VAULT-VALUE-bb22", "mode": "auto"}, nil)
+	e.must("POST", "/secrets", map[string]any{"name": "FREE_KEY", "value": "VAULT-FREE-cc33", "mode": "auto"}, nil)
 	var ag store.Agent
 	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID,
 		"task": `tool task_start {"name":"env","command":"echo C=$CLASH_KEY F=$FREE_KEY"}`}, &ag)

@@ -22,6 +22,7 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/auth"
 	"github.com/jaimevisser/meowstro/backend/internal/core"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
+	"github.com/jaimevisser/meowstro/backend/internal/secretcli"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -98,7 +99,23 @@ func resolveStorage(o *options) {
 	o.data, o.stateDir, o.accountsDir, o.oldAccountsDir, o.configurable, o.storageErr = l.Data, l.State, l.Accounts, l.OldAccounts, l.Configurable, l.LastError
 }
 
+// selfExe is this binary's resolved path: cats run it as `meowstro secret` through a wrapper on their PATH.
+func selfExe() string {
+	p, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		p = r
+	}
+	return p
+}
+
 func main() {
+	// `meowstro secret ...` is the cats' on-demand vault helper: no flags, no storage, no logging setup
+	if len(os.Args) > 1 && os.Args[1] == "secret" {
+		os.Exit(secretcli.Main(os.Args[2:]))
+	}
 	args := os.Args[1:]
 	cmd := "serve"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -160,7 +177,7 @@ func main() {
 		}
 		fmt.Println("; git worktree links relinked")
 	default:
-		fmt.Fprintf(os.Stderr, "usage: meowstro [serve|token|pair|repair] [flags]\n")
+		fmt.Fprintf(os.Stderr, "usage: meowstro [serve|token|pair|repair] [flags] | meowstro secret ...\n")
 		os.Exit(2)
 	}
 }
@@ -209,7 +226,8 @@ func serve(o options, started func(addr string)) error {
 		mcpBase = "http://127.0.0.1:" + port
 	}
 	m, err := core.New(core.Config{DataDir: o.data, NodeName: o.name, MCPBase: mcpBase, DockerMode: o.docker, Version: version,
-		StateDir: o.stateDir, AccountsDir: o.accountsDir, DefaultDir: o.defaultDir, Configurable: o.configurable, StorageError: o.storageErr, Restart: restartSelf, App: appControl(), Exit: os.Exit, StartBoops: true}, db, bus)
+		StateDir: o.stateDir, AccountsDir: o.accountsDir, DefaultDir: o.defaultDir, Configurable: o.configurable, StorageError: o.storageErr, Restart: restartSelf, App: appControl(), Exit: os.Exit, StartBoops: true,
+		SecretHelper: selfExe()}, db, bus)
 	if err != nil {
 		return err
 	}

@@ -337,18 +337,16 @@ func (m *Manager) GitCtxForProject(ctx context.Context, projectID string) contex
 
 // withProjectCredential adds the credential of the project the cat works in to env. Only that one:
 // never several accounts' tokens in one env, so a cat without a project (Purrvisors) gets none.
+// The vault env (the `meowstro secret` helper env for every cat, auto secrets for cats with a project) is added last.
 func (m *Manager) withProjectCredential(ctx context.Context, a store.Agent, env []string) []string {
-	if a.ProjectID == "" {
-		return env
+	if a.ProjectID != "" {
+		if p, err := m.DB.GetProject(ctx, a.ProjectID); err == nil {
+			if c, tok, ok := m.projectCredential(ctx, p); ok {
+				env = credEnv(c, tok, env)
+			}
+		}
 	}
-	p, err := m.DB.GetProject(ctx, a.ProjectID)
-	if err != nil {
-		return env
-	}
-	if c, tok, ok := m.projectCredential(ctx, p); ok {
-		env = credEnv(c, tok, env)
-	}
-	return m.withVault(ctx, a, env) // vault secrets of the project (and global ones), docs/api.md "Vault"
+	return m.withVault(ctx, a, env) // docs/api.md "Vault"
 }
 
 // repoPath is "owner/name" (or the GitLab group path) of an upstream URL.
