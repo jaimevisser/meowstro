@@ -634,6 +634,12 @@ func (m *Manager) loop(agentID string, r *runner) {
 					m.Send(m.ctx, agentID, cmd, "user") // after running=false: /new cancels and must not wait for this loop
 				}
 			}
+			// the turn's own "idle" status update was judged while this loop still counted as busy (loopBusy):
+			// judge the idle boops again now that the loop really is idle
+			if m.ctx.Err() == nil {
+				m.evalWatchBoops(agentID)
+				m.evalProjectIdleBoops()
+			}
 			return
 		}
 		batch, rest := takeBatch(r.queue)

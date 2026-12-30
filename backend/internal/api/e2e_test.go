@@ -7150,3 +7150,55 @@ func TestWorkParkedItemFinishAndResume(t *testing.T) {
 	}
 }
 
+// cat_idle fires only once the turn has ended and no task of the cat runs: not when a task exits while its exit
+// notification is about to start the next turn, and not between two queued turns.
+func TestCatIdleWaitsForTaskWakeTurn(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "idle-watch"}, &proj)
+	var pv, kit store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Boss", "account_id": acc.ID}, &pv)
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID, "name": "Keyring", "parent_id": pv.ID, "task": "say hi"}, &kit)
+	eventually(t, "kitten idle", func() bool { return e.status(kit.ID) == "idle" })
+	fires := func() int { // system lines only: the fake echoes every poke as an assistant line
+		n := 0
+		for _, l := range strings.Split(e.transcript(pv.ID), "\n") {
+			if strings.HasPrefix(l, "system:") && strings.Contains(l, "Keyring finished its turn, no tasks running.") {
+				n++
+			}
+		}
+		return n
+	}
+	var b store.Boop
+	e.must("POST", "/boops", map[string]any{"name": "Keyring idle", "agent_id": pv.ID, "source": "cat_idle", "config": map[string]any{"agent": kit.ID, "once": false}, "prompt": "check on it"}, &b)
+	eventually(t, "fires at creation", func() bool { return fires() == 1 })
+
+	// the kitten starts a task and ends its turn: not idle while the task runs
+	e.must("POST", "/agents/"+kit.ID+"/messages", map[string]string{"text": `tool task_start {"command":"sleep 1","name":"nap"}`}, nil)
+	eventually(t, "task started", func() bool { a, _ := e.m.DB.GetAgent(ctx, kit.ID); return a.TasksRunning == 1 })
+	// the task exits; its exit notification starts a turn. The boop must wait for that turn, then fire once.
+	woke := func() bool { return strings.Contains(e.transcript(kit.ID), `You said: [meowstro notification] Background task \"nap\"`) }
+	eventually(t, "fired after the wake turn", func() bool { return fires() == 2 })
+	if !woke() {
+		t.Fatalf("cat_idle fired before the task's exit notification was handled:\n%s", e.transcript(kit.ID))
+	}
+	time.Sleep(500 * time.Millisecond)
+	if n := fires(); n != 2 {
+		t.Fatalf("cat_idle fired %d times; want one fire per real idle", n)
+	}
+
+	// two prompts queued back to back: one fire after both, none in between
+	e.must("POST", "/agents/"+kit.ID+"/messages", map[string]string{"text": "sleep 300\nsay first"}, nil)
+	e.must("POST", "/agents/"+kit.ID+"/messages", map[string]string{"text": "say second"}, nil)
+	eventually(t, "fired after both turns", func() bool { return fires() == 3 })
+	if !strings.Contains(e.transcript(kit.ID), "second") {
+		t.Fatal("fired before the queued prompt ran")
+	}
+	time.Sleep(500 * time.Millisecond)
+	if n := fires(); n != 3 {
+		t.Fatalf("fires %d", n)
+	}
+}

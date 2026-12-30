@@ -216,6 +216,11 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 		endHead, endDirty := m.revisionNow(context.Background(), a)
 		m.DB.SetTaskEndRevision(context.Background(), t.ID, endHead, endDirty)
 		m.DB.FinishTask(context.Background(), t.ID, state, &code)
+		// The exit notification is queued before task.updated goes out: an idle boop judged on that event must
+		// see the cat's pending turn (loopBusy), not a cat that looks idle for the few ms in between.
+		if spec.WakeOn.Exit != nil && *spec.WakeOn.Exit && !killed {
+			poke(fmt.Sprintf("finished with exit code %d after %s", code, time.Since(started).Round(time.Second)))
+		}
 		m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": state, "exit_code": code})
 		m.publishAssignment(context.Background(), agentID, a.ProjectID, t.AssignmentID)
 		if t.AssignmentID != nil && state != "exited" {
@@ -224,9 +229,6 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 		m.mu.Lock()
 		delete(m.ptys, t.ID)
 		m.mu.Unlock()
-		if spec.WakeOn.Exit != nil && *spec.WakeOn.Exit && !killed {
-			poke(fmt.Sprintf("finished with exit code %d after %s", code, time.Since(started).Round(time.Second)))
-		}
 		if t.Heavy {
 			m.pumpHeavy()
 		}
