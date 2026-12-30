@@ -1,0 +1,415 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+// landEnv is a Purrvisor "Boss" with kittens in project p1 whose replica has an origin remote. The origin refuses
+// and records every push, so a test can prove land_work never publishes.
+type landEnv struct {
+	*env
+	pv     store.Agent
+	kids   map[string]store.Agent
+	repo   string // the project's bare replica
+	origin string // a bare repo registered as the replica's origin
+	pushed string // marker file the origin's pre-receive hook writes
+}
+
+func newLandEnv(t *testing.T, canMerge bool, kids ...string) *landEnv {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	p, err := e.m.DB.GetProject(context.Background(), proj.ID)
+	if err != nil || len(p.Replicas) == 0 || p.Replicas[0].RepoPath == "" {
+		t.Fatalf("project repo path: %+v %v", p.Replicas, err)
+	}
+	le := &landEnv{env: e, kids: map[string]store.Agent{}, repo: p.Replicas[0].RepoPath}
+
+	dir := t.TempDir()
+	le.origin, le.pushed = filepath.Join(dir, "origin.git"), filepath.Join(dir, "pushed")
+	le.git(dir, "init", "--bare", "-b", "main", le.origin)
+	le.git(le.repo, "remote", "add", "origin", le.origin)
+	le.git(le.repo, "push", "origin", "main")
+	hook := "#!/bin/sh\ntouch '" + le.pushed + "'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(le.origin, "hooks", "pre-receive"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var task []string
+	for _, k := range kids {
+		task = append(task, `tool spawn_agent {"project":"p1","task":"say hi","name":"`+k+`","enabled_toys":[]}`)
+	}
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Boss", "project_ids": []string{proj.ID}, "account_id": acc.ID,
+		"settings": map[string]any{"can_merge": canMerge, "max_children": 5}, "task": strings.Join(task, "\n")}, &le.pv)
+	for _, k := range kids {
+		eventually(t, k+" spawned", func() bool {
+			var all []store.Agent
+			e.must("GET", "/agents?project_id="+proj.ID, nil, &all)
+			for _, a := range all {
+				if a.Name == k {
+					e.must("GET", "/agents/"+a.ID, nil, &a)
+					le.kids[k] = a
+					return a.WorktreePath != ""
+				}
+			}
+			return false
+		})
+	}
+	eventually(t, "everyone idle", func() bool {
+		for _, k := range le.kids {
+			if e.status(k.ID) != "idle" {
+				return false
+			}
+		}
+		return e.status(le.pv.ID) == "idle"
+	})
+	return le
+}
+
+func (le *landEnv) git(dir string, args ...string) string {
+	le.t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		le.t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// commit writes file in the kitten's worktree and commits it.
+func (le *landEnv) commit(kid, file, body string) {
+	le.t.Helper()
+	k := le.kids[kid]
+	if err := os.WriteFile(filepath.Join(k.WorktreePath, file), []byte(body), 0o644); err != nil {
+		le.t.Fatal(err)
+	}
+	le.must("POST", "/agents/"+k.ID+"/commit", map[string]string{"message": kid + " adds " + file}, nil)
+}
+
+func (le *landEnv) main() string { return le.git(le.repo, "rev-parse", "refs/heads/main") }
+
+func (le *landEnv) mainHas(file string) bool {
+	return exec.Command("git", "-C", le.repo, "cat-file", "-e", "main:"+file).Run() == nil
+}
+
+type landReply struct {
+	Status        string   `json:"status"`
+	TaskID        string   `json:"task_id"`
+	MergeSHA      string   `json:"merge_sha"`
+	Base          string   `json:"base"`
+	Check         string   `json:"check"`
+	Landing       []string `json:"landing"`
+	ConflictFiles []string `json:"conflict_files"`
+	Warnings      []string `json:"warnings"`
+	FeedID        string   `json:"feed_id"`
+}
+
+// land has Boss call land_work with args and returns the tool's reply.
+func (le *landEnv) land(args string) landReply {
+	le.t.Helper()
+	eventually(le.t, "boss idle", func() bool { return le.status(le.pv.ID) == "idle" })
+	before := len(le.toolResults(le.pv.ID))
+	le.must("POST", "/agents/"+le.pv.ID+"/messages", map[string]string{"text": "tool land_work " + args}, nil)
+	var r landReply
+	eventually(le.t, "land_work reply", func() bool {
+		rs := le.toolResults(le.pv.ID)
+		return len(rs) > before && json.Unmarshal([]byte(rs[len(rs)-1]), &r) == nil && r.Status != ""
+	})
+	return r
+}
+
+// waitTold waits until Boss was poked with text and returns the transcript.
+func (le *landEnv) waitTold(text string) string {
+	le.t.Helper()
+	var tr string
+	eventually(le.t, "boss told "+text, func() bool { tr = le.transcript(le.pv.ID); return strings.Contains(tr, text) })
+	return tr
+}
+
+// assertClean: no land worktree is left and nothing was pushed to origin (its main is where the test left it).
+func (le *landEnv) assertClean(originMain string) {
+	le.t.Helper()
+	eventually(le.t, "land worktree removed", func() bool {
+		return !strings.Contains(le.git(le.repo, "worktree", "list", "--porcelain"), "meowstro-land-")
+	})
+	if exists(le.pushed) {
+		le.t.Fatal("land_work pushed to origin")
+	}
+	if got := le.git(le.origin, "rev-parse", "refs/heads/main"); got != originMain {
+		le.t.Fatalf("origin main moved: %s, want %s", got, originMain)
+	}
+}
+
+// Green: two kittens land together; the check runs on the merged tree as a heavy task of the Purrvisor, main is
+// fast-forwarded to the reported merge commit (one --no-ff merge per kitten, with the trailer), nothing is pushed.
+func TestLandWorkGreenFastForwards(t *testing.T) {
+	le := newLandEnv(t, true, "Kid", "Kid2")
+	originMain := le.git(le.origin, "rev-parse", "refs/heads/main")
+	base := le.main()
+	le.commit("Kid", "a.txt", "a\n")
+	le.commit("Kid2", "b.txt", "b\n")
+	os.WriteFile(filepath.Join(le.kids["Kid"].WorktreePath, "loose.txt"), []byte("not committed\n"), 0o644)
+
+	r := le.land(`{"agents":["Kid","Kid2"],"check":"test -f a.txt && test -f b.txt && echo merged-tree-ok"}`)
+	if r.Status != "checking" || r.MergeSHA == "" || r.TaskID == "" || r.Base != base || len(r.Landing) != 2 {
+		t.Fatalf("reply: %+v", r)
+	}
+	if len(r.Warnings) != 1 || !strings.Contains(r.Warnings[0], "Kid has 1 uncommitted file") {
+		t.Fatalf("uncommitted work must be reported: %+v", r.Warnings)
+	}
+	tr := le.waitTold("land_work: landed")
+	if !strings.Contains(tr, r.MergeSHA) || !strings.Contains(tr, "Not pushed to any remote") {
+		t.Fatalf("outcome lacks merge sha / no-push note:\n%s", tr)
+	}
+	if got := le.main(); got != r.MergeSHA {
+		t.Fatalf("main = %s, want merge %s", got, r.MergeSHA)
+	}
+	if !le.mainHas("a.txt") || !le.mainHas("b.txt") || le.mainHas("loose.txt") {
+		t.Fatal("main must hold both kittens' commits and nothing uncommitted")
+	}
+	merges := le.git(le.repo, "log", "--merges", "--format=%s%n%b", base+"..main")
+	if strings.Count(merges, "Merge agent/") != 2 || !strings.Contains(merges, "Co-Authored-By: Meowstro") {
+		t.Fatalf("want two --no-ff merges with the trailer:\n%s", merges)
+	}
+	var task store.Task
+	le.must("GET", "/tasks/"+r.TaskID, nil, &task)
+	if task.AgentID != le.pv.ID || !task.Heavy || task.State != "exited" || task.AssignmentID != nil {
+		t.Fatalf("check task: %+v", task)
+	}
+	le.assertClean(originMain)
+
+	// landing again: nothing left
+	if again := le.land(`{"agent":"Kid"}`); again.Status != "nothing_to_land" {
+		t.Fatalf("second land: %+v", again)
+	}
+}
+
+// Red: a failing check leaves main alone and reports the exit code and the output's tail; the default check is
+// scripts/gate.sh (absent here, so it fails too).
+func TestLandWorkRedLeavesMain(t *testing.T) {
+	le := newLandEnv(t, true, "Kid")
+	originMain := le.git(le.origin, "rev-parse", "refs/heads/main")
+	base := le.main()
+	le.commit("Kid", "a.txt", "a\n")
+
+	r := le.land(`{"agent":"Kid","check":"echo boom-red-check; exit 3"}`)
+	if r.Status != "checking" {
+		t.Fatalf("reply: %+v", r)
+	}
+	tr := le.waitTold("FAILED (exit 3)")
+	if !strings.Contains(tr, "boom-red-check") || !strings.Contains(tr, "nothing landed, main untouched") {
+		t.Fatalf("red outcome:\n%s", tr)
+	}
+	if le.main() != base || le.mainHas("a.txt") {
+		t.Fatal("a red check must leave main untouched")
+	}
+	le.assertClean(originMain)
+
+	d := le.land(`{"agent":"Kid"}`)
+	if d.Check != "scripts/gate.sh" || d.Status != "checking" {
+		t.Fatalf("default check: %+v", d)
+	}
+	le.waitTold("FAILED (exit 127)") // sh: scripts/gate.sh not found
+	if le.main() != base {
+		t.Fatal("main moved on a failed default check")
+	}
+	le.assertClean(originMain)
+}
+
+// Conflict: kittens that touch the same lines cannot land together; nothing runs and main stays.
+func TestLandWorkConflictLeavesMain(t *testing.T) {
+	le := newLandEnv(t, true, "Kid", "Kid2")
+	originMain := le.git(le.origin, "rev-parse", "refs/heads/main")
+	base := le.main()
+	le.commit("Kid", "c.txt", "one\n")
+	le.commit("Kid2", "c.txt", "two\n")
+
+	r := le.land(`{"agents":["Kid","Kid2"],"check":"true"}`)
+	if r.Status != "conflict" || r.TaskID != "" || len(r.ConflictFiles) != 1 || r.ConflictFiles[0] != "c.txt" {
+		t.Fatalf("reply: %+v", r)
+	}
+	if le.main() != base {
+		t.Fatal("a conflict must leave main untouched")
+	}
+	var tasks []store.Task
+	le.must("GET", "/agents/"+le.pv.ID+"/tasks", nil, &tasks)
+	if len(tasks) != 0 {
+		t.Fatalf("no check may run on a conflict: %+v", tasks)
+	}
+	le.assertClean(originMain)
+}
+
+// Moved main: when main moves while the check runs, the green check does not land and says re-run.
+func TestLandWorkRefusesWhenMainMoved(t *testing.T) {
+	le := newLandEnv(t, true, "Kid", "Kid2")
+	originMain := le.git(le.origin, "rev-parse", "refs/heads/main")
+	le.commit("Kid", "a.txt", "a\n")
+	le.commit("Kid2", "b.txt", "b\n")
+	gate := filepath.Join(t.TempDir(), "go")
+
+	r := le.land(`{"agent":"Kid","check":"while [ ! -f '` + gate + `' ]; do sleep 0.05; done"}`)
+	if r.Status != "checking" {
+		t.Fatalf("reply: %+v", r)
+	}
+	le.must("POST", "/agents/"+le.kids["Kid2"].ID+"/merge", nil, nil) // main moves under the running check
+	moved := le.main()
+	if moved == r.Base {
+		t.Fatal("setup: main did not move")
+	}
+	os.WriteFile(gate, nil, 0o644)
+	le.waitTold("moved during the check")
+	le.waitTold("Re-run land_work")
+	if le.main() != moved || le.mainHas("a.txt") {
+		t.Fatal("a landing on a moved main must not touch it")
+	}
+	le.assertClean(originMain)
+}
+
+// Without can_merge the user approves first (a land hairball naming every agent and the check); approval runs
+// the gated landing.
+func TestLandWorkNeedsApprovalWithoutCanMerge(t *testing.T) {
+	le := newLandEnv(t, false, "Kid")
+	originMain := le.git(le.origin, "rev-parse", "refs/heads/main")
+	base := le.main()
+	le.commit("Kid", "a.txt", "a\n")
+
+	r := le.land(`{"agent":"Kid","check":"test -f a.txt"}`)
+	if r.Status != "needs_user_approval" || r.FeedID == "" {
+		t.Fatalf("reply: %+v", r)
+	}
+	var open []store.FeedItem
+	le.must("GET", "/feed?state=open", nil, &open)
+	var f store.FeedItem
+	for _, x := range open {
+		if x.ID == r.FeedID {
+			f = x
+		}
+	}
+	if !strings.Contains(string(f.DiffRef), `"action":"land"`) || !strings.Contains(string(f.DiffRef), `"check":"test -f a.txt"`) {
+		t.Fatalf("land request: %s", f.DiffRef)
+	}
+	if again := le.land(`{"agent":"Kid","check":"test -f a.txt"}`); again.FeedID != r.FeedID {
+		t.Fatalf("a repeated call must return the open request: %+v", again)
+	}
+	if le.main() != base {
+		t.Fatal("landed before approval")
+	}
+	le.must("POST", "/feed/"+r.FeedID+"/answer", map[string]string{"answer": "Approve"}, nil)
+	le.waitTold("land_work: landed")
+	if !le.mainHas("a.txt") {
+		t.Fatal("approved landing did not reach main")
+	}
+	le.assertClean(originMain)
+}
+
+// spawn_agent defaults the checks of a code assignment without checks to the project's scripts/gate.sh, narrowed
+// to a side when the scope names one; other kinds and declared checks are left alone. The brief says to run the
+// command exactly.
+func TestSpawnDefaultsCodeChecksToGate(t *testing.T) {
+	le := newLandEnv(t, true, "Kid")
+	os.MkdirAll(filepath.Join(le.kids["Kid"].WorktreePath, "scripts"), 0o755)
+	le.commit("Kid", "scripts/gate.sh", "#!/bin/sh\n# usage: gate.sh [all|backend|frontend]\n")
+	le.must("POST", "/agents/"+le.kids["Kid"].ID+"/merge", nil, nil)
+
+	spawn := func(name, assignment string) string {
+		t.Helper()
+		eventually(t, "boss idle", func() bool { return le.status(le.pv.ID) == "idle" })
+		before := len(le.toolResults(le.pv.ID))
+		le.must("POST", "/agents/"+le.pv.ID+"/messages", map[string]string{"text": `tool spawn_agent {"project":"p1","task":"say hi","name":"` + name + `","enabled_toys":[],"assignment":` + assignment + `}`}, nil)
+		var out string
+		eventually(t, name+" spawned", func() bool {
+			rs := le.toolResults(le.pv.ID)
+			if len(rs) > before {
+				out = rs[len(rs)-1]
+			}
+			return out != ""
+		})
+		return out
+	}
+	if r := spawn("Back", `{"goal":"fix the api","kind":"code","scope":"backend/internal/api"}`); !strings.Contains(r, `"default_check":"scripts/gate.sh backend`) {
+		t.Fatalf("backend scope: %s", r)
+	}
+	if r := spawn("Both", `{"goal":"docs and code","scope":"docs, backend and frontend"}`); !strings.Contains(r, `"default_check":"scripts/gate.sh (`) {
+		t.Fatalf("mixed scope: %s", r)
+	}
+	if r := spawn("Rev", `{"goal":"review","kind":"review"}`); strings.Contains(r, "default_check") {
+		t.Fatalf("review got a default check: %s", r)
+	}
+	if r := spawn("Own", `{"goal":"x","checks":[{"command":"make test"}]}`); strings.Contains(r, "default_check") {
+		t.Fatalf("declared checks were replaced: %s", r)
+	}
+	var back store.Agent
+	var all []store.Agent
+	le.must("GET", "/agents", nil, &all)
+	for _, a := range all {
+		if a.Name == "Back" {
+			back = a
+		}
+	}
+	tr := ""
+	eventually(t, "Back briefed", func() bool { tr = le.transcript(back.ID); return strings.Contains(tr, "gate: scripts/gate.sh backend") })
+	if !strings.Contains(tr, "piping it through tee, tail or grep") {
+		t.Fatalf("brief must say to run the check exactly:\n%s", tr)
+	}
+}
+
+// A plain branch name (no agent) lands from the Purrvisor's primary project; a name that is neither a child nor a
+// branch is refused. Without can_merge a branch-only landing is asked as a question carrying the land request.
+func TestLandWorkPlainBranch(t *testing.T) {
+	le := newLandEnv(t, true, "Kid")
+	originMain := le.git(le.origin, "rev-parse", "refs/heads/main")
+	le.commit("Kid", "topic.txt", "t\n")
+	le.git(le.repo, "branch", "topic/x", le.kids["Kid"].Branch)
+
+	r := le.land(`{"agents":["topic/x"],"check":"test -f topic.txt"}`)
+	if r.Status != "checking" || len(r.Landing) != 1 || r.Landing[0] != "topic/x" {
+		t.Fatalf("reply: %+v", r)
+	}
+	le.waitTold("land_work: landed topic/x")
+	if le.main() != r.MergeSHA || !le.mainHas("topic.txt") {
+		t.Fatal("the branch did not land")
+	}
+	if !strings.Contains(le.git(le.repo, "log", "-1", "--format=%B", "main"), "Merge topic/x\n") {
+		t.Fatal("merge message must name the branch")
+	}
+	le.assertClean(originMain)
+
+	eventually(t, "boss idle", func() bool { return le.status(le.pv.ID) == "idle" })
+	le.must("POST", "/agents/"+le.pv.ID+"/messages", map[string]string{"text": `tool land_work {"agents":["nope-nothing"]}`}, nil)
+	le.waitTold(`no child agent or branch named`)
+}
+
+func TestLandWorkPlainBranchApproval(t *testing.T) {
+	le := newLandEnv(t, false, "Kid")
+	le.commit("Kid", "topic.txt", "t\n")
+	le.git(le.repo, "branch", "topic/y", le.kids["Kid"].Branch)
+	r := le.land(`{"agents":["topic/y"],"check":"true"}`)
+	if r.Status != "needs_user_approval" {
+		t.Fatalf("reply: %+v", r)
+	}
+	var open []store.FeedItem
+	le.must("GET", "/feed?state=open", nil, &open)
+	var f store.FeedItem
+	for _, x := range open {
+		if x.ID == r.FeedID {
+			f = x
+		}
+	}
+	if f.Kind != "question" || f.AgentID != le.pv.ID || !strings.Contains(string(f.DiffRef), `"branches":["topic/y"]`) {
+		t.Fatalf("branch land request: %+v %s", f, f.DiffRef)
+	}
+	le.must("POST", "/feed/"+r.FeedID+"/answer", map[string]string{"answer": "Approve"}, nil)
+	le.waitTold("land_work: landed topic/y")
+	if !le.mainHas("topic.txt") {
+		t.Fatal("approved branch landing did not reach main")
+	}
+}

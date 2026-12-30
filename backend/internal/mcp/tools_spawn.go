@@ -236,11 +236,16 @@ func toolSpawnAgent(ctx context.Context, c *Call) (any, error) {
 	if err := c.M.ValidateMcpSettings(ctx, settings); err != nil {
 		return nil, err
 	}
+	defaultCheck := c.M.DefaultCodeChecks(ctx, pid, a.Assignment)
 	na, err := c.M.SpawnChild(ctx, c.Agent, core.SpawnSpec{Kind: "agent", ProjectID: pid, Task: a.Task, TaskFrom: c.Agent.ID, Name: a.Name, AccountID: acc.ID, NodeID: a.Node, Branch: a.Branch, Settings: settings, Assignment: a.Assignment})
 	if err != nil {
 		return nil, err
 	}
 	sort.Strings(dropped)
-	return map[string]any{"agent_id": na.ID, "name": na.Name, "branch": na.Branch, "preset": a.Preset, "enabled_toys": enabled, "dropped_by_policy": dropped,
-		"always_on": lockedToyNames(), "model": c.M.AgentModel(ctx, na)}, nil
+	out := map[string]any{"agent_id": na.ID, "name": na.Name, "branch": na.Branch, "preset": a.Preset, "enabled_toys": enabled, "dropped_by_policy": dropped,
+		"always_on": lockedToyNames(), "model": c.M.AgentModel(ctx, na)}
+	if defaultCheck != "" {
+		out["default_check"] = defaultCheck + " (the code assignment declared no checks; pass checks to choose others)"
+	}
+	return out, nil
 }

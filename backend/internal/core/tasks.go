@@ -32,7 +32,8 @@ type TaskSpec struct {
 	Heavy    bool   `json:"heavy"`
 	Node     string `json:"node"` // worker node (name or id) to run on; ""/"local" = here
 
-	retryOf string // set by RetryTask: this placed task replaces that one (see startPlaced)
+	retryOf string   // set by RetryTask: this placed task replaces that one (see startPlaced)
+	land    *landRun // set by StartLand: runs in the land worktree, binds to no assignment, finishLand acts on its end
 }
 
 const maxTasksPerAgent = 8
@@ -53,6 +54,9 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 	if spec.Cwd != "" {
 		cwd = resolveInside(cwd, spec.Cwd)
 	}
+	if spec.land != nil {
+		cwd, spec.Node = spec.land.wt, ""
+	}
 	if spec.Name == "" {
 		spec.Name = truncate(strings.Fields(spec.Command)[0], 24)
 	}
@@ -72,7 +76,7 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 	}
 	wake, _ := json.Marshal(spec.WakeOn)
 	var asgID *string
-	if id, err := m.turnAssignmentID(ctx, agentID); err == nil && id != "" {
+	if id, err := m.turnAssignmentID(ctx, agentID); err == nil && id != "" && spec.land == nil {
 		asgID = &id
 	}
 	startHead, startDirty := m.revisionNow(ctx, a)
@@ -90,6 +94,9 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 	t, err := m.DB.CreateTask(ctx, nt)
 	if err != nil {
 		return t, err
+	}
+	if spec.land != nil {
+		m.registerLand(t.ID, spec.land)
 	}
 	if !heavy {
 		return t, m.launchTask(ctx, a, t, spec, re, env)
@@ -218,6 +225,7 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 		m.DB.FinishTask(context.Background(), t.ID, state, &code)
 		// The exit notification is queued before task.updated goes out: an idle boop judged on that event must
 		// see the cat's pending turn (loopBusy), not a cat that looks idle for the few ms in between.
+		m.finishLand(t.ID, state, code) // a land task tells its outcome (and cleans up) here
 		if spec.WakeOn.Exit != nil && *spec.WakeOn.Exit && !killed {
 			poke(fmt.Sprintf("finished with exit code %d after %s", code, time.Since(started).Round(time.Second)))
 		}
@@ -239,6 +247,7 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 			m.hq.release(t.ID) // slots reflect the release before the final notification
 		}
 		m.DB.FinishTask(ctx, t.ID, "failed", &code)
+		m.finishLand(t.ID, "failed", code)
 		m.publishAssignment(ctx, agentID, a.ProjectID, t.AssignmentID)
 		m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": "failed", "exit_code": code})
 		return fmt.Errorf("start task: %w", err)

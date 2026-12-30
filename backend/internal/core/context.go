@@ -126,11 +126,26 @@ func purrvisorInstructions(has toolSet) string {
 	} else {
 		steps = append(steps, "review")
 	}
-	if has("merge_agent_work") {
+	switch {
+	case has("land_work"):
+		steps = append(steps, "then land with land_work")
+	case has("merge_agent_work"):
 		steps = append(steps, "then merge with merge_agent_work")
 	}
 	if len(steps) > 1 {
 		parts = append(parts, strings.Join(steps, ", ")+".")
+	}
+	if has("land_work") {
+		parts = append(parts, "Land only with land_work, never by merging and pushing by hand: agents are your children, yourself or plain branch names of your primary project, landed together in order. "+
+			"It merges them --no-ff in a temporary worktree and runs check (default scripts/gate.sh) there as your heavy background task; you are poked when it exits. "+
+			"The local default branch is fast-forwarded only if the check exits 0 and the branch has not moved (else re-run); a conflict or red check leaves it untouched. It never pushes to a remote.")
+	}
+	if has("spawn_agent") || has("message_agent") {
+		dflt := ""
+		if has("spawn_agent") {
+			dflt = " (spawn_agent defaults a code assignment without checks to scripts/gate.sh, or its backend/frontend side, when the project has it)"
+		}
+		parts = append(parts, "Brief code kittens with assignment checks"+dflt+" and tell them to run each declared check exactly as written: piping it through tee or tail makes another command, which does not count.")
 	}
 	parts = append(parts, "Answer kitten questions; escalate with ask_user only when you are also unsure.")
 	if has("message_agent") && has("list_agents") {

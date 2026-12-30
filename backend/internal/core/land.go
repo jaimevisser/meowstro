@@ -1,0 +1,356 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/jaimevisser/meowstro/backend/internal/gitx"
+	"github.com/jaimevisser/meowstro/backend/internal/store"
+)
+
+// DefaultLandCheck is the check land_work runs when the caller names none.
+const DefaultLandCheck = "scripts/gate.sh"
+
+// LandSpec asks to land cats' branches and plain branches together (agents first, then branches, each in the given
+// order), gated by Check (DefaultLandCheck when empty). ProjectID names the project of plain branches when no agent
+// gives it; empty means the requester's primary project.
+type LandSpec struct {
+	AgentIDs  []string
+	Branches  []string
+	ProjectID string
+	Check     string
+}
+
+// LandResult is what StartLand reports at once. The check's outcome arrives later as a poke to the requester.
+// Status: checking (the check task runs), conflict (nothing started) or nothing_to_land.
+type LandResult struct {
+	Status        string   `json:"status"`
+	TaskID        string   `json:"task_id,omitempty"`
+	MergeSHA      string   `json:"merge_sha,omitempty"`
+	Branch        string   `json:"branch"`
+	Base          string   `json:"base"`
+	Check         string   `json:"check"`
+	Landing       []string `json:"landing"`
+	Skipped       []string `json:"skipped,omitempty"`
+	Conflict      string   `json:"conflict,omitempty"`
+	ConflictFiles []string `json:"conflict_files,omitempty"`
+	Warnings      []string `json:"warnings,omitempty"`
+	Note          string   `json:"note"`
+}
+
+// landRun is a gated landing whose check task runs; finishLand acts on its exit.
+type landRun struct {
+	requester string // agent id told the outcome
+	repo      string // the bare replica
+	tmp, wt   string // temporary directory and the detached worktree in it
+	branch    string // default branch
+	base      string // default branch sha the merge was made on
+	merge     string // merge commit sha
+	check     string
+	agents    []store.Agent // the cats among what landed (told on success)
+	labels    []string      // "Name (branch)" or the plain branch
+}
+
+// StartLand merges the cats' branches, each with --no-ff, onto the default branch in a temporary detached worktree
+// of the bare replica and starts check there as a heavy background task of requester. Only when the check exits 0
+// and the default branch still points at the merge's base does finishLand fast-forward it to the merge commit
+// (compare-and-swap). Nothing is ever pushed to a remote. A conflict reports the conflicting files and touches nothing.
+// Only committed work lands: a cat's uncommitted files are reported as a warning, not committed for it.
+func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec LandSpec) (LandResult, error) {
+	check := strings.TrimSpace(spec.Check)
+	if check == "" {
+		check = DefaultLandCheck
+	}
+	res := LandResult{Check: check, Landing: []string{}}
+	if len(spec.AgentIDs) == 0 && len(spec.Branches) == 0 {
+		return res, badf("name at least one agent or branch to land")
+	}
+	type item struct {
+		a      *store.Agent // nil for a plain branch
+		branch string
+		path   string // the cat's worktree ("" for a plain branch)
+		label  string
+	}
+	var items []item
+	seen := map[string]bool{}
+	projectID := ""
+	for _, id := range spec.AgentIDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		a, err := m.DB.GetAgent(ctx, id)
+		if err != nil {
+			return res, err
+		}
+		wt, err := m.worktreeOf(ctx, id)
+		if err != nil {
+			return res, badf("%s has no worktree on this node", a.Name)
+		}
+		if projectID != "" && wt.ProjectID != projectID {
+			return res, badf("%s works in another project: land agents of one project together", a.Name)
+		}
+		projectID = wt.ProjectID
+		items = append(items, item{a: &a, branch: wt.Branch, path: wt.Path, label: a.Name + " (" + wt.Branch + ")"})
+	}
+	if len(spec.Branches) > 0 {
+		pid := spec.ProjectID
+		if pid == "" {
+			pid = primaryProject(requester)
+		}
+		if projectID == "" {
+			projectID = pid
+		} else if spec.ProjectID != "" && spec.ProjectID != projectID {
+			return res, badf("the branches and the agents must be of one project")
+		}
+		if projectID == "" {
+			return res, badf("no project for the branches: you have no primary project")
+		}
+	}
+	proj, err := m.DB.GetProject(ctx, projectID)
+	if err != nil {
+		return res, err
+	}
+	repo := ""
+	for _, r := range proj.Replicas {
+		if r.NodeID == m.NodeID {
+			repo = r.RepoPath
+		}
+	}
+	if repo == "" {
+		return res, badf("project %s has no replica on this node", proj.Name)
+	}
+	for _, b := range spec.Branches {
+		b = strings.TrimPrefix(strings.TrimSpace(b), "refs/heads/")
+		if seen["branch:"+b] {
+			continue
+		}
+		seen["branch:"+b] = true
+		if _, err := gitx.Run(ctx, repo, "check-ref-format", "--branch", b); err != nil || strings.HasPrefix(b, "-") {
+			return res, badf("%q is not a branch name", b)
+		}
+		items = append(items, item{branch: b, label: b})
+	}
+	branch := proj.DefaultBranch
+	if branch == "" {
+		branch = gitx.DefaultBranch(ctx, repo)
+	}
+	res.Branch = branch
+	base, err := gitx.Run(ctx, repo, "rev-parse", "--verify", "refs/heads/"+branch+"^{commit}")
+	if err != nil {
+		return res, err
+	}
+	res.Base = base
+
+	var landing []item
+	for _, it := range items {
+		if it.path != "" {
+			if files, err := gitx.UncommittedChanges(ctx, it.path); err == nil && len(files) > 0 {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("%s has %d uncommitted file(s): only its commits land", it.a.Name, len(files)))
+			}
+		}
+		tip, err := gitx.Run(ctx, repo, "rev-parse", "--verify", "refs/heads/"+it.branch+"^{commit}")
+		if err != nil && it.a == nil {
+			return res, badf("no child agent or branch named %q in project %s", it.branch, proj.Name)
+		} else if err != nil {
+			return res, badf("%s: branch %s not found in project %s", it.label, it.branch, proj.Name)
+		}
+		if _, err := gitx.Run(ctx, repo, "merge-base", "--is-ancestor", tip, base); err == nil {
+			res.Skipped = append(res.Skipped, it.label+": already in "+branch)
+			continue
+		}
+		landing = append(landing, it)
+		res.Landing = append(res.Landing, it.label)
+	}
+	if len(landing) == 0 {
+		res.Status = "nothing_to_land"
+		res.Note = "Nothing to land: every branch is already in " + branch + "."
+		return res, nil
+	}
+
+	tmp, err := os.MkdirTemp("", "meowstro-land-")
+	if err != nil {
+		return res, err
+	}
+	wtPath := filepath.Join(tmp, "wt")
+	cleanup := func() {
+		gitx.RemoveWorktree(context.Background(), repo, wtPath)
+		os.RemoveAll(tmp)
+	}
+	if _, err := gitx.Run(ctx, repo, "worktree", "add", "--detach", wtPath, base); err != nil {
+		os.RemoveAll(tmp)
+		return res, err
+	}
+	trailer := gitx.AttributionTrailer("Meowstro", m.AttributionEmail(ctx))
+	for _, it := range landing {
+		msg := "Merge " + it.branch
+		if it.a != nil {
+			msg += " (" + it.a.Name + ")"
+		}
+		msg += "\n\n" + trailer
+		if _, err := gitx.Run(ctx, wtPath, "merge", "--no-ff", "-m", msg, "refs/heads/"+it.branch); err != nil {
+			files, _ := gitx.Run(ctx, wtPath, "diff", "--name-only", "--diff-filter=U")
+			gitx.Run(ctx, wtPath, "merge", "--abort")
+			cleanup()
+			res.Status = "conflict"
+			res.Conflict = it.label
+			if files != "" {
+				res.ConflictFiles = strings.Split(files, "\n")
+			}
+			res.Note = fmt.Sprintf("Merge conflict landing %s onto %s: nothing landed, %s untouched. Merge or rebase %s into that branch, then land again.", res.Conflict, branch, branch, branch)
+			return res, nil
+		}
+	}
+	merge, err := gitx.Run(ctx, wtPath, "rev-parse", "HEAD")
+	if err != nil {
+		cleanup()
+		return res, err
+	}
+	res.MergeSHA = merge
+	run := &landRun{requester: requester.ID, repo: repo, tmp: tmp, wt: wtPath, branch: branch, base: base, merge: merge, check: check, labels: res.Landing}
+	for _, it := range landing {
+		if it.a != nil {
+			run.agents = append(run.agents, *it.a)
+		}
+	}
+	no := false
+	t, err := m.StartTask(ctx, requester.ID, TaskSpec{Name: "land " + truncate(landing[0].label, 18), Command: check, Heavy: true,
+		WakeOn: WakeOn{Exit: &no}, land: run})
+	if err != nil {
+		if t.ID == "" { // never registered: nothing else cleans up
+			cleanup()
+		}
+		return res, err
+	}
+	res.Status = "checking"
+	res.TaskID = t.ID
+	res.Note = fmt.Sprintf("Check %q runs as heavy task %s on merge %s. You are notified when it exits: %s is fast-forwarded only if it passes and %s has not moved. Nothing is pushed to any remote.",
+		check, t.ID, short(merge), branch, branch)
+	return res, nil
+}
+
+// registerLand ties a land run to its task before the task can finish.
+func (m *Manager) registerLand(taskID string, r *landRun) {
+	m.mu.Lock()
+	if m.lands == nil {
+		m.lands = map[string]*landRun{}
+	}
+	m.lands[taskID] = r
+	m.mu.Unlock()
+}
+
+// finishLand acts once on a land task's end (exit, kill, cancel or failed start): fast-forward on a green check
+// when the default branch has not moved, otherwise leave it; always remove the temporary worktree and tell the
+// requester. state is the task's final state (exited, failed, killed). It is a no-op for other tasks.
+func (m *Manager) finishLand(taskID, state string, code int) {
+	m.mu.Lock()
+	r := m.lands[taskID]
+	delete(m.lands, taskID)
+	m.mu.Unlock()
+	if r == nil {
+		return
+	}
+	ctx := context.Background()
+	what := strings.Join(r.labels, ", ")
+	tail := func() string {
+		out, _, _ := m.DB.TaskOutput(ctx, taskID, 0)
+		return lastLines(StripANSI(string(out)), 40)
+	}
+	var text string
+	switch {
+	case state == "killed":
+		text = fmt.Sprintf("land_work: the check of %s was stopped (task %s): nothing landed, %s untouched at %s.", what, taskID, r.branch, short(r.base))
+	case state != "exited" || code != 0:
+		text = fmt.Sprintf("land_work: check %q FAILED (exit %d) on merge %s of %s: nothing landed, %s untouched at %s.\nLast output:\n%s\n(task_output task_id=%s for more.)",
+			r.check, code, short(r.merge), what, r.branch, short(r.base), tail(), taskID)
+	default:
+		cur, _ := gitx.Run(ctx, r.repo, "rev-parse", "--verify", "refs/heads/"+r.branch)
+		moved := cur != r.base
+		if !moved {
+			// compare-and-swap: refused if the branch moved since the check above
+			_, err := gitx.Run(ctx, r.repo, "update-ref", "-m", "land_work: "+what, "refs/heads/"+r.branch, r.merge, r.base)
+			if err != nil {
+				cur, _ = gitx.Run(ctx, r.repo, "rev-parse", "--verify", "refs/heads/"+r.branch)
+				moved = true
+			}
+		}
+		if moved {
+			text = fmt.Sprintf("land_work: check %q passed on merge %s of %s, but %s moved during the check (was %s, now %s): nothing landed. Re-run land_work.",
+				r.check, short(r.merge), what, r.branch, short(r.base), short(cur))
+			break
+		}
+		text = fmt.Sprintf("land_work: landed %s. %s fast-forwarded %s..%s (merge %s). Check %q passed (exit 0). Not pushed to any remote.",
+			what, r.branch, short(r.base), short(r.merge), r.merge, r.check)
+		for _, a := range r.agents {
+			m.mu.Lock()
+			delete(m.changes, a.ID)
+			m.mu.Unlock()
+			m.SystemNote(ctx, a, fmt.Sprintf("Landed into %s at %s (check %q passed).", r.branch, short(r.merge), r.check))
+			m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"merged": true})
+		}
+	}
+	gitx.RemoveWorktree(ctx, r.repo, r.wt)
+	os.RemoveAll(r.tmp)
+	m.Poke(r.requester, text)
+}
+
+func short(sha string) string {
+	if len(sha) > 12 {
+		return sha[:12]
+	}
+	return sha
+}
+
+// DefaultCodeChecks fills in the checks of a code assignment that declares none (and no requirements), so a code
+// kitten always has a check to verify on: scripts/gate.sh when the project's default branch has it, narrowed to
+// "scripts/gate.sh backend" or "scripts/gate.sh frontend" when the scope names exactly one of those sides and the
+// script knows that side. It reports the command it chose, or "" when it left the spec alone (other kinds, declared
+// checks or requirements, or no scripts/gate.sh in the project).
+func (m *Manager) DefaultCodeChecks(ctx context.Context, projectID string, spec *AssignmentSpec) string {
+	if spec == nil || (spec.Kind != "" && spec.Kind != "code") || len(spec.Checks) > 0 || len(spec.Requirements) > 0 {
+		return ""
+	}
+	proj, err := m.DB.GetProject(ctx, projectID)
+	if err != nil {
+		return ""
+	}
+	repo := ""
+	for _, r := range proj.Replicas {
+		if r.NodeID == m.NodeID {
+			repo = r.RepoPath
+		}
+	}
+	if repo == "" {
+		return ""
+	}
+	branch := proj.DefaultBranch
+	if branch == "" {
+		branch = gitx.DefaultBranch(ctx, repo)
+	}
+	script, err := gitx.Run(ctx, repo, "cat-file", "-p", branch+":"+DefaultLandCheck)
+	if err != nil {
+		return ""
+	}
+	cmd := DefaultLandCheck
+	if side := scopeSide(spec.Scope); side != "" && strings.Contains(script, side) {
+		cmd += " " + side
+	}
+	spec.Checks = []store.AssignmentCheck{{Label: "gate", Command: cmd}}
+	return cmd
+}
+
+// scopeSide is "backend" or "frontend" when the scope mentions exactly one of them, else "".
+func scopeSide(scope string) string {
+	s := strings.ToLower(scope)
+	be, fe := strings.Contains(s, "backend"), strings.Contains(s, "frontend")
+	switch {
+	case be && !fe:
+		return "backend"
+	case fe && !be:
+		return "frontend"
+	}
+	return ""
+}

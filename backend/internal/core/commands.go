@@ -539,15 +539,20 @@ func (m *Manager) SpawnChild(ctx context.Context, parent store.Agent, s SpawnSpe
 }
 
 // mergeRequest is the machine-readable part of a diff feed item that asks the user to approve a merge for a Purrvisor.
+// Action "land" (land_work) also names every agent landed together and the check that gates the landing.
 type mergeRequest struct {
-	AgentID     string `json:"agent_id"`
-	RequestedBy string `json:"requested_by"`
-	Action      string `json:"action"`
+	AgentID     string   `json:"agent_id"`
+	RequestedBy string   `json:"requested_by"`
+	Action      string   `json:"action"`
+	Agents      []string `json:"agents,omitempty"`
+	Branches    []string `json:"branches,omitempty"`
+	ProjectID   string   `json:"project_id,omitempty"`
+	Check       string   `json:"check,omitempty"`
 }
 
 func feedMergeRequest(f store.FeedItem) (mergeRequest, bool) {
 	var r mergeRequest
-	if f.Kind != "diff" || json.Unmarshal(f.DiffRef, &r) != nil || r.Action != "merge" || r.RequestedBy == "" {
+	if json.Unmarshal(f.DiffRef, &r) != nil || r.RequestedBy == "" || !(f.Kind == "diff" && r.Action == "merge" || (f.Kind == "diff" || f.Kind == "question") && r.Action == "land") {
 		return r, false
 	}
 	return r, true
@@ -559,7 +564,7 @@ func feedMergeRequest(f store.FeedItem) (mergeRequest, bool) {
 func (m *Manager) RequestMergeApproval(ctx context.Context, kittenID string, requester store.Agent) (store.FeedItem, error) {
 	open, _ := m.DB.ListFeed(ctx, "open")
 	for _, f := range open {
-		if r, ok := feedMergeRequest(f); ok && r.AgentID == kittenID && r.RequestedBy == requester.ID {
+		if r, ok := feedMergeRequest(f); ok && r.Action == "merge" && r.AgentID == kittenID && r.RequestedBy == requester.ID {
 			return f, nil
 		}
 	}
@@ -580,6 +585,10 @@ func (m *Manager) RequestMergeApproval(ctx context.Context, kittenID string, req
 // finishMergeRequest acts on the user's answer to a merge request: Approve merges, anything else does not; the
 // requesting Purrvisor is told the outcome either way.
 func (m *Manager) finishMergeRequest(ctx context.Context, r mergeRequest, title, answer string) {
+	if r.Action == "land" {
+		m.finishLandRequest(ctx, r, answer)
+		return
+	}
 	kitten, err := m.DB.GetAgent(ctx, r.AgentID)
 	if err != nil {
 		m.Poke(r.RequestedBy, fmt.Sprintf("User answered the merge request %q: %s (the cat no longer exists)", title, answer))
@@ -609,6 +618,78 @@ func (m *Manager) finishMergeRequest(ctx context.Context, r mergeRequest, title,
 		}
 		m.Poke(r.RequestedBy, fmt.Sprintf("User approved; merged %s's work into %s (%s).", kitten.Name, def, branch))
 	}
+}
+
+// RequestLandApproval asks the user to approve a gated landing (land_work) for a Purrvisor without can_merge. The
+// item is a diff of the first agent; its diff_ref lists every agent and the check. An open request of the same
+// Purrvisor for the same agents and check is returned instead of posting another one.
+func (m *Manager) RequestLandApproval(ctx context.Context, spec LandSpec, requester store.Agent) (store.FeedItem, error) {
+	if len(spec.AgentIDs) == 0 && len(spec.Branches) == 0 {
+		return store.FeedItem{}, badf("name at least one agent or branch to land")
+	}
+	check := strings.TrimSpace(spec.Check)
+	if check == "" {
+		check = DefaultLandCheck
+	}
+	open, _ := m.DB.ListFeed(ctx, "open")
+	for _, f := range open {
+		if r, ok := feedMergeRequest(f); ok && r.Action == "land" && r.RequestedBy == requester.ID && r.Check == check &&
+			strings.Join(r.Agents, ",") == strings.Join(spec.AgentIDs, ",") && strings.Join(r.Branches, ",") == strings.Join(spec.Branches, ",") {
+			return f, nil
+		}
+	}
+	var names []string
+	files := 0
+	for _, id := range spec.AgentIDs {
+		a, err := m.DB.GetAgent(ctx, id)
+		if err != nil {
+			return store.FeedItem{}, err
+		}
+		names = append(names, a.Name)
+		fs, _ := m.AgentChanges(ctx, id)
+		files += len(fs)
+	}
+	names = append(names, spec.Branches...)
+	ref := map[string]any{"agents": spec.AgentIDs, "check": check, "requested_by": requester.ID, "action": "land"}
+	if len(spec.Branches) > 0 {
+		ref["branches"], ref["project_id"] = spec.Branches, spec.ProjectID
+	}
+	body := fmt.Sprintf("%s wants to land this work into the default branch, gated by `%s`. Approve to merge it if the check passes.", requester.Name, check)
+	opts := []string{"Approve", "Request changes"}
+	if len(spec.AgentIDs) == 0 { // plain branches: no cat's diff to show
+		return m.PostFeed(ctx, FeedSpec{AgentID: requester.ID, Kind: "question", Title: "Land " + strings.Join(names, ", ") + "?", Body: body, Options: opts, DiffRef: ref})
+	}
+	first := spec.AgentIDs[0]
+	wt, err := m.worktreeOf(ctx, first)
+	if err != nil {
+		return store.FeedItem{}, err
+	}
+	ref["agent_id"], ref["base"] = first, m.reviewTip(ctx, wt)
+	return m.PostFeed(ctx, FeedSpec{AgentID: first, Kind: "diff", Title: fmt.Sprintf("Land %s: %d file(s) changed — merge?", strings.Join(names, ", "), files),
+		Body: body, Options: opts, DiffRef: ref})
+}
+
+// finishLandRequest acts on the user's answer to a land request: Approve starts the gated landing for the
+// Purrvisor (its outcome arrives as the usual land_work poke), anything else does not.
+func (m *Manager) finishLandRequest(ctx context.Context, r mergeRequest, answer string) {
+	agents := r.Agents
+	if len(agents) == 0 && len(r.Branches) == 0 && r.AgentID != "" {
+		agents = []string{r.AgentID}
+	}
+	if !strings.EqualFold(strings.TrimSpace(answer), "approve") {
+		m.Poke(r.RequestedBy, fmt.Sprintf("User answered the land request: %q. The work was NOT landed.", answer))
+		return
+	}
+	req, err := m.DB.GetAgent(ctx, r.RequestedBy)
+	if err != nil {
+		return
+	}
+	res, err := m.StartLand(ctx, req, LandSpec{AgentIDs: agents, Branches: r.Branches, ProjectID: r.ProjectID, Check: r.Check})
+	if err != nil {
+		m.Poke(r.RequestedBy, fmt.Sprintf("User approved landing, but it could not start: %v", err))
+		return
+	}
+	m.Poke(r.RequestedBy, "User approved landing. "+res.Note)
 }
 
 // RequestReview posts a diff feed item for the agent's current changes.

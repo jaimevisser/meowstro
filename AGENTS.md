@@ -10,6 +10,7 @@ Meowstro: agent orchestration. Go backend ("node", `backend/`), Flutter frontend
 - API contract: `docs/api.md`; keep backend and frontend in sync; new endpoints get an e2e test in the matching `backend/internal/api/e2e_<area>_test.go` (shared helpers in `e2e_helpers_test.go`; `provider.Fake` scripts agents).
 - Cross-boundary (backend ↔ frontend) changes: note in `docs/handoff/` (check it at task start and before shipping; delete handled notes).
 - Checks: `scripts/gate.sh` (gofmt, go vet, go test -race with a 20m timeout, flutter analyze, flutter test; `backend`/`frontend` for one side; exits non-zero on any failure, works from a cat shell). Report real output. Go tests that run git call `testenv.Clean()` in `TestMain`, so a cat's git env cannot leak in; never skip a failing test.
+- Landing: Purrvisors land kittens with the `land_work` tool (merge in a temp worktree, gate, fast-forward local main only when green; never pushes), not by merging and pushing by hand.
 - Install locally: `scripts/install-mac.sh`.
 - Generated doc sections (between `<!-- BEGIN GENERATED: … -->` and `<!-- END GENERATED -->` in `docs/mcp-tools.md`, `api.md`, `data-model.md`, `sync.md`): never hand-edit; regenerate with `cd backend && go run ./cmd/gendocs` (staleness tests fail until you do).
 - Memory: log decisions, gotchas and "this failed because…" with `log_note` (one short line each; kittens before finishing). Search before rediscovering; `read_manual` for shared manuals.

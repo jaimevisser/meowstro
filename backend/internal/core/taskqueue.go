@@ -207,6 +207,7 @@ func (m *Manager) promote(e *queuedTask) {
 
 // publishFailedStart is the one terminal task.updated of a task that never ran (launchTask publishes its own).
 func (m *Manager) publishFailedStart(ctx context.Context, taskID string, code int) {
+	m.finishLand(taskID, "failed", code)
 	t, err := m.DB.GetTask(ctx, taskID)
 	if err != nil {
 		return
@@ -270,6 +271,7 @@ func (m *Manager) cancelQueued(ctx context.Context, t store.Task, poke bool) boo
 	if err != nil || !ok {
 		return false
 	}
+	m.finishLand(t.ID, "killed", -1)
 	m.Bus.Publish("task.updated", t.AgentID, m.projectOfAgent(t.AgentID), map[string]any{"task_id": t.ID, "state": "killed"})
 	m.publishAssignment(ctx, t.AgentID, m.projectOfAgent(t.AgentID), t.AssignmentID)
 	if poke {
