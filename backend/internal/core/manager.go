@@ -109,6 +109,7 @@ type Manager struct {
 	ptys            map[string]*PTY
 	logins          map[string]*Login
 	changes         map[string]changeCache
+	lands           map[string]*landRun // task id -> gated landing waiting on that check task (land.go)
 	key             []byte
 	ident           *seal.Identity // Ed25519 + X25519 node identity (docs/sync.md stage 4b)
 	kmu             sync.Mutex
