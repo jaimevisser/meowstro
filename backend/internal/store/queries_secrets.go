@@ -183,7 +183,7 @@ func (db *DB) SetMcpSecret(ctx context.Context, name, field, value string) (bool
 
 // HasRow reports whether a row of table (git_credential, provider_account) with that id exists.
 func (db *DB) HasRow(ctx context.Context, table, id string) bool {
-	if table != "git_credential" && table != "provider_account" {
+	if table != "git_credential" && table != "provider_account" && table != "vault_secret" {
 		return false
 	}
 	var n int

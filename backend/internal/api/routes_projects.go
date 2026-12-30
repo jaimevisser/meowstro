@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+
+	"github.com/jaimevisser/meowstro/backend/internal/core"
 )
 
 func (s *Server) projectRoutes(p string) {
@@ -140,6 +142,42 @@ func (s *Server) projectRoutes(p string) {
 			return err
 		}
 		return writeJSON(w, res)
+	})
+	s.handle("GET "+p+"/secrets", func(w http.ResponseWriter, r *http.Request) error {
+		out, err := s.M.ListSecrets(r.Context(), r.URL.Query().Get("project"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, out)
+	})
+	s.handle("POST "+p+"/secrets", func(w http.ResponseWriter, r *http.Request) error {
+		var in core.SecretInput
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		v, err := s.M.CreateSecret(r.Context(), r.URL.Query().Get("project"), in)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, v)
+	})
+	s.handle("PUT "+p+"/secrets/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		var in core.SecretInput
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		v, err := s.M.UpdateSecret(r.Context(), r.PathValue("id"), in)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, v)
+	})
+	s.handle("DELETE "+p+"/secrets/{id}", func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.M.DeleteSecret(r.Context(), r.PathValue("id")); err != nil {
+			return err
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
 	})
 	s.handle("GET "+p+"/git-credentials", func(w http.ResponseWriter, r *http.Request) error {
 		cs, err := s.M.ListGitCredentials(r.Context())

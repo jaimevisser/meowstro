@@ -163,7 +163,7 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 		}
 	}
 	a, _ = m.DB.GetAgent(ctx, a.ID)
-	m.DB.Index(ctx, "agent", a.ID, a.Name, a.Kind+" "+s.Task+" "+s.Context)
+	m.index(ctx, a, "agent", a.ID, a.Name, a.Kind+" "+s.Task+" "+s.Context)
 	m.Bus.Publish("agent.created", a.ID, a.ProjectID, a)
 	task := strings.TrimSpace(s.Task)
 	if opening != nil && task == "" {
@@ -584,7 +584,7 @@ func (m *Manager) addMessageFrom(ctx context.Context, a store.Agent, role string
 	if err != nil {
 		return store.Message{}, false
 	}
-	msg, err := m.DB.AddMessageFrom(ctx, s.ID, role, content, fromAgentID)
+	msg, err := m.DB.AddMessageFrom(ctx, s.ID, role, m.redactContent(ctx, a, content), fromAgentID)
 	if err != nil {
 		return store.Message{}, false
 	}
@@ -852,7 +852,8 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 	var final string
 	var isErr bool
 	tu := newTurnTokens()
-	var compacted int64 // context size after a compaction, when the provider reports it
+	delta := newRedactor(m.vaultFor(bg, a.ProjectID)) // live text goes out with vault values replaced (nil = none)
+	var compacted int64                               // context size after a compaction, when the provider reports it
 	err = ad.Run(ctx, spec, func(ev provider.Event) {
 		switch ev.Kind {
 		case provider.EvSession:
@@ -865,10 +866,13 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 				m.DB.ClearRecap(bg, sess.ID)
 			}
 		case provider.EvText:
+			delta.reset() // the whole message is stored (redacted) next; a held-back tail is part of it
 			m.addMessage(bg, a, "assistant", []map[string]any{{"type": "text", "text": ev.Text}})
-			m.DB.Index(bg, "message", store.NewID(), a.Name, ev.Text)
+			m.index(bg, a, "message", store.NewID(), a.Name, ev.Text)
 		case provider.EvTextDelta:
-			m.Bus.Publish("message.delta", a.ID, a.ProjectID, map[string]string{"text": ev.Text})
+			if txt := delta.Push([]byte(ev.Text)); len(txt) > 0 || delta == nil {
+				m.Bus.Publish("message.delta", a.ID, a.ProjectID, map[string]string{"text": string(txt)})
+			}
 		case provider.EvToolUse:
 			m.addMessage(bg, a, "tool_call", []map[string]any{{"type": "tool_use", "name": ev.Name, "input": json.RawMessage(orObj(ev.Input))}})
 		case provider.EvToolResult:
@@ -885,6 +889,12 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 			final, isErr = ev.Text, ev.IsError
 		}
 	})
+	if delta != nil {
+		delta.final = true
+		if tail := delta.Push(nil); len(tail) > 0 {
+			m.Bus.Publish("message.delta", a.ID, a.ProjectID, map[string]string{"text": string(tail)})
+		}
+	}
 	m.recordTurnTokens(bg, a, sess, tu)
 	if compacted > 0 && err == nil && !isErr && ctx.Err() == nil {
 		m.setContextAfterCompact(bg, a, sess.ID, compacted)
