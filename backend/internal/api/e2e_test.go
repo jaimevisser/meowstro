@@ -649,6 +649,12 @@ func TestSharedTerminal(t *testing.T) {
 	// ...and the same shell is what the user's card shows: the command and its output are in its scrollback
 	var ws struct{ ID string }
 	e.must("POST", "/canvas/items/"+item.ID+"/terminal", nil, &ws)
+	var scrollback string
+	defer func() {
+		if t.Failed() {
+			t.Logf("scrollback: %q\ntranscript: %s", scrollback, e.transcript(ag.ID))
+		}
+	}()
 	eventually(t, "shared scrollback", func() bool {
 		p := e.m.PTY(ws.ID)
 		if p == nil {
@@ -656,7 +662,8 @@ func TestSharedTerminal(t *testing.T) {
 		}
 		back, _, unsub := p.Subscribe()
 		unsub()
-		return outputLine.MatchString(core.StripANSI(string(back)))
+		scrollback = core.StripANSI(string(back))
+		return outputLine.MatchString(scrollback)
 	})
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool terminal_read {}`}, nil)
 	eventually(t, "agent reads it back", func() bool { return strings.Count(e.transcript(ag.ID), "hello-shared") >= 4 })
@@ -4633,7 +4640,12 @@ func TestAssignmentVerificationBinding(t *testing.T) {
 		e.must("POST", "/agents/"+kid.ID+"/messages", map[string]string{"text": "tool task_start {\"name\":\"check\",\"command\":\"" + command + "\"}"}, nil)
 		eventually(t, "check started and finished", func() bool {
 			tasks, _ := e.m.DB.ListTasks(ctx, kid.ID)
-			return len(tasks) == len(before)+1 && tasks[len(tasks)-1].State != "running"
+			// a declared check runs as a heavy task, so it starts "queued": that is not finished either
+			if len(tasks) != len(before)+1 {
+				return false
+			}
+			st := tasks[len(tasks)-1].State
+			return st != "running" && st != "queued"
 		})
 	}
 
