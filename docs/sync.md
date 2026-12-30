@@ -244,3 +244,7 @@ Stages 1 and 2 are independent and can be built in parallel; roadmap M3's "oplog
 ## UI implication
 
 The app can connect to several nodes and merges their views; when one node is down its agents show an *unreachable* badge, or *moved* if failed over.
+
+## Vault secrets (credential vault)
+
+`vault_secret` (id, project_id, name, description, expose, timestamps) is a shared LWW table in the registry; it carries no value. `vault_secret_value` is node-local (sealed with `node.key`, never in the oplog or a snapshot). The value travels as a 4b `secret_envelope` of kind `vault_secret` (owner = secret id, env_name empty), sealed to each paired node, applied only when the `vault_secret` row has arrived (else deferred, like `git_credential_secret`). Deleting the secret drops the value and the envelopes; a peer that already opened a value keeps it until the delete syncs (rotate = replace the value). Placed tasks run on a worker without vault secrets.
