@@ -82,6 +82,7 @@ func (db *DB) DeleteProject(ctx context.Context, id string) error {
 		`UPDATE agent SET project_id=NULL WHERE project_id=?1`,
 		`DELETE FROM agent_project WHERE project_id=?1`,
 		`DELETE FROM worktree WHERE project_id=?1`,
+		`DELETE FROM backlog_item WHERE project_id=?1`,
 		`DELETE FROM canvas_edge WHERE project_id=?1`,
 		`DELETE FROM canvas_item WHERE project_id=?1`,
 		`DELETE FROM project_replica WHERE project_id=?1`,

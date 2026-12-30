@@ -809,7 +809,7 @@ func allTools() []Tool {
 			f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "question", Title: "Add project " + ifEmpty(a.Name, a.UpstreamURL, "?") + "?", Body: a.UpstreamURL, Options: []string{"Add it", "No"}})
 			return map[string]string{"status": "needs_user_approval", "feed_id": f.ID}, err
 		}},
-	}, append(catTools(), workTools()...)...)
+	}, append(append(catTools(), workTools()...), backlogTools()...)...)
 }
 
 // ---- helpers ----

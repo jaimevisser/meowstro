@@ -134,6 +134,27 @@ class ApiClient {
   Future<void> startNextWork(String agentId) => _req('POST', '/agents/$agentId/work/next');
   Future<void> completeWork(String id, {Json? receipt}) => _req('POST', '/work/$id/complete', body: {'receipt': ?receipt});
   Future<void> blockWork(String id, String reason) => _req('POST', '/work/$id/block', body: {'reason': reason});
+
+  // --- shared backlog (docs/api.md "Shared backlog")
+  Future<Backlog> backlog(String projectId, {String? status, int? history}) async =>
+      Backlog.fromJson(_m(await _req('GET', '/projects/$projectId/backlog', query: {'status': ?status, 'history': ?history})));
+  Future<BacklogItem> createBacklogItem(String projectId, {required String text, String intent = 'do', String assigneeAgentId = '', int priority = 0, List<String> labels = const [], List<String> dependsOn = const []}) async =>
+      BacklogItem.fromJson(_m(await _req('POST', '/projects/$projectId/backlog', body: {
+        'text': text,
+        'intent': intent,
+        if (assigneeAgentId.isNotEmpty) 'assignee_agent_id': assigneeAgentId,
+        'priority': priority,
+        if (labels.isNotEmpty) 'labels': labels,
+        if (dependsOn.isNotEmpty) 'depends_on': dependsOn,
+      })));
+  Future<BacklogItem> patchBacklogItem(String id, Json body) async => BacklogItem.fromJson(_m(await _req('PATCH', '/backlog/$id', body: body)));
+  Future<void> deleteBacklogItem(String id) => _req('DELETE', '/backlog/$id');
+  Future<BacklogItem> addBacklogDep(String id, String dependsOn) async => BacklogItem.fromJson(_m(await _req('POST', '/backlog/$id/deps', body: {'depends_on': dependsOn})));
+  Future<BacklogItem> removeBacklogDep(String id, String dep) async => BacklogItem.fromJson(_m(await _req('DELETE', '/backlog/$id/deps/$dep')));
+  /// An explicit claim for the Purrvisor [agentId]; `409`/`403`/`400` come back as an [ApiException] with the node's reason.
+  Future<BacklogClaim> claimBacklogItem(String id, String agentId) async => BacklogClaim.fromJson(_m(await _req('POST', '/backlog/$id/claim', body: {'agent_id': agentId})));
+  /// What this Purrvisor could take next. A suggestion only: it never claims.
+  Future<BacklogNext> backlogNext(String agentId) async => BacklogNext.fromJson(_m(await _req('GET', '/agents/$agentId/backlog/next')));
   Future<ToyCatalog> toys() async => ToyCatalog.fromJson(_m(await _req('GET', '/toys')));
   Future<void> setToyDefaults(String kind, List<String> disabled) => _req('PUT', '/toys/defaults', body: {'kind': kind, 'disabled': disabled});
   Future<List<McpServer>> mcpServers() async => _l(await _req('GET', '/mcp-servers'), McpServer.fromJson);

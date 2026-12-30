@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
@@ -75,6 +76,15 @@ func (m *Manager) workAgent(ctx context.Context, agentID string) (store.Agent, e
 		return a, err
 	}
 	return a, nil
+}
+
+// backlogProjectOf is the project of the backlog item a work item was claimed from ("" if none). Call it BEFORE
+// the work item changes: cancelling or deleting it clears the link (database trigger).
+func (m *Manager) backlogProjectOf(ctx context.Context, workID string) string {
+	if b, ok := m.DB.BacklogByWork(ctx, workID); ok {
+		return b.ProjectID
+	}
+	return ""
 }
 
 // WorkItemOf loads an item for a caller that checks ownership itself.
@@ -190,6 +200,7 @@ func (m *Manager) PatchWork(ctx context.Context, id string, p WorkPatch) (store.
 	if w.State == "done" || w.State == "cancelled" {
 		return w, badf("the item is %s", w.State)
 	}
+	blProject := m.backlogProjectOf(ctx, id) // before a cancel clears the link
 	if p.Text != nil {
 		if w.Text = *p.Text; strings.TrimSpace(w.Text) == "" {
 			return w, badf("write what the item is about")
@@ -250,6 +261,7 @@ func (m *Manager) PatchWork(ctx context.Context, id string, p WorkPatch) (store.
 		m.dispatchWork(ctx, w.AgentID, dispatchAuto)
 	}
 	m.publishWork(ctx, w.AgentID)
+	m.publishBacklogProject(ctx, blProject)
 	return m.DB.GetWorkItem(ctx, id)
 }
 
@@ -262,10 +274,14 @@ func (m *Manager) RemoveWork(ctx context.Context, id string) error {
 	if err := m.RequireOwner(ctx, "agent", w.AgentID); err != nil {
 		return err
 	}
+	bl, linked := m.DB.BacklogByWork(ctx, id) // the delete trigger returns it to open
 	if err := m.DB.DeleteWork(ctx, id); err != nil {
 		return badf("the active item cannot be removed: complete, block or cancel it")
 	}
 	m.publishWork(ctx, w.AgentID)
+	if linked {
+		m.publishBacklog(ctx, bl.ProjectID)
+	}
 	return nil
 }
 
@@ -301,6 +317,9 @@ func (m *Manager) TransferWork(ctx context.Context, id, toAgent string) (store.W
 	}
 	from := w.AgentID
 	if w, err = m.DB.TransferWork(ctx, id, toAgent); err != nil {
+		if errors.Is(err, store.ErrWorkFromBacklog) {
+			return w, fmt.Errorf("%w: this item was claimed from the shared backlog; cancel it to return it there (any eligible Purrvisor, or the one it names, can claim it again)", ErrConflict)
+		}
 		if errors.Is(err, store.ErrWorkState) {
 			return w, badf("only queued, saved or waiting items can be transferred")
 		}
@@ -352,6 +371,7 @@ func (m *Manager) CompleteWork(ctx context.Context, id string, r WorkReceipt) (w
 	if err := m.workGate(ctx, w); err != nil {
 		return w, false, err
 	}
+	blProject := m.backlogProjectOf(ctx, id)
 	if r.Commits == nil {
 		r.Commits = []string{}
 	}
@@ -367,6 +387,7 @@ func (m *Manager) CompleteWork(ctx context.Context, id string, r WorkReceipt) (w
 	}
 	m.advanceWork(ctx, w.AgentID, true)
 	m.publishWork(ctx, w.AgentID)
+	m.publishBacklogProject(ctx, blProject) // the work_item trigger marked its backlog item done
 	return w, true, nil
 }
 
@@ -481,27 +502,108 @@ const (
 // dispatchWork claims the next ready item (compare-and-set in the DB) and delivers it to the Purrvisor. Returns
 // the dispatched item, or nil.
 func (m *Manager) dispatchWork(ctx context.Context, agentID string, opt dispatchOpt) *store.WorkItem {
+	a, w, ok := m.claimWork(ctx, agentID, opt)
+	if !ok {
+		return nil
+	}
+	// Delivery runs outside workMu: it may find that the Purrvisor lost access to a backlog item's project, cancel
+	// the item and dispatch the next one, which takes workMu again. deliverWork re-reads the row under the runner
+	// lock and checks state and dispatched_at, so it needs no dispatch lock.
+	m.deliverWork(ctx, a, w)
+	return &w
+}
+
+// claimWork is the part of a dispatch that holds workMu: flags, agent check and the atomic claim.
+func (m *Manager) claimWork(ctx context.Context, agentID string, opt dispatchOpt) (a store.Agent, w store.WorkItem, ok bool) {
 	workMu.Lock()
 	defer workMu.Unlock()
 	paused, hold, err := m.DB.WorkFlags(ctx, agentID)
 	if err != nil || (paused && opt&dispatchIgnorePause == 0) || (hold && opt&dispatchIgnoreHold == 0) {
-		return nil
+		return a, w, false
 	}
-	a, err := m.DB.GetAgent(ctx, agentID)
+	a, err = m.DB.GetAgent(ctx, agentID)
 	if err != nil || a.EndedAt != 0 || a.NodeID != m.NodeID {
-		return nil
+		return a, w, false
 	}
-	w, ok, err := m.DB.ClaimNextWork(ctx, agentID, opt&dispatchIgnorePause != 0, opt&dispatchIgnoreHold != 0)
+	w, ok, err = m.DB.ClaimNextWork(ctx, agentID, opt&dispatchIgnorePause != 0, opt&dispatchIgnoreHold != 0)
 	if err != nil {
 		slog.Warn("work dispatch", "agent", agentID, "err", err)
-		return nil
+		return a, w, false
 	}
 	if !ok {
-		return nil
+		return a, w, false
 	}
 	m.armQueueDrained(ctx, agentID)
-	m.deliverWork(ctx, a, w)
-	return &w
+	return a, w, true
+}
+
+type gateVerdict int
+
+const (
+	gateOK    gateVerdict = iota
+	gateRetry             // the lookup failed: fail closed, nothing is sent, the item stays pending and is retried
+	gateLost              // confirmed: the Purrvisor has no access to the backlog item's project any more
+)
+
+var backlogGateRetry = 3 * time.Second
+
+func (m *Manager) backlogOf(ctx context.Context, workID string) (store.BacklogItem, bool, error) {
+	if m.backlogLookup != nil {
+		return m.backlogLookup(ctx, workID)
+	}
+	return m.DB.BacklogOfWork(ctx, workID)
+}
+
+// backlogGate decides whether a work item may reach the provider now. It reads the AUTHORITATIVE project from
+// backlog_item through the item's link (never from the editable source_ref) and checks the Purrvisor's access at
+// this very moment. Lookup errors fail closed (gateRetry).
+func (m *Manager) backlogGate(ctx context.Context, agentID, workID string) (gateVerdict, store.BacklogItem) {
+	it, found, err := m.backlogOf(ctx, workID)
+	if err != nil {
+		return gateRetry, it
+	}
+	if !found {
+		return gateOK, it
+	}
+	ok, err := m.DB.AgentHasProject(ctx, agentID, it.ProjectID)
+	if err != nil {
+		return gateRetry, it
+	}
+	if !ok {
+		return gateLost, it
+	}
+	return gateOK, it
+}
+
+// loseBacklogWork handles a CONFIRMED access loss: the item is cancelled with a reason (the backlog item reopens
+// through the trigger) without touching the queue hold, and the next eligible work is dispatched. It must run
+// without the runner lock held.
+func (m *Manager) loseBacklogWork(ctx context.Context, agentID, workID, projectID string) {
+	_, changed, err := m.DB.CancelWorkNoHold(ctx, workID, "cancelled: the Purrvisor no longer has access to the backlog item's project")
+	if err != nil || !changed {
+		return
+	}
+	slog.Warn("backlog work cancelled before dispatch: project access lost", "agent", agentID, "work", workID, "project", projectID)
+	m.publishWork(ctx, agentID)
+	m.publishBacklogProject(ctx, projectID)
+	m.dispatchWork(ctx, agentID, dispatchAuto)
+}
+
+// retryDeliverLater re-delivers a pending item after a failed gate lookup.
+func (m *Manager) retryDeliverLater(agentID, workID string) {
+	time.AfterFunc(backlogGateRetry, func() {
+		if m.ctx.Err() != nil {
+			return
+		}
+		ctx := m.ctx
+		w, err := m.DB.GetWorkItem(ctx, workID)
+		if err != nil || w.State != "active" || w.DispatchedAt != 0 {
+			return
+		}
+		if a, err := m.DB.GetAgent(ctx, agentID); err == nil && a.EndedAt == 0 {
+			m.deliverWork(ctx, a, w)
+		}
+	})
 }
 
 // deliverWork queues the dispatch message for the Purrvisor's next turn. The delivery is acknowledged
@@ -521,6 +623,17 @@ func (m *Manager) deliverWork(ctx context.Context, a store.Agent, w store.WorkIt
 		r.mu.Unlock()
 		return false
 	}
+	verdict, bl := m.backlogGate(ctx, a.ID, cur.ID)
+	if verdict != gateOK {
+		r.mu.Unlock()
+		if verdict == gateLost {
+			m.loseBacklogWork(ctx, a.ID, cur.ID, bl.ProjectID)
+		} else {
+			m.retryDeliverLater(a.ID, cur.ID)
+		}
+		return false
+	}
+	text := workDispatchText(cur, bl.ProjectID, m.DB.ProjectName(ctx, bl.ProjectID))
 	queued := false
 	keep := r.queue[:0]
 	for _, q := range r.queue {
@@ -538,11 +651,11 @@ func (m *Manager) deliverWork(ctx context.Context, a store.Agent, w store.WorkIt
 		r.mu.Unlock()
 		return false
 	}
-	r.queue = append(r.queue, queuedPrompt{text: "[meowstro notification] " + workDispatchText(cur), workID: cur.ID, startedAt: cur.StartedAt})
+	r.queue = append(r.queue, queuedPrompt{text: "[meowstro notification] " + text, workID: cur.ID, startedAt: cur.StartedAt})
 	start := !r.running
 	r.running = true
 	r.mu.Unlock()
-	m.addMessage(ctx, a, "system", []map[string]any{{"type": "text", "text": workDispatchText(cur)}})
+	m.addMessage(ctx, a, "system", []map[string]any{{"type": "text", "text": text}})
 	if start && m.startTurnLoop() {
 		go m.loop(a.ID, r)
 	}
@@ -575,8 +688,16 @@ var intentHints = map[string]string{
 	"review":      "Review it and report your findings.",
 }
 
-func workDispatchText(w store.WorkItem) string {
+// workDispatchText builds the prompt. projectID/projectName come from the backlog link (authoritative), never
+// from source_ref; empty for work that does not come from the backlog.
+func workDispatchText(w store.WorkItem, projectID, projectName string) string {
 	var sb strings.Builder
+	if pid, pn := projectID, projectName; pid != "" {
+		if pn == "" {
+			pn = pid
+		}
+		fmt.Fprintf(&sb, "Project: %s (%s). Do this work in the specified project.\n\n", pn, pid)
+	}
 	fmt.Fprintf(&sb, "Work queue: your next item (id %s, intent: %s).\n\n%s\n\n%s", w.ID, w.Intent, w.Text, intentHints[w.Intent])
 	if src := describeSourceRef(w.SourceRef); src != "" {
 		fmt.Fprintf(&sb, "\nSource: %s", src)

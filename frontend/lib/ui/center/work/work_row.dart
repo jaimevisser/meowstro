@@ -63,7 +63,7 @@ class WorkRow extends ConsumerWidget {
           if ((s == 'saved' && item.intent != 'note') || s == 'waiting') TinyIcon(Icons.playlist_add, 'Queue it', () => run(() => api.patchWork(item.id, {'state': 'queued'}))),
           if (s == 'queued') TinyIcon(Icons.bookmark_border, 'Save for later', () => run(() => api.patchWork(item.id, {'state': 'saved'}))),
           if (s != 'active') TinyIcon(Icons.edit_outlined, 'Edit', () => showWorkEditDialog(context, item)),
-          if (s != 'active') TinyIcon(Icons.swap_horiz, 'Move to another Purrvisor', () => showTransferDialog(context, item)),
+          if (s != 'active' && item.source.kind != 'backlog') TinyIcon(Icons.swap_horiz, 'Move to another Purrvisor', () => showTransferDialog(context, item)),
           if (s == 'active') TinyIcon(Icons.close, 'Cancel (does not start the next)', () => run(() => api.patchWork(item.id, {'state': 'cancelled'}))),
           if (s != 'active') TinyIcon(Icons.delete_outline, 'Remove', () => run(() => api.deleteWork(item.id))),
         ],

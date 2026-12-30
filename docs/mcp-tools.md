@@ -105,6 +105,10 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 | `work_complete(item, receipt?)` | **P**. Mark my *active* queue item really finished (not merely waiting on kittens, checks or approval) and start the next; `receipt: {outcome, commits[], verification, decisions[], conversation}`. Idempotent (`changed: false` on a repeat); refused unless the item's linked assignment is proven complete (unmet, superseded or unreadable all refuse). The queue never advances by itself on idle, waiting or cancel → `{item, changed}` |
 | `work_block(item, reason)` | **P**. Park the item as waiting and start the next independent one |
 | `work_next()` | **P**. My current item, or start the next ready one (lifts a cancel hold; refused while the user has paused the queue); `item: null` when nothing is ready |
+| `backlog_add(text, intent?, assignee?, priority?, labels?, depends_on?, project?)` | **P**. Capture an item in the shared project backlog (api.md "Shared backlog"); `assignee` = a Purrvisor name or id, omitted = Anyone; `project` defaults to my primary project |
+| `backlog_list(project?, status?)` | **P**. The project backlog (open and claimed items by priority; `blocked_by` shows unmet dependencies) |
+| `backlog_claim(item)` | **P**. Take an item into my own work queue (explicit; it is then dispatched like any queue item). Conflict error when someone else got it, it is blocked, addressed to another Purrvisor, or my queue is paused/held |
+| `backlog_next()` | **P**. Suggest (never claims) the highest-priority unblocked item I may claim |
 
 ## Orchestration (P)
 

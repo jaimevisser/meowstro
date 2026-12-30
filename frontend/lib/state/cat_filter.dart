@@ -34,6 +34,7 @@ CatFilter? catFilterFor({
       view == AppView.projectFiles ||
       view == AppView.projectGit ||
       view == AppView.projectLogs ||
+      view == AppView.projectBacklog ||
       view == AppView.projectSettings) {
     return _projectFilter(selectedId, agents, projects);
   }

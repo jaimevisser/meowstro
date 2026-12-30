@@ -9,7 +9,7 @@ import 'package:meowstro/state/changes_logic.dart';
 
 // ---- selection ---------------------------------------------------------
 
-enum AppView { empty, hairballs, purrs, boops, knowledge, project, projectFiles, projectGit, projectLogs, agent, settings, projectSettings, newPurrvisor, addProject, spawn }
+enum AppView { empty, hairballs, purrs, boops, knowledge, project, projectFiles, projectGit, projectLogs, projectBacklog, agent, settings, projectSettings, newPurrvisor, addProject, spawn }
 
 class Selection {
   final AppView view;
@@ -22,7 +22,7 @@ class Selection {
 }
 
 /// Views that are remembered across restarts; forms and one-off screens (new Purrvisor, add project, spawn) are not.
-const _restorable = {AppView.hairballs, AppView.purrs, AppView.boops, AppView.knowledge, AppView.project, AppView.projectFiles, AppView.projectGit, AppView.projectLogs, AppView.agent, AppView.settings, AppView.projectSettings};
+const _restorable = {AppView.hairballs, AppView.purrs, AppView.boops, AppView.knowledge, AppView.project, AppView.projectFiles, AppView.projectGit, AppView.projectLogs, AppView.projectBacklog, AppView.agent, AppView.settings, AppView.projectSettings};
 const _lastViewKey = 'last_view', _lastIdKey = 'last_id';
 
 class SelectionNotifier extends Notifier<Selection> {
@@ -56,7 +56,7 @@ class SelectionNotifier extends Notifier<Selection> {
       final agents = await ref.read(agentsProvider.future);
       if (accounts.isEmpty || projects.isEmpty || !agents.any((a) => a.isPurrvisor)) return;
       final exists = switch (view) {
-        AppView.project || AppView.projectFiles || AppView.projectGit || AppView.projectLogs || AppView.projectSettings => projects.any((p) => p.id == id),
+        AppView.project || AppView.projectFiles || AppView.projectGit || AppView.projectLogs || AppView.projectBacklog || AppView.projectSettings => projects.any((p) => p.id == id),
         AppView.agent => agents.any((a) => a.id == id),
         _ => true,
       };
@@ -86,7 +86,7 @@ void forgetProject(WidgetRef ref, String id) {
   final remaining = (ref.read(projectsProvider).value ?? const <Project>[]).where((p) => p.id != id);
   ref.invalidate(projectsProvider);
   ref.invalidate(agentsProvider);
-  final inProject = sel.view == AppView.project || sel.view == AppView.projectFiles || sel.view == AppView.projectGit || sel.view == AppView.projectLogs || sel.view == AppView.projectSettings;
+  final inProject = sel.view == AppView.project || sel.view == AppView.projectFiles || sel.view == AppView.projectGit || sel.view == AppView.projectLogs || sel.view == AppView.projectBacklog || sel.view == AppView.projectSettings;
   if (sel.id != id || !inProject) return;
   final nav = ref.read(selectionProvider.notifier);
   if (remaining.isEmpty) {

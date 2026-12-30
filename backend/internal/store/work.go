@@ -26,10 +26,15 @@ type WorkItem struct {
 	// DispatchPending: the item is active but its dispatch message has not started a turn yet (derived from
 	// dispatched_at = 0). A node start re-delivers it; POST /work/{id}/redeliver does so by hand.
 	DispatchPending bool `json:"dispatch_pending"`
+
+	noHold bool // set by a WorkTransition callback: a cancel of the active item does not set the queue hold
 }
 
 // ErrWorkState is returned when a transition does not apply to the item's current state.
 var ErrWorkState = errors.New("work item is not in a state that allows this")
+
+// ErrWorkFromBacklog: the item was claimed from the shared backlog and cannot be transferred.
+var ErrWorkFromBacklog = errors.New("work item was claimed from the backlog")
 
 const workCols = `id,agent_id,seq,text,intent,state,source_ref,blocked_reason,COALESCE(assignment_id,''),receipt,created_at,started_at,dispatched_at,completed_at`
 
@@ -122,7 +127,19 @@ func (db *DB) AddWork(ctx context.Context, w WorkItem, pos string) (WorkItem, er
 		return w, err
 	}
 	defer tx.Rollback()
+	if w, err = addWorkTx(ctx, tx, w, pos); err != nil {
+		return w, err
+	}
+	if err := tx.Commit(); err != nil {
+		return w, err
+	}
+	return w, nil
+}
+
+// addWorkTx is AddWork inside the caller's transaction. A preset w.ID is kept (the backlog claim links it first).
+func addWorkTx(ctx context.Context, tx *sql.Tx, w WorkItem, pos string) (WorkItem, error) {
 	var seq int64
+	var err error
 	if pos == "front" {
 		err = tx.QueryRowContext(ctx, `SELECT COALESCE(MIN(seq),1)-1 FROM work_item WHERE agent_id=? AND state IN ('queued','active','waiting','saved')`, w.AgentID).Scan(&seq)
 	} else {
@@ -131,7 +148,10 @@ func (db *DB) AddWork(ctx context.Context, w WorkItem, pos string) (WorkItem, er
 	if err != nil {
 		return w, err
 	}
-	w.ID, w.Seq, w.CreatedAt = NewID(), seq, Now()
+	if w.ID == "" {
+		w.ID = NewID()
+	}
+	w.Seq, w.CreatedAt = seq, Now()
 	if len(w.SourceRef) == 0 {
 		w.SourceRef = json.RawMessage("{}")
 	}
@@ -141,14 +161,9 @@ func (db *DB) AddWork(ctx context.Context, w WorkItem, pos string) (WorkItem, er
 	if w.State == "active" {
 		w.StartedAt = w.CreatedAt
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO work_item(id,agent_id,seq,text,intent,state,source_ref,blocked_reason,assignment_id,created_at,started_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		w.ID, w.AgentID, w.Seq, w.Text, w.Intent, w.State, string(w.SourceRef), w.BlockedReason, nullStr(w.AssignmentID), w.CreatedAt, w.StartedAt); err != nil {
-		return w, err
-	}
-	if err := tx.Commit(); err != nil {
-		return w, err
-	}
-	return w, nil
+	_, err = tx.ExecContext(ctx, `INSERT INTO work_item(id,agent_id,seq,text,intent,state,source_ref,blocked_reason,assignment_id,created_at,started_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		w.ID, w.AgentID, w.Seq, w.Text, w.Intent, w.State, string(w.SourceRef), w.BlockedReason, nullStr(w.AssignmentID), w.CreatedAt, w.StartedAt)
+	return w, err
 }
 
 // ClaimNextWork atomically makes the first ready queued item (not a note) of the agent active, unless one is
@@ -309,7 +324,7 @@ func (db *DB) WorkTransition(ctx context.Context, id, to string, from []string, 
 	if k, _ := res.RowsAffected(); k != 1 {
 		return w, false, ErrWorkState
 	}
-	if prev == "active" && to == "cancelled" {
+	if prev == "active" && to == "cancelled" && !w.noHold {
 		// the cancel hold is part of the same transaction: no enqueue or restart can slip in between the two writes
 		if _, err := tx.ExecContext(ctx, `INSERT INTO work_queue(agent_id,hold) VALUES(?,1) ON CONFLICT(agent_id) DO UPDATE SET hold=1`, w.AgentID); err != nil {
 			return w, false, err
@@ -404,6 +419,15 @@ func (db *DB) TransferWork(ctx context.Context, id, toAgent string) (WorkItem, e
 	if w.State == "active" || w.State == "done" || w.State == "cancelled" {
 		return w, ErrWorkState
 	}
+	// a work item claimed from the shared backlog stays with its claimer: a transfer would bypass the addressee,
+	// project-access and availability rules of the claim (cancel it instead: it returns to the backlog)
+	var linked int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM backlog_item WHERE work_item_id=? AND status='claimed'`, id).Scan(&linked); err != nil {
+		return w, err
+	}
+	if linked > 0 {
+		return w, ErrWorkFromBacklog
+	}
 	var seq int64
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0)+1 FROM work_item WHERE agent_id=? AND state IN ('queued','active','waiting','saved')`, toAgent).Scan(&seq); err != nil {
 		return w, err
@@ -413,4 +437,13 @@ func (db *DB) TransferWork(ctx context.Context, id, toAgent string) (WorkItem, e
 	}
 	w.AgentID, w.Seq = toAgent, seq
 	return w, tx.Commit()
+}
+
+// CancelWorkNoHold cancels an item that the system (not the user) gives up, with a reason. Unlike a cancel by the
+// user it never touches the queue hold, so a hold the user set stays and none is created.
+func (db *DB) CancelWorkNoHold(ctx context.Context, id, reason string) (WorkItem, bool, error) {
+	return db.WorkTransition(ctx, id, "cancelled", []string{"queued", "active", "waiting", "saved"}, func(w *WorkItem, _ string) {
+		w.BlockedReason = reason
+		w.noHold = true
+	})
 }
