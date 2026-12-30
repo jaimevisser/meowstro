@@ -273,10 +273,8 @@ func (d *dropOnce) RoundTrip(req *http.Request) (*http.Response, error) {
 func TestPlacedLostSubmitResponseThenOfflineIsUnknown(t *testing.T) {
 	r := newPlacementRig(t)
 	r.a.m.SetPlacedGrace(1500 * time.Millisecond)
-	old := http.DefaultClient.Transport
 	d := &dropOnce{after: func() { go r.b.stop() }}
-	http.DefaultClient.Transport = d
-	t.Cleanup(func() { http.DefaultClient.Transport = old })
+	overrideTransport(t, d)
 	tk := r.place("echo maybe-ran")
 	got := r.a.waitTask(tk.ID, "ends", func(x store.Task) bool { return x.State != "running" })
 	if got.State != "unknown" || strings.Contains(got.Reason, "Nothing ran") || !strings.Contains(got.Reason, "may have run") {
@@ -468,9 +466,7 @@ func TestDelayedOriginalSubmitNeverRunsAlongsideTheReplacement(t *testing.T) {
 // 404 answers (a worker without tombstones) never count as confirmation: no retry, no "killed".
 func TestBareNotFoundOnCancelFailsClosed(t *testing.T) {
 	r := newPlacementRig(t)
-	old := http.DefaultClient.Transport
-	http.DefaultClient.Transport = notFoundOnCancel{}
-	t.Cleanup(func() { http.DefaultClient.Transport = old })
+	overrideTransport(t, notFoundOnCancel{})
 	tk := r.seedUnknown("echo never")
 	if code := r.a.do("POST", "/tasks/"+tk.ID+"/retry", nil, nil); code != 409 {
 		t.Fatalf("retry on a bare 404: %d", code)

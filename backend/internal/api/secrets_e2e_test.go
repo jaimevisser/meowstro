@@ -49,8 +49,26 @@ type meshTap struct{ next http.RoundTripper }
 
 var activeRec atomic.Pointer[recorder]
 
+type rtBox struct{ rt http.RoundTripper }
+
+// transportOverride, when set, replaces meshTap.next (see overrideTransport).
+var transportOverride atomic.Pointer[rtBox]
+
+// overrideTransport routes every node's outgoing HTTP through rt for the rest of the test. Tests must not
+// assign http.DefaultClient.Transport themselves: background goroutines (sync nudges, of this test or an
+// earlier one) read it concurrently, which the race detector reports.
+func overrideTransport(t *testing.T, rt http.RoundTripper) {
+	t.Helper()
+	transportOverride.Store(&rtBox{rt})
+	t.Cleanup(func() { transportOverride.Store(nil) })
+}
+
 func (m meshTap) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := m.next.RoundTrip(req)
+	next := m.next
+	if o := transportOverride.Load(); o != nil {
+		next = o.rt
+	}
+	resp, err := next.RoundTrip(req)
 	r := activeRec.Load()
 	if err != nil || r == nil || !strings.Contains(req.URL.Path, "/api/v1/mesh/") {
 		return resp, err
