@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jaimevisser/meowstro/backend/internal/testenv"
 )
 
 func commitMsg(t *testing.T, wt string, args ...string) string {
@@ -185,5 +188,59 @@ func TestAttributionSurvivesConfigOverride(t *testing.T) {
 	}
 	if !strings.HasPrefix(p, WrapperDir(hooks)+string(os.PathListSeparator)) {
 		t.Fatalf("wrapper not first on PATH: %s", p)
+	}
+}
+
+// Two git wrappers on PATH (a cat whose env already holds another node's wrapper dir) must not exec each
+// other forever: each skips every Meowstro wrapper when it looks for the real git.
+func TestStackedWrappersDoNotLoop(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	if wrapperMarker != testenv.WrapperMarker {
+		t.Fatal("testenv.WrapperMarker out of sync with the git wrapper")
+	}
+	dir := t.TempDir()
+	outer, inner := filepath.Join(dir, "outer"), filepath.Join(dir, "inner")
+	innerEnv, err := AttributionEnv(inner, "Inner", "", []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := AttributionEnv(outer, "Outer", "", innerEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			p = v
+		}
+	}
+	if !strings.HasPrefix(p, WrapperDir(outer)+":"+WrapperDir(inner)+":") {
+		t.Fatalf("both wrappers should be on PATH: %s", p)
+	}
+	if testenv.StripWrappers(p) != os.Getenv("PATH") {
+		t.Fatalf("StripWrappers kept a wrapper: %s", testenv.StripWrappers(p))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	repo := filepath.Join(dir, "r")
+	os.Mkdir(repo, 0o755)
+	git := func(args ...string) string {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = repo
+		cmd.Env = append(env, "GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@a", "GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@a")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	git("init", "-q")
+	os.WriteFile(filepath.Join(repo, "f"), []byte("x"), 0o644)
+	git("add", "-A")
+	git("commit", "-q", "-m", "feat: x")
+	if msg := git("log", "-1", "--format=%B"); !strings.Contains(msg, "Co-Authored-By: Outer (Meowstro)") || strings.Contains(msg, "Inner") {
+		t.Fatalf("outer trailer expected:\n%s", msg)
 	}
 }

@@ -29,6 +29,7 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel/fakeollama"
 	"github.com/jaimevisser/meowstro/backend/internal/secretcli"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
+	"github.com/jaimevisser/meowstro/backend/internal/testenv"
 )
 
 type env struct {
@@ -2121,6 +2122,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv(secretHelperEnv) == "1" && len(os.Args) > 1 && os.Args[1] == "secret" { // ... and as `meowstro secret`
 		os.Exit(secretcli.Main(os.Args[2:]))
 	}
+	testenv.Clean() // a cat's git env would otherwise override the worktrees' hooksPath and trailer
 	http.DefaultClient.Transport = meshTap{http.DefaultTransport}
 	os.Exit(m.Run())
 }

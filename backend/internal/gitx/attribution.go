@@ -78,17 +78,19 @@ func writeHook(dir string) error {
 // (from $MEOWSTRO_HOOKS) after whatever GIT_CONFIG_* the cat exported itself, so a cat replacing
 // GIT_CONFIG_COUNT/KEY_0 cannot drop the attribution hook. The hook sets MEOWSTRO_HOOK_CHAIN before it
 // calls git, so the wrapper stays out of the way there (the hook reads the repo's own hooksPath).
+// The real git is the first git on PATH that is not a Meowstro wrapper: skipping only itself would let two
+// stacked wrappers (another node's hooks dir, or a cat that starts a node) exec each other forever.
 const gitWrapper = `#!/bin/sh
-# Installed by Meowstro: keeps the commit attribution hook active whatever GIT_CONFIG_* the caller set.
-self=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P)
-rest=""
+` + wrapperMarker + ` whatever GIT_CONFIG_* the caller set.
+real=""
 oldifs=$IFS; IFS=:
 for p in $PATH; do
-  [ -n "$p" ] || continue
-  [ "$(cd "$p" 2>/dev/null && pwd -P)" = "$self" ] || rest="${rest:+$rest:}$p"
+  [ -n "$p" ] && [ -f "$p/git" ] && [ -x "$p/git" ] || continue
+  if head -c 256 "$p/git" 2>/dev/null | grep -qF '` + wrapperMarker + `'; then continue; fi
+  real=$p/git; break
 done
 IFS=$oldifs
-real=$(PATH=$rest command -v git) || { echo "git: not found" >&2; exit 127; }
+[ -n "$real" ] || { echo "git: not found" >&2; exit 127; }
 if [ -n "$MEOWSTRO_HOOKS" ] && [ -z "$MEOWSTRO_HOOK_CHAIN" ]; then
   n=${GIT_CONFIG_COUNT:-0}
   case $n in ''|*[!0-9]*) n=0;; esac
@@ -97,6 +99,9 @@ if [ -n "$MEOWSTRO_HOOKS" ] && [ -z "$MEOWSTRO_HOOK_CHAIN" ]; then
 fi
 exec "$real" "$@"
 `
+
+// wrapperMarker starts the second line of every git wrapper we ever installed (testenv.WrapperMarker).
+const wrapperMarker = "# Installed by Meowstro: keeps the commit attribution hook active"
 
 // WrapperDir is the directory (next to hooksDir) holding the git wrapper.
 func WrapperDir(hooksDir string) string { return hooksDir + "-bin" }
