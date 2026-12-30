@@ -844,7 +844,7 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 			}
 		case provider.EvText:
 			m.addMessage(bg, a, "assistant", []map[string]any{{"type": "text", "text": ev.Text}})
-			m.DB.Index(bg, "message", store.NewID(), a.Name, ev.Text)
+			m.DB.Index(bg, "message", store.NewID(), a.Name, string(newRedactor(m.vaultFor(bg, a.ProjectID)).replaceAll([]byte(ev.Text)))) // vault values never reach the index
 		case provider.EvTextDelta:
 			m.Bus.Publish("message.delta", a.ID, a.ProjectID, map[string]string{"text": ev.Text})
 		case provider.EvToolUse:
