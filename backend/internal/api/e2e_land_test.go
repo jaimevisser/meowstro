@@ -361,3 +361,55 @@ func TestSpawnDefaultsCodeChecksToGate(t *testing.T) {
 		t.Fatalf("brief must say to run the check exactly:\n%s", tr)
 	}
 }
+
+// A plain branch name (no agent) lands from the Purrvisor's primary project; a name that is neither a child nor a
+// branch is refused. Without can_merge a branch-only landing is asked as a question carrying the land request.
+func TestLandWorkPlainBranch(t *testing.T) {
+	le := newLandEnv(t, true, "Kid")
+	originMain := le.git(le.origin, "rev-parse", "refs/heads/main")
+	le.commit("Kid", "topic.txt", "t\n")
+	le.git(le.repo, "branch", "topic/x", le.kids["Kid"].Branch)
+
+	r := le.land(`{"agents":["topic/x"],"check":"test -f topic.txt"}`)
+	if r.Status != "checking" || len(r.Landing) != 1 || r.Landing[0] != "topic/x" {
+		t.Fatalf("reply: %+v", r)
+	}
+	le.waitTold("land_work: landed topic/x")
+	if le.main() != r.MergeSHA || !le.mainHas("topic.txt") {
+		t.Fatal("the branch did not land")
+	}
+	if !strings.Contains(le.git(le.repo, "log", "-1", "--format=%B", "main"), "Merge topic/x\n") {
+		t.Fatal("merge message must name the branch")
+	}
+	le.assertClean(originMain)
+
+	eventually(t, "boss idle", func() bool { return le.status(le.pv.ID) == "idle" })
+	le.must("POST", "/agents/"+le.pv.ID+"/messages", map[string]string{"text": `tool land_work {"agents":["nope-nothing"]}`}, nil)
+	le.waitTold(`no child agent or branch named`)
+}
+
+func TestLandWorkPlainBranchApproval(t *testing.T) {
+	le := newLandEnv(t, false, "Kid")
+	le.commit("Kid", "topic.txt", "t\n")
+	le.git(le.repo, "branch", "topic/y", le.kids["Kid"].Branch)
+	r := le.land(`{"agents":["topic/y"],"check":"true"}`)
+	if r.Status != "needs_user_approval" {
+		t.Fatalf("reply: %+v", r)
+	}
+	var open []store.FeedItem
+	le.must("GET", "/feed?state=open", nil, &open)
+	var f store.FeedItem
+	for _, x := range open {
+		if x.ID == r.FeedID {
+			f = x
+		}
+	}
+	if f.Kind != "question" || f.AgentID != le.pv.ID || !strings.Contains(string(f.DiffRef), `"branches":["topic/y"]`) {
+		t.Fatalf("branch land request: %+v %s", f, f.DiffRef)
+	}
+	le.must("POST", "/feed/"+r.FeedID+"/answer", map[string]string{"answer": "Approve"}, nil)
+	le.waitTold("land_work: landed topic/y")
+	if !le.mainHas("topic.txt") {
+		t.Fatal("approved branch landing did not reach main")
+	}
+}
