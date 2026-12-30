@@ -20,6 +20,8 @@ type IssueSync struct {
 	LastOK         int64
 	LastError      string
 	GateMode       string
+	AllowLabelOnly bool
+	Truncated      bool
 	WritebackError string
 }
 
@@ -41,27 +43,27 @@ type IssueLink struct {
 	Note          string `json:"note,omitempty"`
 }
 
-const issueSyncCols = `project_id,enabled,label,state,assignee,comment_back,etag,last_run,last_ok,last_error,gate_mode,writeback_error`
+const issueSyncCols = `project_id,enabled,label,state,assignee,comment_back,etag,last_run,last_ok,last_error,gate_mode,allow_label_only,truncated,writeback_error`
 
 // GetIssueSync returns the configuration; a project without a row has the defaults (disabled, label "meowstro").
 func (db *DB) GetIssueSync(ctx context.Context, projectID string) (IssueSync, error) {
 	s := IssueSync{ProjectID: projectID, Label: "meowstro", State: "open"}
-	var en, cb int
+	var en, cb, alo, tr int
 	err := db.QueryRowContext(ctx, `SELECT `+issueSyncCols+` FROM issue_sync WHERE project_id=?`, projectID).
-		Scan(&s.ProjectID, &en, &s.Label, &s.State, &s.Assignee, &cb, &s.ETag, &s.LastRun, &s.LastOK, &s.LastError, &s.GateMode, &s.WritebackError)
+		Scan(&s.ProjectID, &en, &s.Label, &s.State, &s.Assignee, &cb, &s.ETag, &s.LastRun, &s.LastOK, &s.LastError, &s.GateMode, &alo, &tr, &s.WritebackError)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, nil
 	}
-	s.Enabled, s.CommentBack = en != 0, cb != 0
+	s.Enabled, s.CommentBack, s.AllowLabelOnly, s.Truncated = en != 0, cb != 0, alo != 0, tr != 0
 	return s, err
 }
 
 // PutIssueSync stores the whole row.
 func (db *DB) PutIssueSync(ctx context.Context, s IssueSync) error {
-	_, err := db.ExecContext(ctx, `INSERT INTO issue_sync(`+issueSyncCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+	_, err := db.ExecContext(ctx, `INSERT INTO issue_sync(`+issueSyncCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(project_id) DO UPDATE SET enabled=excluded.enabled,label=excluded.label,state=excluded.state,assignee=excluded.assignee,comment_back=excluded.comment_back,
-		etag=excluded.etag,last_run=excluded.last_run,last_ok=excluded.last_ok,last_error=excluded.last_error,gate_mode=excluded.gate_mode,writeback_error=excluded.writeback_error`,
-		s.ProjectID, b2i(s.Enabled), s.Label, s.State, s.Assignee, b2i(s.CommentBack), s.ETag, s.LastRun, s.LastOK, s.LastError, s.GateMode, s.WritebackError)
+		etag=excluded.etag,last_run=excluded.last_run,last_ok=excluded.last_ok,last_error=excluded.last_error,gate_mode=excluded.gate_mode,allow_label_only=excluded.allow_label_only,truncated=excluded.truncated,writeback_error=excluded.writeback_error`,
+		s.ProjectID, b2i(s.Enabled), s.Label, s.State, s.Assignee, b2i(s.CommentBack), s.ETag, s.LastRun, s.LastOK, s.LastError, s.GateMode, b2i(s.AllowLabelOnly), b2i(s.Truncated), s.WritebackError)
 	return err
 }
 

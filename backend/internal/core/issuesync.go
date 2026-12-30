@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -35,6 +36,8 @@ type IssueSyncPatch struct {
 	State       *string `json:"state"`
 	Assignee    *string `json:"assignee"`
 	CommentBack *bool   `json:"comment_back"`
+	// AllowLabelOnly: import on the label alone when the token cannot see who set it (default false: import nothing).
+	AllowLabelOnly *bool `json:"allow_label_only"`
 }
 
 // IssueSyncStatus is the configuration plus the last run, as the API shows it. It never carries a token.
@@ -51,7 +54,10 @@ type IssueSyncStatus struct {
 	LastRun        int64  `json:"last_run"`
 	LastOK         int64  `json:"last_ok"`
 	LastError      string `json:"last_error"`
-	GateMode       string `json:"gate_mode"` // triage | label_only | "" (not run yet)
+	GateMode       string `json:"gate_mode"` // triage | label_only | unverified | "" (not run yet)
+	GateNote       string `json:"gate_note"` // a sentence the UI can show when the gate is not triage
+	AllowLabelOnly bool   `json:"allow_label_only"`
+	Truncated      bool   `json:"truncated"` // the last run hit the 1000-issue cap, so nothing was closed
 	Imported       int    `json:"imported"`
 	Skipped        int    `json:"skipped"`
 	Closed         int    `json:"closed"`
@@ -60,7 +66,13 @@ type IssueSyncStatus struct {
 
 func (m *Manager) issueStatus(ctx context.Context, p store.Project, s store.IssueSync) IssueSyncStatus {
 	st := IssueSyncStatus{ProjectID: p.ID, Enabled: s.Enabled, Label: s.Label, State: s.State, Assignee: s.Assignee, CommentBack: s.CommentBack,
-		LastRun: s.LastRun, LastOK: s.LastOK, LastError: s.LastError, GateMode: s.GateMode, WritebackError: s.WritebackError}
+		LastRun: s.LastRun, LastOK: s.LastOK, LastError: s.LastError, GateMode: s.GateMode, AllowLabelOnly: s.AllowLabelOnly, Truncated: s.Truncated, WritebackError: s.WritebackError}
+	switch s.GateMode {
+	case "unverified":
+		st.GateNote = "The token can't see who set the label, so nothing was imported. Grant it read access to issue events and collaborator permissions (GitHub: repo/issues read; GitLab: reporter or more), or allow label-only import."
+	case "label_only":
+		st.GateNote = "The token can't see who set the label; issues are imported on the label alone (allow_label_only)."
+	}
 	if c, _, ok := m.projectCredential(ctx, p); ok {
 		st.Provider, st.Host, st.Repo = c.Kind, c.Host, repoPath(p.UpstreamURL)
 	}
@@ -111,6 +123,10 @@ func (m *Manager) PutIssueSync(ctx context.Context, projectID string, in IssueSy
 	}
 	if in.CommentBack != nil {
 		s.CommentBack = *in.CommentBack
+	}
+	if in.AllowLabelOnly != nil {
+		s.AllowLabelOnly = *in.AllowLabelOnly
+		s.LastRun = 0 // look again soon
 	}
 	if in.Enabled != nil {
 		if *in.Enabled && !s.Enabled {
@@ -163,6 +179,7 @@ func (m *Manager) ownsProject(p store.Project) bool {
 
 type remoteIssue struct {
 	Number    int64
+	Author    string // login (GitHub) / numeric id (GitLab); "" unknown
 	Title     string
 	Body      string
 	URL       string
@@ -232,14 +249,16 @@ func (m *Manager) RunIssueSync(ctx context.Context, projectID string) (IssueSync
 	} else {
 		s.LastError, s.LastOK = "", s.LastRun
 	}
-	if run.gateFallback {
+	if run.unverified {
+		s.GateMode = "unverified"
+	} else if run.gateFallback {
 		s.GateMode = "label_only"
 	} else if run.gated {
 		s.GateMode = "triage"
 	}
 	// keep a concurrent config edit (enabled, label...) made while the run was in flight
 	cur, _ := m.DB.GetIssueSync(ctx, projectID)
-	cur.ETag, cur.LastRun, cur.LastOK, cur.LastError, cur.GateMode = s.ETag, s.LastRun, s.LastOK, s.LastError, s.GateMode
+	cur.ETag, cur.LastRun, cur.LastOK, cur.LastError, cur.GateMode, cur.Truncated = s.ETag, s.LastRun, s.LastOK, s.LastError, s.GateMode, run.truncated
 	if err := m.DB.PutIssueSync(ctx, cur); err != nil {
 		return IssueSyncStatus{}, err
 	}
@@ -259,16 +278,19 @@ type issueRun struct {
 	token               string
 	perms               map[string]bool // actor -> may triage
 	gateFallback, gated bool
+	unverified          bool // a 403 without allow_label_only: nothing imported
+	truncated           bool // the list hit the page cap
 	changed             bool
 }
 
 func (r *issueRun) enc() string { return url.PathEscape(r.repo) }
 
 func (r *issueRun) do(ctx context.Context) error {
-	issues, notModified, etag, err := r.list(ctx)
+	issues, notModified, truncated, etag, err := r.list(ctx)
 	if err != nil {
 		return err
 	}
+	r.truncated = truncated
 	if notModified {
 		return nil
 	}
@@ -278,6 +300,11 @@ func (r *issueRun) do(ctx context.Context) error {
 		if err := r.one(ctx, is); err != nil {
 			return err
 		}
+	}
+	if truncated || r.unverified {
+		// an incomplete list (page cap) or an unverified gate: absence proves nothing, so nothing is closed
+		r.s.ETag = ""
+		return nil
 	}
 	// links whose issue is no longer in the open+labelled list: closed or unlabelled upstream
 	links, err := r.m.DB.ListIssueLinks(ctx, r.p.ID)
@@ -323,13 +350,24 @@ func (r *issueRun) one(ctx context.Context, is remoteIssue) error {
 		if l.ContentHash == h && l.RemoteUpdated == is.UpdatedAt {
 			return nil
 		}
-		l.Title, l.URL, l.RemoteUpdated = cleanLine(is.Title, 200), is.URL, is.UpdatedAt
+		l.URL, l.RemoteUpdated = is.URL, is.UpdatedAt
 		if l.ContentHash != h && l.BacklogItemID != "" {
-			if ok, _ := r.m.DB.EditOpenBacklogText(ctx, l.BacklogItemID, issueText(r.repo, is)); ok {
+			// the label was approved by a triager, the text was not: only the author's edit, when the author may triage, is taken over
+			trusted, terr := r.authorTrusted(ctx, is.Author)
+			if terr != nil {
+				return terr
+			}
+			if !trusted {
+				l.Note = "edited upstream after approval; the approved text is kept (see " + is.URL + ")"
 				r.changed = true
-			} else if b, err := r.m.DB.GetBacklog(ctx, l.BacklogItemID); err == nil && b.Status == "claimed" {
-				l.Note = "edited upstream after it was claimed; the work keeps the text it was given"
-				r.changed = true
+			} else {
+				l.Title = cleanLine(is.Title, 200)
+				if ok, _ := r.m.DB.EditOpenBacklogText(ctx, l.BacklogItemID, issueText(r.repo, is)); ok {
+					r.changed = true
+				} else if b, err := r.m.DB.GetBacklog(ctx, l.BacklogItemID); err == nil && b.Status == "claimed" {
+					l.Note = "edited upstream after it was claimed; the work keeps the text it was given"
+					r.changed = true
+				}
 			}
 		}
 		l.ContentHash = h
@@ -340,6 +378,9 @@ func (r *issueRun) one(ctx context.Context, is remoteIssue) error {
 		// it came back (reopened or labelled again): the gate runs again below
 	}
 	ok, actor, err := r.gate(ctx, is.Number)
+	if errors.Is(err, errUnverified) {
+		return nil // nothing imported, nothing recorded: the next run (or allow_label_only) decides
+	}
 	if err != nil {
 		return err
 	}
@@ -350,7 +391,7 @@ func (r *issueRun) one(ctx context.Context, is remoteIssue) error {
 		return r.m.DB.RecordSkippedIssue(ctx, nl)
 	}
 	if found { // skipped or closed before, now allowed: reuse the row
-		l.Title, l.URL, l.RemoteUpdated, l.ContentHash, l.GateActor, l.Note, l.State = nl.Title, nl.URL, h, h, actor, "", "imported"
+		l.Title, l.URL, l.RemoteUpdated, l.ContentHash, l.GateActor, l.Note, l.State = nl.Title, nl.URL, is.UpdatedAt, h, actor, "", "imported"
 		if l.BacklogItemID != "" {
 			// a cancelled item of an issue that came back is reopened; a claimed or finished one is left alone
 			if reopened, _ := r.m.DB.SetBacklogStatusIf(ctx, l.BacklogItemID, "cancelled", "open"); reopened {
@@ -393,7 +434,7 @@ func (r *issueRun) importExisting(ctx context.Context, l store.IssueLink, item s
 
 // list fetches the open, labelled issues (all pages up to the cap). With a single page the ETag lets the next run
 // answer 304.
-func (r *issueRun) list(ctx context.Context) (issues []remoteIssue, notModified bool, etag string, err error) {
+func (r *issueRun) list(ctx context.Context) (issues []remoteIssue, notModified, truncated bool, etag string, err error) {
 	for page := 1; page <= issuePages; page++ {
 		var path string
 		lab := url.QueryEscape(r.s.Label)
@@ -414,29 +455,41 @@ func (r *issueRun) list(ctx context.Context) (issues []remoteIssue, notModified 
 		}
 		status, hdr, data, gerr := gitGet(ctx, r.kind, r.host, r.token, path, inm)
 		if gerr != nil {
-			return nil, false, "", issueListErr(gerr, r.host)
+			return nil, false, false, "", issueListErr(gerr, r.host)
 		}
 		if status == 304 {
-			return nil, true, r.s.ETag, nil
+			return nil, true, false, r.s.ETag, nil
 		}
 		var got []remoteIssue
+		rawN := 0 // the page length before pull requests are dropped: it decides whether there is a next page
 		if r.kind == "gitlab" {
 			var raw []struct {
-				IID         int64  `json:"iid"`
+				IID    int64 `json:"iid"`
+				Author struct {
+					ID int64 `json:"id"`
+				} `json:"author"`
 				Title       string `json:"title"`
 				Description string `json:"description"`
 				WebURL      string `json:"web_url"`
 				UpdatedAt   string `json:"updated_at"`
 			}
 			if json.Unmarshal(data, &raw) != nil {
-				return nil, false, "", badf("%s sent an unexpected reply", r.host)
+				return nil, false, false, "", badf("%s sent an unexpected reply", r.host)
 			}
+			rawN = len(raw)
 			for _, x := range raw {
-				got = append(got, remoteIssue{x.IID, x.Title, x.Description, x.WebURL, x.UpdatedAt})
+				au := ""
+				if x.Author.ID != 0 {
+					au = fmt.Sprint(x.Author.ID)
+				}
+				got = append(got, remoteIssue{x.IID, au, x.Title, x.Description, x.WebURL, x.UpdatedAt})
 			}
 		} else {
 			var raw []struct {
-				Number      int64           `json:"number"`
+				Number int64 `json:"number"`
+				User   *struct {
+					Login string `json:"login"`
+				} `json:"user"`
 				Title       string          `json:"title"`
 				Body        string          `json:"body"`
 				HTMLURL     string          `json:"html_url"`
@@ -444,25 +497,31 @@ func (r *issueRun) list(ctx context.Context) (issues []remoteIssue, notModified 
 				PullRequest json.RawMessage `json:"pull_request"`
 			}
 			if json.Unmarshal(data, &raw) != nil {
-				return nil, false, "", badf("%s sent an unexpected reply", r.host)
+				return nil, false, false, "", badf("%s sent an unexpected reply", r.host)
 			}
+			rawN = len(raw)
 			for _, x := range raw {
 				if len(x.PullRequest) > 0 && string(x.PullRequest) != "null" {
 					continue // pull requests share the issues endpoint
 				}
-				got = append(got, remoteIssue{x.Number, x.Title, x.Body, x.HTMLURL, x.UpdatedAt})
+				au := ""
+				if x.User != nil {
+					au = x.User.Login
+				}
+				got = append(got, remoteIssue{x.Number, au, x.Title, x.Body, x.HTMLURL, x.UpdatedAt})
 			}
 		}
 		issues = append(issues, got...)
-		if page == 1 && len(got) < 100 {
+		if page == 1 && rawN < 100 {
 			etag = hdr.Get("ETag")
 		}
-		if len(got) < 100 {
-			return issues, false, etag, nil
+		if rawN < 100 {
+			return issues, false, false, etag, nil
 		}
 		etag = "" // more than one page: no ETag shortcut
 	}
-	return issues, false, "", nil
+	// the cap was hit with a full last page: the list is incomplete, so the caller must not close anything
+	return issues, false, true, "", nil
 }
 
 func issueListErr(err error, host string) error {
@@ -484,8 +543,7 @@ func (r *issueRun) gate(ctx context.Context, number int64) (ok bool, actor strin
 	actor, found, err := r.labelActor(ctx, number)
 	if err != nil {
 		if statusOf(err) == 403 {
-			r.gateFallback = true
-			return true, "", nil
+			return r.noVisibility("")
 		}
 		return false, "", issueListErr(err, r.host)
 	}
@@ -498,13 +556,44 @@ func (r *issueRun) gate(ctx context.Context, number int64) (ok bool, actor strin
 	v, err := r.mayTriage(ctx, actor)
 	if err != nil {
 		if statusOf(err) == 403 {
-			r.gateFallback = true
-			return true, actor, nil
+			return r.noVisibility(actor)
 		}
 		return false, actor, issueListErr(err, r.host)
 	}
 	r.perms[actor] = v
 	return v, actor, nil
+}
+
+// errUnverified: the gate could not run and label-only is not allowed; the issue is left untouched (not recorded).
+var errUnverified = errors.New("issue gate unverified")
+
+// noVisibility handles a 403 on events or permissions: import on the label alone only when the user opted in.
+func (r *issueRun) noVisibility(actor string) (bool, string, error) {
+	if r.s.AllowLabelOnly {
+		r.gateFallback = true
+		return true, actor, nil
+	}
+	r.unverified = true
+	return false, actor, errUnverified
+}
+
+// authorTrusted: may the issue author triage (cached)? Used before an upstream edit replaces approved text.
+func (r *issueRun) authorTrusted(ctx context.Context, author string) (bool, error) {
+	if author == "" {
+		return false, nil
+	}
+	if v, ok := r.perms[author]; ok {
+		return v, nil
+	}
+	v, err := r.mayTriage(ctx, author)
+	if err != nil {
+		if statusOf(err) == 403 {
+			return r.s.AllowLabelOnly, nil
+		}
+		return false, issueListErr(err, r.host)
+	}
+	r.perms[author] = v
+	return v, nil
 }
 
 // labelActor returns who added the label most recently ("id" on GitLab, login on GitHub).

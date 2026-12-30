@@ -11,7 +11,9 @@ CREATE TABLE issue_sync (
   last_run        INTEGER NOT NULL DEFAULT 0,
   last_ok         INTEGER NOT NULL DEFAULT 0,
   last_error      TEXT NOT NULL DEFAULT '',        -- never contains a token
-  gate_mode       TEXT NOT NULL DEFAULT '',        -- triage | label_only (token cannot read permissions)
+  gate_mode       TEXT NOT NULL DEFAULT '',        -- triage | label_only (allowed, token cannot read permissions) | unverified (refused)
+  allow_label_only INTEGER NOT NULL DEFAULT 0,     -- explicit opt-in: import on the label alone when the token cannot see who set it
+  truncated       INTEGER NOT NULL DEFAULT 0,      -- the last run hit the page cap; nothing was closed
   writeback_error TEXT NOT NULL DEFAULT ''
 );
 
