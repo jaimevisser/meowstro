@@ -12,6 +12,87 @@ Status: **design, not final.** Parameter lists show intent, not a frozen schema.
 - Every call is written to `event` (audit + UI stream). Tools never return secrets (account tokens, node keys).
 - Errors are structured `{code, message, hint}` so agents can recover (`not_found`, `forbidden`, `limit_reached`, `node_unreachable`, `needs_user`).
 
+## Tool index
+
+Every tool the server registers, in `tools/list` order, with its registry area (`backend/internal/mcp/tools_<area>.go`). The sections below describe the tools per topic.
+
+<!-- BEGIN GENERATED: mcp-tools -->
+<!-- Generated from the code by `cd backend && go run ./cmd/gendocs`: edit the code, not this section. -->
+
+| Tool | Scope | Area | Description |
+|---|---|---|---|
+| `whoami` | A | status | Your id, context size, capabilities, permissions, limits, model. include: context or all. |
+| `set_status` | A | status | Set your status line in the UI. |
+| `report_done` | A | status | Declare work finished (your Purrvisor is told, or the feed gets the summary). evidence: refs you claim, never checked; meets evidence requirements only. |
+| `list_agents` | A | status | Agents on your projects, to avoid collisions. |
+| `ask_user` | A | talk | Ask for a decision you cannot make; it goes to your Purrvisor if you have one, else the user. Returns at once; the answer arrives as a notification. |
+| `post_to_feed` | A | talk | (hidden) Alias of post_purr. |
+| `post_purr` | A | talk | Post a progress update to the user's Purrs feed (never blocks; use ask_user for answers). |
+| `request_review` | A | talk | Ask for your worktree changes to be reviewed (your Purrvisor, else the user's feed). |
+| `attach_file` | A | talk | Store a worktree image or file as an attachment; returns attachment_id. |
+| `screenshot` | A | talk | Screenshot a URL (needs a headless browser on this node); returns attachment_id. |
+| `task_start` | A | tasks | Background command in your worktree; notified on exit, don't poll. node: run on a paired worker. |
+| `terminal_send` | A | tasks | Type into your shared canvas terminal and return output once quiet. enter=false sends raw keys (Ctrl-C). |
+| `terminal_read` | A | tasks | Recent output of your shared canvas terminal, including what the user typed. |
+| `task_list` | A | tasks | Your background tasks. |
+| `task_status` | A | tasks | State, exit code and last output lines of a task. |
+| `task_output` | A | tasks | Task output; pass the returned cursor as since for new output only. |
+| `task_send_input` | A | tasks | Send text (e.g. an answer or Ctrl-C as \u0003) to a running task. |
+| `task_stop` | A | tasks | Terminate a task. |
+| `task_wait` | A | tasks | Wait up to 60s for a task. Discouraged: end your turn and wait for the notification. |
+| `checkpoint` | A | git | Commit work-in-progress in your worktree so it is safe. |
+| `get_diff` | A | git | Worktree diff vs base: patch if small, else stat + hint. path: one file/dir; patch: all (20 KB cap); stat: files only. |
+| `sync_upstream` | A | git | Fetch the project's upstream into this node's replica. |
+| `push_branch` | A | git | Push. Purrvisor: ref,to,force,expect,delete |
+| `open_pr` | A | git | Open a pull request for your branch through the project's upstream (GitHub PR or GitLab MR). |
+| `rebase_onto` | A | git | Rebase your branch onto a ref; aborts and reports on conflict. |
+| `canvas_list` | A | canvas | Canvas index (id, type, title, bytes) and edges; then read one item in full with id. |
+| `canvas_add` | A | canvas | Add an item to the project canvas. type: note{title,text} \| diagram{title,mermaid} \| file{title,path} \| image{title,attachment_id} \| terminal{task_id}. |
+| `canvas_update` | A | canvas | Update a canvas item's data or geometry. |
+| `canvas_remove` | A | canvas | Remove a canvas item. |
+| `canvas_link` | A | canvas | Connect two canvas items with an edge. |
+| `project_info` | A | knowledge | Upstream, default branch, replicas and project context. |
+| `log_note` | A | knowledge | Append one line to the shared memory log: a decision, gotcha or 'this failed because'. |
+| `read_manual` | A | knowledge | Shared manuals: no name = index, name = that manual. |
+| `search` | A | knowledge | Full-text search across agents, messages, feed, projects, memory logs and manuals. |
+| `create_boop` | A | time | Wake yourself later: in_secs for one-time, else standing via source: node_start, schedule (config), cat_context {agent,tokens}, cat_idle {agent,once?}, project_idle {project}, queue_drained {agent}. Cancel: delete_boop. |
+| `list_boops` | A | time | List your boops. |
+| `list_secrets` | A | secrets | Vault secrets+modes. Use meowstro secret run; ask: task_start or 6min+ timeout. |
+| `delete_boop` | A | time | Delete one of your boops. |
+| `approve` | A | permissions | Permission prompt (used by the provider, not you). |
+| `list_projects` | P | supervise | Projects you may access. |
+| `list_nodes` | P | supervise | Nodes with status and capabilities (docker mode, browser). |
+| `list_accounts` | P | supervise | Provider accounts with per-node login status and current usage. |
+| `spawn_agent` | P | supervise | Spawn a kitten in its own worktree. preset and/or enabled_toys (list_toys). model/effort/context_size: list_models. |
+| `shutdown_app` | P | supervise | Quit the UI and this node (restart=true: relaunch). Refused while other cats work/wait unless force=true. Ends your own turn: post_purr first. |
+| `list_toys` | P | supervise | Toys and presets you may give a kitten via spawn_agent. |
+| `list_models` | P | supervise | Models, efforts and context sizes on an account (default: yours), with the node's kitten defaults. |
+| `usage_suggestions` | P | supervise | Account moves suggested for your idle kittens (no LLM): {suggestions, skipped}. |
+| `switch_account` | P | supervise | Move your idle kitten to another account, keeping its model (new session + recap). |
+| `compact_self` | P | supervise | Queue /compact for yourself; runs after this turn ends. |
+| `new_self` | P | supervise | Queue /new for yourself; runs after this turn ends. |
+| `message_agent` | P | kittens | Message a child you spawned. kind: prompt (default), answer (reply_to) or note. Slash commands (/new, /compact) run in the child. |
+| `ack_assignment` | P | kittens | Ack a child's review/research assignment after reading its result (never verifies code). |
+| `review_assignment` | P | kittens | Approve or return (note required) a child's current submission for a supervisor_review requirement. Name assignment id and submission from list_agents; stale pairs are refused. |
+| `peer_review_assignment` | A | kittens | Decide a peer review that names you: approve, or return with a note. |
+| `read_agent_transcript` | P | kittens | A child's chat, oldest first; last 30 by default. Page with before (seq). Tool results cut to 500 chars unless full. |
+| `stop_agent` | P | kittens | Cancel a child agent's current work (archive=true ends it). |
+| `merge_agent_work` | P | kittens | Merge a child's (or your own) branch into the default branch (asks the user unless you have can_merge). |
+| `add_project` | P | kittens | Propose adding a project (always asks the user first). |
+| `local_llm` | A | cats | Ask the small local model (free, slow, 4B): summarize, tag, extract, draft. Not for code or tools. |
+| `send_message` | A | cats | Message a cat by name or id (reach rules: find_cats can_message). kind: note (default) or answer (reply_to). Peers trading 12 unprompted messages are paused. |
+| `find_cats` | A | cats | Live cats on this node with status, parent, projects, branch and relation to you. Filter by project or name. |
+| `work_add` | P | work | Add to your work queue. mode: queue (default), next, now, later (saved). intent: do (default), investigate, discuss, review, note (never run). |
+| `work_list` | P | work | Your work queue. |
+| `work_complete` | P | work | Mark a queue item (active or parked) really finished, not just waiting on kittens, checks or approval. Idempotent; refused while its assignment is unmet. |
+| `work_block` | P | work | Park a queue item as waiting (with reason); starts the next one. work_next resumes it. |
+| `work_next` | P | work | Your active queue item, else start the next ready one, else resume a parked one (item: that one). Null when nothing is left. |
+| `backlog_add` | P | backlog | Capture an item in the shared project backlog. assignee: a Purrvisor name/id, omit = Anyone. |
+| `backlog_list` | P | backlog | The project's shared backlog (open and claimed by priority; blocked_by = unmet dependencies). status: comma list, default open+claimed. |
+| `backlog_claim` | P | backlog | Take a backlog item into your own work queue (explicit; then dispatched like any queue item). Errors if someone else got it, it is blocked, addressed to another Purrvisor, or your queue is paused/held. |
+| `backlog_next` | P | backlog | Suggest the highest-priority unblocked backlog item you may claim (never claims). |
+<!-- END GENERATED -->
+
 ## Notifications ("pokes")
 
 Agents should **not** block, sleep or poll. Instead the node *pokes* an idle agent by sending a short message into its session (Claude headless: stream-json user message; ACP: `session/prompt`), or queues it until the next turn boundary if the agent is mid-turn. Pokes are generated for:

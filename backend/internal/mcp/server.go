@@ -20,7 +20,8 @@ type Tool struct {
 	Description   string
 	Schema        string // JSON schema of the arguments
 	PurrvisorOnly bool
-	Hidden        bool // callable, but not advertised in tools/list (aliases)
+	Hidden        bool   // callable, but not advertised in tools/list (aliases)
+	Area          string // registry area (docs/mcp-tools.md); set by allTools from toolAreas unless given
 	Run           func(ctx context.Context, c *Call) (any, error)
 }
 
