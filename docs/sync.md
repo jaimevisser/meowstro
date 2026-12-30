@@ -103,6 +103,8 @@ Why `provider_account` is shared: `agent.account_id` is a FK; a replica agent ne
 - Read-only replicas: every API call that changes an agent owned elsewhere (`PATCH/DELETE /agents/{id}`, `messages`, `cancel`, `commit`, `merge`, `pr`, `terminal`, `project`, boops of that agent, feed `answer`/`dismiss`) answers `409 {code:"replica", owner_node, owner_name}`; `Agent` JSON gains `replica: bool` and `owner_node_status`.
 - `sync.history_days` (setting, node-local, default 0 = all): the receiver skips `message`, `turn_usage` and `cat_message` rows older than that; the cursor still advances.
 
+**Message delivery.** Migration 0036 adds `message.delivery` and `message.delivered_at`, the node-local delivery state of a queued cat message (queued, turn, mid_turn, dropped; data-model.md "message delivery"). They are in `syncExcluded`: a replica's copy of the row keeps the defaults (untracked), because only the node that runs the cat knows its in-memory queue.
+
 **Blobs.** Migration 0020 adds `attachment.size` and `attachment.blob_state` (`local|remote`). A replicated attachment arrives as `remote` with an empty `data`. `GET /mesh/blob/{sha256}` serves the bytes of any attachment with that sha that is `local`. Fetching: lazily on `GET /attachments/{id}` and by a background fetcher (<= 2 in parallel, files over 25 MiB only when viewed) that asks the online peers in turn; the bytes are verified against `sha256` before the row becomes `local`.
 
 **Project repos.** Project rows already sync (stage 2); a node that has no `project_replica` of its own for a project **clones it from a peer**:

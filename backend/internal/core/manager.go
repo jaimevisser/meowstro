@@ -201,6 +201,9 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	m.reconcileInterrupted(ctx)
 	go m.scheduler()
 	go m.watchLoop()
+	// node start: messages that waited in the previous run's in-memory queue were never delivered (before anything
+	// new can be queued)
+	db.DropQueuedMessages(context.Background())
 	go m.ResumeQueues()
 	m.loadCopilotModels()
 	m.loadAgyModels()

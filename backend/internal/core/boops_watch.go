@@ -87,12 +87,28 @@ func commas(n int64) string {
 	return s
 }
 
-// watchMet reports whether the condition of a watch boop holds for the watched cat now.
-func watchMet(source string, w WatchConfig, a store.Agent) bool {
+// watchMet reports whether the condition of a watch boop holds for the watched cat now. busy (see loopBusy) is the
+// turn loop: a cat whose status reads idle between two turns, or that has a prompt queued (say, the exit
+// notification of the task that just ended), has not finished.
+func watchMet(source string, w WatchConfig, a store.Agent, busy bool) bool {
 	if source == "cat_context" {
 		return a.ContextTokens >= w.Tokens
 	}
-	return (a.Status == "idle" || a.Status == "done") && a.TasksRunning == 0
+	return (a.Status == "idle" || a.Status == "done") && a.TasksRunning == 0 && !busy
+}
+
+// loopBusy reports whether the cat's turn loop is running a turn or has prompts queued (always false for a cat
+// that does not run on this node).
+func (m *Manager) loopBusy(agentID string) bool {
+	m.mu.Lock()
+	r := m.runners[agentID]
+	m.mu.Unlock()
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.running || len(r.queue) > 0
 }
 
 // watchHeadline is the sentence that names the watched cat and the numbers.
@@ -110,8 +126,10 @@ func (m *Manager) watchHeadline(ctx context.Context, b store.Boop) string {
 		return a.Name + " is archived."
 	case b.Source == "cat_context":
 		return fmt.Sprintf("%s reached %s context tokens (limit you set: %s).", a.Name, commas(a.ContextTokens), commas(w.Tokens))
-	case watchMet(b.Source, w, a):
+	case watchMet(b.Source, w, a, m.loopBusy(a.ID)):
 		return a.Name + " finished its turn, no tasks running."
+	case a.Status == "idle" && a.TasksRunning == 0:
+		return a.Name + " is between turns (a prompt is queued)."
 	}
 	return fmt.Sprintf("%s is %s (%d tasks running).", a.Name, a.Status, a.TasksRunning)
 }
@@ -157,7 +175,7 @@ func (m *Manager) evalWatchBoop(ctx context.Context, b store.Boop, w WatchConfig
 		m.removeBoop(ctx, b)
 		return
 	}
-	m.armAndFire(ctx, b, watchMet(b.Source, w, a), w.once())
+	m.armAndFire(ctx, b, watchMet(b.Source, w, a, m.loopBusy(a.ID)), w.once())
 }
 
 // armAndFire is the edge logic shared by the level-triggered boops (cat_context, cat_idle, project_idle); the caller

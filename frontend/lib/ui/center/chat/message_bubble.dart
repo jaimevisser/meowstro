@@ -8,6 +8,7 @@ import 'package:meowstro/ui/center/chat/cat_bubble.dart';
 import 'package:meowstro/ui/center/chat/system_event_block.dart';
 import 'package:meowstro/ui/center/chat/tool_chip.dart';
 import 'package:meowstro/ui/center/chat/usage_line.dart';
+import 'package:meowstro/state/delivery_logic.dart';
 import 'package:meowstro/state/source_focus.dart';
 import 'package:meowstro/ui/center/work/queue_this_dialog.dart';
 import 'package:meowstro/ui/center/work/source_link.dart';
@@ -30,7 +31,7 @@ class MessageBubble extends ConsumerWidget {
     if (from != null) {
       final text = stripMessageId(m.content.where((c) => c.type == 'text').map((c) => c.text).join('\n'));
       if (text.isEmpty) return const SizedBox.shrink();
-      return CatBubble(from, text);
+      return CatBubble(from, text, delivery: deliveryLabel(m));
     }
     if (m.role == 'system') {
       if (m.plainText.isEmpty) return const SizedBox.shrink();

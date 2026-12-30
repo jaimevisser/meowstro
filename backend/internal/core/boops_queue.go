@@ -87,7 +87,7 @@ func (m *Manager) projectBusy(ctx context.Context, projectID, skip string) (bool
 		for _, id := range ids {
 			in = in || id == projectID
 		}
-		if in && (a.Status == "waiting" || a.Status == "working" || a.TasksRunning > 0) {
+		if in && (a.Status == "waiting" || a.Status == "working" || a.TasksRunning > 0 || m.loopBusy(a.ID)) {
 			return true, nil
 		}
 	}

@@ -80,6 +80,7 @@
   .msg.user .bubble { background: #2b3a52; border-color: #3b4f6e; }
   .from { font-size: 12px; font-weight: 600; color: var(--accent); margin: 0 0 3px 2px; }
   .bubble.fromcat { background: rgba(255,159,67,.08); border-color: rgba(255,159,67,.55); }
+  .delivery { font-size: 11px; color: var(--dim); margin: 3px 0 0 2px; } .delivery.queued { font-style: italic; } .delivery.dropped { color: var(--bad); }
   .srcfocus { outline:1.5px solid var(--accent); }
   .srcbanner { background:rgba(255,160,60,.12); border-radius:6px; padding:4px 8px; margin-bottom:6px; font-size:12px; color:var(--dim); display:flex; gap:6px; align-items:center; }
   .srcbanner b { margin-left:auto; cursor:pointer; font-weight:normal; }
@@ -407,7 +408,7 @@ function chatHTML(o){
    <div class="msg">${cat(o.id,32)}<div class="bubble">Biscuit changed <code>project.remote</code> into upstream_kind/upstream_url. Okay to migrate?
      <div class="shot">📷 rendered app screenshot</div>
      <div class="askbar"><button class="primary">Approve</button><button>Request changes</button><button>Show diff →</button></div></div></div>`:`
-   <div class="msg">${cat('pv-whiskers',32)}<div><div class="from">Whiskers</div><div class="bubble fromcat">Implement the SQLite store with migrations.</div></div></div>
+   <div class="msg">${cat('pv-whiskers',32)}<div><div class="from">Whiskers</div><div class="bubble fromcat">Implement the SQLite store with migrations.</div><div class="delivery">✓ Delivered mid-turn at 14:05</div></div></div>
    <div class="msg" style="padding-left:36px"><span class="tool sys">Boop · Morning stand-up</span></div>
    <div class="turnuse" title="in 12k · out 300 · cache read 5k · cache write 0 · context 45k">12k tk</div>
    <div class="msg user"><div class="bubble">(you) Use the existing migration helper, please.</div></div>

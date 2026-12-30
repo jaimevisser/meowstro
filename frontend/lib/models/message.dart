@@ -23,7 +23,11 @@ class Message {
   final CatRef? from;
   /// Set on a `usage` row: the tokens of the cat's turn that ends here.
   final TurnUsage? usage;
-  const Message({required this.id, this.sessionId = '', this.agentId = '', this.seq = 0, required this.role, this.content = const [], this.createdAt = 0, this.from, this.usage});
+  /// Delivery of a message that waited for the cat (docs/api.md "Cat messages"): `queued` (not seen yet), `turn`,
+  /// `mid_turn` or `dropped`; empty when not tracked. [deliveredAt] is set once it left `queued`.
+  final String delivery;
+  final int deliveredAt;
+  const Message({required this.id, this.sessionId = '', this.agentId = '', this.seq = 0, required this.role, this.content = const [], this.createdAt = 0, this.from, this.usage, this.delivery = '', this.deliveredAt = 0});
   String get plainText => content.where((c) => c.type == 'text' || c.type == 'tool_result').map((c) => c.text).join('\n');
   factory Message.fromJson(Json j) => Message(
         id: jStr(j['id']),
@@ -35,6 +39,8 @@ class Message {
         createdAt: jInt(j['created_at']),
         from: CatRef.maybe(j['from']),
         usage: jStr(j['role']) == 'usage' ? TurnUsage.fromContent(j['content']) : null,
+        delivery: jStr(j['delivery']),
+        deliveredAt: jInt(j['delivered_at']),
       );
 }
 

@@ -58,7 +58,7 @@ func (s *Server) workRoutes(p string) {
 		return writeJSON(w, q)
 	})
 	s.handle("POST "+p+"/agents/{id}/work/next", func(w http.ResponseWriter, r *http.Request) error {
-		it, err := s.M.NextWork(r.Context(), r.PathValue("id"), true)
+		it, err := s.M.NextWork(r.Context(), r.PathValue("id"), true, "")
 		if err != nil {
 			return err
 		}

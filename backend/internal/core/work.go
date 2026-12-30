@@ -351,7 +351,7 @@ func (m *Manager) SetWorkPaused(ctx context.Context, agentID string, paused bool
 	return m.Queue(ctx, agentID)
 }
 
-// CompleteWork marks an item done with its receipt. It is explicit and idempotent: completing a done item changes
+// CompleteWork marks an active, waiting or queued item done with its receipt. It is explicit and idempotent: completing a done item changes
 // nothing and returns it. When the item is linked to an assignment whose requirements are not met, completion is
 // refused with the reason. A real completion dispatches the next ready item (unless paused) and, when nothing is
 // left, fires queue_drained boops. changed reports whether this call did the completing.
@@ -365,8 +365,8 @@ func (m *Manager) CompleteWork(ctx context.Context, id string, r WorkReceipt) (w
 	if w.State == "done" {
 		return w, false, nil
 	}
-	if w.State != "active" {
-		return w, false, badf("only the active item can be completed (this one is %s); start it first", w.State)
+	if w.State != "active" && w.State != "waiting" && w.State != "queued" {
+		return w, false, badf("only an active, waiting or queued item can be completed (this one is %s)", w.State)
 	}
 	if err := m.workGate(ctx, w); err != nil {
 		return w, false, err
@@ -380,7 +380,9 @@ func (m *Manager) CompleteWork(ctx context.Context, id string, r WorkReceipt) (w
 		r.Decisions = []string{}
 	}
 	raw, _ := json.Marshal(r)
-	w, changed, err = m.DB.WorkTransition(ctx, id, "done", []string{"active"}, func(x *store.WorkItem, _ string) {
+	// a waiting or queued item can be finished too (e.g. the blocker cleared while another item is active): the
+	// transition touches only this row, and advanceWork never disturbs another active item
+	w, changed, err = m.DB.WorkTransition(ctx, id, "done", []string{"active", "waiting", "queued"}, func(x *store.WorkItem, _ string) {
 		x.Receipt, x.BlockedReason = raw, ""
 	})
 	if err != nil || !changed {
@@ -451,10 +453,11 @@ func (m *Manager) BlockWork(ctx context.Context, id, reason string) (store.WorkI
 	return w, nil
 }
 
-// NextWork returns the active item, or starts the next ready one and lifts a cancel hold. byUser (the REST API)
-// also overrides the user's pause; a Purrvisor (MCP) is refused while the user has paused the queue. nil when there
-// is nothing to start.
-func (m *Manager) NextWork(ctx context.Context, agentID string, byUser bool) (*store.WorkItem, error) {
+// NextWork returns the active item, or starts the next ready one and lifts a cancel hold; when nothing is queued it
+// resumes the oldest waiting (blocked) item. itemID resumes exactly that waiting or queued item instead. byUser (the
+// REST API) also overrides the user's pause; a Purrvisor (MCP) is refused while the user has paused the queue. nil
+// when there is nothing to start. Only an explicit call ever resumes a waiting item: automatic dispatch never does.
+func (m *Manager) NextWork(ctx context.Context, agentID string, byUser bool, itemID string) (*store.WorkItem, error) {
 	if _, err := m.workAgent(ctx, agentID); err != nil {
 		return nil, err
 	}
@@ -462,10 +465,20 @@ func (m *Manager) NextWork(ctx context.Context, agentID string, byUser bool) (*s
 	if err != nil {
 		return nil, err
 	}
+	var want *store.WorkItem
 	for i := range open {
 		if open[i].State == "active" {
+			if itemID != "" && itemID != open[i].ID {
+				return nil, badf("item %s is active: complete or block it before resuming another", open[i].ID)
+			}
 			return &open[i], nil
 		}
+		if open[i].ID == itemID {
+			want = &open[i]
+		}
+	}
+	if itemID != "" && (want == nil || (want.State != "waiting" && want.State != "queued") || want.Intent == "note") {
+		return nil, badf("only a waiting or queued item of this queue (not a note) can be started")
 	}
 	paused, _, err := m.DB.WorkFlags(ctx, agentID)
 	if err != nil {
@@ -475,12 +488,15 @@ func (m *Manager) NextWork(ctx context.Context, agentID string, byUser bool) (*s
 		return nil, badf("the user paused your queue: do not start the next item until it is resumed")
 	}
 	m.DB.SetWorkHold(ctx, agentID, false)
-	opt := dispatchIgnoreHold
+	opt := dispatchIgnoreHold | dispatchWaiting
 	if byUser {
 		opt |= dispatchIgnorePause
 	}
-	w := m.dispatchWork(ctx, agentID, opt)
+	w := m.dispatchItem(ctx, agentID, opt, itemID)
 	m.publishWork(ctx, agentID)
+	if w == nil && itemID != "" {
+		return nil, badf("the item cannot be started now; check work_list")
+	}
 	return w, nil
 }
 
@@ -501,12 +517,18 @@ const (
 	dispatchAuto        dispatchOpt = 0      // respects the user's pause and the cancel hold
 	dispatchIgnoreHold  dispatchOpt = 1 << 0 // an explicit ask (now, work_next) outweighs a cancel hold
 	dispatchIgnorePause dispatchOpt = 1 << 1 // the user themselves starts the next item
+	dispatchWaiting     dispatchOpt = 1 << 2 // explicit next: resume the oldest waiting item when nothing is queued
 )
 
 // dispatchWork claims the next ready item (compare-and-set in the DB) and delivers it to the Purrvisor. Returns
 // the dispatched item, or nil.
 func (m *Manager) dispatchWork(ctx context.Context, agentID string, opt dispatchOpt) *store.WorkItem {
-	a, w, ok := m.claimWork(ctx, agentID, opt)
+	return m.dispatchItem(ctx, agentID, opt, "")
+}
+
+// dispatchItem is dispatchWork for one named queued or waiting item ("" = the next ready one).
+func (m *Manager) dispatchItem(ctx context.Context, agentID string, opt dispatchOpt, itemID string) *store.WorkItem {
+	a, w, ok := m.claimWork(ctx, agentID, opt, itemID)
 	if !ok {
 		return nil
 	}
@@ -518,7 +540,7 @@ func (m *Manager) dispatchWork(ctx context.Context, agentID string, opt dispatch
 }
 
 // claimWork is the part of a dispatch that holds workMu: flags, agent check and the atomic claim.
-func (m *Manager) claimWork(ctx context.Context, agentID string, opt dispatchOpt) (a store.Agent, w store.WorkItem, ok bool) {
+func (m *Manager) claimWork(ctx context.Context, agentID string, opt dispatchOpt, itemID string) (a store.Agent, w store.WorkItem, ok bool) {
 	workMu.Lock()
 	defer workMu.Unlock()
 	paused, hold, err := m.DB.WorkFlags(ctx, agentID)
@@ -529,7 +551,8 @@ func (m *Manager) claimWork(ctx context.Context, agentID string, opt dispatchOpt
 	if err != nil || a.EndedAt != 0 || a.NodeID != m.NodeID {
 		return a, w, false
 	}
-	w, ok, err = m.DB.ClaimNextWork(ctx, agentID, opt&dispatchIgnorePause != 0, opt&dispatchIgnoreHold != 0)
+	w, ok, err = m.DB.ClaimWork(ctx, agentID, store.ClaimOpts{IgnorePause: opt&dispatchIgnorePause != 0, IgnoreHold: opt&dispatchIgnoreHold != 0,
+		ID: itemID, Waiting: opt&dispatchWaiting != 0})
 	if err != nil {
 		slog.Warn("work dispatch", "agent", agentID, "err", err)
 		return a, w, false
@@ -716,7 +739,7 @@ func workDispatchText(w store.WorkItem, projectID, projectName, issue string) st
 	if w.AssignmentID != "" {
 		fmt.Fprintf(&sb, "\nLinked assignment: %s (the item cannot be completed while its requirements are unmet).", w.AssignmentID)
 	}
-	fmt.Fprintf(&sb, "\n\nWhen the item is really finished, call work_complete with item=%s and a receipt. Waiting for kittens, checks or approval does not finish it; if you are blocked, call work_block with the reason and the next item starts.", w.ID)
+	fmt.Fprintf(&sb, "\n\nWhen the item is really finished, call work_complete with item=%s and a receipt. Waiting for kittens, checks or approval does not finish it; if you are blocked, call work_block with the reason and the next item starts (later, work_next with item resumes it, or work_complete finishes it).", w.ID)
 	return sb.String()
 }
 

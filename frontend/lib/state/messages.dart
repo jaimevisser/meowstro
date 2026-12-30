@@ -76,7 +76,12 @@ class MessagesNotifier extends AsyncNotifier<MessagesState> {
   Future<void> _onEvent(ApiEvent e) async {
     if (e.agentId != agentId) return;
     final cur = state.value ?? const MessagesState([]);
-    if (e.type == 'message.delta') {
+    if (e.type == 'message.updated') {
+      // a queued message was delivered (or dropped): replace it in place, its payload is the full message
+      final upd = Message.fromJson(e.payload);
+      if (upd.id.isEmpty || !cur.messages.any((m) => m.id == upd.id)) return;
+      state = AsyncData(cur.copyWith(messages: [for (final m in cur.messages) m.id == upd.id ? upd : m]));
+    } else if (e.type == 'message.delta') {
       state = AsyncData(cur.copyWith(streaming: cur.streaming + (e.payload['text']?.toString() ?? '')));
     } else if (e.type == 'message.created') {
       final after = cur.messages.isEmpty ? 0 : cur.messages.last.seq;

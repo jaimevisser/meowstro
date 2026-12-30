@@ -74,7 +74,7 @@ func allTools() []Tool {
 				if _, err := c.M.SendCatMessage(ctx, core.CatSpec{From: c.Agent, To: sup, Kind: "question", Text: record, Deliver: text}); err != nil {
 					return nil, err
 				}
-				return map[string]string{"note": "Question sent to your Purrvisor " + sup.Name + ". End your turn or continue other work; the answer will arrive as a notification."}, nil
+				return map[string]string{"note": "Question sent to your Purrvisor " + sup.Name + ". Continue other work or end your turn: the answer is attached to the result of your next Meowstro tool call, or starts a new turn once this one has ended."}, nil
 			}
 			f, err := c.M.PostFeed(ctx, core.FeedSpec{AgentID: c.Agent.ID, Kind: "question", Title: a.Question, Body: a.Body, Options: a.Options, Attachments: a.Attachments})
 			if err != nil {

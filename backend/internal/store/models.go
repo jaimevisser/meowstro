@@ -168,6 +168,9 @@ type Message struct {
 	Content   json.RawMessage `json:"content"`
 	CreatedAt int64           `json:"created_at"`
 	From      *CatRef         `json:"from,omitempty"` // the cat that sent it, if it came from another cat
+	// Delivery of a queued message (migration 0036): queued, turn, mid_turn or dropped; empty when not tracked.
+	Delivery    string `json:"delivery,omitempty"`
+	DeliveredAt int64  `json:"delivered_at,omitempty"`
 }
 
 type FeedItem struct {

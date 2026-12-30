@@ -5628,12 +5628,13 @@ func TestWorkQueue(t *testing.T) {
 	if drained() != 2 || get(g.ID).State != "waiting" {
 		t.Fatalf("blocked-only queue drained=%d G %s", drained(), get(g.ID).State)
 	}
-	if code := e.do("POST", "/work/"+g.ID+"/complete", map[string]any{}, nil); code != 400 {
-		t.Fatalf("a waiting item cannot be completed directly: %d", code)
-	}
 	e.must("PATCH", "/work/"+g.ID, map[string]any{"state": "queued"}, nil) // unblocked: it runs again
 	eventually(t, "G active again", func() bool { return get(g.ID).State == "active" })
-	complete(g.ID)
+	e.must("POST", "/work/"+g.ID+"/block", map[string]any{"reason": "blocked again"}, nil)
+	// a waiting item can be completed directly (TestWorkParkedItemFinishAndResume has the details)
+	if _, changed := complete(g.ID); !changed || get(g.ID).State != "done" {
+		t.Fatalf("completing a waiting item: %s", get(g.ID).State)
+	}
 	eventually(t, "third drain", func() bool { return drained() == 3 })
 
 	// 8. completion respects a linked assignment's requirements
@@ -5742,20 +5743,21 @@ func TestWorkQueueHardening(t *testing.T) {
 	}
 	finish := func(id string) { e.must("POST", "/work/"+id+"/complete", map[string]any{}, nil) }
 
-	// 1. only the active item completes; a saved note never fires queue_drained
+	// 1. a saved note never completes nor fires queue_drained; a queued item completes without touching the active one
 	var note store.WorkItem
 	e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": "a note", "intent": "note"}, &note)
 	if code := e.do("POST", "/work/"+note.ID+"/complete", map[string]any{}, nil); code != 400 || state(note.ID) != "saved" {
 		t.Fatalf("completing a saved note: %d %s", code, state(note.ID))
 	}
 	a := add("A", "queue")
+	q := add("Q", "queue")
 	b := add("B", "queue")
-	if code := e.do("POST", "/work/"+b.ID+"/complete", map[string]any{}, nil); code != 400 || state(b.ID) != "queued" {
-		t.Fatalf("completing a queued item: %d %s", code, state(b.ID))
+	if code := e.do("POST", "/work/"+q.ID+"/complete", map[string]any{}, nil); code != 200 || state(q.ID) != "done" {
+		t.Fatalf("completing a queued item: %d %s", code, state(q.ID))
 	}
 	quiet()
-	if drained() != 0 || state(a.ID) != "active" {
-		t.Fatalf("drained %d, A %s", drained(), state(a.ID))
+	if drained() != 0 || state(a.ID) != "active" || state(b.ID) != "queued" {
+		t.Fatalf("drained %d, A %s, B %s", drained(), state(a.ID), state(b.ID))
 	}
 
 	// 2. the gate fails closed: stale link (superseded assignment) and a lookup error both refuse
@@ -7065,5 +7067,263 @@ func TestVaultRevokedMidSession(t *testing.T) {
 	}
 	if a := e.secretAccess(hide.ID); len(a) != 2 || a[0].Outcome != "denied" || a[0].Why != "not_exposed" {
 		t.Errorf("HIDE_KEY access: %+v", a)
+	}
+}
+
+// A parked (waiting) item can be finished by its Purrvisor without disturbing the active item, and work_next
+// resumes a parked item once the active slot is free (named with item, or the oldest one when nothing is queued).
+func TestWorkParkedItemFinishAndResume(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "parked-home"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{proj.ID}, "name": "Boss", "account_id": acc.ID}, &pv)
+	var qd store.Boop
+	e.must("POST", "/boops", map[string]any{"name": "Drained", "agent_id": pv.ID, "source": "queue_drained", "config": map[string]any{"agent": pv.ID, "once": false}}, &qd)
+	drained := func() int { b, _ := e.m.DB.GetBoop(ctx, qd.ID); return b.FireCount }
+	add := func(text string) store.WorkItem {
+		var w store.WorkItem
+		e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": text}, &w)
+		return w
+	}
+	get := func(id string) store.WorkItem {
+		var w store.WorkItem
+		e.must("GET", "/work/"+id, nil, &w)
+		return w
+	}
+	state := func(id string) string { return get(id).State }
+	tool := func(line string) { // one MCP call by Boss, in its own turn
+		n := strings.Count(e.transcript(pv.ID), "tool_result")
+		e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "tool " + line}, nil)
+		eventually(t, "tool ran: "+line, func() bool { return strings.Count(e.transcript(pv.ID), "tool_result") > n })
+		eventually(t, "boss idle", func() bool { return e.status(pv.ID) == "idle" })
+	}
+	quiet := func() { time.Sleep(400 * time.Millisecond) }
+
+	// A runs, B queues; Boss parks A: B starts
+	a := add("item A")
+	b := add("item B")
+	eventually(t, "A active", func() bool { return state(a.ID) == "active" })
+	tool(`work_block {"item":"` + a.ID + `","reason":"waiting on CI"}`)
+	eventually(t, "B active", func() bool { return state(a.ID) == "waiting" && state(b.ID) == "active" })
+
+	// the parked A is finished by Boss while B is active: A done with its receipt, B untouched
+	tool(`work_complete {"item":"` + a.ID + `","receipt":{"outcome":"CI went green"}}`)
+	if w := get(a.ID); w.State != "done" || !strings.Contains(string(w.Receipt), "CI went green") {
+		t.Fatalf("parked item not completed: %+v", w)
+	}
+	quiet()
+	if state(b.ID) != "active" || drained() != 0 {
+		t.Fatalf("completing a parked item disturbed the queue: B %s drained %d", state(b.ID), drained())
+	}
+
+	// C is parked straight from the queue; it cannot be resumed while B holds the slot
+	c := add("item C")
+	tool(`work_block {"item":"` + c.ID + `","reason":"needs a decision"}`)
+	if state(c.ID) != "waiting" {
+		t.Fatalf("C %s", state(c.ID))
+	}
+	tool(`work_next {"item":"` + c.ID + `"}`)
+	if !strings.Contains(e.transcript(pv.ID), "is active: complete or block it before resuming another") || state(c.ID) != "waiting" {
+		t.Fatalf("resumed while another item is active: C %s", state(c.ID))
+	}
+
+	// B completes: nothing queued, and a parked item is never resumed automatically (nor is the queue drained)
+	e.must("POST", "/work/"+b.ID+"/complete", map[string]any{}, nil)
+	quiet()
+	if state(c.ID) != "waiting" || drained() != 0 {
+		t.Fatalf("after B: C %s drained %d", state(c.ID), drained())
+	}
+	// work_next with nothing queued resumes the oldest parked item and dispatches it
+	tool(`work_next {}`)
+	if w := get(c.ID); w.State != "active" || w.BlockedReason != "" {
+		t.Fatalf("work_next did not resume C: %+v", w)
+	}
+	eventually(t, "C dispatched", func() bool { return strings.Contains(e.transcript(pv.ID), "Work queue: your next item (id "+c.ID) })
+
+	// a named item wins over the queue order: park C and D (D queued behind C), resume D by name
+	d := add("item D")
+	tool(`work_block {"item":"` + c.ID + `","reason":"still needs a decision"}`)
+	eventually(t, "D active", func() bool { return state(d.ID) == "active" })
+	tool(`work_block {"item":"` + d.ID + `","reason":"waiting on review"}`)
+	tool(`work_next {"item":"` + d.ID + `"}`)
+	if state(d.ID) != "active" || state(c.ID) != "waiting" {
+		t.Fatalf("named resume: C %s D %s", state(c.ID), state(d.ID))
+	}
+	// completing the last items drains the queue once; a done item cannot be resumed
+	tool(`work_complete {"item":"` + d.ID + `"}`)
+	tool(`work_complete {"item":"` + c.ID + `"}`)
+	eventually(t, "drained once", func() bool { return drained() == 1 })
+	tool(`work_next {"item":"` + a.ID + `"}`)
+	if !strings.Contains(e.transcript(pv.ID), "only a waiting or queued item of this queue") || state(a.ID) != "done" {
+		t.Fatalf("resumed a done item: A %s", state(a.ID))
+	}
+	if code := e.do("POST", "/agents/"+pv.ID+"/work/next", nil, nil); code != 200 {
+		t.Fatalf("next on an empty queue: %d", code)
+	}
+}
+
+// cat_idle fires only once the turn has ended and no task of the cat runs: not when a task exits while its exit
+// notification is about to start the next turn, and not between two queued turns.
+func TestCatIdleWaitsForTaskWakeTurn(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "idle-watch"}, &proj)
+	var pv, kit store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Boss", "account_id": acc.ID}, &pv)
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID, "name": "Keyring", "parent_id": pv.ID, "task": "say hi"}, &kit)
+	eventually(t, "kitten idle", func() bool { return e.status(kit.ID) == "idle" })
+	fires := func() int { // system lines only: the fake echoes every poke as an assistant line
+		n := 0
+		for _, l := range strings.Split(e.transcript(pv.ID), "\n") {
+			if strings.HasPrefix(l, "system:") && strings.Contains(l, "Keyring finished its turn, no tasks running.") {
+				n++
+			}
+		}
+		return n
+	}
+	var b store.Boop
+	e.must("POST", "/boops", map[string]any{"name": "Keyring idle", "agent_id": pv.ID, "source": "cat_idle", "config": map[string]any{"agent": kit.ID, "once": false}, "prompt": "check on it"}, &b)
+	eventually(t, "fires at creation", func() bool { return fires() == 1 })
+
+	// the kitten starts a task and ends its turn: not idle while the task runs
+	e.must("POST", "/agents/"+kit.ID+"/messages", map[string]string{"text": `tool task_start {"command":"sleep 1","name":"nap"}`}, nil)
+	eventually(t, "task started", func() bool { a, _ := e.m.DB.GetAgent(ctx, kit.ID); return a.TasksRunning == 1 })
+	// the task exits; its exit notification starts a turn. The boop must wait for that turn, then fire once.
+	woke := func() bool {
+		return strings.Contains(e.transcript(kit.ID), `You said: [meowstro notification] Background task \"nap\"`)
+	}
+	eventually(t, "fired after the wake turn", func() bool { return fires() == 2 })
+	if !woke() {
+		t.Fatalf("cat_idle fired before the task's exit notification was handled:\n%s", e.transcript(kit.ID))
+	}
+	time.Sleep(500 * time.Millisecond)
+	if n := fires(); n != 2 {
+		t.Fatalf("cat_idle fired %d times; want one fire per real idle", n)
+	}
+
+	// two prompts queued back to back: one fire after both, none in between
+	e.must("POST", "/agents/"+kit.ID+"/messages", map[string]string{"text": "sleep 300\nsay first"}, nil)
+	e.must("POST", "/agents/"+kit.ID+"/messages", map[string]string{"text": "say second"}, nil)
+	eventually(t, "fired after both turns", func() bool { return fires() == 3 })
+	if !strings.Contains(e.transcript(kit.ID), "second") {
+		t.Fatal("fired before the queued prompt ran")
+	}
+	time.Sleep(500 * time.Millisecond)
+	if n := fires(); n != 3 {
+		t.Fatalf("fires %d", n)
+	}
+}
+
+// A supervisor's answer to a kitten's question reaches the kitten exactly once: attached to the result of its next
+// Meowstro tool call while its turn runs (other kinds, like a note, still wait for the turn to end), or as a new
+// turn when the kitten's turn already ended. The transcript row says which (delivery).
+func TestAnswerReachesKittenMidTurnOrAsTurn(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "answers"}, &proj)
+	var pv, kit store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Miso", "account_id": acc.ID}, &pv)
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID, "name": "Keyring", "parent_id": pv.ID, "task": "say hi"}, &kit)
+	eventually(t, "kitten idle", func() bool { return e.status(kit.ID) == "idle" })
+
+	question := func(n int) string { // id of the kitten's n-th question to Miso (1-based)
+		var ids []string
+		rows, err := e.m.DB.QueryContext(ctx, `SELECT id FROM cat_message WHERE from_agent_id=? AND kind='question' ORDER BY id`, kit.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			rows.Scan(&id)
+			ids = append(ids, id)
+		}
+		if len(ids) < n {
+			return ""
+		}
+		return ids[n-1]
+	}
+	delivery := func(text string) store.Message { // the kitten's transcript row that carries text
+		var ms []store.Message
+		e.must("GET", "/agents/"+kit.ID+"/messages", nil, &ms)
+		for _, m := range ms {
+			if m.Role != "assistant" && m.Role != "tool_result" && strings.Contains(string(m.Content), text) && m.From != nil {
+				return m
+			}
+		}
+		return store.Message{}
+	}
+	assistantLines := func(s string) int {
+		n := 0
+		for _, l := range strings.Split(e.transcript(kit.ID), "\n") {
+			if strings.HasPrefix(l, "assistant:") && strings.Contains(l, s) {
+				n++
+			}
+		}
+		return n
+	}
+	miso := func(line string) {
+		e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "tool " + line}, nil)
+	}
+
+	// 1. mid-turn: the kitten asks and keeps working; Miso answers (and sends a note) while the turn runs
+	e.must("POST", "/agents/"+kit.ID+"/messages", map[string]string{"text": "tool ask_user {\"question\":\"Which default?\"}\nsleep 2500\ntool whoami {}\nsay carrying on"}, nil)
+	eventually(t, "question sent", func() bool { return question(1) != "" })
+	miso(`message_agent {"agent":"Keyring","kind":"answer","reply_to":"` + question(1) + `","text":"Use on_demand for every secret."}`)
+	miso(`message_agent {"agent":"Keyring","kind":"note","text":"FYI the gate is slow today."}`)
+	eventually(t, "both rows written, queued", func() bool {
+		return delivery("Use on_demand").Delivery == "queued" && delivery("gate is slow").Delivery == "queued"
+	})
+	// the answer rides on the whoami result, fenced after it; the note does not
+	eventually(t, "answer delivered mid-turn", func() bool { return delivery("Use on_demand").Delivery == "mid_turn" })
+	tr := e.transcript(kit.ID)
+	if !strings.Contains(tr, "Answer from your supervisor Miso to your question (delivered mid-turn") {
+		t.Fatalf("no fenced mid-turn block:\n%s", tr)
+	}
+	var whoami string
+	for _, l := range strings.Split(tr, "\n") {
+		if strings.HasPrefix(l, "tool_result:") && strings.Contains(l, "Use on_demand") {
+			whoami = l
+		}
+	}
+	if whoami == "" || strings.Contains(whoami, "gate is slow") || strings.Index(whoami, "=====") < strings.Index(whoami, kit.ID) {
+		t.Fatalf("answer not after the tool's own result, or the note rode along: %s", whoami)
+	}
+	if delivery("Use on_demand").DeliveredAt == 0 {
+		t.Fatal("delivered_at not set")
+	}
+	// the note waits for the turn to end and then starts a turn of its own
+	eventually(t, "note as a turn", func() bool { return delivery("gate is slow").Delivery == "turn" && assistantLines("gate is slow") == 1 })
+	eventually(t, "kitten idle", func() bool { return e.status(kit.ID) == "idle" })
+	time.Sleep(500 * time.Millisecond)
+	if n := assistantLines("Use on_demand"); n != 0 { // the fake echoes a turn's prompt: the answer never ran as one
+		t.Fatalf("mid-turn answer was delivered again as a turn (%d)", n)
+	}
+
+	// 2. turn end: the kitten asks and ends its turn; the answer starts a turn that carries it, once
+	e.must("POST", "/agents/"+kit.ID+"/messages", map[string]string{"text": "tool ask_user {\"question\":\"Ship it?\"}\nsay waiting for Miso"}, nil)
+	eventually(t, "second question", func() bool { return question(2) != "" })
+	eventually(t, "kitten idle after asking", func() bool {
+		return e.status(kit.ID) == "idle" && strings.Contains(e.transcript(kit.ID), "waiting for Miso")
+	})
+	miso(`message_agent {"agent":"Keyring","kind":"answer","reply_to":"` + question(2) + `","text":"Yes, ship it."}`)
+	eventually(t, "answer starts a turn", func() bool { return assistantLines("You said: Message from Miso: Yes, ship it.") == 1 })
+	if d := delivery("Yes, ship it."); d.Delivery != "turn" || d.DeliveredAt == 0 {
+		t.Fatalf("delivery %+v", d)
+	}
+	eventually(t, "kitten idle", func() bool { return e.status(kit.ID) == "idle" })
+	time.Sleep(500 * time.Millisecond)
+	if n := assistantLines("Yes, ship it."); n != 1 || strings.Count(e.transcript(kit.ID), "delivered mid-turn") != 1 {
+		t.Fatalf("answer delivered %d times", n)
 	}
 }

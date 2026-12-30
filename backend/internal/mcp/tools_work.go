@@ -35,7 +35,7 @@ func workTools() []Tool {
 		{Name: "work_list", PurrvisorOnly: true, Description: "Your work queue.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			return c.M.Queue(ctx, c.Agent.ID)
 		}},
-		{Name: "work_complete", PurrvisorOnly: true, Description: "Mark a queue item really finished (not just waiting on kittens, checks or approval); starts the next. Idempotent; refused while its assignment is unmet.", Schema: `{"type":"object","properties":{"item":{"type":"string"},"receipt":{"type":"object","properties":{"outcome":{"type":"string"},"commits":{"type":"array","items":{"type":"string"}},"verification":{"type":"string"},"decisions":{"type":"array","items":{"type":"string"}},"conversation":{"type":"string"}}}},"required":["item"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "work_complete", PurrvisorOnly: true, Description: "Mark a queue item (active or parked) really finished, not just waiting on kittens, checks or approval. Idempotent; refused while its assignment is unmet.", Schema: `{"type":"object","properties":{"item":{"type":"string"},"receipt":{"type":"object","properties":{"outcome":{"type":"string"},"commits":{"type":"array","items":{"type":"string"}},"verification":{"type":"string"},"decisions":{"type":"array","items":{"type":"string"}},"conversation":{"type":"string"}}}},"required":["item"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Item    string
 				Receipt core.WorkReceipt
@@ -52,7 +52,7 @@ func workTools() []Tool {
 			}
 			return map[string]any{"item": w, "changed": changed}, nil
 		}},
-		{Name: "work_block", PurrvisorOnly: true, Description: "Park a queue item as waiting (with reason); starts the next one.", Schema: `{"type":"object","properties":{"item":{"type":"string"},"reason":{"type":"string"}},"required":["item","reason"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "work_block", PurrvisorOnly: true, Description: "Park a queue item as waiting (with reason); starts the next one. work_next resumes it.", Schema: `{"type":"object","properties":{"item":{"type":"string"},"reason":{"type":"string"}},"required":["item","reason"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Item, Reason string }
 			if err := c.Bind(&a); err != nil {
 				return nil, err
@@ -62,8 +62,17 @@ func workTools() []Tool {
 			}
 			return c.M.BlockWork(ctx, a.Item, a.Reason)
 		}},
-		{Name: "work_next", PurrvisorOnly: true, Description: "Your current queue item, or start the next ready one (even when the queue is paused). Null when there is nothing to do.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
-			w, err := c.M.NextWork(ctx, c.Agent.ID, false)
+		{Name: "work_next", PurrvisorOnly: true, Description: "Your active queue item, else start the next ready one, else resume a parked one (item: that one). Null when nothing is left.", Schema: `{"type":"object","properties":{"item":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct{ Item string }
+			if err := c.Bind(&a); err != nil {
+				return nil, err
+			}
+			if a.Item != "" {
+				if _, err := workItem(ctx, c, a.Item); err != nil {
+					return nil, err
+				}
+			}
+			w, err := c.M.NextWork(ctx, c.Agent.ID, false, a.Item)
 			if err != nil {
 				return nil, err
 			}
