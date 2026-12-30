@@ -60,6 +60,7 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
     ref.invalidate(workQueueProvider); // every cached queue: events were missed while the connection was down
     ref.invalidate(tasksProvider); // every cat's task list (a family: all instances)
     ref.invalidate(backlogProvider);
+    ref.invalidate(issueSyncProvider);
   }
 
   void _on(ApiEvent e) {
@@ -108,6 +109,9 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       // the payload is the whole backlog of the project: replace the cached one, no refetch
       final pid = (e.payload['project_id'] ?? e.projectId).toString();
       if (pid.isNotEmpty) ref.read(backlogProvider(pid).notifier).applyEvent(e.payload);
+    } else if (t == 'issue_sync.updated') {
+      final pid = (e.payload['project_id'] ?? e.projectId).toString();
+      if (pid.isNotEmpty) ref.read(issueSyncProvider(pid).notifier).applyEvent(e.payload);
     } else if (t == 'sync.updated') {
       ref.invalidate(syncStatusProvider);
     } else if (t == 'node.status') {

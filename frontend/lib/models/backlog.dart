@@ -1,5 +1,17 @@
 import 'package:meowstro/models/json.dart';
 
+/// The tracker issue a backlog item was imported from (`issue` on the item; absent for hand-written items).
+class IssueRef {
+  final String provider, host, repo, url, state, note;
+  final int number;
+  const IssueRef({this.provider = '', this.host = '', this.repo = '', this.number = 0, this.url = '', this.state = '', this.note = ''});
+  factory IssueRef.fromJson(Json j) => IssueRef(provider: jStr(j['provider']), host: jStr(j['host']), repo: jStr(j['repo']), number: jInt(j['number']), url: jStr(j['url']), state: jStr(j['state']), note: jStr(j['note']));
+  Json toJson() => {'provider': provider, 'host': host, 'repo': repo, 'number': number, 'url': url, 'state': state, 'note': note};
+
+  /// `owner/repo#12`
+  String get label => '$repo#$number';
+}
+
 /// One item of a project's shared backlog (docs/api.md "Shared backlog").
 class BacklogItem {
   final String id,
@@ -13,6 +25,7 @@ class BacklogItem {
       createdBy;
   final int priority, createdAt, claimedAt, doneAt;
   final List<String> labels, dependsOn, blockedBy;
+  final IssueRef? issue;
 
   /// Derived by the node: an open item is blocked while a dependency is not done.
   final bool blocked;
@@ -34,6 +47,7 @@ class BacklogItem {
     this.dependsOn = const [],
     this.blocked = false,
     this.blockedBy = const [],
+    this.issue,
   });
   factory BacklogItem.fromJson(Json j) => BacklogItem(
     id: jStr(j['id']),
@@ -53,6 +67,7 @@ class BacklogItem {
     dependsOn: jStrs(j['depends_on']),
     blocked: j['blocked'] == true,
     blockedBy: jStrs(j['blocked_by']),
+    issue: j['issue'] is Map ? IssueRef.fromJson(jMap(j['issue'])) : null,
   );
   Json toJson() => {
     'id': id,
@@ -72,6 +87,7 @@ class BacklogItem {
     'depends_on': dependsOn,
     'blocked': blocked,
     'blocked_by': blockedBy,
+    if (issue != null) 'issue': issue!.toJson(),
   };
   bool get isOpen => status == 'open';
   bool get isClaimed => status == 'claimed';

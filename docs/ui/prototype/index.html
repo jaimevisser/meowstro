@@ -375,6 +375,7 @@ function backlogHTML(id){const p=projects.find(x=>x.id===id)||projects[0];
   ${row('Write the pairing docs',['Do','For Taco'],'',claim+' ✎ ⊘ 🗑')}
   ${row('Ship the release',['Do','Priority 1','For anyone','🔒 Blocked'],'<div style="color:var(--warn);font-size:12.5px;margin-top:6px">Blocked by “Fix flaky pairing test”, “Write the pairing docs”</div>',claim+' ✎ ⊘ 🗑')}
   <div class="meta" style="font-weight:600;margin-top:14px">Claimed · 1</div>
+  ${row('Rotate the signing key (from issue)',['Do','acme/app#12 ↗','For anyone'],'<div style="color:var(--warn);font-size:12.5px;margin-top:6px">closed upstream while claimed</div>',claim+' ✎ ⊘ 🗑')}
   ${row('Add key rotation',['Investigate'],'<div class="sub" style="margin-top:6px">Claimed by Mochi <a>Open in Work</a></div>','✎')}
   <div class="sub" style="margin-top:10px">A refused claim says why in plain words: just claimed by someone else, blocked by unfinished items, the Purrvisor's queue is paused or held, busy right now, addressed to someone else.</div></div>`}
 function logsHTML(id){const p=projects.find(x=>x.id===id)||projects[0];return projectTabs(p,'logs')+logsBodyHTML(p.id)}
@@ -677,6 +678,15 @@ Use task_start for anything that takes longer than ~20s.</textarea></div>
     <label>Worktree setup command</label><input type="text" value="go mod download">
     <label>Test command</label><input type="text" value="go test ./..."></div>
   <div class="scard form">${secretsHTML('p1')}</div>
+  <div class="sh">Issue sync</div><div class="scard form">
+    <div class="meta">Open GitHub issues that carry the label become backlog items (from github.com/jaimevisser/${p.name}). Nothing is claimed or run by itself.</div>
+    <div class="opt"><input type="checkbox" checked> Import labelled issues</div>
+    <label>Issue label</label><input type="text" value="meowstro" title="Save label asks: Changing the label cancels every unclaimed item imported under the old label.">
+    <div class="opt"><input type="checkbox"> Comment back on the issue <span class="meta">Off by default. When on, the done-comment posts the outcome text to the tracker, where others can read it.</span></div>
+    <div class="opt"><input type="checkbox"> Allow import on the label alone (asks to confirm) <span class="meta" style="color:var(--warn)">Risky: if the token cannot see who set the label, anyone who can label an issue can put work on the backlog.</span></div>
+    <div class="btns"><button class="primary">Sync now</button><span class="meta">Last run 3m ago · 3 imported · 1 skipped · 2 closed</span></div>
+    <div class="meta" style="color:var(--warn)">⚠ The token cannot read who set the label; importing on the label alone is allowed.</div>
+    <div class="meta" style="color:var(--bad)">✖ Last run failed: GitHub answered 401</div></div>
   <div class="sh">Danger zone</div><div class="scard"><div class="btns" style="margin:0"><button>Archive project</button><button>Remove from this node</button></div></div>
   <div class="btns"><button class="primary">Save</button></div></div>`;
 }

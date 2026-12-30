@@ -3,6 +3,7 @@ export 'package:meowstro/models/account.dart';
 export 'package:meowstro/models/agent.dart';
 export 'package:meowstro/models/assignment.dart';
 export 'package:meowstro/models/backlog.dart';
+export 'package:meowstro/models/issue_sync.dart';
 export 'package:meowstro/models/balance.dart';
 export 'package:meowstro/models/boop.dart';
 export 'package:meowstro/models/cat_message.dart';
