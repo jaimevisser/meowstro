@@ -169,7 +169,7 @@ func kittenTools() []Tool {
 			c.M.Cancel(t.ID)
 			return "stopped", nil
 		}},
-		{Name: "merge_agent_work", PurrvisorOnly: true, Description: "Merge a child's (or your own) branch into the default branch (asks the user unless you have can_merge).", Schema: `{"type":"object","properties":{"agent":{"type":"string"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "merge_agent_work", PurrvisorOnly: true, Description: "Ungated merge of a child's (or your own) branch into the default branch (asks the user unless can_merge); prefer land_work.", Schema: `{"type":"object","properties":{"agent":{"type":"string"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Agent string }
 			if err := c.Bind(&a); err != nil {
 				return nil, err
@@ -200,6 +200,47 @@ func kittenTools() []Tool {
 				return nothingUnmerged(ctx, c, t), nil
 			}
 			return "merged", err
+		}},
+		{Name: "land_work", PurrvisorOnly: true, Description: "Gated land of child branch(es) or your own: --no-ff merge in a temp worktree, run check (default scripts/gate.sh) as a heavy task, fast-forward local default branch only if green and unmoved. Never pushes; notifies on exit. Asks the user unless can_merge.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"agents":{"type":"array","items":{"type":"string"}},"check":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct {
+				Agent  string
+				Agents []string
+				Check  string
+			}
+			if err := c.Bind(&a); err != nil {
+				return nil, err
+			}
+			refs := a.Agents
+			if a.Agent != "" {
+				refs = append([]string{a.Agent}, refs...)
+			}
+			if len(refs) == 0 {
+				return nil, bad("name agent or agents to land")
+			}
+			var ids []string
+			for _, ref := range refs {
+				t, err := child(ctx, c, ref)
+				if c.Agent.WorktreePath != "" && (ref == c.Agent.ID || strings.EqualFold(ref, c.Agent.Name)) {
+					t, err = c.Agent, nil // a Purrvisor lands its own branch the same way
+				}
+				if err != nil {
+					return nil, err
+				}
+				ids = append(ids, t.ID)
+			}
+			spec := core.LandSpec{AgentIDs: ids, Check: a.Check}
+			var ps struct {
+				CanMerge bool `json:"can_merge"`
+			}
+			json.Unmarshal(c.Agent.Settings, &ps)
+			if !ps.CanMerge {
+				f, err := c.M.RequestLandApproval(ctx, spec, c.Agent)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]string{"status": "needs_user_approval", "feed_id": f.ID, "note": "No need to call again: when the user approves, the gated landing starts and you are poked with its outcome."}, nil
+			}
+			return c.M.StartLand(ctx, c.Agent, spec)
 		}},
 		{Name: "add_project", PurrvisorOnly: true, Description: "Propose adding a project (always asks the user first).", Schema: `{"type":"object","properties":{"name":{"type":"string"},"upstream_url":{"type":"string"}},"required":["upstream_url"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {

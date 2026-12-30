@@ -77,7 +77,8 @@ Every tool the server registers, in `tools/list` order, with its registry area (
 | `peer_review_assignment` | A | kittens | Decide a peer review that names you: approve, or return with a note. |
 | `read_agent_transcript` | P | kittens | A child's chat, oldest first; last 30 by default. Page with before (seq). Tool results cut to 500 chars unless full. |
 | `stop_agent` | P | kittens | Cancel a child agent's current work (archive=true ends it). |
-| `merge_agent_work` | P | kittens | Merge a child's (or your own) branch into the default branch (asks the user unless you have can_merge). |
+| `merge_agent_work` | P | kittens | Ungated merge of a child's (or your own) branch into the default branch (asks the user unless can_merge); prefer land_work. |
+| `land_work` | P | kittens | Gated land of child branch(es) or your own: --no-ff merge in a temp worktree, run check (default scripts/gate.sh) as a heavy task, fast-forward local default branch only if green and unmoved. Never pushes; notifies on exit. Asks the user unless can_merge. |
 | `add_project` | P | kittens | Propose adding a project (always asks the user first). |
 | `local_llm` | A | cats | Ask the small local model (free, slow, 4B): summarize, tag, extract, draft. Not for code or tools. |
 | `send_message` | A | cats | Message a cat by name or id (reach rules: find_cats can_message). kind: note (default) or answer (reply_to). Peers trading 12 unprompted messages are paused. |

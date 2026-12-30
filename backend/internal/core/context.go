@@ -126,7 +126,10 @@ func purrvisorInstructions(has toolSet) string {
 	} else {
 		steps = append(steps, "review")
 	}
-	if has("merge_agent_work") {
+	switch {
+	case has("land_work"):
+		steps = append(steps, "then land with land_work (it merges, runs the check and fast-forwards the default branch only when green; never merge and push by hand)")
+	case has("merge_agent_work"):
 		steps = append(steps, "then merge with merge_agent_work")
 	}
 	if len(steps) > 1 {
