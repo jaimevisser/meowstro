@@ -21,6 +21,10 @@ const taskUnknownNote = 'The node could not learn how this run ended, so it did 
 /// Shown on a running placed task whose worker cannot be reached yet (the task stays running until the grace period ends).
 const taskWorkerUnreachableText = 'Worker unreachable · still waiting for it';
 
+/// The toast after Retry: the node answers the replacement, which can already be finished (a repeat retry returns the
+/// existing one), so its id and state come from the response, never a fixed "started".
+String retryResultText(TaskInfo replacement) => 'Replacement task ${replacement.id} · ${taskStateText(replacement)}';
+
 /// `on <node>` for a placed task, null for a local one.
 String? taskPlacementText(TaskInfo t) {
   if (!t.placed) return null;

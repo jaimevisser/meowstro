@@ -42,12 +42,17 @@ class _TasksTabState extends ConsumerState<TasksTab> {
     ]);
   }
 
-  /// Retry a placed task whose outcome is unknown or that failed. The node answers the NEW task; a 409 shows its sentence.
+  /// Retry a placed task whose outcome is unknown or that failed. The node answers the replacement task (an existing one
+  /// on a repeat), and a 409 its sentence. The tab can be gone by the time the answer comes: nothing touches the widget
+  /// or `ref` after the await unless it is still mounted, and the cat id is taken before the await.
   Future<void> _retry(TaskInfo t) async {
+    final agentId = widget.agent.id;
+    final api = ref.read(apiProvider);
     try {
-      final next = await ref.read(apiProvider).retryTask(t.id);
-      ref.invalidate(tasksProvider(widget.agent.id));
-      if (mounted) toast(context, 'Retry started as ${next.name.isEmpty ? next.id : next.name}');
+      final next = await api.retryTask(t.id);
+      if (!mounted) return;
+      ref.invalidate(tasksProvider(agentId));
+      toast(context, retryResultText(next));
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message, error: true);
     }

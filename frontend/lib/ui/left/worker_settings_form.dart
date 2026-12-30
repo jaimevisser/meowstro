@@ -5,12 +5,12 @@ import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
-import 'package:meowstro/state/task_logic.dart';
 import 'package:meowstro/ui/theme.dart';
 
-/// "Work for other nodes": whether this node runs jobs of paired nodes, for which projects, and its heavy slot count.
-/// Node-local (not synced). The heavy slots are the node-wide limit, the same as the field above in the same dialog;
-/// saving either one invalidates both. The node answers 400 with a sentence when a project is not on this node.
+/// "Work for other nodes": whether this node runs jobs of paired nodes, and for which projects. Node-local (not synced).
+/// It does not own the heavy slot count: that is the single limit of the heavy slots field above in the same dialog
+/// (`PUT /settings/task-limits`). This form sends `enabled` and `projects` only, so a save never writes a count back.
+/// The node answers 400 with a sentence when a project is not on this node.
 class WorkerSettingsForm extends ConsumerStatefulWidget {
   const WorkerSettingsForm({super.key});
   @override
@@ -18,16 +18,9 @@ class WorkerSettingsForm extends ConsumerStatefulWidget {
 }
 
 class _WorkerSettingsFormState extends ConsumerState<WorkerSettingsForm> {
-  final _slots = TextEditingController();
   bool _seeded = false, _saving = false, _enabled = false;
   Set<String> _projects = {};
   String? _error, _saved;
-
-  @override
-  void dispose() {
-    _slots.dispose();
-    super.dispose();
-  }
 
   /// Fills the form once, from the saved settings; after that the user's edits stay.
   void _seed(WorkerSettings w) {
@@ -35,38 +28,22 @@ class _WorkerSettingsFormState extends ConsumerState<WorkerSettingsForm> {
     _seeded = true;
     _enabled = w.enabled;
     _projects = w.projects.toSet();
-    _slots.text = '${w.heavySlots}';
   }
 
   Future<void> _save() async {
-    final err = taskLimitError(_slots.text);
-    if (err != null) {
-      setState(() {
-        _error = err;
-        _saved = null;
-      });
-      return;
-    }
     setState(() {
       _saving = true;
       _error = null;
       _saved = null;
     });
     try {
-      final out = await ref.read(apiProvider).setWorkerSettings(WorkerSettings(
-            enabled: _enabled,
-            projects: [for (final p in _projects) p],
-            heavySlots: int.parse(_slots.text.trim()),
-          ));
+      await ref.read(apiProvider).setWorkerSettings(WorkerSettings(enabled: _enabled, projects: [for (final p in _projects) p]));
       if (!mounted) return;
       ref.invalidate(workerSettingsProvider);
-      ref.invalidate(taskLimitsProvider);
-      ref.invalidate(taskSlotsProvider);
       ref.invalidate(nodesProvider);
       setState(() {
         _saving = false;
         _saved = 'Saved';
-        _slots.text = '${out.heavySlots}';
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -122,11 +99,6 @@ class _WorkerSettingsFormState extends ConsumerState<WorkerSettingsForm> {
             ),
             const SizedBox(height: 8),
             Row(children: [
-              SizedBox(
-                width: 90,
-                child: TextField(key: const ValueKey('worker-heavy-slots'), controller: _slots, decoration: const InputDecoration(labelText: 'Heavy slots (1–64)'), keyboardType: TextInputType.number),
-              ),
-              const SizedBox(width: 12),
               FilledButton(key: const ValueKey('worker-save'), onPressed: _saving ? null : _save, child: const Text('Save')),
               const SizedBox(width: 12),
               if (_saved != null) Text(_saved!, key: const ValueKey('worker-saved'), style: const TextStyle(color: C.ok, fontSize: 12)),

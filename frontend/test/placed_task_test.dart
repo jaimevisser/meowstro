@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:async';
+
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +10,7 @@ import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/task_logic.dart';
 import 'package:meowstro/ui/center/tasks/tasks_tab.dart';
+import 'package:meowstro/ui/left/heavy_slots_form.dart';
 import 'package:meowstro/ui/left/worker_settings_form.dart';
 import 'package:meowstro/ui/settings/snapshot_exclude_section.dart';
 
@@ -36,8 +39,12 @@ class PlacedApi extends ApiClient {
   List<TaskInfo> tasks0 = [];
   final retries = <String>[];
   String? retryError; // the node's 409 sentence, when set
+  Completer<void>? retryGate; // when set, retryTask waits for it (lets a test dispose the tab mid-retry)
+  TaskInfo? retryAnswer; // the replacement the node answers; null = a running one
   final worker = <Json>[];
-  WorkerSettings workerSaved = const WorkerSettings(enabled: false, projects: ['p1'], heavySlots: 2);
+  WorkerSettings workerSaved = const WorkerSettings(enabled: false, projects: ['p1']);
+  int limit = 1; // the node-wide heavy slot count, as /settings/task-limits keeps it
+  final limitSaves = <int>[];
   final excludes = <List<String>>[];
   List<String> excludeSaved = ['generated/**'];
 
@@ -47,8 +54,19 @@ class PlacedApi extends ApiClient {
   @override
   Future<TaskInfo> retryTask(String id) async {
     retries.add(id);
+    if (retryGate != null) await retryGate!.future;
     if (retryError != null) throw ApiException(retryError!, status: 409);
-    return const TaskInfo(id: 'n9', agentId: 'k1', name: 'build', state: 'running', nodeId: 'n2', nodeName: 'lab-box', placement: 'pinned', retryOf: 'u1');
+    return retryAnswer ?? const TaskInfo(id: 'n9', agentId: 'k1', name: 'build', state: 'running', nodeId: 'n2', nodeName: 'lab-box', placement: 'pinned', retryOf: 'u1');
+  }
+
+  @override
+  Future<TaskLimits> taskLimits() async => TaskLimits(heavySlots: limit);
+
+  @override
+  Future<TaskLimits> setTaskLimits(TaskLimits l) async {
+    limitSaves.add(l.heavySlots);
+    limit = l.heavySlots;
+    return l;
   }
 
   @override
@@ -197,7 +215,40 @@ void main() {
       await t.tap(find.byKey(const ValueKey('task-retry-u1')));
       await t.pumpAndSettle();
       expect(api.retries, ['u1']);
-      expect(find.text('Retry started as build'), findsOneWidget);
+      expect(find.text('Replacement task n9 · running'), findsOneWidget);
+    });
+
+    testWidgets('a repeat retry returns the existing replacement, which may be finished: its id and state are shown', (t) async {
+      final api = PlacedApi()
+        ..tasks0 = [_failedPlaced]
+        ..retryAnswer = const TaskInfo(id: 'n7', agentId: 'k1', name: 'tests', state: 'exited', exitCode: 0, nodeId: 'n2', nodeName: 'lab-box', placement: 'pinned', retryOf: 'f1');
+      await _pump(t, const TasksTab(Agent(id: 'k1', name: 'Kit')), api: api);
+      await t.tap(find.byKey(const ValueKey('task-retry-f1')));
+      await t.pumpAndSettle();
+      expect(find.text('Replacement task n7 · exited 0'), findsOneWidget);
+      // the same answer again: no new task is claimed, the existing one is reported again
+      await t.tap(find.byKey(const ValueKey('task-retry-f1')));
+      await t.pumpAndSettle();
+      expect(api.retries, ['f1', 'f1']);
+      expect(find.text('Replacement task n7 · exited 0'), findsWidgets);
+      expect(find.text('Retry started as tests'), findsNothing);
+    });
+
+    testWidgets('the tab disposed while Retry is in flight: the late answer touches nothing and throws nothing', (t) async {
+      final gate = Completer<void>();
+      final api = PlacedApi()
+        ..tasks0 = [_unknown]
+        ..retryGate = gate;
+      await _pump(t, const TasksTab(Agent(id: 'k1', name: 'Kit')), api: api);
+      await t.tap(find.byKey(const ValueKey('task-retry-u1')));
+      await t.pump();
+      expect(api.retries, ['u1']);
+      // the cat's page goes away before the node answers
+      await t.pumpWidget(const SizedBox());
+      await t.pumpAndSettle();
+      gate.complete();
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
     });
 
     testWidgets('a 409 from Retry shows the node sentence and starts nothing', (t) async {
@@ -213,7 +264,7 @@ void main() {
   });
 
   group('Work for other nodes', () {
-    testWidgets('loads the saved settings and saves enable, projects and heavy slots in one PUT', (t) async {
+    testWidgets('loads the saved settings and saves enable and projects only: the PUT never carries heavy_slots', (t) async {
       final api = PlacedApi();
       await _pump(
         t,
@@ -226,37 +277,61 @@ void main() {
               ]),
         ],
       );
-      expect(fieldText(t, 'worker-heavy-slots'), '2');
       expect(t.widget<CheckboxListTile>(find.byKey(const ValueKey('worker-project-p1'))).value, isTrue);
       expect(t.widget<CheckboxListTile>(find.byKey(const ValueKey('worker-project-p2'))).value, isFalse);
+      expect(find.byKey(const ValueKey('worker-heavy-slots')), findsNothing, reason: 'one authoritative limit editor: the heavy slots field');
 
       await t.tap(find.byKey(const ValueKey('worker-enabled')));
       await t.tap(find.byKey(const ValueKey('worker-project-p2')));
-      await t.enterText(find.byKey(const ValueKey('worker-heavy-slots')), '3');
       await t.tap(find.byKey(const ValueKey('worker-save')));
       await t.pumpAndSettle();
-      expect(api.worker.single, {
-        'enabled': true,
-        'projects': ['p1', 'p2'],
-        'heavy_slots': 3,
-      });
+      expect(api.worker.single, {'enabled': true, 'projects': ['p1', 'p2']});
       expect(find.byKey(const ValueKey('worker-saved')), findsOneWidget);
     });
 
-    testWidgets('a heavy slot count out of range is refused here, nothing is saved', (t) async {
+    testWidgets('sequential saves: slots 1 to 3, then a worker save keeps 3 (no stale 1 written back)', (t) async {
       final api = PlacedApi();
       await _pump(
         t,
-        const WorkerSettingsForm(),
+        const Column(children: [HeavySlotsForm(), WorkerSettingsForm()]),
         api: api,
-        extra: [projectsProvider.overrideWith((ref) async => const <Project>[])],
+        extra: [projectsProvider.overrideWith((ref) async => const [Project(id: 'p1', name: 'meowstro')])],
       );
-      await t.enterText(find.byKey(const ValueKey('worker-heavy-slots')), '0');
+      expect(api.limit, 1);
+      await t.enterText(find.byKey(const ValueKey('heavy-slots-field')), '3');
+      await t.tap(find.byKey(const ValueKey('heavy-slots-save')));
+      await t.pumpAndSettle();
+      expect(api.limitSaves, [3]);
+
+      await t.tap(find.byKey(const ValueKey('worker-enabled')));
       await t.tap(find.byKey(const ValueKey('worker-save')));
       await t.pumpAndSettle();
-      expect(api.worker, isEmpty);
-      expect(find.text('Heavy slots must be between 1 and 64.'), findsOneWidget);
-      expect(find.byKey(const ValueKey('worker-no-projects')), findsOneWidget);
+      expect(api.worker.single.containsKey('heavy_slots'), isFalse);
+      expect(api.limit, 3, reason: 'the worker save leaves the node limit at what the slots field saved');
+      expect(api.limitSaves, [3], reason: 'the worker save writes no limit');
+    });
+
+    testWidgets('sequential saves, reverse: a worker save first, then slots 3, then a worker save keeps 3', (t) async {
+      final api = PlacedApi();
+      await _pump(
+        t,
+        const Column(children: [HeavySlotsForm(), WorkerSettingsForm()]),
+        api: api,
+        extra: [projectsProvider.overrideWith((ref) async => const [Project(id: 'p1', name: 'meowstro')])],
+      );
+      await t.tap(find.byKey(const ValueKey('worker-save')));
+      await t.pumpAndSettle();
+      expect(api.limit, 1);
+
+      await t.enterText(find.byKey(const ValueKey('heavy-slots-field')), '3');
+      await t.tap(find.byKey(const ValueKey('heavy-slots-save')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('worker-enabled')));
+      await t.tap(find.byKey(const ValueKey('worker-save')));
+      await t.pumpAndSettle();
+      expect(api.limit, 3);
+      expect(api.limitSaves, [3]);
+      expect(api.worker.map((b) => b.containsKey('heavy_slots')), [false, false]);
     });
   });
 
