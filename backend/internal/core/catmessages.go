@@ -105,7 +105,9 @@ func (m *Manager) sendCatMessage(ctx context.Context, s CatSpec, asgID string) (
 		if asUser {
 			role = "user"
 		}
-		if msg, ok := m.addMessageFrom(ctx, to, role, []map[string]any{{"type": "text", "text": deliver}}, s.From.ID); ok {
+		// the row is written now, so the transcript shows the message at once, but as queued: the model sees it
+		// only when a turn starts on it or it is attached to a tool result mid-turn (delivery, see TakeMidTurn)
+		if msg, ok := m.addQueuedMessage(ctx, to, role, deliver, s.From.ID); ok {
 			rec.ChatMessageID = msg.ID
 		}
 	}
@@ -119,10 +121,12 @@ func (m *Manager) sendCatMessage(ctx context.Context, s CatSpec, asgID string) (
 	}
 	m.Bus.Publish("cat_message.created", to.ID, to.ProjectID, cm)
 	if !s.RecordOnly {
-		if asUser {
-			m.enqueueWith(to.ID, deliver, nil, asgID)
-		} else {
-			m.enqueue(to.ID, "[meowstro notification] "+deliver)
+		q := queuedPrompt{text: deliver, asgID: asgID, msgID: rec.ChatMessageID, midTurn: m.midTurnText(ctx, s, to, id, asgID)}
+		if !asUser {
+			q.text = "[meowstro notification] " + deliver
+		}
+		if !m.enqueuePrompt(to.ID, q) && rec.ChatMessageID != "" {
+			m.DB.SetMessageDelivery(ctx, rec.ChatMessageID, "") // not run here (replica): nothing to track
 		}
 		// anything addressed to a cat that is not from its peer is outside input for its loop counters
 		m.DB.ResetCatPairs(ctx, to.ID, s.From.ID)
@@ -133,6 +137,51 @@ func (m *Manager) sendCatMessage(ctx context.Context, s CatSpec, asgID string) (
 		}
 	}
 	return cm, nil
+}
+
+// addQueuedMessage writes the transcript row of a message that waits for the recipient's turn (delivery "queued").
+func (m *Manager) addQueuedMessage(ctx context.Context, a store.Agent, role, text, fromAgentID string) (store.Message, bool) {
+	s, err := m.session(ctx, a.ID)
+	if err != nil {
+		return store.Message{}, false
+	}
+	msg, err := m.DB.AddMessageDelivery(ctx, s.ID, role, m.redactContent(ctx, a, []map[string]any{{"type": "text", "text": text}}), fromAgentID, "queued")
+	if err != nil {
+		return store.Message{}, false
+	}
+	m.Bus.Publish("message.created", a.ID, a.ProjectID, msg)
+	return msg, true
+}
+
+// midTurnText is the fenced block that delivers a message inside the recipient's running turn, or "" when the
+// message must wait for the turn to end. Only two kinds qualify: an answer to the recipient's own question, and a
+// plain prompt (or answer) from the recipient's live supervisor. An assignment always opens its own turn; peer notes,
+// reports and everything else wait.
+func (m *Manager) midTurnText(ctx context.Context, s CatSpec, to store.Agent, id, asgID string) string {
+	if asgID != "" || s.Assignment != nil {
+		return ""
+	}
+	sup, hasSup := m.liveSupervisor(ctx, to)
+	fromSup := hasSup && sup.ID == s.From.ID
+	ownQuestion := false
+	if s.Kind == "answer" && s.ReplyTo != "" {
+		if q, err := m.DB.GetCatMessage(ctx, s.ReplyTo); err == nil && q.Kind == "question" && q.From.ID == to.ID {
+			ownQuestion = true
+		}
+	}
+	if !ownQuestion && !(fromSup && (s.Kind == "prompt" || s.Kind == "answer")) {
+		return ""
+	}
+	who := s.From.Name
+	if fromSup {
+		who = "your supervisor " + s.From.Name
+	}
+	head := "Message from " + who
+	if ownQuestion {
+		head = "Answer from " + who + " to your question"
+	}
+	return fmt.Sprintf("===== %s (delivered mid-turn, not part of the tool result above) =====\n%s\n[message id: %s]\n===== end of message =====",
+		head, s.Text, id)
 }
 
 // liveSupervisor returns the live Purrvisor that supervises a kitten.

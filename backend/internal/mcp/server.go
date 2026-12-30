@@ -187,10 +187,22 @@ func (s *Server) handle(ctx context.Context, agentID string, req rpcReq) map[str
 			}
 			res, err := t.Run(ctx, &Call{M: s.M, Agent: a, Args: s.M.RedactArgs(ctx, a, p.Arguments)})
 			s.M.Bus.Publish("mcp.call", a.ID, a.ProjectID, map[string]any{"tool": t.Name, "error": errString(err)})
+			content := []map[string]any{{"type": "text", "text": render(res)}}
 			if err != nil {
-				return ok(map[string]any{"content": []map[string]any{{"type": "text", "text": errorJSON(err)}}, "isError": true})
+				content[0]["text"] = errorJSON(err)
 			}
-			return ok(map[string]any{"content": []map[string]any{{"type": "text", "text": render(res)}}})
+			// Messages that may reach the cat mid-turn (an answer to its question, a prompt from its supervisor)
+			// ride along as separate text blocks after the result, never inside its JSON. approve is answered to
+			// the provider's permission machinery, not the model: nothing rides on it.
+			if t.Name != "approve" {
+				for _, m := range s.M.TakeMidTurn(ctx, a.ID) {
+					content = append(content, map[string]any{"type": "text", "text": m})
+				}
+			}
+			if err != nil {
+				return ok(map[string]any{"content": content, "isError": true})
+			}
+			return ok(map[string]any{"content": content})
 		}
 		return ok(map[string]any{"content": []map[string]any{{"type": "text", "text": `{"code":"forbidden","message":"unknown tool, not allowed for this agent kind, or turned off for you in the Toybox"}`}}, "isError": true})
 	}

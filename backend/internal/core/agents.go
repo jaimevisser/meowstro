@@ -599,6 +599,11 @@ type queuedPrompt struct {
 	workID string   // work queue item this prompt dispatches ("" for none): acknowledged when its turn starts
 	// startedAt identifies which dispatch of the item the prompt belongs to (see store.AckWorkDispatch)
 	startedAt int64
+	msgID     string // transcript row whose delivery is tracked (store.Message.Delivery), "" for none
+	// midTurn, when set, lets the prompt be delivered inside a running turn: it is the fenced text attached to the
+	// result of the cat's next Meowstro tool call (see TakeMidTurn). Only an answer to the cat's own question and
+	// a plain prompt from its live supervisor get one.
+	midTurn string
 }
 
 func (m *Manager) enqueue(agentID, prompt string) { m.enqueueWith(agentID, prompt, nil, "") }
@@ -606,17 +611,71 @@ func (m *Manager) enqueue(agentID, prompt string) { m.enqueueWith(agentID, promp
 // enqueueWith queues a prompt with images and its assignment; plain queued prompts are merged into one turn, a
 // structured one (see takeBatch) runs alone.
 func (m *Manager) enqueueWith(agentID, prompt string, images []string, asgID string) {
+	m.enqueuePrompt(agentID, queuedPrompt{text: prompt, images: images, asgID: asgID})
+}
+
+// enqueuePrompt queues one prompt and starts the turn loop when it is not running. false when the cat does not run
+// on this node (nothing is queued).
+func (m *Manager) enqueuePrompt(agentID string, q queuedPrompt) bool {
 	if !m.isLocalAgent(m.ctx, agentID) { // a replica never runs here
-		return
+		return false
 	}
 	r := m.runnerFor(agentID)
 	r.mu.Lock()
-	r.queue = append(r.queue, queuedPrompt{text: prompt, images: images, asgID: asgID})
+	r.queue = append(r.queue, q)
 	start := !r.running
 	r.running = true
 	r.mu.Unlock()
 	if start && m.startTurnLoop() {
 		go m.loop(agentID, r)
+	}
+	return true
+}
+
+// TakeMidTurn removes the queued prompts that may be delivered inside the running turn (see queuedPrompt.midTurn)
+// and returns their fenced texts, to be attached to the result of the cat's current Meowstro tool call. Removal
+// under the runner lock is the claim: a prompt is delivered exactly once, here or by the turn loop, never both,
+// and two concurrent tool calls never both carry it.
+func (m *Manager) TakeMidTurn(ctx context.Context, agentID string) []string {
+	m.mu.Lock()
+	r := m.runners[agentID]
+	m.mu.Unlock()
+	if r == nil {
+		return nil
+	}
+	var texts, ids []string
+	r.mu.Lock()
+	if r.running { // an MCP call only comes from a running turn; an idle loop has nothing queued anyway
+		keep := r.queue[:0]
+		for _, q := range r.queue {
+			if q.midTurn == "" {
+				keep = append(keep, q)
+				continue
+			}
+			texts = append(texts, q.midTurn)
+			ids = append(ids, q.msgID)
+		}
+		clear(r.queue[len(keep):])
+		r.queue = keep
+	}
+	r.mu.Unlock()
+	m.markDelivered(ctx, ids, "mid_turn")
+	return texts
+}
+
+// markDelivered moves queued transcript rows to their delivery state and tells clients (message.updated).
+func (m *Manager) markDelivered(ctx context.Context, ids []string, delivery string) {
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if ok, err := m.DB.SetMessageDelivery(ctx, id, delivery); err != nil || !ok {
+			continue
+		}
+		if msg, err := m.DB.GetMessage(ctx, id); err == nil {
+			a, _ := m.DB.GetAgent(ctx, msg.AgentID)
+			m.Bus.Publish("message.updated", msg.AgentID, a.ProjectID, msg)
+		}
 	}
 }
 
@@ -692,6 +751,10 @@ func (m *Manager) loop(agentID string, r *runner) {
 			r.mu.Unlock()
 			continue
 		}
+		var delivered []string
+		for _, q := range kept {
+			delivered = append(delivered, q.msgID)
+		}
 		batch = kept
 		prompt := strings.Join(texts, "\n\n")
 		ctx, cancel := context.WithCancel(m.ctx)
@@ -700,6 +763,7 @@ func (m *Manager) loop(agentID string, r *runner) {
 		if acked {
 			m.publishWork(m.ctx, agentID) // the item is no longer dispatch_pending
 		}
+		m.markDelivered(m.ctx, delivered, "turn")
 		m.runTurn(ctx, agentID, prompt, images, batch[0].asgID)
 		cancel()
 	}
@@ -712,12 +776,17 @@ func (m *Manager) Cancel(agentID string) {
 	r := m.runnerFor(agentID)
 	r.mu.Lock()
 	wasRunning := r.running
+	var dropped []string
+	for _, q := range r.queue {
+		dropped = append(dropped, q.msgID)
+	}
 	r.queue = nil
 	r.after = ""
 	if r.cancel != nil {
 		r.cancel()
 	}
 	r.mu.Unlock()
+	m.markDelivered(m.ctx, dropped, "dropped")
 	if wasRunning {
 		for i := 0; i < cancelWaitSteps; i++ {
 			r.mu.Lock()

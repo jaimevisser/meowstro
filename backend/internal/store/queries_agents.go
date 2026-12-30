@@ -270,15 +270,21 @@ func (db *DB) AddMessage(ctx context.Context, sessionID, role string, content an
 
 // AddMessageFrom is AddMessage for a message that came from another cat (fromAgentID, "" for none).
 func (db *DB) AddMessageFrom(ctx context.Context, sessionID, role string, content any, fromAgentID string) (Message, error) {
+	return db.AddMessageDelivery(ctx, sessionID, role, content, fromAgentID, "")
+}
+
+// AddMessageDelivery is AddMessageFrom with an initial delivery state ("queued" for a message that waits for the
+// cat's turn, "" when not tracked).
+func (db *DB) AddMessageDelivery(ctx context.Context, sessionID, role string, content any, fromAgentID, delivery string) (Message, error) {
 	b, err := json.Marshal(content)
 	if err != nil {
 		return Message{}, err
 	}
-	m := Message{ID: NewID(), SessionID: sessionID, Role: role, Content: b, CreatedAt: Now()}
-	err = db.QueryRowContext(ctx, `INSERT INTO message(id,session_id,seq,role,content,created_at,from_agent_id)
+	m := Message{ID: NewID(), SessionID: sessionID, Role: role, Content: b, CreatedAt: Now(), Delivery: delivery}
+	err = db.QueryRowContext(ctx, `INSERT INTO message(id,session_id,seq,role,content,created_at,from_agent_id,delivery)
 		VALUES(?,?,COALESCE((SELECT MAX(m2.seq) FROM message m2 JOIN session s2 ON s2.id=m2.session_id
-		WHERE s2.agent_id=(SELECT agent_id FROM session WHERE id=?)),0)+1,?,?,?,?) RETURNING seq, (SELECT agent_id FROM session WHERE id=?)`,
-		m.ID, sessionID, sessionID, role, string(b), m.CreatedAt, nullStr(fromAgentID), sessionID).Scan(&m.Seq, &m.AgentID)
+		WHERE s2.agent_id=(SELECT agent_id FROM session WHERE id=?)),0)+1,?,?,?,?,?) RETURNING seq, (SELECT agent_id FROM session WHERE id=?)`,
+		m.ID, sessionID, sessionID, role, string(b), m.CreatedAt, nullStr(fromAgentID), delivery, sessionID).Scan(&m.Seq, &m.AgentID)
 	if err == nil && fromAgentID != "" {
 		var r CatRef
 		if db.QueryRowContext(ctx, `SELECT id,name,avatar_seed,kind FROM agent WHERE id=?`, fromAgentID).Scan(&r.ID, &r.Name, &r.AvatarSeed, &r.Kind) == nil {
@@ -330,7 +336,7 @@ func (db *DB) MessagePage(ctx context.Context, agentID string, after *int, befor
 }
 
 func (db *DB) queryMessages(ctx context.Context, agentID, tail string, args ...any) ([]Message, error) {
-	rows, err := db.QueryContext(ctx, `SELECT m.id,m.session_id,s.agent_id,m.seq,m.role,m.content,m.created_at,
+	rows, err := db.QueryContext(ctx, `SELECT m.id,m.session_id,s.agent_id,m.seq,m.role,m.content,m.created_at,m.delivery,m.delivered_at,
 		COALESCE(f.id,''),COALESCE(f.name,''),COALESCE(f.avatar_seed,''),COALESCE(f.kind,'')
 		FROM message m JOIN session s ON s.id=m.session_id LEFT JOIN agent f ON f.id=m.from_agent_id WHERE s.agent_id=? AND `+tail, append([]any{agentID}, args...)...)
 	if err != nil {
@@ -342,7 +348,7 @@ func (db *DB) queryMessages(ctx context.Context, agentID, tail string, args ...a
 		var m Message
 		var c string
 		var r CatRef
-		if err := rows.Scan(&m.ID, &m.SessionID, &m.AgentID, &m.Seq, &m.Role, &c, &m.CreatedAt, &r.ID, &r.Name, &r.AvatarSeed, &r.Kind); err != nil {
+		if err := rows.Scan(&m.ID, &m.SessionID, &m.AgentID, &m.Seq, &m.Role, &c, &m.CreatedAt, &m.Delivery, &m.DeliveredAt, &r.ID, &r.Name, &r.AvatarSeed, &r.Kind); err != nil {
 			return nil, err
 		}
 		if r.ID != "" {
@@ -425,6 +431,23 @@ func (db *DB) RecentTextMessages(ctx context.Context, agentID, exceptSession str
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// SetMessageDelivery moves a queued message to its final delivery state (turn, mid_turn or dropped). It is a
+// compare-and-set on delivery='queued': false when the message was not queued (already delivered or not tracked).
+func (db *DB) SetMessageDelivery(ctx context.Context, id, delivery string) (bool, error) {
+	res, err := db.ExecContext(ctx, `UPDATE message SET delivery=?, delivered_at=? WHERE id=? AND delivery='queued'`, delivery, Now(), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// DropQueuedMessages marks every message still queued as dropped (node start: the in-memory queue is gone).
+func (db *DB) DropQueuedMessages(ctx context.Context) error {
+	_, err := db.ExecContext(ctx, `UPDATE message SET delivery='dropped', delivered_at=? WHERE delivery='queued'`, Now())
+	return err
 }
 
 // GetMessage returns one transcript message.

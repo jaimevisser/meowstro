@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/delivery_logic.dart';
 import 'package:meowstro/ui/common/cat_painter.dart';
 import 'package:meowstro/ui/common/markdown_text.dart';
 import 'package:meowstro/ui/theme.dart';
@@ -15,7 +16,9 @@ String stripMessageId(String text) => text.replaceFirst(_trailingMessageId, '');
 class CatBubble extends StatelessWidget {
   final CatRef from;
   final String text;
-  const CatBubble(this.from, this.text, {super.key});
+  /// Delivery line under the bubble (queued, delivered mid-turn, ...), null for none.
+  final DeliveryLabel? delivery;
+  const CatBubble(this.from, this.text, {super.key, this.delivery});
   @override
   Widget build(BuildContext context) => Padding(
         key: const ValueKey('cat-bubble'),
@@ -31,6 +34,16 @@ class CatBubble extends StatelessWidget {
                 decoration: BoxDecoration(color: C.accent.withValues(alpha: .08), border: Border.all(color: C.accent.withValues(alpha: .55)), borderRadius: BorderRadius.circular(12)),
                 child: MarkdownText(text),
               ),
+              if (delivery != null)
+                Padding(
+                  key: const ValueKey('cat-bubble-delivery'),
+                  padding: const EdgeInsets.only(top: 3, left: 2),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(delivery!.problem ? Icons.error_outline : (delivery!.pending ? Icons.schedule : Icons.done), size: 12, color: delivery!.problem ? C.bad : C.dim),
+                    const SizedBox(width: 4),
+                    Flexible(child: Text(delivery!.text, style: TextStyle(fontSize: 11, color: delivery!.problem ? C.bad : C.dim, fontStyle: delivery!.pending ? FontStyle.italic : FontStyle.normal))),
+                  ]),
+                ),
             ]),
           ),
         ]),

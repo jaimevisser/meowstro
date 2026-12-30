@@ -116,7 +116,7 @@ var syncTables = []syncTable{
 const ownerOfAgent = `SELECT node_id FROM agent WHERE id=?`
 
 // syncExcluded lists the columns of synced tables that deliberately do not sync (none yet).
-var syncExcluded = map[string][]string{"attachment": {"data", "blob_state"}, "provider_account": {"env"}, "mcp_server": {"env", "headers"}}
+var syncExcluded = map[string][]string{"attachment": {"data", "blob_state"}, "message": {"delivery", "delivered_at"} /* node-local delivery state of the queue (0036) */, "provider_account": {"env"}, "mcp_server": {"env", "headers"}}
 
 // syncNotSynced classifies every other table, with the reason (checked by the drift test).
 var syncNotSynced = map[string]string{
