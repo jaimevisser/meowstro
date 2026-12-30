@@ -502,32 +502,39 @@ const (
 // dispatchWork claims the next ready item (compare-and-set in the DB) and delivers it to the Purrvisor. Returns
 // the dispatched item, or nil.
 func (m *Manager) dispatchWork(ctx context.Context, agentID string, opt dispatchOpt) *store.WorkItem {
+	a, w, ok := m.claimWork(ctx, agentID, opt)
+	if !ok {
+		return nil
+	}
+	// Delivery runs outside workMu: it may find that the Purrvisor lost access to a backlog item's project, cancel
+	// the item and dispatch the next one, which takes workMu again. deliverWork re-reads the row under the runner
+	// lock and checks state and dispatched_at, so it needs no dispatch lock.
+	m.deliverWork(ctx, a, w)
+	return &w
+}
+
+// claimWork is the part of a dispatch that holds workMu: flags, agent check and the atomic claim.
+func (m *Manager) claimWork(ctx context.Context, agentID string, opt dispatchOpt) (a store.Agent, w store.WorkItem, ok bool) {
 	workMu.Lock()
 	defer workMu.Unlock()
 	paused, hold, err := m.DB.WorkFlags(ctx, agentID)
 	if err != nil || (paused && opt&dispatchIgnorePause == 0) || (hold && opt&dispatchIgnoreHold == 0) {
-		return nil
+		return a, w, false
 	}
-	a, err := m.DB.GetAgent(ctx, agentID)
+	a, err = m.DB.GetAgent(ctx, agentID)
 	if err != nil || a.EndedAt != 0 || a.NodeID != m.NodeID {
-		return nil
+		return a, w, false
 	}
-	var w store.WorkItem
-	for {
-		var ok bool
-		w, ok, err = m.DB.ClaimNextWork(ctx, agentID, opt&dispatchIgnorePause != 0, opt&dispatchIgnoreHold != 0)
-		if err != nil {
-			slog.Warn("work dispatch", "agent", agentID, "err", err)
-			return nil
-		}
-		if !ok {
-			return nil
-		}
-		break
+	w, ok, err = m.DB.ClaimNextWork(ctx, agentID, opt&dispatchIgnorePause != 0, opt&dispatchIgnoreHold != 0)
+	if err != nil {
+		slog.Warn("work dispatch", "agent", agentID, "err", err)
+		return a, w, false
+	}
+	if !ok {
+		return a, w, false
 	}
 	m.armQueueDrained(ctx, agentID)
-	m.deliverWork(ctx, a, w)
-	return &w
+	return a, w, true
 }
 
 type gateVerdict int

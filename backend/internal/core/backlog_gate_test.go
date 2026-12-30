@@ -275,3 +275,37 @@ func TestBacklogGatePromptUsesAuthoritativeProject(t *testing.T) {
 		t.Fatal("the prompt does not name the authoritative project")
 	}
 }
+
+// The lost verdict reached through dispatchWork itself (complete → advance → dispatch → deliver → lose → dispatch)
+// must not deadlock on the dispatch mutex.
+func TestBacklogGateLostViaDispatchPath(t *testing.T) {
+	g := newGateEnv(t)
+	ctx := context.Background()
+	_, wa := g.claimNamed(g.p.ID, "first job") // dispatched at once
+	_, wb := g.claimNamed(g.q.ID, "secondary job")
+	_, wc := g.claimNamed(g.p.ID, "third job")
+	if g.work(wb.ID).State != "queued" || g.work(wc.ID).State != "queued" {
+		t.Fatal("setup: b and c must wait behind a")
+	}
+	g.dropAccess()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := g.m.CompleteWork(ctx, wa.ID, WorkReceipt{Outcome: "ok"})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("deadlock: CompleteWork did not return")
+	}
+	waitFor(t, "the item after the lost one is dispatched", func() bool { return g.providerSaw(wc.ID) == 1 })
+	if w := g.work(wb.ID); w.State != "cancelled" || !strings.Contains(w.BlockedReason, "no longer has access") {
+		t.Fatalf("lost item: %s %q", w.State, w.BlockedReason)
+	}
+	if g.providerSaw(wb.ID) != 0 {
+		t.Fatal("provider input sent for the item without access")
+	}
+}
