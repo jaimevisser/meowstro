@@ -22,6 +22,82 @@
 | Blobs | `attachment` by sha256 | owner | on-demand + background fetch | 3 |
 | Not synced | see stage 4 | | | 4 |
 
+## Table registry
+
+What the oplog registry (`backend/internal/store/oplog.go`: `syncTables`, `syncExcluded`, `syncNotSynced`) syncs today. `TestSyncRegistryCoversSchema` forces a decision for every new table and column.
+
+<!-- BEGIN GENERATED: sync-tables -->
+<!-- Generated from the code by `cd backend && go run ./cmd/gendocs`: edit the code, not this section. -->
+
+Synced (oplog registry, apply order):
+
+| Table | Mode | Key | Notes |
+|---|---|---|---|
+| `project` | shared (LWW) | `id` | redacted: `upstream_url` |
+| `canvas_item` | shared (LWW) | `id` |  |
+| `canvas_edge` | shared (LWW) | `id` |  |
+| `git_credential` | shared (LWW) | `id` |  |
+| `vault_secret` | shared (LWW) | `id` |  |
+| `setting` | shared (LWW) | `key` | rows: `setting.key IN ('general_context','attribution_email','agent_defaults','toy_defaults')` |
+| `provider_account` | shared (LWW) | `id` | not synced: `env` |
+| `mcp_server` | shared (LWW) | `name` | not synced: `env`, `headers`; redacted: `url` |
+| `agent` | owned (pointer) | `id` | redacted: `settings` |
+| `agent_project` | owned (pointer) | `agent_id`, `project_id` |  |
+| `worktree` | owned (pointer) | `id` | redacted: `path` |
+| `project_replica` | owned (pointer) | `project_id`, `node_id` | redacted: `repo_path` |
+| `session` | owned (pointer) | `id` |  |
+| `message` | owned (pointer) | `id` | not synced: `delivery`, `delivered_at`; history: `created_at` |
+| `turn_usage` | owned (pointer) | `id` | history: `ts` |
+| `cat_message` | owned (pointer) | `id` | history: `created_at` |
+| `cat_message_cc` | owned (pointer) | `message_id`, `agent_id` |  |
+| `cat_pair` | owned (pointer) | `a_id`, `b_id` |  |
+| `feed_item` | owned (pointer) | `id` |  |
+| `feed_attachment` | owned (pointer) | `feed_item_id`, `attachment_id` |  |
+| `boop` | owned (pointer) | `id` |  |
+| `attachment` | owned (pointer) | `id` | not synced: `data`, `blob_state` |
+
+Not synced:
+
+| Table | Why |
+|---|---|
+| `account_node` | local login |
+| `account_secret` | secret: travels only as an envelope sealed to each node (4b) |
+| `account_usage` | per node |
+| `assignment` | node-local (task bindings and verification are per node) |
+| `assignment_review` | node-local (belongs to an assignment) |
+| `backlog_dep` | node-local (belongs to backlog_item) |
+| `backlog_item` | node-local (claims land in node-local work queues) |
+| `crdt_clock` | local |
+| `event` | node-local (decision 5) |
+| `git_credential_secret` | secret: travels only as an envelope sealed to each node (4b) |
+| `issue_link` | node-local (belongs to backlog_item) |
+| `issue_sync` | node-local (the poller runs on the node that owns the project) |
+| `job` | node-local (worker side of a placed task) |
+| `job_output` | node-local |
+| `knowledge_entry` | rebuilt locally from the memory repo |
+| `node` | local: holds pairing keys (receivers create stubs) |
+| `node_key` | local: pinned peer identities (4b) |
+| `oplog` | local |
+| `oplog_horizon` | local |
+| `schema_migrations` | local: which migration files this node's binary applied |
+| `secret_envelope` | local: ciphertext sealed to one peer (4b) |
+| `secret_version` | local |
+| `sync_ack` | local |
+| `sync_backfill` | local |
+| `sync_cursor` | local |
+| `sync_parked` | local |
+| `sync_peer` | local |
+| `sync_snapshot` | local |
+| `sync_state` | local |
+| `task` | node-local |
+| `task_output` | node-local |
+| `vault_access` | node-local (the access log of the node the cat fetched on) |
+| `vault_secret_value` | secret: sealed per node, travels only as a vault_secret envelope (4b) |
+| `wakeup` | gone (boops) |
+| `work_item` | node-local (a Purrvisor queue runs on its node) |
+| `work_queue` | node-local |
+<!-- END GENERATED -->
+
 ## Wire protocol shared by stages 2-4
 
 Auth: `Authorization: Bearer <pairing key>` today. All routes are peer-only (`403` for OIDC users is not needed: they have the same rights). Base `/api/v1/mesh`.

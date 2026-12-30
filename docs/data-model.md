@@ -38,6 +38,76 @@ agent ─< task ─< task_output   (background terminal tasks)
 agent.parent_id → agent (Purrvisor spawn tree)
 ```
 
+## Tables
+
+Every table of a freshly migrated database (`sqlite_master`), columns in declaration order (`pk` = primary key column). FTS shadow tables are left out.
+
+<!-- BEGIN GENERATED: data-model-tables -->
+<!-- Generated from the code by `cd backend && go run ./cmd/gendocs`: edit the code, not this section. -->
+
+| Table | Columns |
+|---|---|
+| `account_node` | `account_id` text pk, `node_id` text pk, `home_path` text not null, `status` text not null |
+| `account_secret` | `account_id` text pk, `node_id` text pk, `env_name` text pk, `ciphertext` blob not null, `updated_at` integer not null |
+| `account_usage` | `account_id` text pk, `window` text pk, `used` real not null, `quota` real, `resets_at` integer, `sampled_at` integer not null |
+| `agent` | `id` text pk, `name` text not null, `kind` text not null, `avatar_seed` text not null, `project_id` text, `parent_id` text, `node_id` text not null, `account_id` text not null, `status` text not null, `status_text` text not null, `epoch` integer not null, `failover` integer not null, `context` text, `settings` text not null, `created_at` integer not null, `ended_at` integer |
+| `agent_project` | `agent_id` text pk, `project_id` text pk, `pos` integer not null |
+| `assignment` | `id` text pk, `agent_id` text not null, `seq` integer not null, `goal` text not null, `scope` text not null, `acceptance` text not null, `checks` text not null, `kind` text not null, `base_head` text not null, `state` text not null, `created_at` integer not null, `closed_at` integer, `ack_by` text, `ack_at` integer, `ack_note` text, `reported_summary` text, `reported_at` integer, `reported_head` text, `unverified_reports` integer not null, `escalated_at` integer, `constraints` text not null, `deliverables` text not null, `requirements` text not null, `submission_seq` integer not null, `evidence` text not null |
+| `assignment_review` | `assignment_id` text pk, `submission_seq` integer pk, `requirement_id` text pk, `decision` text not null, `by` text not null, `note` text not null, `head` text not null, `at` integer not null, `by_id` text not null |
+| `attachment` | `id` text pk, `mime` text not null, `sha256` text not null, `data` blob not null, `created_at` integer not null, `size` integer not null, `blob_state` text not null |
+| `backlog_dep` | `item_id` text pk, `depends_on_id` text pk |
+| `backlog_item` | `id` text pk, `project_id` text not null, `text` text not null, `intent` text not null, `assignee_agent_id` text, `priority` integer not null, `labels` text not null, `status` text not null, `claimed_by` text, `work_item_id` text, `created_by` text not null, `created_at` integer not null, `claimed_at` integer not null, `done_at` integer not null |
+| `boop` | `id` text pk, `name` text not null, `agent_id` text not null, `source` text not null, `config` text not null, `prompt` text not null, `enabled` integer not null, `next_fire_at` integer not null, `last_fired_at` integer not null, `fire_count` integer not null, `last_error` text not null, `created_at` integer not null |
+| `canvas_edge` | `id` text pk, `project_id` text not null, `from_item` text not null, `to_item` text not null, `label` text |
+| `canvas_item` | `id` text pk, `project_id` text not null, `type` text not null, `x` real not null, `y` real not null, `w` real not null, `h` real not null, `z` integer not null, `data` text not null, `created_at` integer not null, `updated_at` integer not null |
+| `cat_message` | `id` text pk, `from_agent_id` text not null, `to_agent_id` text not null, `kind` text not null, `text` text not null, `reply_to` text, `chat_message_id` text, `created_at` integer not null |
+| `cat_message_cc` | `message_id` text pk, `agent_id` text pk |
+| `cat_pair` | `a_id` text pk, `b_id` text pk, `count` integer not null, `paused` integer not null, `feed_id` text, `updated_at` integer not null |
+| `crdt_clock` | `tbl` text pk, `pk` text pk, `col` text pk, `hlc` text not null |
+| `event` | `id` integer pk, `at` integer not null, `agent_id` text, `project_id` text, `type` text not null, `payload` text not null |
+| `feed_attachment` | `feed_item_id` text pk, `attachment_id` text pk |
+| `feed_item` | `id` text pk, `agent_id` text not null, `kind` text not null, `title` text not null, `body` text, `options` text, `diff_ref` text, `state` text not null, `answer` text, `created_at` integer not null, `resolved_at` integer |
+| `git_credential` | `id` text pk, `kind` text not null, `label` text not null, `host` text not null, `username` text not null, `created_at` integer not null |
+| `git_credential_secret` | `credential_id` text pk, `node_id` text pk, `ciphertext` blob not null, `updated_at` integer not null |
+| `issue_link` | `id` text pk, `project_id` text not null, `provider` text not null, `host` text not null, `repo` text not null, `number` integer not null, `url` text not null, `title` text not null, `backlog_item_id` text, `state` text not null, `remote_updated` text not null, `content_hash` text not null, `gate_actor` text not null, `note` text not null, `created_at` integer not null, `updated_at` integer not null |
+| `issue_sync` | `project_id` text pk, `enabled` integer not null, `label` text not null, `state` text not null, `assignee` text not null, `comment_back` integer not null, `etag` text not null, `last_run` integer not null, `last_ok` integer not null, `last_error` text not null, `gate_mode` text not null, `allow_label_only` integer not null, `truncated` integer not null, `writeback_error` text not null |
+| `job` | `id` text pk, `origin` text not null, `project_id` text not null, `base_head` text not null, `snapshot` text not null, `dirty` integer not null, `command` text not null, `cwd` text not null, `timeout_secs` integer not null, `state` text not null, `exit_code` integer, `reason` text not null, `unconfirmed` integer not null, `created_at` integer not null, `started_at` integer not null, `ended_at` integer not null |
+| `job_output` | `job_id` text pk, `seq` integer pk, `data` blob not null |
+| `knowledge_entry` | `id` text pk, `ts` integer not null, `date` text not null, `cat` text not null, `project` text not null, `scope` text not null, `text` text not null, `file` text not null, `line` integer not null |
+| `knowledge_fts` (virtual) | `kind`, `ref_id`, `title`, `body` |
+| `mcp_server` | `name` text pk, `type` text not null, `command` text not null, `args` text not null, `env` text not null, `url` text not null, `headers` text not null, `description` text not null, `updated_at` integer not null |
+| `message` | `id` text pk, `session_id` text not null, `seq` integer not null, `role` text not null, `content` text not null, `created_at` integer not null, `from_agent_id` text, `delivery` text not null, `delivered_at` integer not null |
+| `node` | `id` text pk, `name` text not null, `is_self` integer not null, `url` text, `auth_token` text, `capabilities` text not null, `last_seen_at` integer, `created_at` integer not null |
+| `node_key` | `node_id` text pk, `ed25519` blob not null, `x25519` blob not null, `sig` blob not null, `pinned_at` integer not null, `reg_sent` integer not null |
+| `oplog` | `origin` text pk, `seq` integer pk, `hlc` text not null, `tbl` text not null, `pk` text not null, `op` text not null, `ins` integer not null, `cols` text |
+| `oplog_horizon` | `origin` text pk, `seq` integer not null |
+| `project` | `id` text pk, `name` text not null, `upstream_kind` text not null, `upstream_url` text, `default_branch` text not null, `context` text, `settings` text not null, `created_at` integer not null, `git_credential_id` text |
+| `project_replica` | `project_id` text pk, `node_id` text pk, `repo_path` text not null, `is_origin` integer not null, `synced_at` integer |
+| `provider_account` | `id` text pk, `provider` text not null, `protocol` text not null, `label` text not null, `credential_kind` text not null, `command` text not null, `env` text not null, `created_at` integer not null, `settings` text not null |
+| `schema_migrations` | `name` text pk, `checksum` text not null, `applied_at` integer not null |
+| `search_index` (virtual) | `kind`, `ref_id`, `title`, `body` |
+| `secret_envelope` | `kind` text pk, `owner_id` text pk, `env_name` text pk, `recipient_node` text pk, `sender_node` text not null, `version` integer not null, `ciphertext` blob not null, `sig` blob not null, `updated_at` integer not null |
+| `secret_version` | `kind` text pk, `owner_id` text pk, `env_name` text pk, `version` integer not null |
+| `session` | `id` text pk, `agent_id` text not null, `provider_session_id` text, `started_at` integer not null, `ended_at` integer, `recap_pending` integer not null, `context_tokens` integer not null, `credits_nano` integer not null, `context_window` integer not null |
+| `setting` | `key` text pk, `value` text not null |
+| `sync_ack` | `peer_id` text pk, `origin` text pk, `seq` integer not null, `at` integer not null |
+| `sync_backfill` | `tbl` text pk |
+| `sync_cursor` | `origin` text pk, `last_seq` integer not null, `updated_at` integer not null |
+| `sync_parked` | `origin` text pk, `seq` integer pk, `tbl` text not null, `pk` text not null, `op` text not null, `error` text not null, `at` integer not null, `rejected` integer not null |
+| `sync_peer` | `node_id` text pk, `memory_tip` text not null, `memory_ok_at` integer not null, `attempt_at` integer not null, `last_error` text not null, `updated_at` integer not null, `ops_ok_at` integer not null, `ops_behind` integer not null, `ops_error` text not null, `needs_resync` integer not null |
+| `sync_snapshot` | `peer_id` text pk, `origins` text not null, `tbl` text not null, `last_pk` text not null, `rows` integer not null, `started_at` integer not null |
+| `sync_state` | `id` integer pk, `origin` text not null, `applying` integer not null, `ms` integer not null, `ctr` integer not null, `seq` integer not null, `schema_hash` text not null, `backfilled` integer not null |
+| `task` | `id` text pk, `agent_id` text not null, `worktree_id` text, `name` text not null, `command` text not null, `cwd` text not null, `state` text not null, `exit_code` integer, `wake_on` text not null, `woke_at` integer, `detached` integer not null, `started_at` integer not null, `ended_at` integer, `assignment_id` text, `head_start` text not null, `head_end` text not null, `dirty_start` integer not null, `dirty_end` integer not null, `heavy` integer not null, `queued_at` integer not null, `node_id` text not null, `placement` text not null, `snapshot` text not null, `base_head` text not null, `snapshot_dirty` integer not null, `remote_seq` integer not null, `reason` text not null, `retry_of` text not null |
+| `task_output` | `task_id` text pk, `seq` integer pk, `data` blob not null |
+| `turn_usage` | `id` text pk, `agent_id` text not null, `session_id` text not null, `ts` integer not null, `input` integer not null, `output` integer not null, `cache_read` integer not null, `cache_write` integer not null, `model` text not null, `credits` real |
+| `vault_access` | `id` text pk, `secret_id` text, `name` text not null, `project_id` text, `agent_id` text not null, `agent_name` text not null, `reason` text not null, `outcome` text not null, `asked` integer not null, `why` text not null, `at` integer not null |
+| `vault_secret` | `id` text pk, `project_id` text, `name` text not null, `description` text not null, `expose` integer not null, `created_at` integer not null, `updated_at` integer not null, `mode` text not null, `kittens` integer not null |
+| `vault_secret_value` | `secret_id` text pk, `node_id` text pk, `ciphertext` blob not null, `updated_at` integer not null |
+| `work_item` | `id` text pk, `agent_id` text not null, `seq` integer not null, `text` text not null, `intent` text not null, `state` text not null, `source_ref` text not null, `blocked_reason` text not null, `assignment_id` text, `receipt` text, `created_at` integer not null, `started_at` integer not null, `dispatched_at` integer not null, `completed_at` integer not null |
+| `work_queue` | `agent_id` text pk, `paused` integer not null, `hold` integer not null |
+| `worktree` | `id` text pk, `project_id` text not null, `agent_id` text, `node_id` text not null, `path` text not null, `branch` text not null, `base_ref` text not null, `state` text not null, `created_at` integer not null |
+<!-- END GENERATED -->
+
 ## Not in SQLite
 
 Worktrees and repos are stored as absolute paths in the DB and git links them to each other by absolute path too. They live at `<data>/repos/<project>.git` and `<data>/work/<project>/<cat>` (folder names are the project and cat names, see below); `storage.Repair` (run at every `serve` start, or `meowstro repair`) re-points any stored path (keeping the `<project>.git` / `<project>/<cat>` names it holds) that differs when that location exists under the current data dir, then runs `git worktree repair`. Account homes live in the state dir and are not repaired.
