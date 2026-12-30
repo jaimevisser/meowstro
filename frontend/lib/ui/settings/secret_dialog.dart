@@ -9,7 +9,7 @@ import 'package:meowstro/state/secret_logic.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
 
-/// Add a vault secret ([existing] null), or edit one: its description, expose and a replacement value. The value is
+/// Add a vault secret ([existing] null), or edit one: its description, expose, mode, kittens and a replacement value. The value is
 /// obscured, is never read back, and is cleared as soon as the save succeeds or the dialog closes. Nothing here logs it.
 class SecretDialog extends ConsumerStatefulWidget {
   /// '' = a global secret; otherwise the project's id.
@@ -36,6 +36,8 @@ class _SecretDialogState extends ConsumerState<SecretDialog> {
   final value = TextEditingController();
   final valueFocus = FocusNode();
   late bool expose = widget.existing?.expose ?? true;
+  late String mode = widget.existing?.mode ?? 'on_demand';
+  late bool kittens = widget.existing?.kittens ?? true;
   bool saving = false;
   String? error;
 
@@ -90,6 +92,8 @@ class _SecretDialogState extends ConsumerState<SecretDialog> {
               ? description.text
               : null,
           expose: expose != e.expose ? expose : null,
+          mode: mode != e.mode ? mode : null,
+          kittens: kittens != e.kittens ? kittens : null,
           value: value.text,
         );
         if (body.isEmpty) {
@@ -110,6 +114,8 @@ class _SecretDialogState extends ConsumerState<SecretDialog> {
             description: description.text,
             expose: expose,
             value: value.text,
+            mode: mode,
+            kittens: kittens,
           ),
           project: scope.isEmpty ? null : scope,
         );
@@ -193,6 +199,46 @@ class _SecretDialogState extends ConsumerState<SecretDialog> {
             ),
             const SizedBox(height: 6),
             Labeled(
+              'How cats get it',
+              SegmentedButton<String>(
+                key: const ValueKey('secret-mode'),
+                segments: [
+                  for (final m in secretModes)
+                    ButtonSegment(
+                      value: m,
+                      label: Text(
+                        modeLabel(m),
+                        key: ValueKey('secret-mode-$m'),
+                      ),
+                    ),
+                ],
+                selected: {mode},
+                showSelectedIcon: false,
+                onSelectionChanged: saving
+                    ? null
+                    : (v) => setState(() => mode = v.first),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              modeHelp(mode),
+              key: const ValueKey('secret-mode-help'),
+              style: const TextStyle(color: C.dim, fontSize: 11.5),
+            ),
+            SwitchListTile(
+              key: const ValueKey('secret-kittens'),
+              value: kittens,
+              onChanged: saving ? null : (v) => setState(() => kittens = v),
+              title: const Text('Kittens may use it'),
+              subtitle: const Text(
+                'Off: only Purrvisors can fetch it; a Purrvisor\'s kittens are refused.',
+                style: TextStyle(color: C.dim, fontSize: 11.5),
+              ),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+            ),
+            const SizedBox(height: 6),
+            Labeled(
               isEdit ? 'Replace value (optional)' : 'Value (optional)',
               TextField(
                 key: const ValueKey('secret-value'),
@@ -212,8 +258,8 @@ class _SecretDialogState extends ConsumerState<SecretDialog> {
             const SizedBox(height: 6),
             Text(
               widget.projectId.isEmpty
-                  ? 'Global: every project\'s cats get it, unless the project has its own secret with this name.'
-                  : 'Only this project\'s cats get it. It overrides a global secret with the same name.',
+                  ? 'Global: every project\'s cats can use it, unless the project has its own secret with this name.'
+                  : 'Only this project\'s cats can use it. It overrides a global secret with the same name.',
               style: const TextStyle(color: C.dim, fontSize: 11.5),
             ),
             if (error != null) ...[

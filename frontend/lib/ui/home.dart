@@ -133,6 +133,9 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       // a secret was added, renamed, re-valued, exposed or deleted (global or a project's): the payload never carries a value.
       // Invalidating the family refreshes every scope; the lists are small.
       ref.invalidate(secretsProvider);
+    } else if (t == 'secrets.accessed') {
+      // a cat fetched (or was refused) a secret on demand: {id, project_id, outcome}, never a value
+      ref.invalidate(secretAccessProvider);
     } else if (t == 'project.deleted') {
       // removed here or by another client: an open project leaves the view and the lists refetch
       final id = e.payload['id']?.toString() ?? e.projectId;

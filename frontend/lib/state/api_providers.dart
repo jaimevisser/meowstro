@@ -23,6 +23,10 @@ final gitCredentialsProvider = FutureProvider.autoDispose<List<GitCredential>>((
 /// The vault secrets of one scope: '' = global, else the project id. Refreshed by `secrets.changed`; autoDispose so a closed screen refetches.
 final secretsProvider = FutureProvider.autoDispose.family<List<VaultSecret>, String>((ref, project) =>
     ref.watch(apiProvider).secrets(project: project.isEmpty ? null : project));
+
+/// The access log of one secret (by id). Refreshed by `secrets.accessed`.
+final secretAccessProvider = FutureProvider.autoDispose.family<List<VaultAccess>, String>((ref, id) =>
+    ref.watch(apiProvider).secretAccess(id));
 final purrsProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).purrs());
 
 final usageProvider = FutureProvider<List<Usage>>((ref) => ref.watch(apiProvider).usage());

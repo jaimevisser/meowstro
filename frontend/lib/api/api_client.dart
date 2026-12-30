@@ -363,12 +363,15 @@ class ApiClient {
   // --- vault (docs/api.md "Vault"): `project` null = the global secrets, else that project's own. Values are write-only.
   Future<List<VaultSecret>> secrets({String? project}) async =>
       _l(await _req('GET', '/secrets', query: project == null ? null : {'project': project}), VaultSecret.fromJson);
-  /// Creates a secret. `body`: {name, description?, expose?, value?}. 400 (bad or reserved name) and 409 (name taken) come as [ApiException] with the node's sentence.
+  /// Creates a secret. `body`: {name, description?, expose?, mode?, kittens?, value?}. 400 (bad or reserved name) and 409 (name taken) come as [ApiException] with the node's sentence.
   Future<VaultSecret> createSecret(Json body, {String? project}) async =>
       VaultSecret.fromJson(_m(await _req('POST', '/secrets', body: body, query: project == null ? null : {'project': project})));
   /// Updates a secret; every field of `body` is optional (an omitted field is unchanged, an omitted `value` keeps the stored one).
   Future<VaultSecret> updateSecret(String id, Json body) async => VaultSecret.fromJson(_m(await _req('PUT', '/secrets/$id', body: body)));
   Future<void> deleteSecret(String id) => _req('DELETE', '/secrets/$id');
+  /// The newest access-log entries of a secret (on-demand fetches by cats on this node), newest first.
+  Future<List<VaultAccess>> secretAccess(String id, {int limit = 20}) async =>
+      _l(await _req('GET', '/secrets/$id/access', query: {'limit': '$limit'}), VaultAccess.fromJson);
 
   // --- feed
   Future<List<FeedItem>> feed({String state = 'open'}) async => _l(await _req('GET', '/feed', query: {'state': state}), FeedItem.fromJson);

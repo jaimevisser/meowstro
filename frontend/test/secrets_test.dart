@@ -18,6 +18,8 @@ class FakeVault extends ApiClient {
   final createScopes = <String?>[];
   final updates = <(String, Map<String, dynamic>)>[];
   final deletes = <String>[];
+  final accessCalls = <String>[];
+  final access = <String, List<VaultAccess>>{};
   ApiException? createError;
   int _n = 0;
 
@@ -41,6 +43,8 @@ class FakeVault extends ApiClient {
       name: body['name'] as String,
       description: (body['description'] as String?) ?? '',
       expose: (body['expose'] as bool?) ?? true,
+      mode: (body['mode'] as String?) ?? 'on_demand',
+      kittens: (body['kittens'] as bool?) ?? true,
       hasValue: body.containsKey('value'),
     );
     rows.add(s);
@@ -58,10 +62,18 @@ class FakeVault extends ApiClient {
       name: o.name,
       description: (body['description'] as String?) ?? o.description,
       expose: (body['expose'] as bool?) ?? o.expose,
+      mode: (body['mode'] as String?) ?? o.mode,
+      kittens: (body['kittens'] as bool?) ?? o.kittens,
       hasValue: o.hasValue || body.containsKey('value'),
     );
     rows[i] = n;
     return n;
+  }
+
+  @override
+  Future<List<VaultAccess>> secretAccess(String id, {int limit = 20}) async {
+    accessCalls.add(id);
+    return access[id] ?? const [];
   }
 
   @override
@@ -152,7 +164,13 @@ void main() {
             expose: false,
             value: '',
           ),
-          {'name': 'A', 'description': 'd', 'expose': false},
+          {
+            'name': 'A',
+            'description': 'd',
+            'expose': false,
+            'mode': 'on_demand',
+            'kittens': true,
+          },
         );
         expect(
           createSecretBody(
@@ -161,7 +179,14 @@ void main() {
             expose: true,
             value: 'v',
           ),
-          {'name': 'A', 'description': '', 'expose': true, 'value': 'v'},
+          {
+            'name': 'A',
+            'description': '',
+            'expose': true,
+            'mode': 'on_demand',
+            'kittens': true,
+            'value': 'v',
+          },
         );
         expect(
           updateSecretBody(),
@@ -170,6 +195,10 @@ void main() {
         );
         expect(updateSecretBody(value: 'new'), {'value': 'new'});
         expect(updateSecretBody(expose: false), {'expose': false});
+        expect(updateSecretBody(mode: 'ask', kittens: false), {
+          'mode': 'ask',
+          'kittens': false,
+        });
       },
     );
 
@@ -186,6 +215,52 @@ void main() {
       expect(s.hasValue, isTrue);
       expect(s.expose, isFalse);
       expect(s.toString(), isNot(contains(_value)));
+      expect(s.mode, 'on_demand', reason: 'on demand is the one default');
+      final m = VaultSecret.fromJson({
+        'id': 's',
+        'name': 'B',
+        'mode': 'ask',
+        'kittens': false,
+      });
+      expect(m.mode, 'ask');
+      expect(m.kittens, isFalse);
+    });
+
+    test('access lines say who, what and why, never a value', () {
+      final a = VaultAccess.fromJson({
+        'id': 'x1',
+        'name': 'A',
+        'agent_name': 'Keyring',
+        'reason': 'deploy',
+        'outcome': 'granted',
+        'asked': true,
+        'value': _value,
+      });
+      expect(accessLine(a), 'Keyring · granted after asking · "deploy"');
+      final d = VaultAccess.fromJson({
+        'id': 'x2',
+        'name': 'A',
+        'agent_name': 'Mittens',
+        'outcome': 'denied',
+        'why': 'kittens',
+      });
+      expect(accessLine(d), 'Mittens · denied: kittens not allowed');
+      expect(
+        accessLine(
+          const VaultAccess(
+            id: 'x3',
+            name: 'A',
+            outcome: 'denied',
+            why: 'timeout',
+            asked: true,
+          ),
+        ),
+        'a cat · denied: no answer in time',
+      );
+      for (final m in secretModes) {
+        expect(modeLabel(m), isNotEmpty);
+        expect(modeHelp(m), isNotEmpty);
+      }
     });
   });
 
@@ -258,6 +333,8 @@ void main() {
           'name': 'GITHUB_TOKEN',
           'description': 'push access',
           'expose': true,
+          'mode': 'on_demand',
+          'kittens': true,
           'value': _value,
         });
         expect(
@@ -389,6 +466,91 @@ void main() {
       expect(find.byKey(const ValueKey('secret-API_KEY')), findsNothing);
       expect(find.text('No global secrets yet.'), findsOneWidget);
     });
+  });
+
+  testWidgets(
+    'mode and kittens: chosen on add, changed on edit, shown on the row',
+    (t) async {
+      final api = FakeVault();
+      await _pump(t, const SecretsSection(), api: api);
+      await t.tap(find.byKey(const ValueKey('secret-add')));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<Text>(find.byKey(const ValueKey('secret-mode-help'))).data,
+        contains('only that command gets it'),
+        reason: 'on demand is the default and its help is shown',
+      );
+      await t.enterText(find.byKey(const ValueKey('secret-name')), 'ASK_KEY');
+      await t.tap(find.byKey(const ValueKey('secret-mode-ask')));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<Text>(find.byKey(const ValueKey('secret-mode-help'))).data,
+        contains('waits for you to allow it'),
+      );
+      await t.tap(find.byKey(const ValueKey('secret-kittens')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('secret-save')));
+      await t.pumpAndSettle();
+      expect(api.creates.single['mode'], 'ask');
+      expect(api.creates.single['kittens'], false);
+      expect(find.byKey(const ValueKey('secret-mode-ASK_KEY')), findsOneWidget);
+      expect(find.text('Ask me'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('secret-kittens-ASK_KEY')),
+        findsOneWidget,
+      );
+
+      await t.tap(find.byIcon(Icons.edit_outlined));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('secret-mode-auto')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('secret-save')));
+      await t.pumpAndSettle();
+      expect(api.updates.single.$2, {
+        'mode': 'auto',
+      }, reason: 'only the changed field is sent');
+      expect(find.text('Auto'), findsOneWidget);
+    },
+  );
+
+  testWidgets('the access log lists the newest fetches of one secret', (
+    t,
+  ) async {
+    final api = FakeVault();
+    api.rows.add(const VaultSecret(id: 'v1', name: 'API_KEY', hasValue: true));
+    api.access['v1'] = [
+      VaultAccess(
+        id: 'a2',
+        name: 'API_KEY',
+        agentName: 'Keyring',
+        outcome: 'granted',
+        reason: 'deploy',
+        at: DateTime.now().millisecondsSinceEpoch,
+      ),
+      const VaultAccess(
+        id: 'a1',
+        name: 'API_KEY',
+        agentName: 'Mittens',
+        outcome: 'denied',
+        why: 'kittens',
+      ),
+    ];
+    await _pump(t, const SecretsSection(), api: api);
+    await t.tap(find.byIcon(Icons.history));
+    await t.pumpAndSettle();
+    expect(api.accessCalls, ['v1']);
+    expect(find.text('Keyring · granted · "deploy"'), findsOneWidget);
+    expect(find.text('Mittens · denied: kittens not allowed'), findsOneWidget);
+    expect(find.text('just now'), findsOneWidget);
+  });
+
+  testWidgets('an empty access log says so', (t) async {
+    final api = FakeVault();
+    api.rows.add(const VaultSecret(id: 'v1', name: 'API_KEY', hasValue: true));
+    await _pump(t, const SecretsSection(), api: api);
+    await t.tap(find.byIcon(Icons.history));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('secret-access-empty')), findsOneWidget);
   });
 
   testWidgets('a project section lists and adds its own secrets only', (
