@@ -23,6 +23,7 @@ export 'package:meowstro/models/message.dart';
 export 'package:meowstro/models/node.dart';
 export 'package:meowstro/models/project.dart';
 export 'package:meowstro/models/search.dart';
+export 'package:meowstro/models/secret.dart';
 export 'package:meowstro/models/stats.dart';
 export 'package:meowstro/models/sync.dart';
 export 'package:meowstro/models/task.dart';

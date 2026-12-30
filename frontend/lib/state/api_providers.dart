@@ -20,6 +20,9 @@ final toysProvider = FutureProvider<ToyCatalog>((ref) => ref.watch(apiProvider).
 final mcpServersProvider = FutureProvider.autoDispose<List<McpServer>>((ref) => ref.watch(apiProvider).mcpServers());
 /// Repo credentials for Settings > Accounts and the project pickers; refreshed by `git_credentials.changed`.
 final gitCredentialsProvider = FutureProvider.autoDispose<List<GitCredential>>((ref) => ref.watch(apiProvider).gitCredentials());
+/// The vault secrets of one scope: '' = global, else the project id. Refreshed by `secrets.changed`; autoDispose so a closed screen refetches.
+final secretsProvider = FutureProvider.autoDispose.family<List<VaultSecret>, String>((ref, project) =>
+    ref.watch(apiProvider).secrets(project: project.isEmpty ? null : project));
 final purrsProvider = FutureProvider<List<FeedItem>>((ref) => ref.watch(apiProvider).purrs());
 
 final usageProvider = FutureProvider<List<Usage>>((ref) => ref.watch(apiProvider).usage());

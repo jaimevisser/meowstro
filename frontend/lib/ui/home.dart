@@ -125,6 +125,10 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
       // added, renamed, re-tokened or deleted; a delete also clears the projects that used it
       ref.invalidate(gitCredentialsProvider);
       ref.invalidate(projectsProvider);
+    } else if (t == 'secrets.changed') {
+      // a secret was added, renamed, re-valued, exposed or deleted (global or a project's): the payload never carries a value.
+      // Invalidating the family refreshes every scope; the lists are small.
+      ref.invalidate(secretsProvider);
     } else if (t == 'project.deleted') {
       // removed here or by another client: an open project leaves the view and the lists refetch
       final id = e.payload['id']?.toString() ?? e.projectId;
