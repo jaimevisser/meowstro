@@ -348,3 +348,10 @@ func (m *Manager) AgentSecrets(ctx context.Context, a store.Agent) []SecretInfo 
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
+
+// index writes a search entry for a cat's content with the cat's vault values replaced (the one choke point for
+// every search_index write that carries cat or user text of a cat's project).
+func (m *Manager) index(ctx context.Context, a store.Agent, kind, refID, title, body string) {
+	rd := newRedactor(m.vaultFor(ctx, a.ProjectID))
+	m.DB.Index(ctx, kind, refID, string(rd.replaceAll([]byte(title))), string(rd.replaceAll([]byte(body))))
+}

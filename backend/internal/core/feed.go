@@ -52,7 +52,7 @@ func (m *Manager) PostFeed(ctx context.Context, s FeedSpec) (store.FeedItem, err
 	if err != nil {
 		return f, err
 	}
-	m.DB.Index(ctx, "feed", f.ID, f.Title, f.Body)
+	m.index(ctx, a, "feed", f.ID, f.Title, f.Body)
 	if s.Kind == "question" || s.Kind == "approval" {
 		m.setStatus(a, "waiting", truncate(s.Title, 120))
 	}

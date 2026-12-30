@@ -163,7 +163,7 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 		}
 	}
 	a, _ = m.DB.GetAgent(ctx, a.ID)
-	m.DB.Index(ctx, "agent", a.ID, a.Name, a.Kind+" "+s.Task+" "+s.Context)
+	m.index(ctx, a, "agent", a.ID, a.Name, a.Kind+" "+s.Task+" "+s.Context)
 	m.Bus.Publish("agent.created", a.ID, a.ProjectID, a)
 	task := strings.TrimSpace(s.Task)
 	if opening != nil && task == "" {
@@ -844,7 +844,7 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 			}
 		case provider.EvText:
 			m.addMessage(bg, a, "assistant", []map[string]any{{"type": "text", "text": ev.Text}})
-			m.DB.Index(bg, "message", store.NewID(), a.Name, string(newRedactor(m.vaultFor(bg, a.ProjectID)).replaceAll([]byte(ev.Text)))) // vault values never reach the index
+			m.index(bg, a, "message", store.NewID(), a.Name, ev.Text)
 		case provider.EvTextDelta:
 			m.Bus.Publish("message.delta", a.ID, a.ProjectID, map[string]string{"text": ev.Text})
 		case provider.EvToolUse:
