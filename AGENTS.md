@@ -9,7 +9,7 @@ Meowstro: agent orchestration. Go backend ("node", `backend/`), Flutter frontend
 - UI changes update `docs/ui/storyboard.md` and `docs/ui/prototype/`.
 - API contract: `docs/api.md`; keep backend and frontend in sync; new endpoints get an e2e test in `backend/internal/api/e2e_test.go` (`provider.Fake` scripts agents).
 - Cross-boundary (backend ↔ frontend) changes: note in `docs/handoff/` (check it at task start and before shipping; delete handled notes).
-- Checks: `cd backend && gofmt -l . && go vet ./... && go test -race ./...`; `cd frontend && flutter analyze && flutter test`. Report real output.
+- Checks: `scripts/gate.sh` (gofmt, go vet, go test -race with a 20m timeout, flutter analyze, flutter test; `backend`/`frontend` for one side; exits non-zero on any failure, works from a cat shell). Report real output. Go tests that run git call `testenv.Clean()` in `TestMain`, so a cat's git env cannot leak in; never skip a failing test.
 - Install locally: `scripts/install-mac.sh`.
 - Memory: log decisions, gotchas and "this failed because…" with `log_note` (one short line each; kittens before finishing). Search before rediscovering; `read_manual` for shared manuals.
 - Small commits, conventional style. Pull with rebase before pushing. Never commit secrets, tokens or provider home dirs.

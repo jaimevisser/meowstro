@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# The full check gate: gofmt, go vet, go test -race, flutter analyze, flutter test.
+# Runs every step (so one run shows all failures) and exits non-zero if any failed.
+# Works from a plain terminal and from a cat shell (Go tests scrub the cat's git env themselves, see
+# backend/internal/testenv).
+#
+#   scripts/gate.sh             # everything
+#   scripts/gate.sh backend     # Go steps only
+#   scripts/gate.sh frontend    # Flutter steps only
+#
+# GATE_GO_TIMEOUT (default 20m) is go test's -timeout; GATE_GO_P sets go test -p (default: Go's, one
+# package per CPU). Extra go test flags can go in GATE_GO_FLAGS (e.g. "-run TestFoo -count=1").
+set -uo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+what=${1:-all}
+case $what in all|backend|frontend) ;; *) echo "usage: $0 [all|backend|frontend]" >&2; exit 2;; esac
+
+failed=()
+step() { # step <name> <dir> <cmd...>
+	local name=$1 dir=$2; shift 2
+	local start=$SECONDS
+	echo "==> $name"
+	if (cd "$root/$dir" && "$@"); then
+		echo "<== $name: ok ($((SECONDS - start))s)"
+	else
+		echo "<== $name: FAILED ($((SECONDS - start))s)"
+		failed+=("$name")
+	fi
+}
+
+gofmt_clean() {
+	local out
+	out=$(gofmt -l .) || return 1
+	if [ -n "$out" ]; then
+		echo "gofmt: files need formatting:"
+		echo "$out"
+		return 1
+	fi
+}
+
+go_test() {
+	local args=(-race -count=1 -timeout "${GATE_GO_TIMEOUT:-20m}")
+	[ -n "${GATE_GO_P:-}" ] && args+=(-p "$GATE_GO_P")
+	# shellcheck disable=SC2086 # GATE_GO_FLAGS is a flag list on purpose
+	go test "${args[@]}" ${GATE_GO_FLAGS:-} ./...
+}
+
+if [ "$what" != frontend ]; then
+	step "gofmt -l" backend gofmt_clean
+	step "go vet" backend go vet ./...
+	step "go test -race" backend go_test
+fi
+if [ "$what" != backend ]; then
+	step "flutter analyze" frontend flutter analyze
+	step "flutter test" frontend flutter test
+fi
+
+if [ ${#failed[@]} -gt 0 ]; then
+	echo "GATE FAILED: ${failed[*]}"
+	exit 1
+fi
+echo "GATE OK"
