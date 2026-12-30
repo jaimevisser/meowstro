@@ -1,0 +1,2535 @@
+== tools/list kind=agent
+{
+  "tools": [
+    {
+      "description": "Your id, context size, capabilities, permissions, limits, model. include: context or all.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "name": "whoami"
+    },
+    {
+      "description": "Set your status line in the UI.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "working",
+              "waiting",
+              "blocked"
+            ]
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "name": "set_status"
+    },
+    {
+      "description": "Declare work finished (your Purrvisor is told, or the feed gets the summary). evidence: refs you claim, never checked; meets evidence requirements only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "needs_review": {
+            "type": "boolean"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "file",
+                    "link",
+                    "commit",
+                    "note"
+                  ]
+                },
+                "ref": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "ref"
+              ]
+            }
+          }
+        },
+        "required": [
+          "summary"
+        ]
+      },
+      "name": "report_done"
+    },
+    {
+      "description": "Agents on your projects, to avoid collisions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "list_agents"
+    },
+    {
+      "description": "Ask for a decision you cannot make; it goes to your Purrvisor if you have one, else the user. Returns at once; the answer arrives as a notification.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "Plain text."
+          },
+          "body": {
+            "type": "string",
+            "description": "Markdown details."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Attachment ids."
+          }
+        },
+        "required": [
+          "question"
+        ]
+      },
+      "name": "ask_user"
+    },
+    {
+      "description": "Post a progress update to the user's Purrs feed (never blocks; use ask_user for answers).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "markdown": {
+            "type": "string",
+            "description": "Update text in markdown (required)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Plain text."
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Attachment ids."
+          }
+        },
+        "required": [
+          "markdown"
+        ],
+        "additionalProperties": false
+      },
+      "name": "post_purr"
+    },
+    {
+      "description": "Ask for your worktree changes to be reviewed (your Purrvisor, else the user's feed).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "request_review"
+    },
+    {
+      "description": "Store a worktree image or file as an attachment; returns attachment_id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "name": "attach_file"
+    },
+    {
+      "description": "Screenshot a URL (needs a headless browser on this node); returns attachment_id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "name": "screenshot"
+    },
+    {
+      "description": "Background command in your worktree; notified on exit, don't poll. node: run on a paired worker.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "wake_on": {
+            "type": "object",
+            "properties": {
+              "exit": {
+                "type": "boolean"
+              },
+              "match": {
+                "type": "string",
+                "description": "regex on output"
+              },
+              "idle_secs": {
+                "type": "integer"
+              },
+              "timeout_secs": {
+                "type": "integer"
+              }
+            }
+          },
+          "detached": {
+            "type": "boolean",
+            "description": "survives your finish"
+          },
+          "heavy": {
+            "type": "boolean"
+          },
+          "node": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "name": "task_start"
+    },
+    {
+      "description": "Type into your shared canvas terminal and return output once quiet. enter=false sends raw keys (Ctrl-C).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "enter": {
+            "type": "boolean"
+          },
+          "wait_secs": {
+            "type": "integer"
+          },
+          "item_id": {
+            "type": "string",
+            "description": "canvas terminal item (default: your own)"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "name": "terminal_send"
+    },
+    {
+      "description": "Recent output of your shared canvas terminal, including what the user typed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "integer",
+            "description": "default 60"
+          },
+          "item_id": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "terminal_read"
+    },
+    {
+      "description": "Your background tasks.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "task_list"
+    },
+    {
+      "description": "State, exit code and last output lines of a task.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "name": "task_status"
+    },
+    {
+      "description": "Task output; pass the returned cursor as since for new output only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "since": {
+            "type": "integer"
+          },
+          "tail": {
+            "type": "integer",
+            "description": "only the last N lines"
+          },
+          "grep": {
+            "type": "string",
+            "description": "only matching lines (regex)"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "name": "task_output"
+    },
+    {
+      "description": "Send text (e.g. an answer or Ctrl-C as \\u0003) to a running task.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "text"
+        ]
+      },
+      "name": "task_send_input"
+    },
+    {
+      "description": "Terminate a task.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "name": "task_stop"
+    },
+    {
+      "description": "Wait up to 60s for a task. Discouraged: end your turn and wait for the notification.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "timeout_secs": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "name": "task_wait"
+    },
+    {
+      "description": "Commit work-in-progress in your worktree so it is safe.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "checkpoint"
+    },
+    {
+      "description": "Worktree diff vs base: patch if small, else stat + hint. path: one file/dir; patch: all (20 KB cap); stat: files only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "description": "Purrvisors: a child agent"
+          },
+          "path": {
+            "type": "string",
+            "description": "A file or directory."
+          },
+          "stat": {
+            "type": "boolean",
+            "description": "Files with +/- counts only."
+          },
+          "patch": {
+            "type": "boolean",
+            "description": "Whole patch."
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "name": "get_diff"
+    },
+    {
+      "description": "Fetch the project's upstream into this node's replica.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "sync_upstream"
+    },
+    {
+      "description": "Push. Purrvisor: ref,to,force,expect,delete",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "push_branch"
+    },
+    {
+      "description": "Open a pull request for your branch through the project's upstream (GitHub PR or GitLab MR).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "open_pr"
+    },
+    {
+      "description": "Rebase your branch onto a ref; aborts and reports on conflict.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref"
+        ]
+      },
+      "name": "rebase_onto"
+    },
+    {
+      "description": "Canvas index (id, type, title, bytes) and edges; then read one item in full with id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "q": {
+            "type": "string",
+            "description": "Title substring."
+          },
+          "layout": {
+            "type": "boolean"
+          }
+        }
+      },
+      "name": "canvas_list"
+    },
+    {
+      "description": "Add an item to the project canvas. type: note{title,text} | diagram{title,mermaid} | file{title,path} | image{title,attachment_id} | terminal{task_id}.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "note",
+              "diagram",
+              "file",
+              "image",
+              "terminal"
+            ]
+          },
+          "data": {
+            "type": "object"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "w": {
+            "type": "number"
+          },
+          "h": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "type",
+          "data"
+        ]
+      },
+      "name": "canvas_add"
+    },
+    {
+      "description": "Update a canvas item's data or geometry.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "w": {
+            "type": "number"
+          },
+          "h": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "name": "canvas_update"
+    },
+    {
+      "description": "Remove a canvas item.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "name": "canvas_remove"
+    },
+    {
+      "description": "Connect two canvas items with an edge.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "name": "canvas_link"
+    },
+    {
+      "description": "Upstream, default branch, replicas and project context.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "project_info"
+    },
+    {
+      "description": "Append one line to the shared memory log: a decision, gotcha or 'this failed because'.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "project",
+              "general"
+            ]
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "name": "log_note"
+    },
+    {
+      "description": "Shared manuals: no name = index, name = that manual.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "read_manual"
+    },
+    {
+      "description": "Full-text search across agents, messages, feed, projects, memory logs and manuals.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "name": "search"
+    },
+    {
+      "description": "Wake yourself later: in_secs for one-time, else standing via source: node_start, schedule (config), cat_context {agent,tokens}, cat_idle {agent,once?}, project_idle {project}, queue_drained {agent}. Cancel: delete_boop.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "in_secs": {
+            "type": "integer"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "node_start",
+              "schedule",
+              "cat_context",
+              "cat_idle",
+              "project_idle",
+              "queue_drained"
+            ]
+          },
+          "config": {
+            "type": "object"
+          },
+          "prompt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "name": "create_boop"
+    },
+    {
+      "description": "List your boops.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "list_boops"
+    },
+    {
+      "description": "Vault secrets+modes. Use meowstro secret run; ask: task_start or 6min+ timeout.",
+      "inputSchema": {
+        "type": "object"
+      },
+      "name": "list_secrets"
+    },
+    {
+      "description": "Delete one of your boops.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "name": "delete_boop"
+    },
+    {
+      "description": "Permission prompt (used by the provider, not you).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tool_name": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "tool_name"
+        ]
+      },
+      "name": "approve"
+    },
+    {
+      "description": "Decide a peer review that names you: approve, or return with a note.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "assignment": {
+            "type": "string"
+          },
+          "submission": {
+            "type": "integer"
+          },
+          "requirement": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "return"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assignment",
+          "submission",
+          "requirement",
+          "decision"
+        ]
+      },
+      "name": "peer_review_assignment"
+    },
+    {
+      "description": "Ask the small local model (free, slow, 4B): summarize, tag, extract, draft. Not for code or tools.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string"
+          },
+          "system": {
+            "type": "string"
+          },
+          "max_tokens": {
+            "type": "integer",
+            "description": "default 512, max 2048"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "name": "local_llm"
+    },
+    {
+      "description": "Message a cat by name or id (reach rules: find_cats can_message). kind: note (default) or answer (reply_to). Peers trading 12 unprompted messages are paused.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "cat name or id"
+          },
+          "text": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "answer",
+              "prompt"
+            ]
+          },
+          "reply_to": {
+            "type": "string",
+            "description": "id of the cat message you are replying to"
+          }
+        },
+        "required": [
+          "to",
+          "text"
+        ]
+      },
+      "name": "send_message"
+    },
+    {
+      "description": "Live cats on this node with status, parent, projects, branch and relation to you. Filter by project or name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "find_cats"
+    }
+  ]
+}
+== tools/list kind=purrvisor
+{
+  "tools": [
+    {
+      "description": "Your id, context size, capabilities, permissions, limits, model. include: context or all.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "name": "whoami"
+    },
+    {
+      "description": "Set your status line in the UI.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "working",
+              "waiting",
+              "blocked"
+            ]
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "name": "set_status"
+    },
+    {
+      "description": "Declare work finished (your Purrvisor is told, or the feed gets the summary). evidence: refs you claim, never checked; meets evidence requirements only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "needs_review": {
+            "type": "boolean"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "file",
+                    "link",
+                    "commit",
+                    "note"
+                  ]
+                },
+                "ref": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "ref"
+              ]
+            }
+          }
+        },
+        "required": [
+          "summary"
+        ]
+      },
+      "name": "report_done"
+    },
+    {
+      "description": "Agents on your projects, to avoid collisions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "list_agents"
+    },
+    {
+      "description": "Ask for a decision you cannot make; it goes to your Purrvisor if you have one, else the user. Returns at once; the answer arrives as a notification.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "Plain text."
+          },
+          "body": {
+            "type": "string",
+            "description": "Markdown details."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Attachment ids."
+          }
+        },
+        "required": [
+          "question"
+        ]
+      },
+      "name": "ask_user"
+    },
+    {
+      "description": "Post a progress update to the user's Purrs feed (never blocks; use ask_user for answers).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "markdown": {
+            "type": "string",
+            "description": "Update text in markdown (required)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Plain text."
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Attachment ids."
+          }
+        },
+        "required": [
+          "markdown"
+        ],
+        "additionalProperties": false
+      },
+      "name": "post_purr"
+    },
+    {
+      "description": "Ask for your worktree changes to be reviewed (your Purrvisor, else the user's feed).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "request_review"
+    },
+    {
+      "description": "Store a worktree image or file as an attachment; returns attachment_id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "name": "attach_file"
+    },
+    {
+      "description": "Screenshot a URL (needs a headless browser on this node); returns attachment_id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "name": "screenshot"
+    },
+    {
+      "description": "Background command in your worktree; notified on exit, don't poll. node: run on a paired worker.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "wake_on": {
+            "type": "object",
+            "properties": {
+              "exit": {
+                "type": "boolean"
+              },
+              "match": {
+                "type": "string",
+                "description": "regex on output"
+              },
+              "idle_secs": {
+                "type": "integer"
+              },
+              "timeout_secs": {
+                "type": "integer"
+              }
+            }
+          },
+          "detached": {
+            "type": "boolean",
+            "description": "survives your finish"
+          },
+          "heavy": {
+            "type": "boolean"
+          },
+          "node": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "name": "task_start"
+    },
+    {
+      "description": "Type into your shared canvas terminal and return output once quiet. enter=false sends raw keys (Ctrl-C).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "enter": {
+            "type": "boolean"
+          },
+          "wait_secs": {
+            "type": "integer"
+          },
+          "item_id": {
+            "type": "string",
+            "description": "canvas terminal item (default: your own)"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "name": "terminal_send"
+    },
+    {
+      "description": "Recent output of your shared canvas terminal, including what the user typed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "integer",
+            "description": "default 60"
+          },
+          "item_id": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "terminal_read"
+    },
+    {
+      "description": "Your background tasks.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "task_list"
+    },
+    {
+      "description": "State, exit code and last output lines of a task.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "name": "task_status"
+    },
+    {
+      "description": "Task output; pass the returned cursor as since for new output only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "since": {
+            "type": "integer"
+          },
+          "tail": {
+            "type": "integer",
+            "description": "only the last N lines"
+          },
+          "grep": {
+            "type": "string",
+            "description": "only matching lines (regex)"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "name": "task_output"
+    },
+    {
+      "description": "Send text (e.g. an answer or Ctrl-C as \\u0003) to a running task.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "text"
+        ]
+      },
+      "name": "task_send_input"
+    },
+    {
+      "description": "Terminate a task.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "name": "task_stop"
+    },
+    {
+      "description": "Wait up to 60s for a task. Discouraged: end your turn and wait for the notification.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "timeout_secs": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "name": "task_wait"
+    },
+    {
+      "description": "Commit work-in-progress in your worktree so it is safe.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "checkpoint"
+    },
+    {
+      "description": "Worktree diff vs base: patch if small, else stat + hint. path: one file/dir; patch: all (20 KB cap); stat: files only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "description": "Purrvisors: a child agent"
+          },
+          "path": {
+            "type": "string",
+            "description": "A file or directory."
+          },
+          "stat": {
+            "type": "boolean",
+            "description": "Files with +/- counts only."
+          },
+          "patch": {
+            "type": "boolean",
+            "description": "Whole patch."
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "name": "get_diff"
+    },
+    {
+      "description": "Fetch the project's upstream into this node's replica.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "sync_upstream"
+    },
+    {
+      "description": "Push. Purrvisor: ref,to,force,expect,delete",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "push_branch"
+    },
+    {
+      "description": "Open a pull request for your branch through the project's upstream (GitHub PR or GitLab MR).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "open_pr"
+    },
+    {
+      "description": "Rebase your branch onto a ref; aborts and reports on conflict.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref"
+        ]
+      },
+      "name": "rebase_onto"
+    },
+    {
+      "description": "Canvas index (id, type, title, bytes) and edges; then read one item in full with id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "q": {
+            "type": "string",
+            "description": "Title substring."
+          },
+          "layout": {
+            "type": "boolean"
+          }
+        }
+      },
+      "name": "canvas_list"
+    },
+    {
+      "description": "Add an item to the project canvas. type: note{title,text} | diagram{title,mermaid} | file{title,path} | image{title,attachment_id} | terminal{task_id}.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "note",
+              "diagram",
+              "file",
+              "image",
+              "terminal"
+            ]
+          },
+          "data": {
+            "type": "object"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "w": {
+            "type": "number"
+          },
+          "h": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "type",
+          "data"
+        ]
+      },
+      "name": "canvas_add"
+    },
+    {
+      "description": "Update a canvas item's data or geometry.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "w": {
+            "type": "number"
+          },
+          "h": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "name": "canvas_update"
+    },
+    {
+      "description": "Remove a canvas item.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "name": "canvas_remove"
+    },
+    {
+      "description": "Connect two canvas items with an edge.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "name": "canvas_link"
+    },
+    {
+      "description": "Upstream, default branch, replicas and project context.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "project_info"
+    },
+    {
+      "description": "Append one line to the shared memory log: a decision, gotcha or 'this failed because'.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "project",
+              "general"
+            ]
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "name": "log_note"
+    },
+    {
+      "description": "Shared manuals: no name = index, name = that manual.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "read_manual"
+    },
+    {
+      "description": "Full-text search across agents, messages, feed, projects, memory logs and manuals.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "name": "search"
+    },
+    {
+      "description": "Wake yourself later: in_secs for one-time, else standing via source: node_start, schedule (config), cat_context {agent,tokens}, cat_idle {agent,once?}, project_idle {project}, queue_drained {agent}. Cancel: delete_boop.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "in_secs": {
+            "type": "integer"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "node_start",
+              "schedule",
+              "cat_context",
+              "cat_idle",
+              "project_idle",
+              "queue_drained"
+            ]
+          },
+          "config": {
+            "type": "object"
+          },
+          "prompt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "name": "create_boop"
+    },
+    {
+      "description": "List your boops.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "list_boops"
+    },
+    {
+      "description": "Vault secrets+modes. Use meowstro secret run; ask: task_start or 6min+ timeout.",
+      "inputSchema": {
+        "type": "object"
+      },
+      "name": "list_secrets"
+    },
+    {
+      "description": "Delete one of your boops.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "name": "delete_boop"
+    },
+    {
+      "description": "Permission prompt (used by the provider, not you).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tool_name": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "tool_name"
+        ]
+      },
+      "name": "approve"
+    },
+    {
+      "description": "Projects you may access.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "list_projects"
+    },
+    {
+      "description": "Nodes with status and capabilities (docker mode, browser).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "list_nodes"
+    },
+    {
+      "description": "Provider accounts with per-node login status and current usage.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "list_accounts"
+    },
+    {
+      "description": "Spawn a kitten in its own worktree. preset and/or enabled_toys (list_toys). model/effort/context_size: list_models.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          },
+          "node": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "preset": {
+            "type": "string",
+            "enum": [
+              "researcher",
+              "implementer",
+              "tester",
+              "reviewer",
+              "documenter"
+            ]
+          },
+          "enabled_toys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "from list_toys; [] = essentials only"
+          },
+          "mcp_servers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "user's MCP server names; unknown refused"
+          },
+          "assignment": {
+            "type": "object",
+            "properties": {
+              "goal": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "code",
+                  "review",
+                  "research",
+                  "general"
+                ]
+              },
+              "scope": {
+                "type": "string"
+              },
+              "constraints": {
+                "type": "string"
+              },
+              "deliverables": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "acceptance": {
+                "type": "string"
+              },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "command": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "command"
+                  ]
+                }
+              },
+              "requirements": {
+                "type": "array",
+                "description": "default: code=its checks, else supervisor_review",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "check",
+                        "supervisor_review",
+                        "evidence",
+                        "peer_review",
+                        "human_signoff"
+                      ]
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "type": "object",
+                      "description": "check: {check:label}; peer_review: {reviewer}"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "type"
+                  ]
+                }
+              }
+            }
+          },
+          "model": {
+            "type": "string"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "context_size": {
+            "type": "string"
+          },
+          "notify_on": {
+            "type": "string",
+            "enum": [
+              "done",
+              "question",
+              "all",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "project",
+          "task"
+        ]
+      },
+      "name": "spawn_agent"
+    },
+    {
+      "description": "Quit the UI and this node (restart=true: relaunch). Refused while other cats work/wait unless force=true. Ends your own turn: post_purr first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "restart": {
+            "type": "boolean"
+          },
+          "force": {
+            "type": "boolean"
+          }
+        }
+      },
+      "name": "shutdown_app"
+    },
+    {
+      "description": "Toys and presets you may give a kitten via spawn_agent.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "list_toys"
+    },
+    {
+      "description": "Models, efforts and context sizes on an account (default: yours), with the node's kitten defaults.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "list_models"
+    },
+    {
+      "description": "Account moves suggested for your idle kittens (no LLM): {suggestions, skipped}.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "usage_suggestions"
+    },
+    {
+      "description": "Move your idle kitten to another account, keeping its model (new session + recap).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "account"
+        ]
+      },
+      "name": "switch_account"
+    },
+    {
+      "description": "Queue /compact for yourself; runs after this turn ends.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "compact_self"
+    },
+    {
+      "description": "Queue /new for yourself; runs after this turn ends.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "new_self"
+    },
+    {
+      "description": "Message a child you spawned. kind: prompt (default), answer (reply_to) or note. Slash commands (/new, /compact) run in the child.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "prompt",
+              "answer",
+              "note"
+            ]
+          },
+          "reply_to": {
+            "type": "string",
+            "description": "message id replied to"
+          },
+          "assignment": {
+            "type": "object",
+            "properties": {
+              "goal": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "code",
+                  "review",
+                  "research",
+                  "general"
+                ]
+              },
+              "scope": {
+                "type": "string"
+              },
+              "constraints": {
+                "type": "string"
+              },
+              "deliverables": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "acceptance": {
+                "type": "string"
+              },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "command": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "command"
+                  ]
+                }
+              },
+              "requirements": {
+                "type": "array",
+                "description": "default: code=its checks, else supervisor_review",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "check",
+                        "supervisor_review",
+                        "evidence",
+                        "peer_review",
+                        "human_signoff"
+                      ]
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "params": {
+                      "type": "object",
+                      "description": "check: {check:label}; peer_review: {reviewer}"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "type"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "agent",
+          "text"
+        ]
+      },
+      "name": "message_agent"
+    },
+    {
+      "description": "Ack a child's review/research assignment after reading its result (never verifies code).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      },
+      "name": "ack_assignment"
+    },
+    {
+      "description": "Approve or return (note required) a child's current submission for a supervisor_review requirement. Name assignment id and submission from list_agents; stale pairs are refused.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "assignment": {
+            "type": "string"
+          },
+          "submission": {
+            "type": "integer"
+          },
+          "requirement": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "return"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "assignment",
+          "submission",
+          "requirement",
+          "decision"
+        ]
+      },
+      "name": "review_assignment"
+    },
+    {
+      "description": "Decide a peer review that names you: approve, or return with a note.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "assignment": {
+            "type": "string"
+          },
+          "submission": {
+            "type": "integer"
+          },
+          "requirement": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "return"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assignment",
+          "submission",
+          "requirement",
+          "decision"
+        ]
+      },
+      "name": "peer_review_assignment"
+    },
+    {
+      "description": "A child's chat, oldest first; last 30 by default. Page with before (seq). Tool results cut to 500 chars unless full.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "before": {
+            "type": "integer",
+            "description": "older than this seq"
+          },
+          "since_seq": {
+            "type": "integer",
+            "description": "after this seq"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "default 30"
+          },
+          "full": {
+            "type": "boolean",
+            "description": "untruncated tool results"
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      },
+      "name": "read_agent_transcript"
+    },
+    {
+      "description": "Cancel a child agent's current work (archive=true ends it).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "archive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      },
+      "name": "stop_agent"
+    },
+    {
+      "description": "Merge a child's (or your own) branch into the default branch (asks the user unless you have can_merge).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      },
+      "name": "merge_agent_work"
+    },
+    {
+      "description": "Propose adding a project (always asks the user first).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "upstream_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "upstream_url"
+        ]
+      },
+      "name": "add_project"
+    },
+    {
+      "description": "Ask the small local model (free, slow, 4B): summarize, tag, extract, draft. Not for code or tools.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string"
+          },
+          "system": {
+            "type": "string"
+          },
+          "max_tokens": {
+            "type": "integer",
+            "description": "default 512, max 2048"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "name": "local_llm"
+    },
+    {
+      "description": "Message a cat by name or id (reach rules: find_cats can_message). kind: note (default) or answer (reply_to). Peers trading 12 unprompted messages are paused.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "cat name or id"
+          },
+          "text": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "answer",
+              "prompt"
+            ]
+          },
+          "reply_to": {
+            "type": "string",
+            "description": "id of the cat message you are replying to"
+          }
+        },
+        "required": [
+          "to",
+          "text"
+        ]
+      },
+      "name": "send_message"
+    },
+    {
+      "description": "Live cats on this node with status, parent, projects, branch and relation to you. Filter by project or name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "find_cats"
+    },
+    {
+      "description": "Add to your work queue. mode: queue (default), next, now, later (saved). intent: do (default), investigate, discuss, review, note (never run).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "intent": {
+            "type": "string",
+            "enum": [
+              "do",
+              "investigate",
+              "discuss",
+              "review",
+              "note"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "now",
+              "next",
+              "queue",
+              "later"
+            ]
+          },
+          "source_ref": {
+            "type": "object"
+          },
+          "assignment": {
+            "type": "string",
+            "description": "Assignment id gating completion."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "name": "work_add"
+    },
+    {
+      "description": "Your work queue.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "work_list"
+    },
+    {
+      "description": "Mark a queue item (active or parked) really finished, not just waiting on kittens, checks or approval. Idempotent; refused while its assignment is unmet.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "receipt": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string"
+              },
+              "commits": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "verification": {
+                "type": "string"
+              },
+              "decisions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "conversation": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "item"
+        ]
+      },
+      "name": "work_complete"
+    },
+    {
+      "description": "Park a queue item as waiting (with reason); starts the next one. work_next resumes it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "reason"
+        ]
+      },
+      "name": "work_block"
+    },
+    {
+      "description": "Your active queue item, else start the next ready one, else resume a parked one (item: that one). Null when nothing is left.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "work_next"
+    },
+    {
+      "description": "Capture an item in the shared project backlog. assignee: a Purrvisor name/id, omit = Anyone.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "intent": {
+            "type": "string",
+            "enum": [
+              "do",
+              "investigate",
+              "discuss",
+              "review"
+            ]
+          },
+          "assignee": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "integer",
+            "description": "higher first"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "backlog item ids"
+          },
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "name": "backlog_add"
+    },
+    {
+      "description": "The project's shared backlog (open and claimed by priority; blocked_by = unmet dependencies). status: comma list, default open+claimed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "name": "backlog_list"
+    },
+    {
+      "description": "Take a backlog item into your own work queue (explicit; then dispatched like any queue item). Errors if someone else got it, it is blocked, addressed to another Purrvisor, or your queue is paused/held.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "item"
+        ]
+      },
+      "name": "backlog_claim"
+    },
+    {
+      "description": "Suggest the highest-priority unblocked backlog item you may claim (never claims).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "name": "backlog_next"
+    }
+  ]
+}
+== registry (name purrvisor_only hidden schema)
+whoami false false {"type":"object","properties":{"include":{"type":"array","items":{"type":"string"}}}}
+set_status false false {"type":"object","properties":{"text":{"type":"string"},"state":{"type":"string","enum":["working","waiting","blocked"]}},"required":["text"]}
+report_done false false {"type":"object","properties":{"summary":{"type":"string"},"needs_review":{"type":"boolean"},"evidence":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["file","link","commit","note"]},"ref":{"type":"string"},"note":{"type":"string"}},"required":["kind","ref"]}}},"required":["summary"]}
+list_agents false false {"type":"object","properties":{"project":{"type":"string"}}}
+ask_user false false {"type":"object","properties":{"question":{"type":"string","description":"Plain text."},"body":{"type":"string","description":"Markdown details."},"options":{"type":"array","items":{"type":"string"}},"attachments":{"type":"array","items":{"type":"string"},"description":"Attachment ids."}},"required":["question"]}
+post_to_feed false true {"type":"object","properties":{"markdown":{"type":"string","description":"The update text, in markdown. Required; the argument is named markdown, not text or message."},"title":{"type":"string","description":"Plain text, no markdown."},"attachments":{"type":"array","items":{"type":"string"},"description":"attachment_ids from attach_file or screenshot."}},"required":["markdown"],"additionalProperties":false}
+post_purr false false {"type":"object","properties":{"markdown":{"type":"string","description":"Update text in markdown (required)."},"title":{"type":"string","description":"Plain text."},"attachments":{"type":"array","items":{"type":"string"},"description":"Attachment ids."}},"required":["markdown"],"additionalProperties":false}
+request_review false false {"type":"object","properties":{"message":{"type":"string"}}}
+attach_file false false {"type":"object","properties":{"path":{"type":"string"},"mime":{"type":"string"}},"required":["path"]}
+screenshot false false {"type":"object","properties":{"url":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"}},"required":["url"]}
+task_start false false {"type":"object","properties":{"name":{"type":"string"},"command":{"type":"string"},"cwd":{"type":"string"},"wake_on":{"type":"object","properties":{"exit":{"type":"boolean"},"match":{"type":"string","description":"regex on output"},"idle_secs":{"type":"integer"},"timeout_secs":{"type":"integer"}}},"detached":{"type":"boolean","description":"survives your finish"},"heavy":{"type":"boolean"},"node":{"type":"string"}},"required":["command"]}
+terminal_send false false {"type":"object","properties":{"text":{"type":"string"},"enter":{"type":"boolean"},"wait_secs":{"type":"integer"},"item_id":{"type":"string","description":"canvas terminal item (default: your own)"}},"required":["text"]}
+terminal_read false false {"type":"object","properties":{"lines":{"type":"integer","description":"default 60"},"item_id":{"type":"string"}}}
+task_list false false {"type":"object","properties":{}}
+task_status false false {"type":"object","properties":{"task_id":{"type":"string"},"lines":{"type":"integer"}},"required":["task_id"]}
+task_output false false {"type":"object","properties":{"task_id":{"type":"string"},"since":{"type":"integer"},"tail":{"type":"integer","description":"only the last N lines"},"grep":{"type":"string","description":"only matching lines (regex)"}},"required":["task_id"]}
+task_send_input false false {"type":"object","properties":{"task_id":{"type":"string"},"text":{"type":"string"}},"required":["task_id","text"]}
+task_stop false false {"type":"object","properties":{"task_id":{"type":"string"}},"required":["task_id"]}
+task_wait false false {"type":"object","properties":{"task_id":{"type":"string"},"timeout_secs":{"type":"integer"}},"required":["task_id"]}
+checkpoint false false {"type":"object","properties":{"message":{"type":"string"}}}
+get_diff false false {"type":"object","properties":{"agent_id":{"type":"string","description":"Purrvisors: a child agent"},"path":{"type":"string","description":"A file or directory."},"stat":{"type":"boolean","description":"Files with +/- counts only."},"patch":{"type":"boolean","description":"Whole patch."},"exclude":{"type":"array","items":{"type":"string"}}}}
+sync_upstream false false {"type":"object","properties":{}}
+push_branch false false {"type":"object","properties":{}}
+open_pr false false {"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"}}}
+rebase_onto false false {"type":"object","properties":{"ref":{"type":"string"}},"required":["ref"]}
+canvas_list false false {"type":"object","properties":{"project":{"type":"string"},"id":{"type":"string"},"type":{"type":"string"},"q":{"type":"string","description":"Title substring."},"layout":{"type":"boolean"}}}
+canvas_add false false {"type":"object","properties":{"project":{"type":"string"},"type":{"type":"string","enum":["note","diagram","file","image","terminal"]},"data":{"type":"object"},"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}},"required":["type","data"]}
+canvas_update false false {"type":"object","properties":{"id":{"type":"string"},"data":{"type":"object"},"x":{"type":"number"},"y":{"type":"number"},"w":{"type":"number"},"h":{"type":"number"}},"required":["id"]}
+canvas_remove false false {"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}
+canvas_link false false {"type":"object","properties":{"from":{"type":"string"},"to":{"type":"string"},"label":{"type":"string"}},"required":["from","to"]}
+project_info false false {"type":"object","properties":{"project":{"type":"string"}}}
+log_note false false {"type":"object","properties":{"text":{"type":"string"},"scope":{"type":"string","enum":["project","general"]}},"required":["text"]}
+read_manual false false {"type":"object","properties":{"name":{"type":"string"}}}
+search false false {"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}
+create_boop false false {"type":"object","properties":{"name":{"type":"string"},"in_secs":{"type":"integer"},"source":{"type":"string","enum":["node_start","schedule","cat_context","cat_idle","project_idle","queue_drained"]},"config":{"type":"object"},"prompt":{"type":"string"}},"required":["prompt"]}
+list_boops false false {"type":"object","properties":{}}
+list_secrets false false {"type":"object"}
+delete_boop false false {"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}
+approve false false {"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"}},"required":["tool_name"]}
+list_projects true false {"type":"object","properties":{}}
+list_nodes true false {"type":"object","properties":{}}
+list_accounts true false {"type":"object","properties":{}}
+spawn_agent true false {"type":"object","properties":{"project":{"type":"string"},"task":{"type":"string"},"name":{"type":"string"},"account":{"type":"string"},"node":{"type":"string"},"branch":{"type":"string"},"preset":{"type":"string","enum":["researcher","implementer","tester","reviewer","documenter"]},"enabled_toys":{"type":"array","items":{"type":"string"},"description":"from list_toys; [] = essentials only"},"mcp_servers":{"type":"array","items":{"type":"string"},"description":"user's MCP server names; unknown refused"},"assignment":{"type":"object","properties":{"goal":{"type":"string"},"kind":{"type":"string","enum":["code","review","research","general"]},"scope":{"type":"string"},"constraints":{"type":"string"},"deliverables":{"type":"array","items":{"type":"string"}},"acceptance":{"type":"string"},"checks":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"command":{"type":"string"}},"required":["command"]}},"requirements":{"type":"array","description":"default: code=its checks, else supervisor_review","items":{"type":"object","properties":{"id":{"type":"string"},"type":{"type":"string","enum":["check","supervisor_review","evidence","peer_review","human_signoff"]},"label":{"type":"string"},"params":{"type":"object","description":"check: {check:label}; peer_review: {reviewer}"}},"required":["id","type"]}}}},"model":{"type":"string"},"effort":{"type":"string"},"context_size":{"type":"string"},"notify_on":{"type":"string","enum":["done","question","all","none"]}},"required":["project","task"]}
+shutdown_app true false {"type":"object","properties":{"restart":{"type":"boolean"},"force":{"type":"boolean"}}}
+list_toys true false {"type":"object","properties":{}}
+list_models true false {"type":"object","properties":{"account":{"type":"string"}}}
+usage_suggestions true false {"type":"object","properties":{}}
+switch_account true false {"type":"object","properties":{"agent":{"type":"string"},"account":{"type":"string"}},"required":["agent","account"]}
+compact_self true false {"type":"object","properties":{}}
+new_self true false {"type":"object","properties":{}}
+message_agent true false {"type":"object","properties":{"agent":{"type":"string"},"text":{"type":"string"},"kind":{"type":"string","enum":["prompt","answer","note"]},"reply_to":{"type":"string","description":"message id replied to"},"assignment":{"type":"object","properties":{"goal":{"type":"string"},"kind":{"type":"string","enum":["code","review","research","general"]},"scope":{"type":"string"},"constraints":{"type":"string"},"deliverables":{"type":"array","items":{"type":"string"}},"acceptance":{"type":"string"},"checks":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"command":{"type":"string"}},"required":["command"]}},"requirements":{"type":"array","description":"default: code=its checks, else supervisor_review","items":{"type":"object","properties":{"id":{"type":"string"},"type":{"type":"string","enum":["check","supervisor_review","evidence","peer_review","human_signoff"]},"label":{"type":"string"},"params":{"type":"object","description":"check: {check:label}; peer_review: {reviewer}"}},"required":["id","type"]}}}}},"required":["agent","text"]}
+ack_assignment true false {"type":"object","properties":{"agent":{"type":"string"},"note":{"type":"string"}},"required":["agent"]}
+review_assignment true false {"type":"object","properties":{"agent":{"type":"string"},"assignment":{"type":"string"},"submission":{"type":"integer"},"requirement":{"type":"string"},"decision":{"type":"string","enum":["approve","return"]},"note":{"type":"string"}},"required":["agent","assignment","submission","requirement","decision"]}
+peer_review_assignment false false {"type":"object","properties":{"assignment":{"type":"string"},"submission":{"type":"integer"},"requirement":{"type":"string"},"decision":{"type":"string","enum":["approve","return"]},"note":{"type":"string"}},"required":["assignment","submission","requirement","decision"]}
+read_agent_transcript true false {"type":"object","properties":{"agent":{"type":"string"},"before":{"type":"integer","description":"older than this seq"},"since_seq":{"type":"integer","description":"after this seq"},"limit":{"type":"integer","description":"default 30"},"full":{"type":"boolean","description":"untruncated tool results"}},"required":["agent"]}
+stop_agent true false {"type":"object","properties":{"agent":{"type":"string"},"archive":{"type":"boolean"}},"required":["agent"]}
+merge_agent_work true false {"type":"object","properties":{"agent":{"type":"string"}},"required":["agent"]}
+add_project true false {"type":"object","properties":{"name":{"type":"string"},"upstream_url":{"type":"string"}},"required":["upstream_url"]}
+local_llm false false {"type":"object","properties":{"prompt":{"type":"string"},"system":{"type":"string"},"max_tokens":{"type":"integer","description":"default 512, max 2048"}},"required":["prompt"]}
+send_message false false {"type":"object","properties":{"to":{"type":"string","description":"cat name or id"},"text":{"type":"string"},"kind":{"type":"string","enum":["note","answer","prompt"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"}},"required":["to","text"]}
+find_cats false false {"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"}}}
+work_add true false {"type":"object","properties":{"text":{"type":"string"},"intent":{"type":"string","enum":["do","investigate","discuss","review","note"]},"mode":{"type":"string","enum":["now","next","queue","later"]},"source_ref":{"type":"object"},"assignment":{"type":"string","description":"Assignment id gating completion."}},"required":["text"]}
+work_list true false {"type":"object","properties":{}}
+work_complete true false {"type":"object","properties":{"item":{"type":"string"},"receipt":{"type":"object","properties":{"outcome":{"type":"string"},"commits":{"type":"array","items":{"type":"string"}},"verification":{"type":"string"},"decisions":{"type":"array","items":{"type":"string"}},"conversation":{"type":"string"}}}},"required":["item"]}
+work_block true false {"type":"object","properties":{"item":{"type":"string"},"reason":{"type":"string"}},"required":["item","reason"]}
+work_next true false {"type":"object","properties":{"item":{"type":"string"}}}
+backlog_add true false {"type":"object","properties":{"text":{"type":"string"},"intent":{"type":"string","enum":["do","investigate","discuss","review"]},"assignee":{"type":"string"},"priority":{"type":"integer","description":"higher first"},"labels":{"type":"array","items":{"type":"string"}},"depends_on":{"type":"array","items":{"type":"string"},"description":"backlog item ids"},"project":{"type":"string"}},"required":["text"]}
+backlog_list true false {"type":"object","properties":{"project":{"type":"string"},"status":{"type":"string"}}}
+backlog_claim true false {"type":"object","properties":{"item":{"type":"string"}},"required":["item"]}
+backlog_next true false {"type":"object","properties":{}}
