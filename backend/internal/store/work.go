@@ -170,6 +170,20 @@ func addWorkTx(ctx context.Context, tx *sql.Tx, w WorkItem, pos string) (WorkIte
 // already active. ok=false when nothing was claimed. The state change is the compare-and-set that keeps two
 // concurrent dispatchers (or a restart) from both dispatching.
 func (db *DB) ClaimNextWork(ctx context.Context, agentID string, ignorePause, ignoreHold bool) (w WorkItem, ok bool, err error) {
+	return db.ClaimWork(ctx, agentID, ClaimOpts{IgnorePause: ignorePause, IgnoreHold: ignoreHold})
+}
+
+// ClaimOpts picks what ClaimWork may start. Zero value: the first ready queued item, respecting pause and hold.
+type ClaimOpts struct {
+	IgnorePause, IgnoreHold bool
+	ID                      string // claim exactly this queued or waiting item
+	Waiting                 bool   // with no ID: fall back to the oldest waiting item when nothing is queued
+}
+
+// ClaimWork is the atomic claim behind every dispatch and resume (see ClaimNextWork): it never claims while another
+// item is active, and never a note or a saved item.
+func (db *DB) ClaimWork(ctx context.Context, agentID string, o ClaimOpts) (w WorkItem, ok bool, err error) {
+	ignorePause, ignoreHold := o.IgnorePause, o.IgnoreHold
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return w, false, err
@@ -186,14 +200,22 @@ func (db *DB) ClaimNextWork(ctx context.Context, agentID string, ignorePause, ig
 	if (paused != 0 && !ignorePause) || (hold != 0 && !ignoreHold) {
 		return w, false, nil
 	}
-	w, err = scanWork(tx.QueryRowContext(ctx, `SELECT `+workCols+` FROM work_item WHERE agent_id=? AND state='queued' AND intent<>'note' ORDER BY seq,id LIMIT 1`, agentID))
+	switch {
+	case o.ID != "":
+		w, err = scanWork(tx.QueryRowContext(ctx, `SELECT `+workCols+` FROM work_item WHERE agent_id=? AND id=? AND state IN ('queued','waiting') AND intent<>'note'`, agentID, o.ID))
+	default:
+		w, err = scanWork(tx.QueryRowContext(ctx, `SELECT `+workCols+` FROM work_item WHERE agent_id=? AND state='queued' AND intent<>'note' ORDER BY seq,id LIMIT 1`, agentID))
+		if errors.Is(err, sql.ErrNoRows) && o.Waiting {
+			w, err = scanWork(tx.QueryRowContext(ctx, `SELECT `+workCols+` FROM work_item WHERE agent_id=? AND state='waiting' AND intent<>'note' ORDER BY seq,id LIMIT 1`, agentID))
+		}
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return w, false, nil
 	}
 	if err != nil {
 		return w, false, err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE work_item SET state='active', started_at=MAX(?, started_at+1), dispatched_at=0, blocked_reason='' WHERE id=? AND state='queued'`, Now(), w.ID)
+	res, err := tx.ExecContext(ctx, `UPDATE work_item SET state='active', started_at=MAX(?, started_at+1), dispatched_at=0, blocked_reason='' WHERE id=? AND state=?`, Now(), w.ID, w.State)
 	if err != nil {
 		return w, false, err
 	}

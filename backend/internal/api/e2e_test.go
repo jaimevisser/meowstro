@@ -5614,12 +5614,13 @@ func TestWorkQueue(t *testing.T) {
 	if drained() != 2 || get(g.ID).State != "waiting" {
 		t.Fatalf("blocked-only queue drained=%d G %s", drained(), get(g.ID).State)
 	}
-	if code := e.do("POST", "/work/"+g.ID+"/complete", map[string]any{}, nil); code != 400 {
-		t.Fatalf("a waiting item cannot be completed directly: %d", code)
-	}
 	e.must("PATCH", "/work/"+g.ID, map[string]any{"state": "queued"}, nil) // unblocked: it runs again
 	eventually(t, "G active again", func() bool { return get(g.ID).State == "active" })
-	complete(g.ID)
+	e.must("POST", "/work/"+g.ID+"/block", map[string]any{"reason": "blocked again"}, nil)
+	// a waiting item can be completed directly (TestWorkParkedItemFinishAndResume has the details)
+	if _, changed := complete(g.ID); !changed || get(g.ID).State != "done" {
+		t.Fatalf("completing a waiting item: %s", get(g.ID).State)
+	}
 	eventually(t, "third drain", func() bool { return drained() == 3 })
 
 	// 8. completion respects a linked assignment's requirements
@@ -5728,20 +5729,21 @@ func TestWorkQueueHardening(t *testing.T) {
 	}
 	finish := func(id string) { e.must("POST", "/work/"+id+"/complete", map[string]any{}, nil) }
 
-	// 1. only the active item completes; a saved note never fires queue_drained
+	// 1. a saved note never completes nor fires queue_drained; a queued item completes without touching the active one
 	var note store.WorkItem
 	e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": "a note", "intent": "note"}, &note)
 	if code := e.do("POST", "/work/"+note.ID+"/complete", map[string]any{}, nil); code != 400 || state(note.ID) != "saved" {
 		t.Fatalf("completing a saved note: %d %s", code, state(note.ID))
 	}
 	a := add("A", "queue")
+	q := add("Q", "queue")
 	b := add("B", "queue")
-	if code := e.do("POST", "/work/"+b.ID+"/complete", map[string]any{}, nil); code != 400 || state(b.ID) != "queued" {
-		t.Fatalf("completing a queued item: %d %s", code, state(b.ID))
+	if code := e.do("POST", "/work/"+q.ID+"/complete", map[string]any{}, nil); code != 200 || state(q.ID) != "done" {
+		t.Fatalf("completing a queued item: %d %s", code, state(q.ID))
 	}
 	quiet()
-	if drained() != 0 || state(a.ID) != "active" {
-		t.Fatalf("drained %d, A %s", drained(), state(a.ID))
+	if drained() != 0 || state(a.ID) != "active" || state(b.ID) != "queued" {
+		t.Fatalf("drained %d, A %s, B %s", drained(), state(a.ID), state(b.ID))
 	}
 
 	// 2. the gate fails closed: stale link (superseded assignment) and a lookup error both refuse
@@ -7051,3 +7053,100 @@ func TestVaultRevokedMidSession(t *testing.T) {
 		t.Errorf("HIDE_KEY access: %+v", a)
 	}
 }
+
+// A parked (waiting) item can be finished by its Purrvisor without disturbing the active item, and work_next
+// resumes a parked item once the active slot is free (named with item, or the oldest one when nothing is queued).
+func TestWorkParkedItemFinishAndResume(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "parked-home"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{proj.ID}, "name": "Boss", "account_id": acc.ID}, &pv)
+	var qd store.Boop
+	e.must("POST", "/boops", map[string]any{"name": "Drained", "agent_id": pv.ID, "source": "queue_drained", "config": map[string]any{"agent": pv.ID, "once": false}}, &qd)
+	drained := func() int { b, _ := e.m.DB.GetBoop(ctx, qd.ID); return b.FireCount }
+	add := func(text string) store.WorkItem {
+		var w store.WorkItem
+		e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": text}, &w)
+		return w
+	}
+	get := func(id string) store.WorkItem {
+		var w store.WorkItem
+		e.must("GET", "/work/"+id, nil, &w)
+		return w
+	}
+	state := func(id string) string { return get(id).State }
+	tool := func(line string) { // one MCP call by Boss, in its own turn
+		n := strings.Count(e.transcript(pv.ID), "tool_result")
+		e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "tool " + line}, nil)
+		eventually(t, "tool ran: "+line, func() bool { return strings.Count(e.transcript(pv.ID), "tool_result") > n })
+		eventually(t, "boss idle", func() bool { return e.status(pv.ID) == "idle" })
+	}
+	quiet := func() { time.Sleep(400 * time.Millisecond) }
+
+	// A runs, B queues; Boss parks A: B starts
+	a := add("item A")
+	b := add("item B")
+	eventually(t, "A active", func() bool { return state(a.ID) == "active" })
+	tool(`work_block {"item":"` + a.ID + `","reason":"waiting on CI"}`)
+	eventually(t, "B active", func() bool { return state(a.ID) == "waiting" && state(b.ID) == "active" })
+
+	// the parked A is finished by Boss while B is active: A done with its receipt, B untouched
+	tool(`work_complete {"item":"` + a.ID + `","receipt":{"outcome":"CI went green"}}`)
+	if w := get(a.ID); w.State != "done" || !strings.Contains(string(w.Receipt), "CI went green") {
+		t.Fatalf("parked item not completed: %+v", w)
+	}
+	quiet()
+	if state(b.ID) != "active" || drained() != 0 {
+		t.Fatalf("completing a parked item disturbed the queue: B %s drained %d", state(b.ID), drained())
+	}
+
+	// C is parked straight from the queue; it cannot be resumed while B holds the slot
+	c := add("item C")
+	tool(`work_block {"item":"` + c.ID + `","reason":"needs a decision"}`)
+	if state(c.ID) != "waiting" {
+		t.Fatalf("C %s", state(c.ID))
+	}
+	tool(`work_next {"item":"` + c.ID + `"}`)
+	if !strings.Contains(e.transcript(pv.ID), "is active: complete or block it before resuming another") || state(c.ID) != "waiting" {
+		t.Fatalf("resumed while another item is active: C %s", state(c.ID))
+	}
+
+	// B completes: nothing queued, and a parked item is never resumed automatically (nor is the queue drained)
+	e.must("POST", "/work/"+b.ID+"/complete", map[string]any{}, nil)
+	quiet()
+	if state(c.ID) != "waiting" || drained() != 0 {
+		t.Fatalf("after B: C %s drained %d", state(c.ID), drained())
+	}
+	// work_next with nothing queued resumes the oldest parked item and dispatches it
+	tool(`work_next {}`)
+	if w := get(c.ID); w.State != "active" || w.BlockedReason != "" {
+		t.Fatalf("work_next did not resume C: %+v", w)
+	}
+	eventually(t, "C dispatched", func() bool { return strings.Contains(e.transcript(pv.ID), "Work queue: your next item (id "+c.ID) })
+
+	// a named item wins over the queue order: park C and D (D queued behind C), resume D by name
+	d := add("item D")
+	tool(`work_block {"item":"` + c.ID + `","reason":"still needs a decision"}`)
+	eventually(t, "D active", func() bool { return state(d.ID) == "active" })
+	tool(`work_block {"item":"` + d.ID + `","reason":"waiting on review"}`)
+	tool(`work_next {"item":"` + d.ID + `"}`)
+	if state(d.ID) != "active" || state(c.ID) != "waiting" {
+		t.Fatalf("named resume: C %s D %s", state(c.ID), state(d.ID))
+	}
+	// completing the last items drains the queue once; a done item cannot be resumed
+	tool(`work_complete {"item":"` + d.ID + `"}`)
+	tool(`work_complete {"item":"` + c.ID + `"}`)
+	eventually(t, "drained once", func() bool { return drained() == 1 })
+	tool(`work_next {"item":"` + a.ID + `"}`)
+	if !strings.Contains(e.transcript(pv.ID), "only a waiting or queued item of this queue") || state(a.ID) != "done" {
+		t.Fatalf("resumed a done item: A %s", state(a.ID))
+	}
+	if code := e.do("POST", "/agents/"+pv.ID+"/work/next", nil, nil); code != 200 {
+		t.Fatalf("next on an empty queue: %d", code)
+	}
+}
+
