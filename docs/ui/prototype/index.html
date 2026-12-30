@@ -500,7 +500,16 @@ function gitHTML(id){
   return projectTabs(p,'git')+`<div style="flex:1;overflow:auto;padding:6px 12px;font-size:13px">${rows.map(r=>`<div style="display:flex;gap:10px;height:30px;align-items:center"><span style="width:32px;color:var(--accent);font-family:monospace">${r[0]}</span>${r[4].map(n=>`<span class="pill">${n}</span>`).join('')}<span>${r[3]}</span></div>`).join('')}<div style="margin:8px 0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)"><b>Commit abc1234</b> · feat: pair nodes with a key<br><span class="sub">Ann · 2026-12-14 · parents: 9f3e2a1</span><br><button>Browse files at this commit</button> <button>Whole diff</button><div style="font-family:monospace;font-size:12px;margin-top:6px">M backend/internal/auth/auth.go <span style="color:var(--ok)">+120</span> <span style="color:var(--bad)">−8</span><br>A docs/auth.md <span style="color:var(--ok)">+60</span> <span style="color:var(--bad)">−0</span><br><span style="color:var(--ok)">+ pairing key</span><br><span style="color:var(--bad)">- local token only</span></div></div><div class="sub">Newest at the top, lines going up; branches and tags as labels (default branch emphasised); "Load more" raises the limit.</div></div>`;
 }
 
-/* ---------- settings (mirrors the Flutter app: Accounts · Toybox (with Tool use) · Cat Trees · Storage · Connection · UI · MCP servers) ---------- */
+/* ---------- vault (Settings > Secrets, and a project's Secrets section): values are never shown ---------- */
+function secretsHTML(scope){
+  const rows=scope==='p1'
+    ?[['DEPLOY_KEY','Deploy key for lab-box','project','•••• set',true]]
+    :[['GITHUB_TOKEN','Push and PR access','global','•••• set',true],['OPENAI_API_KEY','','global','not set',false]];
+  const list=rows.map(r=>`<div class="scard" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b><code>${r[0]}</code></b> <span class="chip">${r[2]}</span> <span class="chip">${r[3]}</span> <span class="meta">${r[1]}${r[1]?' · ':''}${r[4]?'exposed to cats':'not exposed'}</span></div><label class="meta"><input type="checkbox" ${r[4]?'checked':''}> expose</label><button>Replace value</button><button title="Edit">✎</button><button title="Delete">🗑</button></div>`).join('');
+  return `<div class="sh">Secrets</div><div class="meta">Cats get these as environment variables in their turns, tasks and terminals. A project secret overrides a global one with the same name. Values are stored on this node and never shown again.</div>
+  <div class="btns" style="margin:8px 0"><button class="primary">＋ Add secret</button></div>${list}`;
+}
+/* ---------- settings (mirrors the Flutter app: Accounts · Toybox (with Tool use) · Cat Trees · Storage · Connection · UI · MCP servers · Secrets) ---------- */
 S.tab='accounts';S.open={};S.wiz=null;
 const MODELS=['Provider default','Opus','Sonnet','Haiku'],EFFORTS=['Provider default','Low','Medium','High','Max (Opus)'],CTXS=['Provider default','Standard','1M tokens'];
 const sel=(label,opts,v=0)=>`<div><label>${label}</label><select>${opts.map((o,i)=>`<option ${i===v?'selected':''}>${o}</option>`).join('')}</select></div>`;
@@ -607,7 +616,8 @@ function settingsHTML(){
   <div class="scard"><div style="display:flex;align-items:center;gap:10px"><b><code>playwright</code></b><span class="chip">stdio</span><span class="chip">2 cats</span><span style="flex:1"></span><button title="Edit">✎</button><button title="Delete">🗑</button></div><div class="meta">npx @playwright/mcp@latest --extension --user-data-dir /Users/me/pw-profile</div><div class="meta">Playwright driving your own browser</div></div>
   <div class="btns" style="margin-top:10px"><button class="primary">＋ Add server</button></div>
   <div class="meta" style="margin-top:14px">The add form starts from the Playwright (your browser) preset, which fills in the command, arguments and PLAYWRIGHT_MCP_EXECUTABLE_PATH. Replace the &lt;profile-path&gt; and &lt;browser-path&gt; placeholders before saving.</div>`;
-  const tabs=[['accounts','Accounts',acc],['toybox','Toybox',toybox+toolUseSec],['nodes','Cat Trees',nodes],['storage','Storage',storage],['connection','Connection',conn],['ui','UI',uiTab],['mcp','MCP servers',mcpTab]];
+  const secretsTab=`${secretsHTML('')}<div class="meta" style="margin-top:10px">Add: name in capitals (GITHUB_TOKEN), description, expose, value (obscured). A name taken or reserved (PATH, HOME, GH_TOKEN…) is refused with the node's sentence.</div>`;
+  const tabs=[['accounts','Accounts',acc],['toybox','Toybox',toybox+toolUseSec],['nodes','Cat Trees',nodes],['storage','Storage',storage],['connection','Connection',conn],['ui','UI',uiTab],['mcp','MCP servers',mcpTab],['secrets','Secrets',secretsTab]];
   return `<div class="tabs"><span class="title">Settings</span></div>
   <div class="settings"><div class="stabs">${tabs.map(t=>`<button data-tab="${t[0]}" class="${S.tab===t[0]?'on':''}">${t[1]}</button>`).join('')}</div>${tabs.find(t=>t[0]===S.tab)[2]}</div>`;
 }
@@ -653,6 +663,7 @@ Use task_start for anything that takes longer than ~20s.</textarea></div>
     <div class="opt"><input type="checkbox"> Allow Docker (needs a node with docker: isolated)</div>
     <label>Worktree setup command</label><input type="text" value="go mod download">
     <label>Test command</label><input type="text" value="go test ./..."></div>
+  <div class="scard form">${secretsHTML('p1')}</div>
   <div class="sh">Danger zone</div><div class="scard"><div class="btns" style="margin:0"><button>Archive project</button><button>Remove from this node</button></div></div>
   <div class="btns"><button class="primary">Save</button></div></div>`;
 }
