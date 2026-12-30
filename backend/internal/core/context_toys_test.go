@@ -42,7 +42,7 @@ func TestInstructionsFollowTheEffectiveToys(t *testing.T) {
 			[]string{"spawn_agent", "enabled_toys from list_toys", "message_agent", "merge_agent_work", "compact_self (or new_self"},
 			[]string{"cannot spawn"}},
 		{"purrvisor lands", "purrvisor", append(full, "land_work"),
-			[]string{"then land with land_work", "never merge and push by hand"},
+			[]string{"then land with land_work", "never by merging and pushing by hand", "plain branch names", "It never pushes", "exactly as written: piping it through tee or tail"},
 			[]string{"then merge with merge_agent_work"}},
 		{"purrvisor limited", "purrvisor", []string{"message_agent"},
 			[]string{"You cannot spawn agents", "steer with message_agent", "review."},

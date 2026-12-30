@@ -169,7 +169,7 @@ func kittenTools() []Tool {
 			c.M.Cancel(t.ID)
 			return "stopped", nil
 		}},
-		{Name: "merge_agent_work", PurrvisorOnly: true, Description: "Ungated merge of a child's (or your own) branch into the default branch (asks the user unless can_merge); prefer land_work.", Schema: `{"type":"object","properties":{"agent":{"type":"string"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "merge_agent_work", PurrvisorOnly: true, Hidden: true, Description: "Ungated merge of a child's (or your own) branch into the default branch (asks the user unless can_merge); prefer land_work.", Schema: `{"type":"object","properties":{"agent":{"type":"string"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Agent string }
 			if err := c.Bind(&a); err != nil {
 				return nil, err
@@ -201,9 +201,9 @@ func kittenTools() []Tool {
 			}
 			return "merged", err
 		}},
-		{Name: "land_work", PurrvisorOnly: true, Description: "Gated land of child branch(es) or your own: --no-ff merge in a temp worktree, run check (default scripts/gate.sh) as a heavy task, fast-forward local default branch only if green and unmoved. Never pushes; notifies on exit. Asks the user unless can_merge.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"agents":{"type":"array","items":{"type":"string"}},"check":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "land_work", PurrvisorOnly: true, Description: "Merge agents/branches into local main if check (default scripts/gate.sh) passes. Never pushes.", Schema: `{"type":"object","properties":{"agents":{"type":"array","items":{"type":"string"}},"check":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
-				Agent  string
+				Agent  string // accepted, not advertised (budget): one name instead of agents
 				Agents []string
 				Check  string
 			}
@@ -215,20 +215,24 @@ func kittenTools() []Tool {
 				refs = append([]string{a.Agent}, refs...)
 			}
 			if len(refs) == 0 {
-				return nil, bad("name agent or agents to land")
+				return nil, bad("name agents to land: children, yourself or branches")
 			}
-			var ids []string
+			var spec core.LandSpec
+			spec.Check = a.Check
 			for _, ref := range refs {
 				t, err := child(ctx, c, ref)
 				if c.Agent.WorktreePath != "" && (ref == c.Agent.ID || strings.EqualFold(ref, c.Agent.Name)) {
 					t, err = c.Agent, nil // a Purrvisor lands its own branch the same way
 				}
-				if err != nil {
+				switch {
+				case err == nil:
+					spec.AgentIDs = append(spec.AgentIDs, t.ID)
+				case t.ID == "": // no such agent: a plain branch of your primary project
+					spec.Branches = append(spec.Branches, ref)
+				default:
 					return nil, err
 				}
-				ids = append(ids, t.ID)
 			}
-			spec := core.LandSpec{AgentIDs: ids, Check: a.Check}
 			var ps struct {
 				CanMerge bool `json:"can_merge"`
 			}

@@ -13,8 +13,9 @@ import (
 // The tool list is part of every cat's permanent context; this guards its size.
 func TestToolListSize(t *testing.T) {
 	s := &Server{tools: allTools()}
-	// purrvisor includes the five work_* queue tools (+1670 chars), the four backlog_* tools (+1340 chars) and land_work (+450)
-	budgets := map[string]int{"purrvisor": 21900, "agent": 11700}
+	// purrvisor includes the five work_* queue tools (+1670 chars) and the four backlog_* tools (+1340 chars); land_work
+	// replaced the advertised merge_agent_work (now hidden, still callable) within the same budget
+	budgets := map[string]int{"purrvisor": 21400, "agent": 11700}
 	for kind := range budgets {
 		b, err := json.Marshal(map[string]any{"tools": toolEntries(s.Tools(kind))})
 		if err != nil {

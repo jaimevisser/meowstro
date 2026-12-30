@@ -2153,28 +2153,10 @@
       "name": "stop_agent"
     },
     {
-      "description": "Ungated merge of a child's (or your own) branch into the default branch (asks the user unless can_merge); prefer land_work.",
+      "description": "Merge agents/branches into local main if check (default scripts/gate.sh) passes. Never pushes.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "agent": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "agent"
-        ]
-      },
-      "name": "merge_agent_work"
-    },
-    {
-      "description": "Gated land of child branch(es) or your own: --no-ff merge in a temp worktree, run check (default scripts/gate.sh) as a heavy task, fast-forward local default branch only if green and unmoved. Never pushes; notifies on exit. Asks the user unless can_merge.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {
-          "agent": {
-            "type": "string"
-          },
           "agents": {
             "type": "array",
             "items": {
@@ -2540,8 +2522,8 @@ review_assignment true false {"type":"object","properties":{"agent":{"type":"str
 peer_review_assignment false false {"type":"object","properties":{"assignment":{"type":"string"},"submission":{"type":"integer"},"requirement":{"type":"string"},"decision":{"type":"string","enum":["approve","return"]},"note":{"type":"string"}},"required":["assignment","submission","requirement","decision"]}
 read_agent_transcript true false {"type":"object","properties":{"agent":{"type":"string"},"before":{"type":"integer","description":"older than this seq"},"since_seq":{"type":"integer","description":"after this seq"},"limit":{"type":"integer","description":"default 30"},"full":{"type":"boolean","description":"untruncated tool results"}},"required":["agent"]}
 stop_agent true false {"type":"object","properties":{"agent":{"type":"string"},"archive":{"type":"boolean"}},"required":["agent"]}
-merge_agent_work true false {"type":"object","properties":{"agent":{"type":"string"}},"required":["agent"]}
-land_work true false {"type":"object","properties":{"agent":{"type":"string"},"agents":{"type":"array","items":{"type":"string"}},"check":{"type":"string"}}}
+merge_agent_work true true {"type":"object","properties":{"agent":{"type":"string"}},"required":["agent"]}
+land_work true false {"type":"object","properties":{"agents":{"type":"array","items":{"type":"string"}},"check":{"type":"string"}}}
 add_project true false {"type":"object","properties":{"name":{"type":"string"},"upstream_url":{"type":"string"}},"required":["upstream_url"]}
 local_llm false false {"type":"object","properties":{"prompt":{"type":"string"},"system":{"type":"string"},"max_tokens":{"type":"integer","description":"default 512, max 2048"}},"required":["prompt"]}
 send_message false false {"type":"object","properties":{"to":{"type":"string","description":"cat name or id"},"text":{"type":"string"},"kind":{"type":"string","enum":["note","answer","prompt"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"}},"required":["to","text"]}
