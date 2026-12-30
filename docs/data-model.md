@@ -61,6 +61,10 @@ Log files are append-only, one entry per line `HH:MM > [Cat] text` (text <= 400 
 
 User-defined MCP servers (migration 0014), node-local: `name` (PK, lowercase `[a-z0-9_-]`), `type` (`stdio`|`http`), `command`, `args` (JSON array), `env` (JSON object), `url`, `headers` (JSON object), `description`, `updated_at` (unix ms). `env` and `headers` hold secrets: stored in the DB like account tokens' siblings, never returned unmasked except by `GET /mcp-servers/{name}?reveal=true`, never logged. Which cat uses which server is `settings.mcp_servers` (a JSON array of names) on the agent or the project, not a table. Merged into the provider's MCP config next to `meowstro` ([api.md](api.md)).
 
+## vault_secret
+
+Credential vault (migration 0034): `vault_secret(id ULID, project_id NULL=global → project ON DELETE CASCADE, name `^[A-Z][A-Z0-9_]*$`, description, expose, created_at, updated_at)` with a unique index on `(COALESCE(project_id,''), name)`. Shared, per-column LWW in the oplog (no secret in it). The value is **not** here: `vault_secret_value(secret_id, node_id, ciphertext, updated_at)` holds it sealed per node with `node.key`, exactly like `git_credential_secret` (not synced; cascades with the secret). Other nodes receive the value only as a `secret_envelope` of kind `vault_secret` (owner = secret id) sealed to their key; `secret_version` tracks it. Values are never returned, logged or indexed (api.md "Vault").
+
 ## git_credential
 
 Repo credentials (migration 0015), `git_credential`: `id` (ULID), `kind` (`github`|`gitlab`), `label`, `host`, `username` (from the host's API when added), `created_at`. The personal access token is not in this table: `git_credential_secret(credential_id, node_id, ciphertext, updated_at)` holds it sealed per node exactly like `account_secret` (same `seal`/`open`, wrapped to the node key), so a node without the secret cannot use the credential. `project.git_credential_id` (nullable, `ON DELETE SET NULL`) is the explicit choice; when null the credential is auto-matched by host or the ambient `gh` login is used (api.md "Credential resolution"). Tokens are never returned, logged or put in git config/URLs.
