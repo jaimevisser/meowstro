@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/jaimevisser/meowstro/backend/internal/dirname"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -141,6 +142,9 @@ func (m *Manager) CreateProjectWith(ctx context.Context, name, kind, url, credID
 		os.RemoveAll(repo)
 		return p, err
 	}
+	if err := gitx.GuardPush(ctx, repo); err != nil {
+		slog.Warn("push guard", "repo", repo, "err", err)
+	}
 	branch := gitx.DefaultBranch(ctx, repo)
 	m.DB.UpdateProject(ctx, p.ID, nil, &branch, nil, nil)
 	if err := m.DB.SetReplica(ctx, p.ID, m.NodeID, repo, kind == "none"); err != nil {
@@ -187,7 +191,7 @@ func (m *Manager) OpenPR(ctx context.Context, agentID, title, body string) (stri
 	if _, err := m.CommitAgent(ctx, agentID, "Changes by "+a.Name); err != nil {
 		return "", err
 	}
-	if _, err := gitx.Run(m.gitCtx(ctx, proj), wt.Path, "push", "-u", "origin", wt.Branch); err != nil {
+	if err := gitx.PushOrigin(m.gitCtx(ctx, proj), wt.Path, wt.Branch, wt.Branch); err != nil {
 		return "", err
 	}
 	if title == "" {
@@ -216,6 +220,7 @@ func (m *Manager) SyncProject(ctx context.Context, projectID string) error {
 			if err := gitx.Fetch(m.gitCtx(ctx, p), r.RepoPath); err != nil {
 				return err
 			}
+			gitx.GuardPush(ctx, r.RepoPath)
 			return m.DB.SetReplica(ctx, projectID, m.NodeID, r.RepoPath, r.IsOrigin)
 		}
 	}

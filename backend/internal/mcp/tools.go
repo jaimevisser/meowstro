@@ -269,7 +269,8 @@ func allTools() []Tool {
 			}
 			gctx := c.M.GitCtxForProject(ctx, c.M.ProjectOf(ctx, c.Agent))
 			if c.Agent.Kind != "purrvisor" || (a.Ref == "" && a.To == "" && !a.Force && !a.Delete && a.Expect == "") {
-				_, err = gitx.Run(gctx, wt.Path, "push", "-u", "origin", wt.Branch)
+				// origin's pushurl is a guard (gitx.GuardPush) so only this tool publishes
+				err = gitx.PushOrigin(gctx, wt.Path, wt.Branch, wt.Branch)
 				return "pushed " + wt.Branch, err
 			}
 			// Purrvisors manage their project's repo with full authority.
@@ -280,18 +281,22 @@ func allTools() []Tool {
 			if !strings.HasPrefix(dst, "refs/") {
 				dst = "refs/heads/" + dst
 			}
+			url, err := gitx.PushURL(gctx, wt.Path)
+			if err != nil {
+				return nil, err
+			}
 			remoteSHA := func() string {
-				out, _ := gitx.Run(gctx, wt.Path, "ls-remote", "origin", dst)
+				out, _ := gitx.Run(gctx, wt.Path, "ls-remote", url, dst)
 				if f := strings.Fields(out); len(f) > 0 {
 					return f[0]
 				}
 				return ""
 			}
 			old := remoteSHA()
-			args := []string{"push"}
+			var args []string
 			switch {
 			case a.Delete:
-				args = append(args, "origin", ":"+dst)
+				args = append(args, ":"+dst)
 			default:
 				src := ifEmpty(a.Ref, "", wt.Branch)
 				if a.Force || a.Expect != "" {
@@ -301,10 +306,9 @@ func allTools() []Tool {
 					}
 					args = append(args, "--force-with-lease="+dst+":"+lease)
 				}
-				args = append(args, "origin", src+":"+dst)
+				args = append(args, src+":"+dst)
 			}
-			_, err = gitx.Run(gctx, wt.Path, args...)
-			if err != nil {
+			if err := gitx.PushOrigin(gctx, wt.Path, "", args...); err != nil {
 				return nil, err
 			}
 			return map[string]string{"pushed": dst, "old": old, "new": remoteSHA()}, nil

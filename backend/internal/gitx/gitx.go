@@ -289,14 +289,80 @@ func CurrentBranch(ctx context.Context, wt string) (string, error) {
 	return Run(ctx, wt, "rev-parse", "--abbrev-ref", "HEAD")
 }
 
-// Push pushes branch to remote (default origin).
+// Push pushes branch to remote (default origin, through PushOrigin so the replica's push guard is bypassed).
 func Push(ctx context.Context, repo, remote, branch string) error {
-	if remote == "" {
-		remote = "origin"
-	}
 	if branch == "" {
 		return errors.New("branch required")
 	}
+	if remote == "" || remote == "origin" {
+		return PushOrigin(ctx, repo, "", branch)
+	}
 	_, err := Run(ctx, repo, "push", remote, branch)
 	return err
+}
+
+// BlockedPushURL is the replica's remote.origin.pushurl (see GuardPush): a path that cannot exist, so a plain
+// `git push origin` from a cat's worktree fails with this name in the error instead of publishing upstream.
+const BlockedPushURL = "/meowstro-blocked/publish-with-the-push_branch-or-open_pr-tool"
+
+// savedPushURL keeps a real origin pushurl the replica had before GuardPush replaced it.
+const savedPushURL = "meowstro.pushurl"
+
+// GuardPush makes origin in the bare replica repo (and so in every worktree linked to it) refuse pushes:
+// remote.origin.pushurl becomes BlockedPushURL. Fetching is unaffected; the node's own push paths use
+// PushURL explicitly. A pre-existing real pushurl is kept under meowstro.pushurl. No-op without an origin.
+func GuardPush(ctx context.Context, repo string) error {
+	if _, err := Run(ctx, repo, "config", "--get", "remote.origin.url"); err != nil {
+		return nil
+	}
+	cur, _ := Run(ctx, repo, "config", "--get-all", "remote.origin.pushurl")
+	if cur == BlockedPushURL {
+		return nil
+	}
+	if cur != "" && !strings.Contains(cur, "\n") {
+		if _, err := Run(ctx, repo, "config", savedPushURL, cur); err != nil {
+			return err
+		}
+	}
+	_, err := Run(ctx, repo, "config", "--replace-all", "remote.origin.pushurl", BlockedPushURL)
+	return err
+}
+
+// PushURL is where the node publishes origin's branches: the pushurl GuardPush saved, else origin's fetch URL.
+// dir is the replica or any worktree linked to it.
+func PushURL(ctx context.Context, dir string) (string, error) {
+	if u, err := Run(ctx, dir, "config", "--get", savedPushURL); err == nil && u != "" {
+		return u, nil
+	}
+	u, err := Run(ctx, dir, "config", "--get", "remote.origin.url")
+	if err != nil || u == "" {
+		return "", errors.New("no origin remote")
+	}
+	return u, nil
+}
+
+// PushOrigin pushes refspecs (plus flags such as --force-with-lease) to origin's real URL, bypassing the
+// pushurl guard. With track it records branch's upstream as origin/<branch>, like `push -u origin`, without
+// naming the URL in the branch config (so a later plain `git push` still meets the guard).
+func PushOrigin(ctx context.Context, dir string, track string, args ...string) error {
+	u, err := PushURL(ctx, dir)
+	if err != nil {
+		return err
+	}
+	var flags, specs []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			flags = append(flags, a)
+		} else {
+			specs = append(specs, a)
+		}
+	}
+	if _, err := Run(ctx, dir, append(append(append([]string{"push"}, flags...), u), specs...)...); err != nil {
+		return err
+	}
+	if track != "" {
+		Run(ctx, dir, "config", "branch."+track+".remote", "origin")
+		Run(ctx, dir, "config", "branch."+track+".merge", "refs/heads/"+track)
+	}
+	return nil
 }

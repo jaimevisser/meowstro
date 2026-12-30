@@ -65,11 +65,12 @@ func baseInstructions(has toolSet) string {
 	ask := "- Nobody approves your commands or edits; just do the work. Unsure about a decision: ask_user (a supervising Purrvisor answers, else the user; the answer arrives as a notification)." + progress + " call report_done when finished."
 	var work string
 	canGit := has("builtin_shell") || has("terminal_send") || has("task_start")
+	publish := when(canGit && has("push_branch"), " A plain `git push origin` is refused on purpose; publish with push_branch or open_pr.")
 	switch {
 	case canGit && has("checkpoint"):
-		work = "- Work only in your worktree. Commit with normal git; checkpoint saves work in progress."
+		work = "- Work only in your worktree. Commit with normal git; checkpoint saves work in progress." + publish
 	case canGit:
-		work = "- Work only in your worktree. Commit with normal git."
+		work = "- Work only in your worktree. Commit with normal git." + publish
 	default:
 		work = "- Work only in your worktree. You cannot run git commands: ask_user for your supervising Purrvisor (else the user) to commit or run any git step for you, and report what changed."
 	}

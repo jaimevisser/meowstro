@@ -324,6 +324,10 @@ func (m *Manager) makeWorktree(ctx context.Context, a store.Agent, s SpawnSpec) 
 	if base == "" {
 		base = gitx.DefaultBranch(ctx, repo)
 	}
+	// replicas made before the guard existed get it here: a cat's plain `git push origin` must not publish
+	if err := gitx.GuardPush(ctx, repo); err != nil {
+		slog.Warn("push guard", "repo", repo, "err", err)
+	}
 	sha, err := gitx.AddWorktree(ctx, repo, path, branch, base)
 	if err != nil {
 		os.Remove(path) // the claimed (still empty) folder
