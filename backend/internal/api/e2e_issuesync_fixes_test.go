@@ -141,3 +141,46 @@ func TestIssueSyncEditAfterApproval(t *testing.T) {
 		t.Fatalf("second run: %+v", again)
 	}
 }
+
+// The comments may land on a public issue: vault values in the receipt outcome are replaced before posting.
+func TestIssueSyncCommentRedactsVault(t *testing.T) {
+	const secret = "VAULT-OUTCOME-SECRET-7788aa"
+	f := &fakeTracker{perms: map[string]string{"bob": "triage"}, labelName: "meowstro"}
+	f.issues = []map[string]any{issue(1, "Fix it", "b", "bob")}
+	e, proj, base, items := issueEnv(t, f)
+	var vi vaultItem
+	e.must("POST", "/secrets?project="+proj.ID, map[string]any{"name": "DEPLOY_KEY", "description": "d", "expose": true, "value": secret}, &vi)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var ann store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{proj.ID}, "name": "Ann", "account_id": acc.ID}, &ann)
+	var st core.IssueSyncStatus
+	e.must("PUT", base, map[string]any{"comment_back": true}, &st)
+	e.must("POST", base+"/run", nil, &st)
+	it := itemOf(items(), 1)
+	var cl struct {
+		WorkItem store.WorkItem `json:"work_item"`
+	}
+	e.must("POST", "/backlog/"+it.ID+"/claim", map[string]any{"agent_id": ann.ID}, &cl)
+	e.must("POST", "/work/"+cl.WorkItem.ID+"/complete", map[string]any{"receipt": map[string]any{"outcome": "deployed with " + secret + " done"}}, nil)
+	eventually(t, "done comment", func() bool {
+		for _, c := range f.commentsSnapshot() {
+			if strings.HasPrefix(c, "1:") && strings.Contains(c, "Outcome") {
+				return true
+			}
+		}
+		return false
+	})
+	for _, c := range f.commentsSnapshot() {
+		if strings.Contains(c, secret) {
+			t.Fatalf("a vault value was posted: %s", c)
+		}
+	}
+	var found bool
+	for _, c := range f.commentsSnapshot() {
+		found = found || strings.Contains(c, "deployed with ‹secret:DEPLOY_KEY› done")
+	}
+	if !found {
+		t.Fatalf("expected the redacted outcome in %v", f.commentsSnapshot())
+	}
+}
