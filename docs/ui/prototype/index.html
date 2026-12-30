@@ -670,9 +670,9 @@ Use task_start for anything that takes longer than ~20s.</textarea></div>
   <div class="sh">Issue sync</div><div class="scard form">
     <div class="meta">Open GitHub issues that carry the label become backlog items (from github.com/jaimevisser/${p.name}). Nothing is claimed or run by itself.</div>
     <div class="opt"><input type="checkbox" checked> Import labelled issues</div>
-    <label>Issue label</label><input type="text" value="meowstro">
+    <label>Issue label</label><input type="text" value="meowstro" title="Save label asks: Changing the label cancels every unclaimed item imported under the old label.">
     <div class="opt"><input type="checkbox"> Comment back on the issue <span class="meta">Off by default. When on, the done-comment posts the outcome text to the tracker, where others can read it.</span></div>
-    <div class="opt"><input type="checkbox"> Allow import on the label alone <span class="meta" style="color:var(--warn)">Risky: if the token cannot see who set the label, anyone who can label an issue can put work on the backlog.</span></div>
+    <div class="opt"><input type="checkbox"> Allow import on the label alone (asks to confirm) <span class="meta" style="color:var(--warn)">Risky: if the token cannot see who set the label, anyone who can label an issue can put work on the backlog.</span></div>
     <div class="btns"><button class="primary">Sync now</button><span class="meta">Last run 3m ago · 3 imported · 1 skipped · 2 closed</span></div>
     <div class="meta" style="color:var(--warn)">⚠ The token cannot read who set the label; importing on the label alone is allowed.</div>
     <div class="meta" style="color:var(--bad)">✖ Last run failed: GitHub answered 401</div></div>

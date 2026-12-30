@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/relative_time.dart';
@@ -34,6 +35,41 @@ class _IssueSyncSectionState extends ConsumerState<IssueSyncSection> {
     final saved = await guarded(context, () async => notifier.set(await api.putIssueSync(widget.projectId, body)), ok: ok);
     if (!saved && mounted) labelFor = null; // a refused label comes back as the saved one
     if (mounted) setState(() => busy = false);
+  }
+
+  Future<bool> _confirm(String title, String body, String action) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(title),
+          content: Text(body),
+          actions: [
+            TextButton(key: const ValueKey('issue-sync-confirm-no'), onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(key: const ValueKey('issue-sync-confirm-yes'), onPressed: () => Navigator.pop(c, true), child: Text(action)),
+          ],
+        ),
+      ) ??
+      false;
+
+  /// Saves the label. With sync on and items already imported, the node cancels the unclaimed ones of the old label: ask first.
+  Future<void> _saveLabel(IssueSync s) async {
+    if (busy) return;
+    final v = label.text.trim();
+    if (v == s.label) return;
+    if (s.enabled && s.imported > 0 && !await _confirm('Change the label?', 'Changing the label cancels every unclaimed item imported under the old label.', 'Change label')) {
+      return;
+    }
+    if (!mounted) return;
+    await _put({'label': v}, ok: 'Saved');
+  }
+
+  Future<void> _labelOnly(bool v) async {
+    if (busy) return;
+    if (v && !await _confirm('Import on the label alone?', 'The token cannot verify who set the label, so anyone who can label an issue can put work on this backlog. Turn this on only if you trust everyone with triage rights.', 'Allow')) {
+      return;
+    }
+    if (!mounted) return;
+    await _put({'allow_label_only': v});
   }
 
   Future<void> _run() async {
@@ -72,14 +108,14 @@ class _IssueSyncSectionState extends ConsumerState<IssueSyncSection> {
             key: const ValueKey('issue-sync-label'),
             controller: label,
             decoration: const InputDecoration(labelText: 'Issue label', isDense: true),
-            onSubmitted: (v) => v.trim() == s.label ? null : _put({'label': v.trim()}, ok: 'Saved'),
+            onSubmitted: (_) => _saveLabel(s),
           ),
         ),
         const SizedBox(width: 8),
-        OutlinedButton(key: const ValueKey('issue-sync-label-save'), onPressed: busy ? null : () => label.text.trim() == s.label ? null : _put({'label': label.text.trim()}, ok: 'Saved'), child: const Text('Save label')),
+        OutlinedButton(key: const ValueKey('issue-sync-label-save'), onPressed: busy ? null : () => _saveLabel(s), child: const Text('Save label')),
       ]),
       SwitchListTile(key: const ValueKey('issue-sync-comment-back'), value: s.commentBack, onChanged: busy ? null : (v) => _put({'comment_back': v}), title: const Text('Comment back on the issue'), subtitle: const Text('Off by default. When on, the done-comment posts the outcome text to the tracker, where others can read it.', style: TextStyle(fontSize: 11.5)), dense: true, contentPadding: EdgeInsets.zero),
-      SwitchListTile(key: const ValueKey('issue-sync-label-only'), value: s.allowLabelOnly, onChanged: busy ? null : (v) => _put({'allow_label_only': v}), title: const Text('Allow import on the label alone'), subtitle: const Text('Risky: if the token cannot see who set the label, anyone who can label an issue can put work on the backlog. Leave off unless you trust everyone with triage rights.', key: ValueKey('issue-sync-label-only-warning'), style: TextStyle(fontSize: 11.5, color: C.warn)), dense: true, contentPadding: EdgeInsets.zero),
+      SwitchListTile(key: const ValueKey('issue-sync-label-only'), value: s.allowLabelOnly, onChanged: busy ? null : _labelOnly, title: const Text('Allow import on the label alone'), subtitle: const Text('Risky: if the token cannot see who set the label, anyone who can label an issue can put work on the backlog. Leave off unless you trust everyone with triage rights.', key: ValueKey('issue-sync-label-only-warning'), style: TextStyle(fontSize: 11.5, color: C.warn)), dense: true, contentPadding: EdgeInsets.zero),
       const SizedBox(height: 6),
       Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
         FilledButton(key: const ValueKey('issue-sync-run'), onPressed: busy || !s.enabled ? null : _run, child: const Text('Sync now')),

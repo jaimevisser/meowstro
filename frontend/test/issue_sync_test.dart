@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +11,7 @@ import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/center/backlog/backlog_tab.dart';
 import 'package:meowstro/ui/settings/issue_sync_section.dart';
+import 'package:flutter/services.dart';
 import 'package:meowstro/ui/theme.dart';
 
 typedef J = Map<String, dynamic>;
@@ -33,7 +33,7 @@ J status({bool enabled = false, String gate = '', String gateNote = '', String l
       'gate_note': gateNote,
       'allow_label_only': labelOnly,
       'truncated': truncated,
-      'imported': 3,
+      'imported': lastRun > 0 ? 3 : 0,
       'skipped': 1,
       'closed': 2,
       'writeback_error': '',
@@ -43,6 +43,7 @@ class Node implements HttpClientAdapter {
   final requests = <({String method, String path, Object? body})>[];
   J current = status();
   J? afterRun;
+  Completer<void>? gate; // holds PUTs open
   List<J> items = [];
   @override
   void close({bool force = false}) {}
@@ -51,6 +52,7 @@ class Node implements HttpClientAdapter {
   Future<ResponseBody> fetch(RequestOptions o, Stream<Uint8List>? body, Future<void>? cancel) async {
     requests.add((method: o.method, path: o.path, body: o.data));
     if (o.path == '/projects/p1/issue-sync') {
+      if (o.method == 'PUT') await gate?.future;
       if (o.method == 'PUT') current = {...current, ...(o.data as Map).cast<String, dynamic>()};
       return _json(current);
     }
@@ -117,6 +119,7 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('issue-sync-label')), ' bot ');
     await t.tap(find.byKey(const ValueKey('issue-sync-label-save')));
     await t.pumpAndSettle();
+    expect(find.textContaining('cancels every unclaimed item'), findsNothing); // nothing imported yet: no question
     expect(n.requests.where((r) => r.method == 'PUT').last.body, {'label': 'bot'});
     await t.tap(find.byKey(const ValueKey('issue-sync-comment-back')));
     await t.pumpAndSettle();
@@ -167,5 +170,59 @@ void main() {
     expect(find.text('acme/app#12'), findsOneWidget);
     expect(find.text('closed upstream while claimed'), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('changing the label with imported items asks first; No sends nothing, Yes saves', (t) async {
+    final n = Node()..current = status(enabled: true, lastRun: 1000);
+    await pump(t, n, const IssueSyncSection('p1'));
+    await t.enterText(find.byKey(const ValueKey('issue-sync-label')), 'bot');
+    await t.tap(find.byKey(const ValueKey('issue-sync-label-save')));
+    await t.pumpAndSettle();
+    expect(find.text('Changing the label cancels every unclaimed item imported under the old label.'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('issue-sync-confirm-no')));
+    await t.pumpAndSettle();
+    expect(n.requests.where((r) => r.method == 'PUT'), isEmpty);
+    // Enter asks the same question
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pumpAndSettle();
+    expect(find.textContaining('cancels every unclaimed item'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('issue-sync-confirm-yes')));
+    await t.pumpAndSettle();
+    expect(n.requests.where((r) => r.method == 'PUT').single.body, {'label': 'bot'});
+  });
+
+  testWidgets('allow import on the label alone needs confirmation; turning it off does not', (t) async {
+    final n = Node();
+    await pump(t, n, const IssueSyncSection('p1'));
+    await t.tap(find.byKey(const ValueKey('issue-sync-label-only')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('cannot verify who set the label'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('issue-sync-confirm-no')));
+    await t.pumpAndSettle();
+    expect(n.requests.where((r) => r.method == 'PUT'), isEmpty);
+    expect(t.widget<SwitchListTile>(find.byKey(const ValueKey('issue-sync-label-only'))).value, isFalse);
+    await t.tap(find.byKey(const ValueKey('issue-sync-label-only')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('issue-sync-confirm-yes')));
+    await t.pumpAndSettle();
+    expect(n.requests.where((r) => r.method == 'PUT').single.body, {'allow_label_only': true});
+    await t.tap(find.byKey(const ValueKey('issue-sync-label-only')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('issue-sync-confirm-yes')), findsNothing);
+    expect(n.requests.where((r) => r.method == 'PUT').last.body, {'allow_label_only': false});
+  });
+
+  testWidgets('Enter in the label field is ignored while a save is in flight', (t) async {
+    final n = Node()..gate = Completer<void>();
+    await pump(t, n, const IssueSyncSection('p1'));
+    await t.tap(find.byKey(const ValueKey('issue-sync-comment-back'))); // PUT held open: busy
+    await t.pump();
+    await t.enterText(find.byKey(const ValueKey('issue-sync-label')), 'bot');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump();
+    expect(n.requests.where((r) => r.method == 'PUT').length, 1);
+    n.gate!.complete();
+    await t.pumpAndSettle();
+    expect(n.requests.where((r) => r.method == 'PUT').length, 1);
   });
 }
