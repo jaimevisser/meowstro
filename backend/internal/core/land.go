@@ -14,10 +14,14 @@ import (
 // DefaultLandCheck is the check land_work runs when the caller names none.
 const DefaultLandCheck = "scripts/gate.sh"
 
-// LandSpec asks to land one or more cats' branches together, gated by Check (DefaultLandCheck when empty).
+// LandSpec asks to land cats' branches and plain branches together (agents first, then branches, each in the given
+// order), gated by Check (DefaultLandCheck when empty). ProjectID names the project of plain branches when no agent
+// gives it; empty means the requester's primary project.
 type LandSpec struct {
-	AgentIDs []string
-	Check    string
+	AgentIDs  []string
+	Branches  []string
+	ProjectID string
+	Check     string
 }
 
 // LandResult is what StartLand reports at once. The check's outcome arrives later as a poke to the requester.
@@ -46,8 +50,8 @@ type landRun struct {
 	base      string // default branch sha the merge was made on
 	merge     string // merge commit sha
 	check     string
-	agents    []store.Agent
-	labels    []string // "Name (branch)"
+	agents    []store.Agent // the cats among what landed (told on success)
+	labels    []string      // "Name (branch)" or the plain branch
 }
 
 // StartLand merges the cats' branches, each with --no-ff, onto the default branch in a temporary detached worktree
@@ -61,12 +65,14 @@ func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec Lan
 		check = DefaultLandCheck
 	}
 	res := LandResult{Check: check, Landing: []string{}}
-	if len(spec.AgentIDs) == 0 {
-		return res, badf("name at least one agent to land")
+	if len(spec.AgentIDs) == 0 && len(spec.Branches) == 0 {
+		return res, badf("name at least one agent or branch to land")
 	}
 	type item struct {
-		a  store.Agent
-		wt store.Worktree
+		a      *store.Agent // nil for a plain branch
+		branch string
+		path   string // the cat's worktree ("" for a plain branch)
+		label  string
 	}
 	var items []item
 	seen := map[string]bool{}
@@ -88,7 +94,21 @@ func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec Lan
 			return res, badf("%s works in another project: land agents of one project together", a.Name)
 		}
 		projectID = wt.ProjectID
-		items = append(items, item{a, wt})
+		items = append(items, item{a: &a, branch: wt.Branch, path: wt.Path, label: a.Name + " (" + wt.Branch + ")"})
+	}
+	if len(spec.Branches) > 0 {
+		pid := spec.ProjectID
+		if pid == "" {
+			pid = primaryProject(requester)
+		}
+		if projectID == "" {
+			projectID = pid
+		} else if spec.ProjectID != "" && spec.ProjectID != projectID {
+			return res, badf("the branches and the agents must be of one project")
+		}
+		if projectID == "" {
+			return res, badf("no project for the branches: you have no primary project")
+		}
 	}
 	proj, err := m.DB.GetProject(ctx, projectID)
 	if err != nil {
@@ -103,6 +123,17 @@ func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec Lan
 	if repo == "" {
 		return res, badf("project %s has no replica on this node", proj.Name)
 	}
+	for _, b := range spec.Branches {
+		b = strings.TrimPrefix(strings.TrimSpace(b), "refs/heads/")
+		if seen["branch:"+b] {
+			continue
+		}
+		seen["branch:"+b] = true
+		if _, err := gitx.Run(ctx, repo, "check-ref-format", "--branch", b); err != nil || strings.HasPrefix(b, "-") {
+			return res, badf("%q is not a branch name", b)
+		}
+		items = append(items, item{branch: b, label: b})
+	}
 	branch := proj.DefaultBranch
 	if branch == "" {
 		branch = gitx.DefaultBranch(ctx, repo)
@@ -116,20 +147,23 @@ func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec Lan
 
 	var landing []item
 	for _, it := range items {
-		label := it.a.Name + " (" + it.wt.Branch + ")"
-		if files, err := gitx.UncommittedChanges(ctx, it.wt.Path); err == nil && len(files) > 0 {
-			res.Warnings = append(res.Warnings, fmt.Sprintf("%s has %d uncommitted file(s): only its commits land", it.a.Name, len(files)))
+		if it.path != "" {
+			if files, err := gitx.UncommittedChanges(ctx, it.path); err == nil && len(files) > 0 {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("%s has %d uncommitted file(s): only its commits land", it.a.Name, len(files)))
+			}
 		}
-		tip, err := gitx.Run(ctx, repo, "rev-parse", "--verify", "refs/heads/"+it.wt.Branch+"^{commit}")
-		if err != nil {
-			return res, badf("%s: branch %s not found", it.a.Name, it.wt.Branch)
+		tip, err := gitx.Run(ctx, repo, "rev-parse", "--verify", "refs/heads/"+it.branch+"^{commit}")
+		if err != nil && it.a == nil {
+			return res, badf("no child agent or branch named %q in project %s", it.branch, proj.Name)
+		} else if err != nil {
+			return res, badf("%s: branch %s not found in project %s", it.label, it.branch, proj.Name)
 		}
 		if _, err := gitx.Run(ctx, repo, "merge-base", "--is-ancestor", tip, base); err == nil {
-			res.Skipped = append(res.Skipped, label+": already in "+branch)
+			res.Skipped = append(res.Skipped, it.label+": already in "+branch)
 			continue
 		}
 		landing = append(landing, it)
-		res.Landing = append(res.Landing, label)
+		res.Landing = append(res.Landing, it.label)
 	}
 	if len(landing) == 0 {
 		res.Status = "nothing_to_land"
@@ -152,17 +186,21 @@ func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec Lan
 	}
 	trailer := gitx.AttributionTrailer("Meowstro", m.AttributionEmail(ctx))
 	for _, it := range landing {
-		msg := fmt.Sprintf("Merge %s (%s)\n\n%s", it.wt.Branch, it.a.Name, trailer)
-		if _, err := gitx.Run(ctx, wtPath, "merge", "--no-ff", "-m", msg, "refs/heads/"+it.wt.Branch); err != nil {
+		msg := "Merge " + it.branch
+		if it.a != nil {
+			msg += " (" + it.a.Name + ")"
+		}
+		msg += "\n\n" + trailer
+		if _, err := gitx.Run(ctx, wtPath, "merge", "--no-ff", "-m", msg, "refs/heads/"+it.branch); err != nil {
 			files, _ := gitx.Run(ctx, wtPath, "diff", "--name-only", "--diff-filter=U")
 			gitx.Run(ctx, wtPath, "merge", "--abort")
 			cleanup()
 			res.Status = "conflict"
-			res.Conflict = it.a.Name + " (" + it.wt.Branch + ")"
+			res.Conflict = it.label
 			if files != "" {
 				res.ConflictFiles = strings.Split(files, "\n")
 			}
-			res.Note = fmt.Sprintf("Merge conflict landing %s onto %s: nothing landed, %s untouched. Rebase or merge %s in the kitten's worktree, then land again.", res.Conflict, branch, branch, branch)
+			res.Note = fmt.Sprintf("Merge conflict landing %s onto %s: nothing landed, %s untouched. Merge or rebase %s into that branch, then land again.", res.Conflict, branch, branch, branch)
 			return res, nil
 		}
 	}
@@ -174,10 +212,12 @@ func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec Lan
 	res.MergeSHA = merge
 	run := &landRun{requester: requester.ID, repo: repo, tmp: tmp, wt: wtPath, branch: branch, base: base, merge: merge, check: check, labels: res.Landing}
 	for _, it := range landing {
-		run.agents = append(run.agents, it.a)
+		if it.a != nil {
+			run.agents = append(run.agents, *it.a)
+		}
 	}
 	no := false
-	t, err := m.StartTask(ctx, requester.ID, TaskSpec{Name: "land " + truncate(landing[0].a.Name, 18), Command: check, Heavy: true,
+	t, err := m.StartTask(ctx, requester.ID, TaskSpec{Name: "land " + truncate(landing[0].label, 18), Command: check, Heavy: true,
 		WakeOn: WakeOn{Exit: &no}, land: run})
 	if err != nil {
 		if t.ID == "" { // never registered: nothing else cleans up
