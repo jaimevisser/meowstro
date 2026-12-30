@@ -9,6 +9,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -28,6 +30,7 @@ type Server struct {
 	mux  *http.ServeMux
 
 	toolStats toolStatsCache
+	routeLog  []Route // every pattern handle registered, with its file (RoutesDoc)
 }
 
 // New builds the server and its routes.
@@ -42,11 +45,25 @@ func New(m *core.Manager, a *auth.Authenticator) *Server {
 func (s *Server) Handler() http.Handler {
 	api := s.Auth.Middleware(s.mux)
 	root := http.NewServeMux()
-	root.Handle("/mcp/", s.MCP)                   // authenticated by the per-agent token
-	root.HandleFunc("/cat/secrets", s.catSecrets) // authenticated by the per-cat secrets token
-	root.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+	for _, r := range s.rootRoutes() {
+		root.Handle(r.pattern, r.h)
+	}
 	root.Handle("/", api)
 	return cors(root)
+}
+
+type rootRoute struct {
+	pattern string
+	h       http.Handler
+}
+
+// rootRoutes are served outside the node auth; each authenticates itself.
+func (s *Server) rootRoutes() []rootRoute {
+	return []rootRoute{
+		{"/mcp/", s.MCP}, // authenticated by the per-agent token
+		{"/cat/secrets", http.HandlerFunc(s.catSecrets)}, // authenticated by the per-cat secrets token
+		{"GET /healthz", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })},
+	}
 }
 
 func cors(next http.Handler) http.Handler {
@@ -81,6 +98,8 @@ func ownerKind(pattern string) string {
 }
 
 func (s *Server) handle(pattern string, h handler) {
+	_, file, _, _ := runtime.Caller(1)
+	s.routeLog = append(s.routeLog, Route{Pattern: pattern, File: filepath.Base(file)})
 	kind := ownerKind(pattern)
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		if kind != "" {
