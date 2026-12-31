@@ -493,14 +493,15 @@ func TestProjectIdleRecipient(t *testing.T) {
 	set(pv, "idle")
 	eventually(t, "fired when the owner stopped", func() bool { _, err := e.m.DB.GetBoop(ctx, once.ID); return err != nil })
 
-	eventually(t, "first wake finished", func() bool { return e.status(pv.ID) == "idle" && strings.Contains(e.transcript(pv.ID), "Quiet") })
-	time.Sleep(300 * time.Millisecond)
+	// the wake's turn is over: "Quiet" is in the transcript (the poke's system line) and the status reads idle
+	// before that turn has even started, and a late turn would re-arm the recurring boop below
+	e.waitOn("first wake finished", func() bool { return strings.Contains(e.transcript(pv.ID), "Quiet") && e.settled(pv.ID) })
 	// recurring: its own wake (the owner works, then idles) must not fire it again
 	var rec store.Boop
 	e.must("POST", "/boops", map[string]any{"name": "Again", "agent_id": pv.ID, "source": "project_idle", "config": map[string]any{"project": proj.ID, "once": false}, "prompt": "go"}, &rec)
 	eventually(t, "first fire", func() bool { return fires(rec.ID) == 1 })
-	eventually(t, "wake finished", func() bool { return e.status(pv.ID) == "idle" && strings.Contains(e.transcript(pv.ID), "go") })
-	time.Sleep(600 * time.Millisecond)
+	e.waitOn("wake finished", func() bool { return strings.Contains(e.transcript(pv.ID), "go") && e.settled(pv.ID) })
+	time.Sleep(600 * time.Millisecond) // nothing more may fire (a negative check)
 	if fires(rec.ID) != 1 {
 		t.Fatalf("looped on its own wake: %d fires", fires(rec.ID))
 	}
