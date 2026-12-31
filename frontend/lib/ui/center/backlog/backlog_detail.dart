@@ -87,10 +87,14 @@ class _DetailState extends ConsumerState<_Detail> {
 
   Future<void> _save() async {
     final prio = parsePriority(_prio.text);
-    if (prio == null)
-      return toast(context, 'Priority must be a whole number.', error: true);
-    if (_title.text.trim().isEmpty && _text.text.trim().isEmpty)
-      return toast(context, 'Give it a title.', error: true);
+    if (prio == null) {
+      toast(context, 'Priority must be a whole number.', error: true);
+      return;
+    }
+    if (_title.text.trim().isEmpty && _text.text.trim().isEmpty) {
+      toast(context, 'Give it a title.', error: true);
+      return;
+    }
     final api = ref.read(apiProvider);
     final it = item;
     setState(() => busy = true);

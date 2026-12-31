@@ -80,25 +80,31 @@ class _BoardState extends ConsumerState<BacklogBoard> {
     // a claimed card dropped on an open column is released and placed there (one request)
     if (!item.isOpen && !(item.isClaimed && col.isIntent)) return;
     if (col == BoardColumn.inProgress) {
-      if (item.anyone)
-        return toast(
+      if (item.anyone) {
+        toast(
           context,
           'Assign a cat first. Claiming needs a Purrvisor to take it.',
           warn: true,
         );
-      if (item.blocked)
-        return toast(
+        return;
+      }
+      if (item.blocked) {
+        toast(
           context,
           '${blockedLabel(item, backlog)}. Finish those first.',
           warn: true,
         );
+        return;
+      }
       final pv = pvs.where((a) => a.id == item.assigneeAgentId).firstOrNull;
-      if (pv == null)
-        return toast(
+      if (pv == null) {
+        toast(
           context,
           'The Purrvisor this item is for is not available here.',
           warn: true,
         );
+        return;
+      }
       claimBacklog(context, ref, item, pv);
       return;
     }

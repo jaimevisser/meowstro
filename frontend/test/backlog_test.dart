@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
-import 'package:meowstro/state/backlog.dart';
 import 'package:meowstro/state/backlog_logic.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
