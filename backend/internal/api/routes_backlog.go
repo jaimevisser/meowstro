@@ -106,14 +106,14 @@ func (s *Server) backlogRoutes(p string) {
 		if err := bind(r, &in); err != nil {
 			return err
 		}
-		it, wk, err := s.M.ClaimBacklog(r.Context(), r.PathValue("id"), in.AgentID, false)
+		it, wk, err := s.M.ClaimBacklog(r.Context(), r.PathValue("id"), in.AgentID)
 		if err != nil {
 			return err
 		}
 		return writeJSON(w, backlogClaimResponse{Item: it, WorkItem: wk})
 	})
 	s.handle("GET "+p+"/agents/{id}/backlog/next", func(w http.ResponseWriter, r *http.Request) error {
-		it, reason, err := s.M.NextBacklog(r.Context(), r.PathValue("id"), false)
+		it, reason, err := s.M.NextBacklog(r.Context(), r.PathValue("id"))
 		if err != nil {
 			return err
 		}

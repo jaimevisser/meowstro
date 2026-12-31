@@ -90,7 +90,7 @@ Every tool the server registers, in `tools/list` order, with its registry area (
 | `work_next` | P | work | Your active queue item, else start the next ready one, else resume a parked one (item: that one). Null when nothing is left. |
 | `backlog_add` | P | backlog | Capture a shared backlog item: title (one line) and/or text (no title = text's first line). assignee: Purrvisor name/id, omit = Anyone. |
 | `backlog_list` | P | backlog | The project's shared backlog (open and claimed by priority; blocked_by = unmet dependencies). status: comma list, default open+claimed. |
-| `backlog_claim` | P | backlog | Take a backlog item into your own work queue (explicit; then dispatched like any queue item). Errors if someone else got it, it is blocked, addressed to another Purrvisor, or your queue is paused/held. |
+| `backlog_claim` | P | backlog | Take a backlog item into your own work queue (explicit; queued behind your active item, you may hold many). Errors if someone else got it, it is blocked, addressed to another Purrvisor, or your queue is paused/held. |
 | `backlog_release` | P | backlog | Give back a backlog item you claimed (its work item is cancelled, no hold; the item is open again). intent: move it to that column too. |
 | `backlog_next` | P | backlog | Suggest the highest-priority unblocked backlog item you may claim (never claims). |
 <!-- END GENERATED -->

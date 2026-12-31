@@ -2441,7 +2441,7 @@
       "name": "backlog_list"
     },
     {
-      "description": "Take a backlog item into your own work queue (explicit; then dispatched like any queue item). Errors if someone else got it, it is blocked, addressed to another Purrvisor, or your queue is paused/held.",
+      "description": "Take a backlog item into your own work queue (explicit; queued behind your active item, you may hold many). Errors if someone else got it, it is blocked, addressed to another Purrvisor, or your queue is paused/held.",
       "inputSchema": {
         "type": "object",
         "properties": {

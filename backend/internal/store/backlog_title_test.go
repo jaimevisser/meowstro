@@ -74,7 +74,7 @@ func TestBacklogRelease(t *testing.T) {
 	if _, _, err := db.ReleaseBacklog(ctx, it.ID, nil); !errors.Is(err, ErrBacklogState) {
 		t.Fatalf("release of an open item: %v", err)
 	}
-	_, w, err := db.ClaimBacklog(ctx, it.ID, ann.ID, false)
+	_, w, err := db.ClaimBacklog(ctx, it.ID, ann.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestBacklogRelease(t *testing.T) {
 
 	// the board move: claimed -> placed before another open item, released in the same transaction
 	other, _ := db.AddBacklog(ctx, BacklogItem{ProjectID: p.ID, Title: "other", Intent: "do", CreatedBy: "user"})
-	if _, _, err := db.ClaimBacklog(ctx, it.ID, ann.ID, false); err != nil {
+	if _, _, err := db.ClaimBacklog(ctx, it.ID, ann.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := db.MoveBacklog(ctx, it.ID, other.ID, "", nil, false); !errors.Is(err, ErrBacklogState) {

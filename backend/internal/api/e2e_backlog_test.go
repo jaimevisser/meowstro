@@ -238,21 +238,17 @@ func TestBacklogWork(t *testing.T) {
 	if c, _ := claim(anyone.ID, loser.ID); c != 409 {
 		t.Fatalf("claim of a done item: %d", c)
 	}
-	// busy outside the work queue (chatting, empty queue): not available for Anyone
+	// busy outside the work queue (chatting): Anyone items are still claimable (no occupancy rule)
 	e.m.DB.SetAgentStatus(ctx, loser.ID, "working", "chatting")
-	if c, _ := claim(child.ID, loser.ID); c != 409 {
-		t.Fatalf("busy Purrvisor claimed Anyone: %d", c)
-	}
-	e.m.DB.SetAgentStatus(ctx, loser.ID, "idle", "")
 	if c, cr := claim(child.ID, loser.ID); c != 200 || cr.WorkItem.State == "" {
 		tr := e.transcript(loser.ID)
-		t.Fatalf("unblocked claim: %d %v\ntranscript tail: %s", c, cr.Error, tr[max(0, len(tr)-2500):])
+		t.Fatalf("unblocked claim while busy: %d %v\ntranscript tail: %s", c, cr.Error, tr[max(0, len(tr)-2500):])
 	}
 
-	// the claimer now has active personal work: Anyone items wait
+	// the claimer now has an active item: another Anyone claim queues behind it (one active item per Purrvisor)
 	extra := add(map[string]any{"text": "one more"})
-	if c, _ := claim(extra.ID, loser.ID); c != 409 {
-		t.Fatalf("Anyone claim ahead of personal work: %d", c)
+	if c, cr := claim(extra.ID, loser.ID); c != 200 || cr.WorkItem.State != "queued" {
+		t.Fatalf("Anyone claim behind active work: %d %+v", c, cr.WorkItem)
 	}
 
 	// edit / delete rules
@@ -756,7 +752,7 @@ func TestBacklogRelease(t *testing.T) {
 	b.waitTranscript(bob.ID, "was released back to the backlog by the user")
 
 	// 3. via the board move: a claimed item dragged into the discuss column, placed before another open item
-	three := b.add(map[string]any{"title": "three", "assignee_agent_id": ann.ID})
+	three := b.add(map[string]any{"title": "three"}) // Anyone: claimable while Ann is busy
 	w3 := b.claim(three.ID, ann)
 	if c := b.do("POST", "/backlog/"+three.ID+"/move", map[string]any{"before": two.ID}, nil); c != 409 {
 		t.Fatalf("move of a claimed item without a column: %d", c)
@@ -783,7 +779,7 @@ func TestBacklogRelease(t *testing.T) {
 	}
 
 	// 4. MCP: only the claimer may release; the claimer's own release sets no hold either
-	four := b.add(map[string]any{"title": "four", "assignee_agent_id": ann.ID})
+	four := b.add(map[string]any{"title": "four"})
 	w4 := b.claim(four.ID, ann)
 	if out, ok := b.mcpTool(bob.ID, "backlog_release", map[string]any{"item": four.ID}); ok {
 		t.Fatalf("Bob released Ann's item: %s", out)
@@ -796,5 +792,49 @@ func TestBacklogRelease(t *testing.T) {
 	}
 	if q := queue(ann); q.Hold {
 		t.Fatal("the claimer's release set the hold")
+	}
+}
+
+// Many claims per Purrvisor: claims queue behind the one active item, blocking the active item (its kittens work)
+// dispatches the next claimed one, and work_next(item) resumes a waiting one, so several items are in flight; each
+// claimed item stays claimed while it waits.
+func TestBacklogManyClaimsInFlight(t *testing.T) {
+	t.Parallel()
+	b := newBacklogEnv(t, "bl-many")
+	ann := b.pv("Ann")
+	one, two, three := b.add(map[string]any{"title": "one"}), b.add(map[string]any{"title": "two"}), b.add(map[string]any{"title": "three"})
+	w1 := b.claim(one.ID, ann)
+	w2, w3 := b.claim(two.ID, ann), b.claim(three.ID, ann) // Ann is busy with one: still allowed
+	if w2.State != "queued" || w3.State != "queued" {
+		t.Fatalf("claims behind the active item: %+v %+v", w2, w3)
+	}
+	state := func(id string) string { return mustWork(t, b.env, id).State }
+	b.waitOn("one active", func() bool { return state(w1.ID) == "active" })
+	if out, ok := b.mcpTool(ann.ID, "work_block", map[string]any{"item": w1.ID, "reason": "kittens are working"}); !ok {
+		t.Fatalf("work_block: %s", out)
+	}
+	b.waitOn("two dispatched after the block", func() bool { w := mustWork(t, b.env, w2.ID); return w.State == "active" && !w.DispatchPending })
+	if out, ok := b.mcpTool(ann.ID, "work_block", map[string]any{"item": w2.ID, "reason": "waiting for review"}); !ok {
+		t.Fatalf("work_block two: %s", out)
+	}
+	b.waitOn("three active", func() bool { return state(w3.ID) == "active" })
+	for _, it := range []store.BacklogItem{one, two, three} { // all three in flight, all still claimed by Ann
+		if got := b.item(it.ID); got.Status != "claimed" || got.ClaimedBy != ann.ID || got.WorkItemID == "" {
+			t.Fatalf("in flight %+v", got)
+		}
+	}
+	if out, ok := b.mcpTool(ann.ID, "work_next", map[string]any{"item": w1.ID}); ok { // one active item at a time
+		t.Fatalf("resumed while three is active: %s", out)
+	}
+	b.must("POST", "/work/"+w3.ID+"/complete", map[string]any{"receipt": map[string]any{"outcome": "ok"}}, nil)
+	if state(w1.ID) != "waiting" || state(w2.ID) != "waiting" {
+		t.Fatal("automatic dispatch resumed a waiting item")
+	}
+	if out, ok := b.mcpTool(ann.ID, "work_next", map[string]any{"item": w1.ID}); !ok || !strings.Contains(out, w1.ID) {
+		t.Fatalf("work_next(item): %v %s", ok, out)
+	}
+	b.waitOn("one resumed and dispatched", func() bool { w := mustWork(t, b.env, w1.ID); return w.State == "active" && !w.DispatchPending })
+	if b.item(three.ID).Status != "done" || b.item(one.ID).Status != "claimed" {
+		t.Fatal("backlog states after complete/resume")
 	}
 }

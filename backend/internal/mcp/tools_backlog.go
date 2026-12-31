@@ -47,12 +47,12 @@ func backlogTools() []Tool {
 			}
 			return c.M.Backlog(ctx, pid, st, 0)
 		}},
-		{Name: "backlog_claim", PurrvisorOnly: true, Description: "Take a backlog item into your own work queue (explicit; then dispatched like any queue item). Errors if someone else got it, it is blocked, addressed to another Purrvisor, or your queue is paused/held.", Schema: `{"type":"object","properties":{"item":{"type":"string"}},"required":["item"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "backlog_claim", PurrvisorOnly: true, Description: "Take a backlog item into your own work queue (explicit; queued behind your active item, you may hold many). Errors if someone else got it, it is blocked, addressed to another Purrvisor, or your queue is paused/held.", Schema: `{"type":"object","properties":{"item":{"type":"string"}},"required":["item"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Item string }
 			if err := c.Bind(&a); err != nil {
 				return nil, err
 			}
-			b, w, err := c.M.ClaimBacklog(ctx, a.Item, c.Agent.ID, true)
+			b, w, err := c.M.ClaimBacklog(ctx, a.Item, c.Agent.ID)
 			if err != nil {
 				return nil, err
 			}
@@ -69,7 +69,7 @@ func backlogTools() []Tool {
 			return c.M.ReleaseBacklog(ctx, a.Item, a.Intent, c.Agent.ID)
 		}},
 		{Name: "backlog_next", PurrvisorOnly: true, Description: "Suggest the highest-priority unblocked backlog item you may claim (never claims).", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
-			b, reason, err := c.M.NextBacklog(ctx, c.Agent.ID, true)
+			b, reason, err := c.M.NextBacklog(ctx, c.Agent.ID)
 			if err != nil {
 				return nil, err
 			}
