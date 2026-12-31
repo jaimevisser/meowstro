@@ -35,14 +35,23 @@ class ModelOption {
   factory ModelOption.fromJson(Json j) => ModelOption(jStr(j['id']), jStr(j['name'], jStr(j['id'])));
 }
 
+/// Outcome of POST /providers/{id}/install.
+class InstallResult {
+  final bool ok;
+  final String output, error;
+  final ProviderInfo provider;
+  const InstallResult({required this.ok, this.output = '', this.error = '', required this.provider});
+  factory InstallResult.fromJson(Json j) => InstallResult(ok: j['ok'] == true, output: jStr(j['output']), error: jStr(j['error']), provider: ProviderInfo.fromJson(jMap(j['provider'])));
+}
+
 class ProviderInfo {
-  final String id, name, description, cliPath, installHint;
+  final String id, name, description, cliPath, installHint, installCommand;
   final bool dev, installed;
   final List<LoginMethod> methods;
   final List<ModelOption> models, efforts, contexts;
   /// kind ('agent' | 'purrvisor') -> {model, effort, context_size}
   final Map<String, Map<String, String>> defaults;
-  const ProviderInfo({required this.id, this.name = '', this.description = '', this.dev = false, this.installed = true, this.cliPath = '', this.installHint = '', this.methods = const [], this.models = const [], this.efforts = const [], this.contexts = const [], this.defaults = const {}});
+  const ProviderInfo({required this.id, this.name = '', this.description = '', this.dev = false, this.installed = true, this.cliPath = '', this.installHint = '', this.installCommand = '', this.methods = const [], this.models = const [], this.efforts = const [], this.contexts = const [], this.defaults = const {}});
   factory ProviderInfo.fromJson(Json j) => ProviderInfo(
         id: jStr(j['id']),
         name: jStr(j['name'], jStr(j['id'])),
@@ -51,6 +60,7 @@ class ProviderInfo {
         installed: j['installed'] != false,
         cliPath: jStr(j['cli_path']),
         installHint: jStr(j['install_hint']),
+        installCommand: jStr(j['install_command']),
         methods: jList(j['methods'], LoginMethod.fromJson),
         models: jList(j['models'], ModelOption.fromJson),
         efforts: jList(j['efforts'], ModelOption.fromJson),

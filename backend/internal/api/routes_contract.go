@@ -63,6 +63,7 @@ var routeIO = map[string]IO{
 	"POST /api/v1/accounts/{id}/login":                   {Out: terminalResponse{}},
 	"POST /api/v1/accounts/{id}/status":                  {In: postAccountsStatusRequest{}, Out: okResponse{}},
 	"GET /api/v1/providers":                              {Out: []core.ProviderInfo(nil)},
+	"POST /api/v1/providers/{id}/install":                {Out: core.InstallResult{}},
 	"PUT /api/v1/providers/{id}/defaults":                {In: putProvidersDefaultsRequest{}, Out: core.ProviderDefaults{}},
 	"POST /api/v1/logins":                                {In: postLoginsRequest{}, Out: (*core.Login)(nil)},
 	"GET /api/v1/logins/{id}":                            {Out: (*core.Login)(nil)},

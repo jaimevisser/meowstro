@@ -124,3 +124,16 @@ func TestGrokAccountEnv(t *testing.T) {
 		t.Fatalf("home %q GROK_HOME %q", home, groks)
 	}
 }
+
+func TestInstallCommandOnlyWithRunnerOrBrew(t *testing.T) {
+	m := &Manager{}
+	for id, want := range map[string]string{
+		"grok": "brew install --cask grok-build", "claude": "brew install --cask claude-code",
+		"copilot": "brew install copilot-cli gh", "agy": "", "fake": "",
+	} {
+		m.Cfg.InstallRunner = func(context.Context, []string) ([]byte, error) { return nil, nil }
+		if got := m.installCommand(id); got != want {
+			t.Errorf("%s: %q want %q", id, got, want)
+		}
+	}
+}

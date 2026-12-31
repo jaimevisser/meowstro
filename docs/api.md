@@ -82,7 +82,8 @@ Login    {id, provider, method, label, account_id, state: "starting|action|verif
 | `GET /pairing`, `POST /pairing/rotate` | this node's pairing key `{enabled, key}`; rotate replaces it (nodes paired with the old key get `401`). Not for pairing-key callers (`403`); rotating while pairing is disabled is `400` |
 | `GET /storage`, `POST /storage` `{path}` or `{reset: true}` | data location: `{data_dir, default_dir, accounts_dir (= <data_dir>/accounts), state_dir, configurable, last_error, moves}`; POST schedules a move and restarts the node, which moves `meowstro.db`, `node.key`, `repos/`, `work/`, `scratch/`, `accounts/` before opening anything and repairs worktrees, stored paths and Claude session folders. Not configurable when `--data` / `MEOWSTRO_DATA` is set. |
 | `PUT /providers/{id}/defaults` `{kind, model, effort, context_size}` | default model settings per provider for `agent` or `purrvisor` |
-| `GET /providers` | provider catalog for the Add account wizard (`installed` says whether the CLI was found on the node) |
+| `GET /providers` | provider catalog for the Add account wizard (`installed` says whether the CLI was found on the node; `install_command` is the exact command the node can run to install it, empty when there is none: only macOS with Homebrew, and only claude, copilot and grok) |
+| `POST /providers/{id}/install` (no body) | runs the provider's install command from a fixed server-side table (`grok`: `brew install --cask grok-build`, `claude`: `brew install --cask claude-code`, `copilot`: `brew install copilot-cli gh`); a client never supplies a command. Blocks until it finishes (20 min limit; closing the request stops it) → `{ok, output (tail), error, provider}` with the refreshed `ProviderInfo`. 400 when the provider has no command here, 409 when an install of it is already running |
 | `POST /logins` `{provider, label?, method?, account_id?}` | start a login wizard run → `Login`. Creates the account when it succeeds; `account_id` re-logs-in an existing account |
 | `GET /logins/{id}`, `POST /logins/{id}/input` `{text}`, `DELETE /logins/{id}` | poll, send a pasted code, cancel |
 | `GET /usage` | `[Usage]` for the usage widget |
@@ -296,6 +297,7 @@ Every route the node serves, with the file that registers it (`backend/internal/
 | GET | `/api/v1/projects/{id}/tree` | routes_projects.go |
 | GET | `/api/v1/providers` | routes_accounts.go |
 | PUT | `/api/v1/providers/{id}/defaults` | routes_accounts.go |
+| POST | `/api/v1/providers/{id}/install` | routes_accounts.go |
 | GET | `/api/v1/search` | routes_feed.go |
 | GET | `/api/v1/secrets` | routes_projects.go |
 | POST | `/api/v1/secrets` | routes_projects.go |
@@ -410,7 +412,7 @@ Per-agent MCP server at `/mcp/{agent_token}`; catalog in [mcp-tools.md](mcp-tool
 
 The user only chooses a provider (and optionally a label); the node picks the protocol and runs the provider's own CLI login in the background, so no terminal is needed.
 
-1. `GET /providers` → show provider cards. If `installed` is false show `install_hint` and a "Check again" button.
+1. `GET /providers` → show provider cards. If `installed` is false show `install_hint` and a "Check again" button; when `install_command` is set also show it verbatim with an **Install** button (`POST /providers/{id}/install`, progress, **Cancel**, the output on failure) and restart the login when it succeeds.
 2. `POST /logins {provider, label}` → returns a `Login`; follow it via the `login.updated` event (or poll `GET /logins/{id}`).
 3. Render by `state`/`action`:
    - `action.type = "open_url"`: open `url` in the system browser (client side, so it works for remote nodes); if `paste` is true also show a text field (`prompt`) that posts the code the browser displays to `/logins/{id}/input`.

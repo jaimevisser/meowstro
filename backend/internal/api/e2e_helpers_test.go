@@ -81,6 +81,8 @@ type envOpts struct {
 	gitHook func(ctx context.Context, agentID string)
 	// keepAwake is core.Config.KeepAwake: the starter of the idle-sleep assertion (nil = none, as in every other test).
 	keepAwake keepawake.Starter
+	// installRunner is core.Config.InstallRunner: stands in for running brew.
+	installRunner core.InstallRunner
 }
 
 func newEnvOpts(t *testing.T, o envOpts) *env {
@@ -105,6 +107,7 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 	}
 	ccfg.GitInfoHook = o.gitHook
 	ccfg.KeepAwake = o.keepAwake
+	ccfg.InstallRunner = o.installRunner
 	m, err := core.New(ccfg, db, events.New(db))
 	if err != nil {
 		t.Fatal(err)
