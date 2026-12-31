@@ -736,7 +736,7 @@ func (m *Manager) issueComment(projectID, itemID, text string) {
 			return
 		}
 		// the text may land on a public issue: vault values are replaced before anything is posted
-		text := string(newRedactor(m.vaultFor(ctx, projectID)).replaceAll([]byte(text)))
+		text := m.Vault.Masker(ctx, projectID).String(text)
 		var perr error
 		if kind == "gitlab" {
 			perr = gitAPI(ctx, kind, host, token, "POST", fmt.Sprintf("/projects/%s/issues/%d/notes", url.PathEscape(repo), l.Number), map[string]string{"body": text}, nil)

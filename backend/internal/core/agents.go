@@ -931,8 +931,8 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 	var final string
 	var isErr bool
 	tu := newTurnTokens()
-	delta := newRedactor(m.catVault(bg, a)) // live text goes out with vault values replaced (nil = none)
-	var compacted int64                     // context size after a compaction, when the provider reports it
+	delta := m.Vault.CatMasker(bg, a).Stream() // live text goes out with vault values replaced (nil = none)
+	var compacted int64                        // context size after a compaction, when the provider reports it
 	err = ad.Run(ctx, spec, func(ev provider.Event) {
 		switch ev.Kind {
 		case provider.EvSession:
@@ -945,7 +945,7 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 				m.DB.ClearRecap(bg, sess.ID)
 			}
 		case provider.EvText:
-			delta.reset() // the whole message is stored (redacted) next; a held-back tail is part of it
+			delta.Reset() // the whole message is stored (redacted) next; a held-back tail is part of it
 			m.addMessage(bg, a, "assistant", []map[string]any{{"type": "text", "text": ev.Text}})
 			m.index(bg, a, "message", store.NewID(), a.Name, ev.Text)
 		case provider.EvTextDelta:
@@ -969,7 +969,7 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 		}
 	})
 	if delta != nil {
-		delta.final = true
+		delta.Final()
 		if tail := delta.Push(nil); len(tail) > 0 {
 			m.Bus.Publish("message.delta", a.ID, a.ProjectID, map[string]string{"text": string(tail)})
 		}

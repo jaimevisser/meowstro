@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/core/vault"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -66,7 +67,7 @@ func timeTools() []Tool {
 			return mine, err
 		}},
 		{Name: "list_secrets", Area: "secrets", Description: "Vault secrets+modes. Use meowstro secret run; ask: task_start or 6min+ timeout.", Schema: `{"type":"object"}`, Run: func(ctx context.Context, c *Call) (any, error) {
-			return map[string]any{"secrets": c.M.AgentSecrets(ctx, c.Agent), "use": core.SecretUsage}, nil
+			return map[string]any{"secrets": c.M.Vault.CatSecrets(ctx, c.Agent), "use": vault.Usage}, nil
 		}},
 		{Name: "delete_boop", Description: "Delete one of your boops.", Schema: `{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ ID string }

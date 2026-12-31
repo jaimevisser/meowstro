@@ -346,7 +346,7 @@ func (m *Manager) withProjectCredential(ctx context.Context, a store.Agent, env 
 			}
 		}
 	}
-	return m.withVault(ctx, a, env) // docs/api.md "Vault"
+	return m.Vault.Env(ctx, a, env) // docs/api.md "Vault"
 }
 
 // repoPath is "owner/name" (or the GitLab group path) of an upstream URL.

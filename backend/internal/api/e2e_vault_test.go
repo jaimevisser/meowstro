@@ -313,7 +313,7 @@ func TestVaultAskApprovedAndTimedOut(t *testing.T) {
 	}
 
 	// nobody answers: denied after the timeout and the Hairball is closed
-	e.m.SetVaultAskTimeout(700 * time.Millisecond)
+	e.m.Vault.SetAskTimeout(700 * time.Millisecond)
 	e.waitIdle(ag.ID)
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": taskScript("ask2", `meowstro secret get ASK_KEY; echo rc=$?`)}, nil)
 	f2 := openApproval()
@@ -329,7 +329,7 @@ func TestVaultAskApprovedAndTimedOut(t *testing.T) {
 		t.Fatalf("access after the timeout: %+v", a)
 	}
 	// a Deny answer is a denial too
-	e.m.SetVaultAskTimeout(time.Minute)
+	e.m.Vault.SetAskTimeout(time.Minute)
 	e.waitIdle(ag.ID)
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": taskScript("ask3", `meowstro secret get ASK_KEY; echo rc=$?`)}, nil)
 	f3 := openApproval()

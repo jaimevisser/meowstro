@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core/coreerr"
+	"github.com/jaimevisser/meowstro/backend/internal/core/vault"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel"
 	"github.com/jaimevisser/meowstro/backend/internal/provider"
@@ -87,42 +88,42 @@ type Manager struct {
 	// backlogLookup overrides how the authoritative backlog link of a work item is read (tests inject failures).
 	backlogLookup func(ctx context.Context, workID string) (store.BacklogItem, bool, error)
 
+	// Vault is the credential vault service (secrets, secrets tokens, access log, mask values).
+	Vault *vault.Service
+
 	// ToolsOn returns the names of the toys (Meowstro tools and built-ins) an agent can use right now; the MCP
 	// server sets it so instructions are built from the same list it offers.
 	ToolsOn func(ctx context.Context, a store.Agent) map[string]bool
 
 	usageState
-	kn              knowledgeState
-	sy              syncState
-	mu              sync.Mutex
-	turns           sync.WaitGroup // one per running agent turn loop (see loop); Close waits for them
-	hq              slotQueue      // heavy-task scheduler
-	closed          bool           // guarded by mu: no turn loop starts after Close begins
-	runners         map[string]*runner
-	turnAsg         sync.Map          // agent id -> assignment id active when its current turn started ("" = none)
-	tokens          map[string]string // mcp token -> agent id
-	agentTok        map[string]string // agent id -> mcp token
-	secTokens       map[string]string // secrets token -> agent id (POST /cat/secrets)
-	secTok          map[string]string // agent id -> secrets token
-	vaultAskTimeout time.Duration     // 0 = VaultAskTimeout
-	catMu           sync.Mutex        // serialises the rate/loop checks and counters of cat messages
-	waiters         map[string]chan string
-	ptys            map[string]*PTY
-	logins          map[string]*Login
-	changes         map[string]changeCache
-	lands           map[string]*landRun // task id -> gated landing waiting on that check task (land.go)
-	key             []byte
-	ident           *seal.Identity // Ed25519 + X25519 node identity (docs/sync.md stage 4b)
-	kmu             sync.Mutex
-	keyBad          map[string]bool // peers whose advertised key differs from the pinned one
-	ctx             context.Context
-	cancel          context.CancelFunc
-	jobHook         func(stage, id string) // test seam: called while a job is promoted ("promoted") and before it starts ("prepared")
-	jobMu           sync.Mutex
-	jobRuns         map[string]*jobRun
-	placed          map[string]*placedRun // origin side: drivers of placed tasks
-	placedMu        sync.Mutex
-	retryMu         sync.Mutex // serializes task retries (the unique retry_of index is the durable guard)
+	kn       knowledgeState
+	sy       syncState
+	mu       sync.Mutex
+	turns    sync.WaitGroup // one per running agent turn loop (see loop); Close waits for them
+	hq       slotQueue      // heavy-task scheduler
+	closed   bool           // guarded by mu: no turn loop starts after Close begins
+	runners  map[string]*runner
+	turnAsg  sync.Map          // agent id -> assignment id active when its current turn started ("" = none)
+	tokens   map[string]string // mcp token -> agent id
+	agentTok map[string]string // agent id -> mcp token
+	catMu    sync.Mutex        // serialises the rate/loop checks and counters of cat messages
+	waiters  map[string]chan string
+	ptys     map[string]*PTY
+	logins   map[string]*Login
+	changes  map[string]changeCache
+	lands    map[string]*landRun // task id -> gated landing waiting on that check task (land.go)
+	key      []byte
+	ident    *seal.Identity // Ed25519 + X25519 node identity (docs/sync.md stage 4b)
+	kmu      sync.Mutex
+	keyBad   map[string]bool // peers whose advertised key differs from the pinned one
+	ctx      context.Context
+	cancel   context.CancelFunc
+	jobHook  func(stage, id string) // test seam: called while a job is promoted ("promoted") and before it starts ("prepared")
+	jobMu    sync.Mutex
+	jobRuns  map[string]*jobRun
+	placed   map[string]*placedRun // origin side: drivers of placed tasks
+	placedMu sync.Mutex
+	retryMu  sync.Mutex // serializes task retries (the unique retry_of index is the durable guard)
 	// PlacedGrace is how long an unreachable worker may stay silent before a placed task ends unknown.
 	placedGrace time.Duration
 	Notify      func(title, body string) // optional OS notification hook
@@ -161,7 +162,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{Cfg: cfg, DB: db, Bus: bus, runners: map[string]*runner{}, tokens: map[string]string{}, agentTok: map[string]string{}, secTokens: map[string]string{}, secTok: map[string]string{},
+	m := &Manager{Cfg: cfg, DB: db, Bus: bus, runners: map[string]*runner{}, tokens: map[string]string{}, agentTok: map[string]string{},
 		waiters: map[string]chan string{}, ptys: map[string]*PTY{}, changes: map[string]changeCache{}, ctx: ctx, cancel: cancel}
 	var err error
 	if m.key, err = loadKey(filepath.Join(cfg.DataDir, "node.key")); err != nil {
@@ -180,6 +181,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 		return nil, err
 	}
 	m.NodeID = id
+	m.Vault = m.newVault()
 	if err := db.SyncInstall(ctx, id); err != nil {
 		return nil, fmt.Errorf("sync install: %w", err)
 	}
