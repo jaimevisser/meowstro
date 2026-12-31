@@ -12,6 +12,8 @@ class BacklogSections {
 int _byPriority(BacklogItem a, BacklogItem b) {
   final p = b.priority.compareTo(a.priority);
   if (p != 0) return p;
+  final r = a.rank.compareTo(b.rank); // the board order within one priority
+  if (r != 0) return r;
   final t = a.createdAt.compareTo(b.createdAt);
   return t != 0 ? t : a.id.compareTo(b.id);
 }
@@ -30,6 +32,51 @@ BacklogSections backlogSections(Backlog b) => BacklogSections(
       if (i.status == 'done' || i.status == 'cancelled') i,
   ],
 );
+
+/// The board's columns, left to right. Open items sit in Investigate / Discuss / Do by intent (a `review` item in Do),
+/// claimed ones in In progress, done ones in Done. Cancelled items are on no column.
+enum BoardColumn {
+  investigate('Investigate'),
+  discuss('Discuss'),
+  doIt('Do'),
+  inProgress('In progress'),
+  done('Done');
+
+  final String label;
+  const BoardColumn(this.label);
+
+  /// The columns an open item can be dragged between; its `intent` is what a drop here sets.
+  bool get isIntent => index <= BoardColumn.doIt.index;
+  String get intent => switch (this) {
+    investigate => 'investigate',
+    discuss => 'discuss',
+    _ => 'do',
+  };
+}
+
+BoardColumn columnOf(BacklogItem i) => switch (i.status) {
+  'claimed' => BoardColumn.inProgress,
+  'done' => BoardColumn.done,
+  _ => switch (i.intent) {
+    'investigate' => BoardColumn.investigate,
+    'discuss' => BoardColumn.discuss,
+    _ => BoardColumn.doIt,
+  },
+};
+
+/// The items of each column in display order (open and claimed: priority, rank, oldest; done: the node's order).
+/// Cancelled items are left out ([BacklogSections.finished] has them).
+Map<BoardColumn, List<BacklogItem>> boardColumns(Backlog b) {
+  final s = backlogSections(b);
+  final m = {for (final c in BoardColumn.values) c: <BacklogItem>[]};
+  for (final i in [...s.open, ...s.claimed]) {
+    m[columnOf(i)]!.add(i);
+  }
+  for (final i in s.finished) {
+    if (i.status == 'done') m[BoardColumn.done]!.add(i);
+  }
+  return m;
+}
 
 /// Open items that can still be claimed right now (the "N ready" count): open and not blocked.
 int readyCount(Backlog b) =>

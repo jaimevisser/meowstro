@@ -6417,6 +6417,9 @@
         "priority": {
           "type": "integer"
         },
+        "rank": {
+          "type": "integer"
+        },
         "labels": {
           "type": "array",
           "items": {
@@ -6470,6 +6473,7 @@
         "intent",
         "assignee_agent_id",
         "priority",
+        "rank",
         "labels",
         "status",
         "claimed_by",

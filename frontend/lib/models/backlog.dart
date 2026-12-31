@@ -23,7 +23,7 @@ class BacklogItem {
       claimedBy,
       workItemId,
       createdBy;
-  final int priority, createdAt, claimedAt, doneAt;
+  final int priority, rank, createdAt, claimedAt, doneAt;
   final List<String> labels, dependsOn, blockedBy;
   final IssueRef? issue;
 
@@ -36,6 +36,7 @@ class BacklogItem {
     this.intent = 'do',
     this.assigneeAgentId = '',
     this.priority = 0,
+    this.rank = 0,
     this.labels = const [],
     this.status = 'open',
     this.claimedBy = '',
@@ -56,6 +57,7 @@ class BacklogItem {
     intent: jStr(j['intent'], 'do'),
     assigneeAgentId: jStr(j['assignee_agent_id']),
     priority: jInt(j['priority']),
+    rank: jInt(j['rank']),
     labels: jStrs(j['labels']),
     status: jStr(j['status'], 'open'),
     claimedBy: jStr(j['claimed_by']),
@@ -76,6 +78,7 @@ class BacklogItem {
     'intent': intent,
     'assignee_agent_id': assigneeAgentId,
     'priority': priority,
+    'rank': rank,
     'labels': labels,
     'status': status,
     'claimed_by': claimedBy,

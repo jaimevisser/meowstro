@@ -6,6 +6,7 @@ import 'package:meowstro/state/backlog_logic.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/work_logic.dart';
+import 'package:meowstro/ui/center/backlog/backlog_board.dart';
 import 'package:meowstro/ui/center/backlog/backlog_row.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
@@ -88,13 +89,14 @@ class _BacklogTabState extends ConsumerState<BacklogTab> {
         ),
       ),
     );
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760),
-        child: ListView(
+    return ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            Align(
+              alignment: Alignment.topLeft,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(
               b == null
                   ? 'Shared by every Purrvisor of this project. Capturing never interrupts anyone; Claim is always your choice.'
@@ -182,6 +184,9 @@ class _BacklogTabState extends ConsumerState<BacklogTab> {
                   ],
                 ),
               ),
+                ]),
+              ),
+            ),
             if (b == null)
               Padding(
                 padding: const EdgeInsets.only(top: 48),
@@ -197,8 +202,6 @@ class _BacklogTabState extends ConsumerState<BacklogTab> {
             else
               ..._sections(b, pvs, header),
           ],
-        ),
-      ),
     );
   }
 
@@ -223,17 +226,11 @@ class _BacklogTabState extends ConsumerState<BacklogTab> {
       ];
     }
     return [
-      if (sec.open.isNotEmpty) ...[
-        header('Open', sec.open.length),
-        for (final i in sec.open) BacklogRow(i, b, pvs),
-      ],
-      if (sec.claimed.isNotEmpty) ...[
-        header('Claimed', sec.claimed.length),
-        for (final i in sec.claimed) BacklogRow(i, b, pvs),
-      ],
-      if (sec.finished.isNotEmpty) ...[
-        header('Done and cancelled', sec.finished.length),
-        for (final i in sec.finished) BacklogRow(i, b, pvs),
+      const SizedBox(height: 12),
+      BacklogBoard(b, pvs),
+      if (sec.finished.any((i) => i.status == 'cancelled')) ...[
+        header('Withdrawn', sec.finished.where((i) => i.status == 'cancelled').length),
+        for (final i in sec.finished.where((i) => i.status == 'cancelled')) BacklogRow(i, b, pvs),
       ],
     ];
   }

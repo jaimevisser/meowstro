@@ -153,6 +153,9 @@ class ApiClient {
         if (dependsOn.isNotEmpty) 'depends_on': dependsOn,
       })));
   Future<BacklogItem> patchBacklogItem(String id, Json body) async => BacklogItem.fromJson(_m(await _req('PATCH', '/backlog/$id', body: body)));
+  /// The board drag in one step: place the item before/after another open one and/or change its intent (docs/api.md `POST /backlog/{id}/move`).
+  Future<BacklogItem> moveBacklogItem(String id, {String? before, String? after, String? intent}) async =>
+      BacklogItem.fromJson(_m(await _req('POST', '/backlog/$id/move', body: {'before': ?before, 'after': ?after, 'intent': ?intent})));
   Future<void> deleteBacklogItem(String id) => _req('DELETE', '/backlog/$id');
   Future<BacklogItem> addBacklogDep(String id, String dependsOn) async => BacklogItem.fromJson(_m(await _req('POST', '/backlog/$id/deps', body: {'depends_on': dependsOn})));
   Future<BacklogItem> removeBacklogDep(String id, String dep) async => BacklogItem.fromJson(_m(await _req('DELETE', '/backlog/$id/deps/$dep')));

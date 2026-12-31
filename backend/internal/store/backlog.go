@@ -17,6 +17,7 @@ type BacklogItem struct {
 	Intent          string   `json:"intent"`            // do | investigate | discuss | review
 	AssigneeAgentID string   `json:"assignee_agent_id"` // "" = Anyone
 	Priority        int      `json:"priority"`          // higher first
+	Rank            int      `json:"rank"`              // board order within one priority (migration 202612311000), lower first
 	Labels          []string `json:"labels"`
 	Status          string   `json:"status"` // open | claimed | done | cancelled
 	ClaimedBy       string   `json:"claimed_by"`
@@ -45,7 +46,7 @@ type ClaimError struct{ Code, Msg string }
 
 func (e *ClaimError) Error() string { return e.Msg }
 
-const backlogCols = `id,project_id,text,intent,COALESCE(assignee_agent_id,''),priority,labels,status,COALESCE(claimed_by,''),COALESCE(work_item_id,''),created_by,created_at,claimed_at,done_at`
+const backlogCols = `id,project_id,text,intent,COALESCE(assignee_agent_id,''),priority,rank,labels,status,COALESCE(claimed_by,''),COALESCE(work_item_id,''),created_by,created_at,claimed_at,done_at`
 
 type queryer interface {
 	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
@@ -56,7 +57,7 @@ type queryer interface {
 func scanBacklog(r interface{ Scan(...any) error }) (BacklogItem, error) {
 	var b BacklogItem
 	var labels string
-	err := r.Scan(&b.ID, &b.ProjectID, &b.Text, &b.Intent, &b.AssigneeAgentID, &b.Priority, &labels, &b.Status, &b.ClaimedBy, &b.WorkItemID, &b.CreatedBy, &b.CreatedAt, &b.ClaimedAt, &b.DoneAt)
+	err := r.Scan(&b.ID, &b.ProjectID, &b.Text, &b.Intent, &b.AssigneeAgentID, &b.Priority, &b.Rank, &labels, &b.Status, &b.ClaimedBy, &b.WorkItemID, &b.CreatedBy, &b.CreatedAt, &b.ClaimedAt, &b.DoneAt)
 	if json.Unmarshal([]byte(labels), &b.Labels) != nil || b.Labels == nil {
 		b.Labels = []string{}
 	}
