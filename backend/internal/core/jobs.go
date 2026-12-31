@@ -438,7 +438,7 @@ func (m *Manager) execJob(ctx context.Context, j store.Job, dir, src string) (co
 			}
 		}
 	}()
-	timer := time.AfterFunc(time.Duration(j.TimeoutSecs)*time.Second, func() {
+	timer := m.clk.AfterFunc(time.Duration(j.TimeoutSecs)*time.Second, func() {
 		m.jobMu.Lock()
 		timedOut = true
 		m.jobMu.Unlock()

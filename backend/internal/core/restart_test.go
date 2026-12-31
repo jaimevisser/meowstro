@@ -8,12 +8,13 @@ import (
 
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
+	"github.com/jaimevisser/meowstro/backend/internal/store/storetest"
 )
 
 // An agent left "working" by a node restart has no process any more: starting the node resets it.
 func TestRestartResetsWorkingAgents(t *testing.T) {
 	dir := t.TempDir()
-	db, err := store.Open(filepath.Join(dir, "m.db"))
+	db, err := storetest.Open(filepath.Join(dir, "m.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

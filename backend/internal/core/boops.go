@@ -252,7 +252,7 @@ func (m *Manager) scheduleBoop(b *store.Boop) {
 		b.NextFireAt = 0
 		return
 	}
-	next, ok := NextBoop(s, time.Now())
+	next, ok := NextBoop(s, m.clk.Now())
 	if !ok {
 		b.Enabled, b.NextFireAt = false, 0
 		return
@@ -299,7 +299,7 @@ func (m *Manager) fire(ctx context.Context, b *store.Boop) {
 // runDueBoops fires every boop whose time has come and moves it to its next time.
 func (m *Manager) runDueBoops() {
 	ctx := context.Background()
-	due, err := m.DB.DueBoops(ctx, store.Now())
+	due, err := m.DB.DueBoops(ctx, m.clk.Now().UnixMilli())
 	if err != nil {
 		return
 	}

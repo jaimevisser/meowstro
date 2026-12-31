@@ -10,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
+	"github.com/jaimevisser/meowstro/backend/internal/store/storetest"
 )
 
 type gateEnv struct {
@@ -23,15 +25,20 @@ type gateEnv struct {
 	p, q store.Project
 }
 
-func newGateEnv(t *testing.T) *gateEnv {
+// newGateEnv starts a manager (on clk when one is given, else the wall clock) with Purrvisor Ann on two projects.
+func newGateEnv(t *testing.T, clk ...clock.Clock) *gateEnv {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := store.Open(filepath.Join(dir, "m.db"))
+	db, err := storetest.Open(filepath.Join(dir, "m.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	m, err := New(Config{DataDir: dir, NodeName: "test", Version: "test"}, db, events.New(db))
+	cfg := Config{DataDir: dir, NodeName: "test", Version: "test"}
+	if len(clk) > 0 {
+		cfg.Clock = clk[0]
+	}
+	m, err := New(cfg, db, events.New(db))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,10 +216,15 @@ func (g *gateEnv) restoreAccess() {
 }
 
 func TestBacklogGateLookupErrorFailsClosed(t *testing.T) {
-	g := newGateEnv(t)
-	old := backlogGateRetry
-	backlogGateRetry = 30 * time.Millisecond
-	defer func() { backlogGateRetry = old }()
+	clk := clock.NewFake(time.Now())
+	g := newGateEnv(t, clk)
+	retry := func() { // the failed lookup armed its retry timer: fire it
+		t.Helper()
+		if err := clk.WaitTimer(backlogGateRetry, 10*time.Second); err != nil {
+			t.Fatal(err)
+		}
+		clk.Advance(backlogGateRetry)
+	}
 	r := g.busy(g.m)
 	_, w1 := g.claimNamed(g.p.ID, "primary job")
 	var failing atomic.Bool
@@ -226,6 +238,7 @@ func TestBacklogGateLookupErrorFailsClosed(t *testing.T) {
 		return g.db.BacklogOfWork(ctx, id)
 	}
 	g.finishTurn(g.m, r)
+	retry()
 	waitFor(t, "the lookup was tried and retried", func() bool { return calls.Load() >= 2 })
 	if w := g.work(w1.ID); w.State != "active" || w.DispatchedAt != 0 {
 		t.Fatalf("item must stay pending: %+v", w)
@@ -234,6 +247,7 @@ func TestBacklogGateLookupErrorFailsClosed(t *testing.T) {
 		t.Fatal("provider input sent while the lookup failed")
 	}
 	failing.Store(false)
+	retry()
 	waitFor(t, "delivered after the lookup works", func() bool { return g.providerSaw(w1.ID) == 1 })
 }
 

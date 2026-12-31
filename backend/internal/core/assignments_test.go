@@ -14,6 +14,7 @@ import (
 
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
+	"github.com/jaimevisser/meowstro/backend/internal/store/storetest"
 )
 
 func TestAssessAssignmentTransitions(t *testing.T) {
@@ -78,7 +79,7 @@ func TestAssessAssignmentTransitions(t *testing.T) {
 func newAssignmentFixture(t *testing.T) (*Manager, *store.DB, store.Agent, store.Agent) {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := store.Open(filepath.Join(dir, "m.db"))
+	db, err := storetest.Open(filepath.Join(dir, "m.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -568,19 +569,16 @@ func TestTaskInWorktreeBindsToDeclaredCheck(t *testing.T) {
 			// no exit wake: a wake turn still running when the next subtest opens its assignment would pin
 			// the turn's (older) assignment, and StartTask rightly binds to the running turn's assignment
 			noWake := false
-			if _, err := m.StartTask(ctx, kid.ID, TaskSpec{Command: "true", Cwd: cwd, WakeOn: WakeOn{Exit: &noWake}}); err != nil {
+			evs, unsub := m.Bus.Subscribe()
+			defer unsub()
+			tk, err := m.StartTask(ctx, kid.ID, TaskSpec{Command: "true", Cwd: cwd, WakeOn: WakeOn{Exit: &noWake}})
+			if err != nil {
 				t.Fatal(err)
 			}
-			var v Verification
-			deadline := time.Now().Add(10 * time.Second)
-			for time.Now().Before(deadline) {
-				if v, err = m.AssignmentVerification(ctx, kid.ID); err != nil {
-					t.Fatal(err)
-				}
-				if v.Checks[0].State != "running" {
-					break
-				}
-				time.Sleep(50 * time.Millisecond)
+			waitTaskEvent(t, evs, tk.ID) // the run is over (a declared check is heavy: it may queue first)
+			v, err := m.AssignmentVerification(ctx, kid.ID)
+			if err != nil {
+				t.Fatal(err)
 			}
 			if got, want := v.Checks[0].State != "missing", name != "subdir"; got != want {
 				tasks, _ := db.ListTasks(ctx, kid.ID)
@@ -595,5 +593,25 @@ func TestTaskInWorktreeBindsToDeclaredCheck(t *testing.T) {
 				t.Fatalf("cwd %q: check %+v\nassignment %s, runs:\n%s", cwd, v.Checks[0], v.AssignmentID, strings.Join(runs, "\n"))
 			}
 		})
+	}
+}
+
+// waitTaskEvent waits for the task.updated event that ends the task (any state but running and queued).
+func waitTaskEvent(t *testing.T, evs <-chan store.Event, taskID string) {
+	t.Helper()
+	deadline := time.After(30 * time.Second)
+	for {
+		select {
+		case ev := <-evs:
+			var u events.TaskUpdate
+			if ev.Type != "task.updated" || json.Unmarshal(ev.Payload, &u) != nil || u.TaskID != taskID {
+				continue
+			}
+			if u.State != "running" && u.State != "queued" {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("task %s did not end", taskID)
+		}
 	}
 }

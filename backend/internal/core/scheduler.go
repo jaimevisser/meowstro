@@ -10,17 +10,17 @@ const startBoopDelay = 5 * time.Second
 
 // scheduler fires due boops and keeps this node's last_seen fresh.
 func (m *Manager) scheduler() {
-	t := time.NewTicker(2 * time.Second)
+	t := m.clk.NewTicker(2 * time.Second)
 	defer t.Stop()
 	n := 0
-	begun := time.Now()
+	begun := m.clk.Now()
 	started := !m.Cfg.StartBoops
 	for {
 		select {
 		case <-m.ctx.Done():
 			return
-		case <-t.C:
-			if !started && time.Since(begun) >= startBoopDelay {
+		case <-t.C():
+			if !started && m.clk.Since(begun) >= startBoopDelay {
 				started = true
 				m.FireStartBoops()
 			}

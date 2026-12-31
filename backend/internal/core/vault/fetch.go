@@ -234,7 +234,7 @@ func (s *Service) ask(ctx context.Context, a store.Agent, v store.VaultSecret, r
 	if err != nil {
 		return false, "unavailable"
 	}
-	t := time.NewTimer(timeout)
+	t := s.clk.NewTimer(timeout)
 	defer t.Stop()
 	select {
 	case ans := <-ch:
@@ -242,7 +242,7 @@ func (s *Service) ask(ctx context.Context, a store.Agent, v store.VaultSecret, r
 			return true, ""
 		}
 		return false, "refused"
-	case <-t.C:
+	case <-t.C():
 	case <-ctx.Done(): // the helper went away (killed, Ctrl-C, a tool timeout): nobody waits for the answer any more
 	}
 	if !s.d.Approvals.Stop(id) { // answered at the same moment: take the answer

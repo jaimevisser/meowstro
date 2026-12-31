@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"os/exec"
@@ -137,7 +138,7 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 		pending  []byte
 		window   string // rolling text for regex matching
 		matched  bool
-		idleT    *time.Timer
+		idleT    clock.Timer
 		started  = time.Now()
 		finished bool
 	)
@@ -167,7 +168,7 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 		if idleT != nil {
 			idleT.Stop()
 		}
-		idleT = time.AfterFunc(time.Duration(spec.WakeOn.IdleSecs)*time.Second, func() {
+		idleT = m.clk.AfterFunc(time.Duration(spec.WakeOn.IdleSecs)*time.Second, func() {
 			pmu.Lock()
 			f := finished
 			pmu.Unlock()
@@ -267,7 +268,7 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 	if spec.WakeOn.TimeoutSecs > 0 {
 		go func() {
 			select {
-			case <-time.After(time.Duration(spec.WakeOn.TimeoutSecs) * time.Second):
+			case <-m.clk.After(time.Duration(spec.WakeOn.TimeoutSecs) * time.Second):
 				flush()
 				poke(fmt.Sprintf("is still running after %ds", spec.WakeOn.TimeoutSecs))
 			case <-p.Done():
