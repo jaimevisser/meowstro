@@ -15,7 +15,7 @@ const _sections = [
 ];
 
 /// Providers whose memory files Meowstro cannot read (so the provider memory section explains why it is empty).
-const _noProviderMemory = {'copilot', 'agy'};
+const _noProviderMemory = {'copilot', 'agy', 'grok'};
 
 /// Everything that feeds the cat's context, in the order the provider receives it. Read-only; loads when opened, Refresh reloads.
 class ContextTab extends ConsumerWidget {
@@ -123,7 +123,7 @@ class ContextTab extends ConsumerWidget {
     final note = switch (kind) {
       'provider_memory'
           when layers.isEmpty && _noProviderMemory.contains(provider) =>
-        'Not available for ${provider == 'agy' ? 'Agy' : 'Copilot'} accounts: Meowstro cannot read their memory files.',
+        'Not available for ${switch (provider) { 'agy' => 'Agy', 'grok' => 'Grok', _ => 'Copilot' }} accounts: Meowstro cannot read their memory files.',
       'provider_memory' when layers.isEmpty =>
         'No memory files for this cat yet.',
       'repo_file' when layers.isEmpty =>

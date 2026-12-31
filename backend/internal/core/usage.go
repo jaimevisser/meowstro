@@ -36,6 +36,13 @@ func (m *Manager) refreshAllUsage() {
 		}
 	}
 	m.maybeRefreshAgyModels(agys)
+	var groks []string
+	for _, a := range accs {
+		if a.Provider == "grok" {
+			groks = append(groks, a.ID)
+		}
+	}
+	m.maybeRefreshGrokModels(groks)
 	for _, a := range accs {
 		var err error
 		switch a.Provider {
@@ -45,6 +52,8 @@ func (m *Manager) refreshAllUsage() {
 			err = m.RefreshCopilotUsage(m.ctx, a.ID)
 		case "agy":
 			err = m.RefreshAgyUsage(m.ctx, a.ID)
+		case "grok":
+			err = m.RefreshGrokUsage(m.ctx, a.ID)
 		default:
 			continue
 		}
@@ -75,7 +84,7 @@ func (m *Manager) noteUsage(a store.Account, err error) {
 	m.usageErrs.Store(a.ID, msg)
 }
 
-// usagePoller keeps the usage meters (Claude, Copilot, Antigravity) and the Copilot and agy model lists fresh.
+// usagePoller keeps the usage meters (Claude, Copilot, Antigravity, Grok) and the Copilot, agy and Grok model lists fresh.
 func (m *Manager) usagePoller() {
 	t := time.NewTicker(2 * time.Minute)
 	defer t.Stop()

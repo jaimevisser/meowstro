@@ -16,6 +16,7 @@ class ProviderIcon extends StatelessWidget {
       'claude' => ('assets/providers/claude.svg', const Color(0xFFD97757)),
       'copilot' => ('assets/providers/copilot.svg', const Color(0xFFE6EDF3)),
       'agy' => ('assets/providers/agy.svg', const Color(0xFF4285F4)),
+      'grok' => ('assets/providers/grok.svg', const Color(0xFFE6EDF3)),
       _ => (null, C.dim),
     };
     return Tooltip(

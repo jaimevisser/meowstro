@@ -36,4 +36,6 @@ Decided: Mac app embeds the node as a background login-item process ([architectu
 - [ ] Adaptive routing, gated on real evaluation data
 - Evidence acceptance (Miso): historical tasks informational only; reused kitten pass on A then edit B stays unverified; same-HEAD dirty tree, interrupted task, zero-file research deliverable never verify; verification state separate from lifecycle/approval.
 - [x] B2 eval hardening (provider-specific live caps, usage-unavailable stop, no-op/hash-error/tamper negatives) — Widget; node-level ask_user routing eval planned with W2
+- [x] Grok Build (`grok`) provider and Litter box row, built against a fake `grok` and the signed-out real binary ([providers.md](providers.md#grok-build-grok))
+- [ ] Grok Build: first signed-in run (turn, resume, Meowstro MCP tools, `grok models`/`usage --json` output, login approval) to retire the unverified list
 - [ ] Work-only nodes ([work-nodes.md](work-nodes.md)): W-A node-wide heavy-task limits and queue, W-B explicit remote placement on a headless worker, W-C automatic placement (Whiskers)

@@ -337,6 +337,14 @@ func repoFileLayers(protocol, home, cwd string) []ContextLayer {
 			name := ".github/instructions/" + n
 			add(cwd, name, name)
 		}
+	case "grok-cli":
+		// grok reads AGENTS.md from every folder from the git root down to cwd (general first); the account's
+		// $GROK_HOME/rules and other rule folders are not listed here
+		dirs := dirsToGitRoot(cwd)
+		for _, dir := range dirs {
+			rel, _ := filepath.Rel(dirs[0], dir)
+			add(dir, "AGENTS.md", path.Join(filepath.ToSlash(rel), "AGENTS.md"))
+		}
 	case "agy-cli":
 		// agy ignores CLAUDE.md and reads GEMINI.md and always-on rules from the account's global folder and from
 		// every folder from the git root down to cwd (general first)

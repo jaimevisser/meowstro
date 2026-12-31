@@ -22,7 +22,7 @@ JSON over HTTP plus one WebSocket for live events. Used by the Flutter client an
 
 ```jsonc
 Node     {id, name, is_self, url, status: "online|offline", capabilities: {os, arch, in_container, docker: {mode: "none|host|isolated"}, git, gh, browser}, last_seen_at}
-Account  {id, provider, protocol: "claude-headless|copilot-cli|agy-cli|acp|fake|local-llm", label, command, credential_kind: "token|login",
+Account  {id, provider, protocol: "claude-headless|copilot-cli|agy-cli|grok-cli|acp|fake|local-llm", label, command, credential_kind: "token|login",
           settings: {} (provider specific, e.g. ollama {model, idle_stop_secs}), nodes: [{node_id, node_name, status: "ready|logged_out|error"}]}
 Project  {id, name, upstream_kind: "none|github|gitlab|git", upstream_url, default_branch, context, settings: {}, agent_count,
           git_credential_id: id|null (explicit choice), git_credential: {id, label, kind, username}|null (read-only, the one actually used),

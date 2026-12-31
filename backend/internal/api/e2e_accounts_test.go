@@ -336,3 +336,49 @@ func TestAgyProviderAndAccount(t *testing.T) {
 		t.Fatalf("defaults %d", code)
 	}
 }
+
+func TestGrokProviderAndAccount(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	var ps []struct {
+		ID      string
+		Name    string
+		Methods []struct{ ID string }
+		Efforts []struct{ ID string }
+	}
+	e.must("GET", "/providers", nil, &ps)
+	found := false
+	for _, p := range ps {
+		if p.ID == "grok" {
+			found = p.Name == "Grok Build" && len(p.Methods) == 2 && p.Methods[0].ID == "build" && len(p.Efforts) == 4
+		}
+	}
+	if !found {
+		t.Fatalf("grok missing from the catalog: %+v", ps)
+	}
+	var acc struct{ ID, Provider, Protocol, Command string }
+	e.must("POST", "/accounts", map[string]any{"provider": "grok", "label": "xAI · personal"}, &acc)
+	if acc.Protocol != "grok-cli" || acc.Command != "grok" {
+		t.Fatalf("account %+v", acc)
+	}
+	// the Litter box lists the account; without a working meter it says why instead of showing numbers
+	var usage []struct {
+		AccountID string `json:"account_id"`
+		Provider  string
+		Windows   []struct{ Window string }
+	}
+	e.must("GET", "/usage", nil, &usage)
+	row := false
+	for _, u := range usage {
+		if u.AccountID == acc.ID {
+			row = len(u.Windows) == 0
+		}
+	}
+	if !row {
+		t.Fatalf("grok account missing from the usage list: %+v", usage)
+	}
+	var d struct{ Model string }
+	if code := e.do("PUT", "/providers/grok/defaults", map[string]any{"kind": "agent", "effort": "high"}, &d); code != 200 {
+		t.Fatalf("defaults %d", code)
+	}
+}
