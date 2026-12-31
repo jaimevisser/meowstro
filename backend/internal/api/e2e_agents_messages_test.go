@@ -398,6 +398,11 @@ func TestHierarchyNeverPaused(t *testing.T) {
 		steps[i] = [2]string{[]string{"Whiskers", "Kit"}[i%2], []string{"Kit", "Whiskers"}[i%2]}
 	}
 	c.must("POST", "/agents/"+c.pv.ID+"/messages", map[string]string{"text": chainTool(steps)}, nil)
+	t.Cleanup(func() { // a stalled chain shows where it stopped
+		if t.Failed() {
+			t.Logf("delivered %d; Whiskers:\n%s\nKit:\n%s", len(c.catMessages(kit.ID, "kind=note&limit=200").Items), c.transcript(c.pv.ID), c.transcript(kit.ID))
+		}
+	})
 	eventually(t, "all 14 delivered", func() bool { return len(c.catMessages(kit.ID, "kind=note&limit=200").Items) == 14 })
 	if p, _ := c.m.DB.GetCatPair(context.Background(), c.pv.ID, kit.ID); p.Paused || p.Count != 0 {
 		t.Fatalf("hierarchy pair tracked: %+v", p)

@@ -22,7 +22,8 @@ func (e *env) spawnCat(projectID, accountID, name, task string) store.Agent {
 	e.t.Helper()
 	var ag store.Agent
 	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": name, "project_ids": []string{projectID}, "account_id": accountID, "task": task}, &ag)
-	eventually(e.t, name+" done", func() bool { return e.status(ag.ID) == "idle" && e.transcript(ag.ID) != "" })
+	// done = its first turn answered and over (status idle alone reads before the queued turn has started)
+	e.waitOn(name+" done", func() bool { return strings.Contains(e.transcript(ag.ID), "assistant: ") && e.settled(ag.ID) })
 	return ag
 }
 
@@ -142,9 +143,7 @@ func TestOwnedOfflineNodeCatchesUpOnCatHistory(t *testing.T) {
 	b.stop()
 	for _, w := range []string{"two", "three", "four"} {
 		a.must("POST", "/agents/"+cat.ID+"/messages", map[string]any{"text": "say " + w}, nil)
-		eventually(t, w, func() bool {
-			return strings.Contains(a.transcript(cat.ID), "say "+w) && a.status(cat.ID) == "idle" && strings.Count(a.transcript(cat.ID), "assistant") >= 1
-		})
+		a.waitDelivered(cat.ID, "say "+w) // the turn is over: B must not sync a transcript that is still growing
 	}
 	cat2 := a.spawnCat(proj.ID, acc.ID, "Mochi", "say other")
 	b.start()

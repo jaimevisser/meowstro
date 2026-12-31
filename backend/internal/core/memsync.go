@@ -43,6 +43,10 @@ type syncState struct {
 	running   map[string]bool // peer id -> a pull is running
 	again     map[string]bool // a nudge arrived during the running pull
 	last      map[string]time.Time
+	started   map[string]int64         // peer id -> number of the newest round that started
+	finished  map[string]int64         // peer id -> number of the newest round that finished (rounds of a peer run one at a time)
+	rounds    sync.WaitGroup           // one per running pull; Close waits for them (a pull writes the data dir)
+	closed    bool                     // guarded by mu: no pull starts after Close begins
 	nudgedSeq int64                    // newest local op already announced to the peers
 	repoErr   map[string]string        // project id -> why its repo replica could not be created/refreshed
 	diverged  map[string][]string      // project id -> branches that differ from the peer's and were left alone
@@ -243,45 +247,61 @@ func (m *Manager) NudgeFrom(nodeID string) {
 // round). Only one pull per peer runs at a time; the outcome is stored in sync_peer.
 func (m *Manager) SyncMemoryPeer(ctx context.Context, n store.Node) { m.syncPeer(ctx, n, false) }
 
-// syncPeer is SyncMemoryPeer; wait = an explicit run (POST /sync/run) that must not return before the pull that is
-// already running (and the round its own request asked for) has finished.
+// syncPeer is SyncMemoryPeer; wait = an explicit run (POST /sync/run) that must not return before a round that
+// started after its request has finished: it waits for the running round and the one its request asked for, and runs
+// that round itself when the runner stopped without it (a failed round does not repeat for a nudge).
 func (m *Manager) syncPeer(ctx context.Context, n store.Node, wait bool) {
 	m.sy.mu.Lock()
 	if m.sy.running == nil {
 		m.sy.running, m.sy.again, m.sy.last = map[string]bool{}, map[string]bool{}, map[string]time.Time{}
+		m.sy.started, m.sy.finished = map[string]int64{}, map[string]int64{}
 	}
+	want := m.sy.started[n.ID] + 1 // the first round that starts after this request
 	if m.sy.running[n.ID] {
-		m.sy.again[n.ID] = true
+		m.sy.again[n.ID] = true // the runner starts round `want` when its round ends (unless that round failed)
+	}
+	for m.sy.running[n.ID] {
 		m.sy.mu.Unlock()
-		for wait && ctx.Err() == nil {
-			time.Sleep(20 * time.Millisecond)
-			m.sy.mu.Lock()
-			done := !m.sy.running[n.ID]
-			m.sy.mu.Unlock()
-			if done {
-				return
-			}
+		if !wait || ctx.Err() != nil {
+			return
 		}
+		time.Sleep(20 * time.Millisecond)
+		m.sy.mu.Lock()
+		if m.sy.finished[n.ID] >= want {
+			m.sy.mu.Unlock()
+			return
+		}
+	}
+	if m.sy.closed {
+		m.sy.mu.Unlock()
 		return
 	}
 	m.sy.running[n.ID] = true
+	m.sy.rounds.Add(1)
 	m.sy.mu.Unlock()
+	defer m.sy.rounds.Done()
+	// the round stops when the caller gives up or the node closes; each call to the peer has its own deadline
+	// (peerCallTimeout), the round as a whole has none: a long catch-up that keeps making progress finishes here
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(m.ctx, cancel)
+	defer stop()
 	for {
 		m.sy.mu.Lock()
 		m.sy.last[n.ID] = time.Now()
 		m.sy.again[n.ID] = false
+		m.sy.started[n.ID]++
+		round := m.sy.started[n.ID]
 		m.sy.mu.Unlock()
 		m.Bus.Publish("sync.updated", "", "", events.SyncUpdated{NodeID: n.ID})
-		pctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-		changed, tip, err := m.pullMemory(pctx, n)
+		changed, tip, err := m.pullMemory(ctx, n)
 		m.saveMemoryResult(n, changed, tip, err) // visible before the (longer) ops, repo and blob work below
-		behind, resync, oerr := m.pullOps(pctx, n)
+		behind, resync, oerr := m.pullOps(ctx, n)
 		if oerr == nil {
-			m.pullSecrets(pctx, n)
-			m.syncRepos(pctx, n)
-			m.fetchBlobs(pctx)
+			m.pullSecrets(ctx, n)
+			m.syncRepos(ctx, n)
+			m.fetchBlobs(ctx)
 		}
-		cancel()
 		if ctx.Err() != nil {
 			m.sy.mu.Lock()
 			m.sy.running[n.ID] = false
@@ -299,6 +319,7 @@ func (m *Manager) syncPeer(ctx context.Context, n store.Node, wait bool) {
 		sp.OpsBehind, sp.NeedsResync = behind, resync
 		m.DB.SaveSyncPeer(m.ctx, sp)
 		m.sy.mu.Lock()
+		m.sy.finished[n.ID] = round
 		again := m.sy.again[n.ID] && err == nil && oerr == nil
 		if !again {
 			m.sy.running[n.ID] = false
@@ -308,6 +329,20 @@ func (m *Manager) syncPeer(ctx context.Context, n store.Node, wait bool) {
 		if !again {
 			break
 		}
+	}
+}
+
+// closeSync stops new pulls and waits for the running ones (their context is already cancelled), at most limit.
+func (m *Manager) closeSync(limit time.Duration) {
+	m.sy.mu.Lock()
+	m.sy.closed = true
+	m.sy.mu.Unlock()
+	done := make(chan struct{})
+	go func() { m.sy.rounds.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(limit):
+		slog.Warn("close: peer sync still unwinding")
 	}
 }
 
@@ -323,16 +358,43 @@ func (m *Manager) maybePull(n store.Node, cameOnline bool) {
 	}
 }
 
+// peerCallTimeout bounds one call to a peer, reading its answer included (callers may set a shorter deadline): a
+// peer that stops answering fails the call. It is per call, not per sync round, so the local work between calls
+// (applying a page of ops, which is slow on a loaded machine) never counts against it.
+const peerCallTimeout = 60 * time.Second
+
+// peerReq makes one signed call to a peer. The caller closes the body, which also ends the call's deadline.
 func (m *Manager) peerReq(ctx context.Context, n store.Node, method, path string, body []byte) (*http.Response, error) {
+	ctx, cancel := context.WithTimeout(ctx, peerCallTimeout)
 	req, err := http.NewRequestWithContext(ctx, method, n.URL+"/api/v1"+path, bytes.NewReader(body))
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	if err := m.signCall(ctx, req, n, body); err != nil {
+		cancel()
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	return http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	resp.Body = cancelOnClose{resp.Body, cancel}
+	return resp, nil
+}
+
+// cancelOnClose ends a call's context when its body is closed.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b cancelOnClose) Close() error {
+	err := b.ReadCloser.Close()
+	b.cancel()
+	return err
 }
 
 // nudgePeers tells every paired peer that this node has new memory commits.

@@ -265,6 +265,7 @@ func (m *Manager) Close() {
 	}
 	m.mu.Unlock()
 	m.closeGit()
+	m.closeSync(5 * time.Second)
 	done := make(chan struct{})
 	go func() { m.turns.Wait(); close(done) }()
 	select {

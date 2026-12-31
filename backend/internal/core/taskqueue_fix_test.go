@@ -27,6 +27,9 @@ func queueFixture(t *testing.T) (*Manager, *store.DB, store.Agent, string) {
 	}
 	wt := filepath.Join(t.TempDir(), "wt")
 	os.MkdirAll(wt, 0o755)
+	// registered after the worktree's TempDir, so it runs first: a task cancelled while queued pokes the cat, and the
+	// turn that starts runs in the worktree; Close waits for it before the directory is removed
+	t.Cleanup(m.Close)
 	git := func(args ...string) {
 		c := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
 		c.Dir = wt

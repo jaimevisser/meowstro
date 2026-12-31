@@ -159,15 +159,20 @@ func (m *Manager) CreateBoop(ctx context.Context, in BoopSpec) (store.Boop, erro
 		return b, err
 	}
 	m.scheduleBoop(&b)
+	level := (isWatchSource(b.Source) || isQueueSource(b.Source)) && b.Enabled
+	// insert and arm under watch.mu: an evaluation in between (the watched cat's own updates) would fire the new
+	// boop, and the arming would then forget that fire, so the next evaluation fires it again
+	m.watch.mu.Lock()
 	b, err := m.DB.CreateBoop(ctx, b)
+	if err == nil && level {
+		m.armTripLocked(b.ID)
+	}
+	m.watch.mu.Unlock()
 	if err == nil {
 		m.Bus.Publish("boop.updated", b.AgentID, "", b)
-		if (isWatchSource(b.Source) || b.Source == "project_idle") && b.Enabled {
-			m.setTrip(b.ID, false)
+		if level && b.Source != "queue_drained" {
 			go m.evalWatchBoops("") // fires right away when the condition already holds
 			go m.evalProjectIdleBoops()
-		} else if b.Source == "queue_drained" {
-			m.setTrip(b.ID, false)
 		}
 	}
 	return b, err
@@ -219,13 +224,19 @@ func (m *Manager) UpdateBoop(ctx context.Context, id string, in BoopSpec) (store
 	if !b.Enabled {
 		b.NextFireAt = 0
 	}
-	if err := m.DB.SaveBoop(ctx, b); err != nil {
+	rearm := (isWatchSource(b.Source) || isQueueSource(b.Source)) && b.Enabled && (!wasEnabled || string(b.Config) != oldCfg || b.Source != oldSource)
+	m.watch.mu.Lock() // save and re-arm in one step, as in CreateBoop
+	err = m.DB.SaveBoop(ctx, b)
+	if err == nil && rearm {
+		m.armTripLocked(b.ID)
+	}
+	m.watch.mu.Unlock()
+	if err != nil {
 		return b, err
 	}
 	b, _ = m.DB.GetBoop(ctx, id)
 	m.Bus.Publish("boop.updated", b.AgentID, "", b)
-	if (isWatchSource(b.Source) || isQueueSource(b.Source)) && b.Enabled && (!wasEnabled || string(b.Config) != oldCfg || b.Source != oldSource) {
-		m.setTrip(b.ID, false)
+	if rearm {
 		if b.Source != "queue_drained" {
 			go m.evalWatchBoops("")
 			go m.evalProjectIdleBoops()
