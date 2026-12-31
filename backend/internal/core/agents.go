@@ -48,6 +48,7 @@ type runner struct {
 	queue   []queuedPrompt
 	running bool
 	cancel  context.CancelFunc
+	compact bool   // the running turn is a /compact: nothing rides along (TakeMidTurn)
 	after   string // slash command to run once the turn loop is idle (QueueSelfCommand)
 }
 
@@ -646,7 +647,7 @@ func (m *Manager) TakeMidTurn(ctx context.Context, agentID string) []string {
 	}
 	var texts, ids []string
 	r.mu.Lock()
-	if r.running { // an MCP call only comes from a running turn; an idle loop has nothing queued anyway
+	if r.running && !r.compact { // an MCP call only comes from a running turn; an idle loop has nothing queued anyway
 		keep := r.queue[:0]
 		for _, q := range r.queue {
 			if q.midTurn == "" {
@@ -761,6 +762,7 @@ func (m *Manager) loop(agentID string, r *runner) {
 		prompt := strings.Join(texts, "\n\n")
 		ctx, cancel := context.WithCancel(m.ctx)
 		r.cancel = cancel
+		r.compact = isCompact(prompt)
 		r.mu.Unlock()
 		if acked {
 			m.publishWork(m.ctx, agentID) // the item is no longer dispatch_pending
@@ -768,6 +770,9 @@ func (m *Manager) loop(agentID string, r *runner) {
 		m.markDelivered(m.ctx, delivered, "turn")
 		m.runTurn(ctx, agentID, prompt, images, batch[0].asgID)
 		cancel()
+		r.mu.Lock()
+		r.compact = false
+		r.mu.Unlock()
 	}
 }
 
