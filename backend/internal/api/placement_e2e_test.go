@@ -79,7 +79,8 @@ func newPlacementRig(t *testing.T) *placementRig {
 	b.must("PUT", "/settings/worker", map[string]any{"enabled": true, "projects": []string{p.ID}, "heavy_slots": 2}, nil)
 	var cat store.Agent
 	a.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Placer", "project_id": p.ID, "account_id": acc.ID, "task": "say hi"}, &cat)
-	eventually(t, "cat idle", func() bool { return a.status(cat.ID) == "idle" && a.transcript(cat.ID) != "" })
+	// settled, not just idle: a turn still queued would pin its (older) assignment on the tasks a test starts
+	a.waitOn("cat idle with its first turn done", func() bool { return a.settled(cat.ID) && a.transcript(cat.ID) != "" })
 	a.must("GET", "/agents/"+cat.ID, nil, &cat)
 	if cat.WorktreePath == "" {
 		t.Fatal("the cat has no worktree")
@@ -465,11 +466,22 @@ func TestJobCancelInterleavings(t *testing.T) {
 	dir := t.TempDir()
 	cancelAt := func(stage, id string) {
 		var once sync.Once
+		marked := make(chan struct{})
 		r.b.m.SetJobHook(func(st, jid string) {
-			if st == stage && jid == id {
+			if jid != id {
+				return
+			}
+			switch st {
+			case "cancel":
+				close(marked)
+			case stage:
 				once.Do(func() {
 					go r.b.m.CancelJob(ctx, peer, id)
-					time.Sleep(400 * time.Millisecond) // the cancel lands while the runner is parked here
+					select { // the runner stays parked here until the cancel has landed
+					case <-marked:
+					case <-time.After(waitLimit):
+						t.Errorf("%s: the cancel never marked the runner", stage)
+					}
 				})
 			}
 		})
@@ -480,7 +492,6 @@ func TestJobCancelInterleavings(t *testing.T) {
 		cancelAt(stage, id)
 		r.submitDirect(id, "touch "+marker+"; sleep 30")
 		eventually(t, stage+": cancelled (job is "+r.jobState(id)+")", func() bool { return r.jobState(id) == "cancelled" })
-		time.Sleep(300 * time.Millisecond)
 		if _, err := os.Stat(marker); err == nil {
 			t.Fatalf("%s: the job started after it was cancelled", stage)
 		}

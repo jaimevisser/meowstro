@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -247,7 +248,8 @@ func TestSwitchAccount(t *testing.T) {
 	// some history, then 400s and the no-op change nothing
 	e.must("POST", "/agents/"+cat.ID+"/messages", map[string]string{"text": "remember the number 42"}, nil)
 	eventually(t, "first answer", func() bool { return strings.Contains(e.transcript(cat.ID), "You said: remember the number 42") })
-	eventually(t, "idle", func() bool { e.must("GET", "/agents/"+cat.ID, nil, &cat); return cat.AccountID == accA.ID })
+	e.waitSettled(cat.ID) // a working cat is not switched: the turn must be over
+	e.must("GET", "/agents/"+cat.ID, nil, &cat)
 	before := sessions()
 	if code := e.do("PATCH", "/agents/"+cat.ID, map[string]any{"account_id": "nope"}, &eb); code != 400 {
 		t.Fatalf("unknown account: %d", code)
@@ -269,8 +271,17 @@ func TestSwitchAccount(t *testing.T) {
 		t.Fatalf("same account must be a no-op: %d sessions %d->%d", code, before, sessions())
 	}
 
-	// a working cat is not switched (and not cancelled)
-	e.must("POST", "/agents/"+cat.ID+"/messages", map[string]string{"text": "sleep 1500"}, nil)
+	// a working cat is not switched (and not cancelled); the turn holds until release is called
+	hold := func() (release func()) {
+		gate := filepath.Join(t.TempDir(), "gate")
+		e.must("POST", "/agents/"+cat.ID+"/messages", map[string]string{"text": "await " + gate}, nil)
+		return func() {
+			if err := os.WriteFile(gate, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	release := hold()
 	eventually(t, "working", func() bool {
 		e.must("GET", "/agents/"+cat.ID, nil, &cat)
 		return cat.AccountID != "" && e.status(cat.ID) == "working"
@@ -278,7 +289,8 @@ func TestSwitchAccount(t *testing.T) {
 	if code := e.do("PATCH", "/agents/"+cat.ID, map[string]any{"account_id": accB.ID}, &eb); code != 409 || !strings.Contains(eb.Error.Message, "stop the cat first") {
 		t.Fatalf("switch while working: %d %+v", code, eb)
 	}
-	eventually(t, "idle again", func() bool { return e.status(cat.ID) == "idle" })
+	release()
+	e.waitSettled(cat.ID)
 	if strings.Contains(e.transcript(cat.ID), "Turn cancelled") {
 		t.Fatal("the turn must not be cancelled implicitly")
 	}
@@ -306,6 +318,7 @@ func TestSwitchAccount(t *testing.T) {
 	n := strings.Count(tr, "you were continued from another session")
 	e.must("POST", "/agents/"+cat.ID+"/messages", map[string]string{"text": "and again?"}, nil)
 	eventually(t, "second turn", func() bool { return strings.Contains(e.transcript(cat.ID), "You said: and again?") })
+	e.waitSettled(cat.ID)
 	if strings.Count(e.transcript(cat.ID), "you were continued from another session") != n {
 		t.Fatal("the recap must only be sent on the first turn after the switch")
 	}
@@ -344,12 +357,14 @@ func TestSwitchAccount(t *testing.T) {
 	n = strings.Count(e.transcript(cat.ID), "you were continued from another session")
 	e.must("POST", "/agents/"+cat.ID+"/messages", map[string]string{"text": "after the slash switch"}, nil)
 	eventually(t, "recap after /account", func() bool { return strings.Count(e.transcript(cat.ID), "you were continued from another session") > n })
-	e.must("POST", "/agents/"+cat.ID+"/messages", map[string]string{"text": "sleep 1500"}, nil)
+	e.waitSettled(cat.ID)
+	release = hold()
 	eventually(t, "working again", func() bool { return e.status(cat.ID) == "working" })
 	if code := e.do("POST", "/agents/"+cat.ID+"/messages", map[string]string{"text": "/account " + accA.Label}, &eb); code != 409 || !strings.Contains(eb.Error.Message, "stop the cat first") {
 		t.Fatalf("/account while working: %d %+v", code, eb)
 	}
-	eventually(t, "idle", func() bool { return e.status(cat.ID) == "idle" })
+	release()
+	e.waitSettled(cat.ID)
 }
 
 func (e *env) accountOf(agentID string) string {

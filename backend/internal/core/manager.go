@@ -221,6 +221,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	go m.ResumeQueues()
 	m.loadCopilotModels()
 	m.loadAgyModels()
+	m.firstPoll.Add(1)
 	go m.usagePoller()
 	go m.balanceLoop()
 	return m, nil

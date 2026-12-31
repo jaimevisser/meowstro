@@ -19,6 +19,8 @@ func TestBalancingSuggestionsAndCrossProviderSwitch(t *testing.T) {
 	e := newEnvSeed(t, auth.Config{}, func(db *store.DB) {
 		db.SetSetting(context.Background(), "copilot_models", `[{"id":"claude-haiku-4.5","name":"Haiku 4.5"},{"id":"gpt-5","name":"GPT-5"}]`)
 	})
+	// the poller's refresh at start must not see the accounts below: it would give their (fake) meters an error
+	e.m.WaitFirstUsagePollForTest()
 	ctx := context.Background()
 	mk := func(provider, label string) store.Account {
 		a, err := e.m.DB.CreateAccount(ctx, store.Account{Provider: provider, Protocol: "fake", Label: label, Command: "true"})
@@ -156,6 +158,8 @@ func TestBalancingMCPTools(t *testing.T) {
 	e := newEnvSeed(t, auth.Config{}, func(db *store.DB) {
 		db.SetSetting(context.Background(), "copilot_models", `[{"id":"claude-haiku-4.5","name":"Haiku 4.5"}]`)
 	})
+	// the poller's refresh at start must not see the accounts below: it would give their (fake) meters an error
+	e.m.WaitFirstUsagePollForTest()
 	ctx := context.Background()
 	mk := func(provider, label string) store.Account {
 		a, _ := e.m.DB.CreateAccount(ctx, store.Account{Provider: provider, Protocol: "fake", Label: label, Command: "true"})

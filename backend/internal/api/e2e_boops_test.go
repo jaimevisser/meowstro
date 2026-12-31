@@ -348,7 +348,11 @@ func TestWatchBoops(t *testing.T) {
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "/compact\ncompacted 1000"}, nil)
 	eventually(t, "compacted", func() bool { a, _ := e.m.DB.GetAgent(ctx, ag.ID); return a.ContextTokens == 1000 })
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say d\nusage 0 0 9000 0"}, nil)
-	eventually(t, "re-armed", func() bool { return count("reached 9,000 context tokens (limit you set: 5,000)") == 1 })
+	// the prompt is delivered before the fire is recorded: wait for both
+	eventually(t, "re-armed", func() bool {
+		g, _ := get(b.ID)
+		return count("reached 9,000 context tokens (limit you set: 5,000)") == 1 && g.FireCount == 2
+	})
 	if g, _ := get(b.ID); g.FireCount != 2 || g.LastError != "" {
 		t.Fatalf("standing boop %+v", g)
 	}
