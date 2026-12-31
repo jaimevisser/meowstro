@@ -26,13 +26,13 @@ class LeftSearchResults extends ConsumerWidget {
                   onTap: () {
                     final nav = ref.read(selectionProvider.notifier);
                     if (h.kind == 'project') {
-                      nav.go(AppView.project, id: h.refId);
+                      nav.openProject(h.refId);
                     } else if (h.kind == 'feed') {
                       nav.go(AppView.hairballs);
                     } else if (agents.any((a) => a.id == h.refId)) {
                       nav.go(AppView.agent, id: h.refId);
                     } else if (projects.any((p) => p.id == h.refId)) {
-                      nav.go(AppView.project, id: h.refId);
+                      nav.openProject(h.refId);
                     }
                   },
                 ),

@@ -151,7 +151,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       status: projectActivity(p.id, agents).dotStatus,
                       tasksRunning: projectActivity(p.id, agents).showsTasks ? 1 : 0,
                       selected: isProjectView(sel.view) && sel.id == p.id,
-                      onTap: () => nav.go(AppView.project, id: p.id),
+                      onTap: () => nav.openProject(p.id),
                       onMenu: (at) => showProjectMenu(context, ref, p, at),
                     ),
                   LeftSectionHeader('Purrvisors', section: sectionPurrvisors, collapsed: collapsed.contains(sectionPurrvisors), onToggle: toggle, filterTooltip: purrFilter?.label, trailing: TinyIcon(Icons.add, 'New Purrvisor', () => nav.go(AppView.newPurrvisor))),
