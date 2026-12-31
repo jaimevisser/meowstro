@@ -24,11 +24,12 @@ class WorkRow extends ConsumerWidget {
     final s = item.state;
     Future<void> run(Future<void> Function() f, {String? ok}) => guarded(context, f, ok: ok);
     final open = item.isOpen;
+    final focused = ref.watch(workFocusProvider) == item.id; // opened from its backlog card
     return Container(
       key: ValueKey('work-${item.id}'),
       margin: const EdgeInsets.symmetric(vertical: 4),
       padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
-      decoration: BoxDecoration(color: C.panel, border: Border.all(color: s == 'active' ? C.accent : C.line), borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(color: C.panel, border: Border.all(color: s == 'active' || focused ? C.accent : C.line, width: focused ? 2 : 1), borderRadius: BorderRadius.circular(10)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (handle != null) Padding(padding: const EdgeInsets.only(right: 6, top: 2), child: handle!),
         Expanded(
@@ -37,7 +38,8 @@ class WorkRow extends ConsumerWidget {
             const SizedBox(height: 4),
             Wrap(spacing: 6, runSpacing: 4, children: [
               Pill(intentLabel(item.intent)),
-              if (item.source.kind.isNotEmpty || item.source.id.isNotEmpty) SourceLink(item),
+              if (item.backlogId.isNotEmpty) _backlogLink(context, ref),
+              if ((item.source.kind.isNotEmpty || item.source.id.isNotEmpty) && item.source.kind != 'backlog') SourceLink(item),
               if (s == 'done' && item.completedAt > 0) Pill('done ${relTime(item.completedAt)}'),
               if (s == 'active' && item.dispatchPending) const Pill('not started yet', icon: Icons.warning_amber_rounded),
               if (s == 'active' && item.startedAt > 0) Pill('started ${relTime(item.startedAt)}'),
@@ -70,4 +72,25 @@ class WorkRow extends ConsumerWidget {
       ]),
     );
   }
+
+  /// Back to the backlog card this work was claimed from: the card's project is read from the item, then its detail opens.
+  Widget _backlogLink(BuildContext context, WidgetRef ref) => Tooltip(
+        message: 'Open the backlog card this work came from',
+        child: InkWell(
+          key: ValueKey('backlog-link-${item.id}'),
+          borderRadius: BorderRadius.circular(10),
+          onTap: () async {
+            final container = ProviderScope.containerOf(context);
+            final messenger = ScaffoldMessenger.maybeOf(context);
+            try {
+              final b = await container.read(apiProvider).backlogItem(item.backlogId);
+              container.read(backlogFocusProvider.notifier).set(b.id);
+              container.read(selectionProvider.notifier).go(AppView.projectBacklog, id: b.projectId);
+            } catch (e) {
+              toastOn(messenger, '$e', error: true);
+            }
+          },
+          child: const Pill('Backlog card', icon: Icons.checklist_outlined),
+        ),
+      );
 }
