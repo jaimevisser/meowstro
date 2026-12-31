@@ -12,6 +12,8 @@ class C {
   static const warn = Color(0xFFF2C14E);
   static const bad = Color(0xFFEF6B6B);
   static const blue = Color(0xFF3B82F6);
+  /// A Purrvisor whose kittens are busy (lowest-priority dot colour).
+  static const pink = Color(0xFFF472B6);
   static const code = Color(0xFF101216);
 }
 
