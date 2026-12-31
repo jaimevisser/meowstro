@@ -102,6 +102,12 @@ type postBacklogDepsRequest struct {
 	DependsOn string `json:"depends_on"`
 }
 
+type postBacklogMoveRequest struct {
+	Before string  `json:"before"`
+	After  string  `json:"after"`
+	Intent *string `json:"intent"`
+}
+
 type postBacklogClaimRequest struct {
 	AgentID string `json:"agent_id"`
 }

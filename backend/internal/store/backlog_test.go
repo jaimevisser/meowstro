@@ -416,3 +416,83 @@ func TestBacklogTaskOccupancy(t *testing.T) {
 		db.DeleteBacklog(ctx, it.ID)
 	}
 }
+
+func TestBacklogMove(t *testing.T) {
+	db, _, _, p := setup(t)
+	ctx := context.Background()
+	other, _ := db.CreateProject(ctx, Project{Name: "other"})
+	add := func(proj, text string, prio int) BacklogItem {
+		b, err := db.AddBacklog(ctx, BacklogItem{ProjectID: proj, Text: text, Intent: "do", Priority: prio, CreatedBy: "user"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	order := func() string {
+		l, err := db.ListBacklog(ctx, p.ID, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := ""
+		for _, b := range l {
+			s += b.Text
+		}
+		return s
+	}
+	a, b, c, d := add(p.ID, "a", 0), add(p.ID, "b", 0), add(p.ID, "c", 0), add(p.ID, "d", 0)
+	if order() != "abcd" {
+		t.Fatal(order())
+	}
+	mv := func(id, before, after string, intent *string) error {
+		_, err := db.MoveBacklog(ctx, id, before, after, intent)
+		return err
+	}
+	if err := mv(d.ID, a.ID, "", nil); err != nil || order() != "dabc" {
+		t.Fatalf("before first: %v %s", err, order())
+	}
+	if err := mv(d.ID, "", c.ID, nil); err != nil || order() != "abcd" {
+		t.Fatalf("after last: %v %s", err, order())
+	}
+	if err := mv(a.ID, "", b.ID, nil); err != nil || order() != "bacd" {
+		t.Fatalf("after b: %v %s", err, order())
+	}
+	// a move across the board column changes the intent in the same step
+	inv := "investigate"
+	got, err := db.MoveBacklog(ctx, c.ID, b.ID, "", &inv)
+	if err != nil || got.Intent != "investigate" || order() != "cbad" {
+		t.Fatalf("intent move: %v %+v %s", err, got, order())
+	}
+	// only the intent changes without an anchor
+	disc := "discuss"
+	if got, err = db.MoveBacklog(ctx, b.ID, "", "", &disc); err != nil || got.Intent != "discuss" || order() != "cbad" {
+		t.Fatalf("intent only: %v %+v %s", err, got, order())
+	}
+	// the item adopts the anchor's priority (order is priority first)
+	hi := add(p.ID, "hi", 5)
+	if order() != "hicbad" {
+		t.Fatal(order())
+	}
+	if got, err = db.MoveBacklog(ctx, hi.ID, "", d.ID, nil); err != nil || got.Priority != 0 || order() != "cbadhi" {
+		t.Fatalf("adopt priority: %v %+v %s", err, got, order())
+	}
+	// refusals: itself, another project, a claimed or done anchor/item
+	if err := mv(a.ID, a.ID, "", nil); !errors.Is(err, ErrBacklogState) {
+		t.Fatalf("self: %v", err)
+	}
+	x := add(other.ID, "x", 0)
+	if err := mv(a.ID, x.ID, "", nil); !errors.Is(err, ErrBacklogProject) {
+		t.Fatalf("other project: %v", err)
+	}
+	if err := mv(a.ID, "nope", "", nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown anchor: %v", err)
+	}
+	if _, err := db.UpdateBacklog(ctx, d.ID, func(i *BacklogItem) error { i.Status = "done"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := mv(a.ID, d.ID, "", nil); !errors.Is(err, ErrBacklogState) {
+		t.Fatalf("done anchor: %v", err)
+	}
+	if err := mv(d.ID, a.ID, "", nil); !errors.Is(err, ErrBacklogState) {
+		t.Fatalf("done item: %v", err)
+	}
+}

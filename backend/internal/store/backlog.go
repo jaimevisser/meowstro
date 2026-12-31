@@ -17,6 +17,7 @@ type BacklogItem struct {
 	Intent          string   `json:"intent"`            // do | investigate | discuss | review
 	AssigneeAgentID string   `json:"assignee_agent_id"` // "" = Anyone
 	Priority        int      `json:"priority"`          // higher first
+	Rank            int      `json:"rank"`              // board order within one priority (migration 202612311000), lower first
 	Labels          []string `json:"labels"`
 	Status          string   `json:"status"` // open | claimed | done | cancelled
 	ClaimedBy       string   `json:"claimed_by"`
@@ -45,7 +46,7 @@ type ClaimError struct{ Code, Msg string }
 
 func (e *ClaimError) Error() string { return e.Msg }
 
-const backlogCols = `id,project_id,text,intent,COALESCE(assignee_agent_id,''),priority,labels,status,COALESCE(claimed_by,''),COALESCE(work_item_id,''),created_by,created_at,claimed_at,done_at`
+const backlogCols = `id,project_id,text,intent,COALESCE(assignee_agent_id,''),priority,rank,labels,status,COALESCE(claimed_by,''),COALESCE(work_item_id,''),created_by,created_at,claimed_at,done_at`
 
 type queryer interface {
 	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
@@ -56,7 +57,7 @@ type queryer interface {
 func scanBacklog(r interface{ Scan(...any) error }) (BacklogItem, error) {
 	var b BacklogItem
 	var labels string
-	err := r.Scan(&b.ID, &b.ProjectID, &b.Text, &b.Intent, &b.AssigneeAgentID, &b.Priority, &labels, &b.Status, &b.ClaimedBy, &b.WorkItemID, &b.CreatedBy, &b.CreatedAt, &b.ClaimedAt, &b.DoneAt)
+	err := r.Scan(&b.ID, &b.ProjectID, &b.Text, &b.Intent, &b.AssigneeAgentID, &b.Priority, &b.Rank, &labels, &b.Status, &b.ClaimedBy, &b.WorkItemID, &b.CreatedBy, &b.CreatedAt, &b.ClaimedAt, &b.DoneAt)
 	if json.Unmarshal([]byte(labels), &b.Labels) != nil || b.Labels == nil {
 		b.Labels = []string{}
 	}
@@ -149,7 +150,7 @@ func (db *DB) BacklogByWork(ctx context.Context, workID string) (BacklogItem, bo
 	return b, err == nil
 }
 
-// ListBacklog returns open and claimed items (priority desc, oldest first) followed by up to `history` finished ones
+// ListBacklog returns open and claimed items (priority desc, then rank, then oldest first) followed by up to `history` finished ones
 // (done / cancelled, newest first). statuses, when set, restricts to those statuses and history is ignored.
 func (db *DB) ListBacklog(ctx context.Context, projectID string, statuses []string, history int) ([]BacklogItem, error) {
 	var items []BacklogItem
@@ -174,11 +175,11 @@ func (db *DB) ListBacklog(ctx context.Context, projectID string, statuses []stri
 		for _, s := range statuses {
 			args = append(args, s)
 		}
-		if err := collect(`SELECT `+backlogCols+` FROM backlog_item WHERE project_id=? AND status IN (`+ph+`) ORDER BY (status IN ('open','claimed')) DESC, priority DESC, created_at, id`, args...); err != nil {
+		if err := collect(`SELECT `+backlogCols+` FROM backlog_item WHERE project_id=? AND status IN (`+ph+`) ORDER BY (status IN ('open','claimed')) DESC, priority DESC, rank, created_at, id`, args...); err != nil {
 			return nil, err
 		}
 	} else {
-		if err := collect(`SELECT `+backlogCols+` FROM backlog_item WHERE project_id=? AND status IN ('open','claimed') ORDER BY priority DESC, created_at, id`, projectID); err != nil {
+		if err := collect(`SELECT `+backlogCols+` FROM backlog_item WHERE project_id=? AND status IN ('open','claimed') ORDER BY priority DESC, rank, created_at, id`, projectID); err != nil {
 			return nil, err
 		}
 		if history > 0 {
@@ -273,6 +274,87 @@ func (db *DB) UpdateBacklog(ctx context.Context, id string, fn func(*BacklogItem
 		return b, err
 	}
 	return b, tx.Commit()
+}
+
+// MoveBacklog places an open item immediately before or after another open item of the same project, in ONE
+// transaction: it adopts the anchor's priority (order is priority, then rank) and the ranks of that priority tier are
+// renumbered, so the result is exact however many items tie. intent, when set, is changed in the same step (a move to
+// another board column). With no anchor only the intent changes. Neither item may be claimed or done.
+func (db *DB) MoveBacklog(ctx context.Context, id, before, after string, intent *string) (BacklogItem, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return BacklogItem{}, err
+	}
+	defer tx.Rollback()
+	it, err := getBacklog(ctx, tx, id)
+	if err != nil {
+		return it, err
+	}
+	if it.Status != "open" {
+		return it, ErrBacklogState
+	}
+	anchor, below := before, false
+	if after != "" {
+		anchor, below = after, true
+	}
+	prio := it.Priority
+	if anchor != "" {
+		a, err := getBacklog(ctx, tx, anchor)
+		if err != nil {
+			return it, err
+		}
+		if a.ProjectID != it.ProjectID {
+			return it, ErrBacklogProject
+		}
+		if a.Status != "open" || a.ID == it.ID {
+			return it, ErrBacklogState
+		}
+		prio = a.Priority
+		rows, err := tx.QueryContext(ctx, `SELECT id FROM backlog_item WHERE project_id=? AND status='open' AND priority=? AND id<>? ORDER BY rank, created_at, id`, it.ProjectID, prio, id)
+		if err != nil {
+			return it, err
+		}
+		var ids []string
+		for rows.Next() {
+			var x string
+			if err := rows.Scan(&x); err != nil {
+				rows.Close()
+				return it, err
+			}
+			ids = append(ids, x)
+		}
+		rows.Close()
+		at := 0
+		for i, x := range ids {
+			if x == anchor {
+				at = i
+				if below {
+					at = i + 1
+				}
+			}
+		}
+		ids = append(ids[:at], append([]string{id}, ids[at:]...)...)
+		for i, x := range ids {
+			if _, err := tx.ExecContext(ctx, `UPDATE backlog_item SET rank=? WHERE id=?`, i+1, x); err != nil {
+				return it, err
+			}
+		}
+	}
+	in := it.Intent
+	if intent != nil {
+		in = *intent
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE backlog_item SET intent=?, priority=? WHERE id=? AND status='open'`, in, prio, id)
+	if err != nil {
+		return it, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return it, ErrBacklogState
+	}
+	if it, err = getBacklog(ctx, tx, id); err != nil {
+		return it, err
+	}
+	return it, tx.Commit()
 }
 
 // DeleteBacklog removes a non-claimed item (its dependency edges go with it, which frees its dependents).
@@ -453,7 +535,7 @@ func (db *DB) NextBacklog(ctx context.Context, agentID string, anyoneOK bool) (B
 	var id string
 	err := db.QueryRowContext(ctx, `SELECT i.id FROM backlog_item i WHERE i.status='open' AND ((i.assignee_agent_id IS NULL AND ?2) OR i.assignee_agent_id=?1)
 		AND (i.project_id IN (SELECT project_id FROM agent_project WHERE agent_id=?1) OR i.project_id IN (SELECT project_id FROM agent WHERE id=?1 AND project_id IS NOT NULL))
-		AND NOT `+unmetDep+` ORDER BY i.priority DESC, i.created_at, i.id LIMIT 1`, agentID, anyoneOK).Scan(&id)
+		AND NOT `+unmetDep+` ORDER BY i.priority DESC, i.rank, i.created_at, i.id LIMIT 1`, agentID, anyoneOK).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return BacklogItem{}, false, nil
 	}

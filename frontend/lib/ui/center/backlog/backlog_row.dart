@@ -2,40 +2,45 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/models/models.dart';
+import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/state/backlog_logic.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/work_logic.dart';
 import 'package:meowstro/ui/center/backlog/backlog_edit_dialog.dart';
+import 'package:meowstro/ui/center/backlog/backlog_tab.dart' show AddresseePicker;
 import 'package:meowstro/ui/common/markdown_text.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
+
+/// Claims [item] for [pv] (explicit; the board's drop on In progress and the Claim menu both use it). Everything that
+/// outlives an await is captured before it (container, messenger, names): the card may be moved or disposed by a
+/// `backlog.updated` before the node answers, and a [WidgetRef] must not be read then. A refusal is told in plain words.
+Future<void> claimBacklog(BuildContext context, WidgetRef ref, BacklogItem item, Agent pv) async {
+  final container = ProviderScope.containerOf(context);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final api = ref.read(apiProvider);
+  final agents = ref.read(agentsProvider).value ?? const <Agent>[];
+  String nameOf(String id) => agents.where((a) => a.id == id).firstOrNull?.name ?? 'another Purrvisor';
+  try {
+    await api.claimBacklogItem(item.id, pv.id);
+    container.invalidate(backlogProvider(item.projectId));
+    container.invalidate(workQueueProvider(pv.id));
+    toastOn(messenger, 'Claimed by ${pv.name}. It is in its work queue.');
+  } catch (e) {
+    container.invalidate(backlogProvider(item.projectId)); // a lost race: show who has it now
+    toastOn(messenger, claimErrorText(e, claimer: pv.name, item: item, nameOf: nameOf), error: true);
+  }
+}
 
 /// One backlog item with the actions its status allows. [pvs] are the Purrvisors that may be chosen to claim it.
 class BacklogRow extends ConsumerWidget {
   final BacklogItem item;
   final Backlog backlog;
   final List<Agent> pvs;
-  const BacklogRow(this.item, this.backlog, this.pvs, {super.key});
-
-  /// Everything that outlives an await is captured before it (container, messenger, names): the row may be moved or
-  /// disposed by a `backlog.updated` before the node answers, and a [WidgetRef] must not be read then.
-  Future<void> _claim(BuildContext context, WidgetRef ref, Agent pv) async {
-    final container = ProviderScope.containerOf(context);
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final api = ref.read(apiProvider);
-    final agents = ref.read(agentsProvider).value ?? const <Agent>[];
-    String nameOf(String id) => agents.where((a) => a.id == id).firstOrNull?.name ?? 'another Purrvisor';
-    try {
-      await api.claimBacklogItem(item.id, pv.id);
-      container.invalidate(backlogProvider(item.projectId));
-      container.invalidate(workQueueProvider(pv.id));
-      toastOn(messenger, 'Claimed by ${pv.name}. It is in its work queue.');
-    } catch (e) {
-      container.invalidate(backlogProvider(item.projectId)); // a lost race: show who has it now
-      toastOn(messenger, claimErrorText(e, claimer: pv.name, item: item, nameOf: nameOf), error: true);
-    }
-  }
+  /// The board's drag handle (open items only); the card's text sits beside it.
+  final Widget? handle;
+  const BacklogRow(this.item, this.backlog, this.pvs, {super.key, this.handle});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -68,23 +73,30 @@ class BacklogRow extends ConsumerWidget {
         border: Border.all(color: s == 'claimed' ? C.accent : C.line),
         borderRadius: BorderRadius.circular(10),
       ),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
+          Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  item.text,
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    decoration: s == 'cancelled'
-                        ? TextDecoration.lineThrough
-                        : null,
-                    color: finished ? C.dim : C.text,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        item.text,
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          decoration: s == 'cancelled'
+                              ? TextDecoration.lineThrough
+                              : null,
+                          color: finished ? C.dim : C.text,
+                        ),
+                      ),
+                    ),
+                    ?handle,
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Wrap(
@@ -95,7 +107,7 @@ class BacklogRow extends ConsumerWidget {
                     if (item.priority != 0) Pill('Priority ${item.priority}'),
                     for (final l in item.labels)
                       Pill(l, icon: Icons.sell_outlined),
-                    if (!finished)
+                    if (s == 'claimed')
                       Pill(
                         item.anyone
                             ? 'For anyone'
@@ -165,7 +177,10 @@ class BacklogRow extends ConsumerWidget {
                   ),
               ],
             ),
-          ),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+          if (item.isOpen) _assignee(ref, api),
           if (item.isOpen) _claimMenu(context, ref, blocked, claimers),
           if (item.isOpen || s == 'claimed' || s == 'cancelled')
             TinyIcon(
@@ -194,8 +209,30 @@ class BacklogRow extends ConsumerWidget {
               'Remove',
               () => run(() => api.deleteBacklogItem(item.id)),
             ),
+            ],
+          ),
         ],
       ),
+    );
+  }
+
+  /// The cat of an open item: a dropdown of the project's Purrvisors; "Anyone" (the clear option) unassigns.
+  Widget _assignee(WidgetRef ref, ApiClient api) {
+    final container = ProviderScope.containerOf(ref.context);
+    final messenger = ScaffoldMessenger.maybeOf(ref.context);
+    return AddresseePicker(
+      key: ValueKey('assignee-${item.id}'),
+      value: item.assigneeAgentId,
+      purrvisors: pvs,
+      onChanged: (v) async {
+        if (v == item.assigneeAgentId) return;
+        try {
+          await api.patchBacklogItem(item.id, {'assignee_agent_id': v});
+          container.invalidate(backlogProvider(item.projectId));
+        } catch (e) {
+          toastOn(messenger, '$e', error: true);
+        }
+      },
     );
   }
 
@@ -206,7 +243,7 @@ class BacklogRow extends ConsumerWidget {
       key: const ValueKey('claim-menu'),
       tooltip: why,
       enabled: enabled,
-      onSelected: (a) => _claim(context, ref, a),
+      onSelected: (a) => claimBacklog(context, ref, item, a),
       itemBuilder: (_) => [for (final a in claimers) PopupMenuItem(value: a, child: Text('Claim for ${a.name}'))],
       child: Padding(padding: const EdgeInsets.all(6), child: Text('Claim', style: TextStyle(color: enabled ? C.accent : C.line, fontWeight: FontWeight.w600))),
     );
