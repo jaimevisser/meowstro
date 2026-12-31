@@ -1,0 +1,7725 @@
+{
+  "$comment": "Generated from the Go types by `cd backend && go run ./cmd/gendocs`: edit the code, not this file. Dialect: internal/contract/schema.go.",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "envelope": {
+    "$ref": "#/$defs/store.Event"
+  },
+  "error": {
+    "$ref": "#/$defs/api.errorResponse"
+  },
+  "raw_fields": {
+    "store.Event.payload": {
+      "$comment": "one of the event's payload schemas (events)"
+    },
+    "store.Node.capabilities": {
+      "$ref": "#/$defs/core.NodeCaps"
+    }
+  },
+  "events": [
+    {
+      "type": "account.updated",
+      "doc": "A provider account changed (login, edit, sync); empty when any may have.",
+      "payload": [
+        {
+          "$ref": "#/$defs/events.AccountUpdated"
+        }
+      ]
+    },
+    {
+      "type": "agent.created",
+      "doc": "A cat was spawned here or arrived by sync.",
+      "payload": [
+        {
+          "$ref": "#/$defs/store.Agent"
+        }
+      ]
+    },
+    {
+      "type": "agent.updated",
+      "doc": "A cat changed: the whole agent, or only the changed fields.",
+      "payload": [
+        {
+          "$ref": "#/$defs/store.Agent"
+        },
+        {
+          "$ref": "#/$defs/events.AgentPatch"
+        }
+      ]
+    },
+    {
+      "type": "assignment.updated",
+      "doc": "An assignment was created, closed, acknowledged or re-verified.",
+      "payload": [
+        {
+          "$ref": "#/$defs/events.AssignmentUpdated"
+        }
+      ]
+    },
+    {
+      "type": "backlog.updated",
+      "doc": "A project's backlog changed; the payload is the whole backlog.",
+      "payload": [
+        {
+          "$ref": "#/$defs/core.Backlog"
+        }
+      ]
+    },
+    {
+      "type": "boop.deleted",
+      "doc": "A boop was removed.",
+      "payload": [
+        {
+          "$ref": "#/$defs/events.Ref"
+        }
+      ]
+    },
+    {
+      "type": "boop.updated",
+      "doc": "A boop was created, edited or fired.",
+      "payload": [
+        {
+          "$ref": "#/$defs/store.Boop"
+        }
+      ]
+    },
+    {
+      "type": "canvas.changed",
+      "doc": "A canvas item or edge changed; the client refetches the canvas.",
+      "payload": [
+        {
+          "$ref": "#/$defs/events.CanvasChanged"
+        }
+      ]
+    },
+    {
+      "type": "cat_message.created",
+      "doc": "A cat-to-cat message was sent.",
+      "payload": [
+        {
+          "$ref": "#/$defs/store.CatMessage"
+        }
+      ]
+    },
+    {
+      "type": "feed.created",
+      "doc": "A Hairball or Purr was posted.",
+      "payload": [
+        {
+          "$ref": "#/$defs/store.FeedItem"
+        }
+      ]
+    },
+    {
+      "type": "feed.updated",
+      "doc": "A feed item was answered, resolved or read.",
+      "payload": [
+        {
+          "$ref": "#/$defs/store.FeedItem"
+        }
+      ]
+    },
+    {
+      "type": "git_credentials.changed",
+      "doc": "A repo credential was added, edited or deleted.",
+      "payload": [
+        {
+          "$ref": "#/$defs/events.GitCredentialsChanged"
+        }
+      ]
+    },
+    {
+      "type": "issue_sync.updated",
+      "doc": "A project's issue sync settings or state changed.",
+      "payload": [
+        {
+          "$ref": "#/$defs/issuesync.Status"
+        }
+      ]
+    },
+    {
+      "type": "knowledge.updated",
+      "doc": "A log line or manual was written, or a memory sync pulled changes.",
+      "payload": [
+        {
+          "$ref": "#/$defs/events.KnowledgeUpdated"
+        }
+      ]
+    },
+    {
+      "type": "local_model.pull",
+      "doc": "Progress of a local model download.",
+      "payload": [
+        {
+          "$ref": "#/$defs/localmodel.PullStatus"
+        }
+      ]
+    },
+    {
+      "type": "local_model.state",
+      "doc": "The local model runtime changed state.",
+      "payload": [
+        {
+          "$ref": "#/$defs/localmodel.Status"
+        }
+      ]
+    },
+    {
+      "type": "login.updated",
+      "doc": "A provider login flow advanced.",
+      "payload": [
+        {
+          "$ref": "#/$defs/core.Login"
+        }
+      ]
+    },
+    {
+      "type": "mcp.call",
+      "doc": "A toy call by a cat failed (the error is masked).",
+      "payload": [
+        {
+          "$ref": "#/$defs/events.MCPCall"
+        }
+      ]
+    },
+    {
+      "type": "mcp_servers.changed",
+      "doc": "A registry MCP server was added, edited or deleted.",
+      "payload": [
+        {
+          "$ref": "#/$defs/events.MCPServersChanged"
+        }
+      ]
+    },
+    {
+      "type": "message.created",
+      "doc": "A transcript message was stored.",
+      "payload": [
+        {
+          "$ref": "#/$defs/store.Message"
+        }
+      ]
+    },
+    {
+      "type": "message.delta",
+      "doc": "Streamed assistant text (transient).",
+      "transient": true,
+      "payload": [
+        {
+          "$ref": "#/$defs/events.MessageDelta"
+        }
+      ]
+    },
+    {
+      "type": "message.updated",
+      "doc": "A transcript message changed in place (e.g. a queued message was delivered).",
+      "payload": [
+        {
+          "$ref": "#/$defs/store.Message"
+        }
+      ]
+    },
+    {
+      "type": "node.status",
+      "doc": "A node changed: the whole node, or a peer going online or offline.",
+      "payload": [
+        {
+          "$ref": "#/$defs/store.Node"
+        },
+        {
+          "$ref": "#/$defs/events.NodeStatus"
+        }
+      ]
+    },
+    {
+      "type": "project.created",
+      "doc": "A project was added here or arrived by sync.",
+      "payload": [
+        {
+          "$ref": "#/$defs/store.Project"
+        }
+      ]
+    },
+    {
+      "type": "project.deleted",
+      "doc": "A project was removed.",
+      "payload": [
+        {
+          "$ref": "#/$defs/events.Ref"
+        }
+      ]
+    },
+    {
+      "type": "project.updated",
+      "doc": "A project changed.",
+      "payload": [
+        {
+          "$ref": "#/$defs/store.Project"
+        }
+      ]
+    },
+    {
+      "type": "secrets.accessed",
+      "doc": "A cat fetched, or was refused, a secret on demand.",
+      "payload": [
+        {
+          "$ref": "#/$defs/events.SecretsAccessed"
+        }
+      ]
+    },
+    {
+      "type": "secrets.changed",
+      "doc": "A vault secret changed (never carries a value).",
+      "payload": [
+        {
+          "$ref": "#/$defs/events.SecretsChanged"
+        },
+        {
+          "$ref": "#/$defs/events.Ref"
+        }
+      ]
+    },
+    {
+      "type": "sync.updated",
+      "doc": "Memory, shared-table, snapshot or blob sync state changed.",
+      "payload": [
+        {
+          "$ref": "#/$defs/events.SyncUpdated"
+        }
+      ]
+    },
+    {
+      "type": "task.output",
+      "doc": "New background task output (transient); the client fetches it.",
+      "transient": true,
+      "payload": [
+        {
+          "$ref": "#/$defs/events.TaskOutput"
+        }
+      ]
+    },
+    {
+      "type": "task.updated",
+      "doc": "A background task changed state or queue position.",
+      "payload": [
+        {
+          "$ref": "#/$defs/events.TaskUpdate"
+        }
+      ]
+    },
+    {
+      "type": "usage.suggestions",
+      "doc": "The number of balancing suggestions changed.",
+      "payload": [
+        {
+          "$ref": "#/$defs/events.UsageSuggestions"
+        }
+      ]
+    },
+    {
+      "type": "usage.updated",
+      "doc": "Fresh usage numbers for an account.",
+      "payload": [
+        {
+          "$ref": "#/$defs/events.UsageUpdated"
+        }
+      ]
+    },
+    {
+      "type": "work.updated",
+      "doc": "A Purrvisor's work queue changed; the payload is the whole queue.",
+      "payload": [
+        {
+          "$ref": "#/$defs/core.WorkQueue"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/accounts",
+      "file": "routes_accounts.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/store.Account"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts",
+      "file": "routes_accounts.go",
+      "request": {
+        "$ref": "#/$defs/api.postAccountsRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.Account"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/accounts/{id}",
+      "file": "routes_accounts.go",
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/accounts/{id}",
+      "file": "routes_accounts.go",
+      "request": {
+        "$ref": "#/$defs/api.patchAccountsRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.Account"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts/{id}/login",
+      "file": "routes_accounts.go",
+      "response": {
+        "$ref": "#/$defs/api.terminalResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/accounts/{id}/status",
+      "file": "routes_accounts.go",
+      "request": {
+        "$ref": "#/$defs/api.postAccountsStatusRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/admin/shutdown",
+      "file": "routes_admin.go",
+      "request": {
+        "$ref": "#/$defs/api.postAdminShutdownRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.shutdownResponse"
+      },
+      "note": "202"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents",
+      "file": "agents.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/store.Agent"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents",
+      "file": "agents.go",
+      "request": {
+        "$ref": "#/$defs/core.SpawnSpec"
+      },
+      "response": {
+        "$ref": "#/$defs/store.Agent"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/suggest-name",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/api.nameResponse"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/agents/{id}",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/{id}",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/store.Agent"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/agents/{id}",
+      "file": "agents.go",
+      "request": {
+        "$ref": "#/$defs/api.patchAgentsRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.Agent"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/{id}/assignments",
+      "file": "assignments.go",
+      "response": {
+        "$ref": "#/$defs/api.assignmentsResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/{id}/assignments/{aid}/ack",
+      "file": "assignments.go",
+      "request": {
+        "$ref": "#/$defs/api.postAgentsAssignmentsAckRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.Assignment"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/{id}/assignments/{aid}/review",
+      "file": "assignments.go",
+      "request": {
+        "$ref": "#/$defs/api.postAgentsAssignmentsReviewRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/core.ReviewResult"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/{id}/assignments/{aid}/signoff",
+      "file": "assignments.go",
+      "request": {
+        "$ref": "#/$defs/api.postAgentsAssignmentsSignoffRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/core.ReviewResult"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/{id}/backlog/next",
+      "file": "routes_backlog.go",
+      "response": {
+        "$ref": "#/$defs/api.backlogNextResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/{id}/cancel",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/{id}/cat-messages",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/api.catMessagesPage"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/{id}/changes",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/core.AgentChangeLayers"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/{id}/commit",
+      "file": "agents.go",
+      "request": {
+        "$ref": "#/$defs/api.postAgentsCommitRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.commitResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/{id}/context",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/core.ContextView"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/{id}/diff",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/api.diffResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/{id}/merge",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/api.mergeResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/{id}/messages",
+      "file": "agents.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/store.Message"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/{id}/messages",
+      "file": "agents.go",
+      "request": {
+        "$ref": "#/$defs/api.postAgentsMessagesRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/{id}/pr",
+      "file": "agents.go",
+      "request": {
+        "$ref": "#/$defs/api.postAgentsPrRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.urlResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/{id}/project",
+      "file": "agents.go",
+      "request": {
+        "$ref": "#/$defs/api.postAgentsProjectRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.Agent"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/{id}/tasks",
+      "file": "agents.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/store.Task"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/{id}/terminal",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/api.terminalResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/{id}/verification",
+      "file": "assignments.go",
+      "response": {
+        "$ref": "#/$defs/core.Verification"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/{id}/work",
+      "file": "routes_work.go",
+      "response": {
+        "$ref": "#/$defs/core.WorkQueue"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/{id}/work",
+      "file": "routes_work.go",
+      "request": {
+        "$ref": "#/$defs/core.WorkSpec"
+      },
+      "response": {
+        "$ref": "#/$defs/store.WorkItem"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/{id}/work/next",
+      "file": "routes_work.go",
+      "response": {
+        "$ref": "#/$defs/api.workNextResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/{id}/work/pause",
+      "file": "routes_work.go",
+      "response": {
+        "$ref": "#/$defs/core.WorkQueue"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/{id}/work/reorder",
+      "file": "routes_work.go",
+      "request": {
+        "$ref": "#/$defs/api.postAgentsWorkReorderRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/core.WorkQueue"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/agents/{id}/work/resume",
+      "file": "routes_work.go",
+      "response": {
+        "$ref": "#/$defs/core.WorkQueue"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/attachments",
+      "file": "routes_feed.go",
+      "response": {
+        "$ref": "#/$defs/api.idResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/attachments/{id}",
+      "file": "routes_feed.go",
+      "note": "the attachment bytes, with their MIME type"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/attribution",
+      "file": "routes_nodes.go",
+      "response": {
+        "$ref": "#/$defs/api.attributionResponse"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/attribution",
+      "file": "routes_nodes.go",
+      "request": {
+        "$ref": "#/$defs/api.putAttributionRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.attributionResponse"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/backlog/{id}",
+      "file": "routes_backlog.go",
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/backlog/{id}",
+      "file": "routes_backlog.go",
+      "response": {
+        "$ref": "#/$defs/store.BacklogItem"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/backlog/{id}",
+      "file": "routes_backlog.go",
+      "request": {
+        "$ref": "#/$defs/core.BacklogPatch"
+      },
+      "response": {
+        "$ref": "#/$defs/store.BacklogItem"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/backlog/{id}/claim",
+      "file": "routes_backlog.go",
+      "request": {
+        "$ref": "#/$defs/api.postBacklogClaimRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.backlogClaimResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/backlog/{id}/deps",
+      "file": "routes_backlog.go",
+      "request": {
+        "$ref": "#/$defs/api.postBacklogDepsRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.BacklogItem"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/backlog/{id}/deps/{dep}",
+      "file": "routes_backlog.go",
+      "response": {
+        "$ref": "#/$defs/store.BacklogItem"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/boops",
+      "file": "routes_boops.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/store.Boop"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/boops",
+      "file": "routes_boops.go",
+      "request": {
+        "$ref": "#/$defs/core.BoopSpec"
+      },
+      "response": {
+        "$ref": "#/$defs/store.Boop"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/boops/{id}",
+      "file": "routes_boops.go",
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/boops/{id}",
+      "file": "routes_boops.go",
+      "request": {
+        "$ref": "#/$defs/core.BoopSpec"
+      },
+      "response": {
+        "$ref": "#/$defs/store.Boop"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/boops/{id}/fire",
+      "file": "routes_boops.go",
+      "response": {
+        "$ref": "#/$defs/store.Boop"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/canvas/edges/{id}",
+      "file": "routes_canvas.go",
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/canvas/items/{id}",
+      "file": "routes_canvas.go",
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/canvas/items/{id}",
+      "file": "routes_canvas.go",
+      "request": {
+        "$ref": "#/$defs/api.patchCanvasItemsRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.CanvasItem"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/canvas/items/{id}/terminal",
+      "file": "routes_canvas.go",
+      "response": {
+        "$ref": "#/$defs/api.terminalResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/commands",
+      "file": "routes_feed.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/core.Command"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/feed",
+      "file": "routes_feed.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/store.FeedItem"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/feed/{id}/answer",
+      "file": "routes_feed.go",
+      "request": {
+        "$ref": "#/$defs/api.postFeedAnswerRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.FeedItem"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/feed/{id}/dismiss",
+      "file": "routes_feed.go",
+      "response": {
+        "$ref": "#/$defs/store.FeedItem"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/git-credentials",
+      "file": "routes_projects.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/store.GitCredential"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/git-credentials",
+      "file": "routes_projects.go",
+      "request": {
+        "$ref": "#/$defs/api.postGitCredentialsRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.GitCredential"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/git-credentials/{id}",
+      "file": "routes_projects.go",
+      "note": "204, no body"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/git-credentials/{id}",
+      "file": "routes_projects.go",
+      "request": {
+        "$ref": "#/$defs/api.patchGitCredentialsRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.GitCredential"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/git-credentials/{id}/repos",
+      "file": "routes_projects.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/core.GHRepo"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/github/repos",
+      "file": "routes_projects.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/core.GHRepo"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/info",
+      "file": "api.go",
+      "response": {
+        "$ref": "#/$defs/api.infoResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/cats",
+      "file": "routes_knowledge.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/logs",
+      "file": "routes_knowledge.go",
+      "response": {
+        "$ref": "#/$defs/api.knowledgeLogsPage"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/knowledge/logs",
+      "file": "routes_knowledge.go",
+      "request": {
+        "$ref": "#/$defs/api.postKnowledgeLogsRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.knowledgeLogCreated"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/manuals",
+      "file": "routes_knowledge.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/core.ManualInfo"
+        }
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/knowledge/manuals/{name}",
+      "file": "routes_knowledge.go",
+      "note": "204, no body"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/manuals/{name}",
+      "file": "routes_knowledge.go",
+      "response": {
+        "$ref": "#/$defs/core.ManualInfo"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/knowledge/manuals/{name}",
+      "file": "routes_knowledge.go",
+      "request": {
+        "$ref": "#/$defs/api.putKnowledgeManualsRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/core.ManualInfo"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/local-model",
+      "file": "routes_accounts.go",
+      "response": {
+        "$ref": "#/$defs/localmodel.Status"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/local-model/pull",
+      "file": "routes_accounts.go",
+      "response": {
+        "$ref": "#/$defs/localmodel.PullStatus"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/local-model/pull",
+      "file": "routes_accounts.go",
+      "request": {
+        "$ref": "#/$defs/api.postLocalModelPullRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/localmodel.PullStatus"
+      },
+      "note": "202; progress follows as local_model.pull events"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/local-model/setup",
+      "file": "routes_accounts.go",
+      "response": {
+        "$ref": "#/$defs/localmodel.SetupInfo"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/local-model/start",
+      "file": "routes_accounts.go",
+      "response": {
+        "$ref": "#/$defs/localmodel.Status"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/local-model/stop",
+      "file": "routes_accounts.go",
+      "response": {
+        "$ref": "#/$defs/localmodel.Status"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/logins",
+      "file": "routes_accounts.go",
+      "request": {
+        "$ref": "#/$defs/api.postLoginsRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/core.Login"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/logins/{id}",
+      "file": "routes_accounts.go",
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/logins/{id}",
+      "file": "routes_accounts.go",
+      "response": {
+        "$ref": "#/$defs/core.Login"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/logins/{id}/input",
+      "file": "routes_accounts.go",
+      "request": {
+        "$ref": "#/$defs/api.postLoginsInputRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mcp-servers",
+      "file": "routes_toys.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/core.McpServerView"
+        }
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/mcp-servers/{name}",
+      "file": "routes_toys.go",
+      "note": "204, no body"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mcp-servers/{name}",
+      "file": "routes_toys.go",
+      "response": {
+        "$ref": "#/$defs/core.McpServerView"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/mcp-servers/{name}",
+      "file": "routes_toys.go",
+      "request": {
+        "$ref": "#/$defs/store.McpServer"
+      },
+      "response": {
+        "$ref": "#/$defs/core.McpServerView"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mesh/blob/{sha}",
+      "file": "routes_mesh.go",
+      "note": "the blob bytes, with their MIME type"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mesh/cursors",
+      "file": "routes_mesh.go",
+      "response": {
+        "$ref": "#/$defs/api.meshCursorsResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/mesh/jobs",
+      "file": "routes_mesh.go",
+      "request": {
+        "$ref": "#/$defs/core.JobRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.Job"
+      },
+      "note": "202"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mesh/jobs/{id}",
+      "file": "routes_mesh.go",
+      "response": {
+        "$ref": "#/$defs/core.JobView"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/mesh/jobs/{id}/cancel",
+      "file": "routes_mesh.go",
+      "response": {
+        "$ref": "#/$defs/store.Job"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mesh/memory/bundle",
+      "file": "routes_mesh.go",
+      "note": "a git bundle (application/x-git-bundle); 204 when up to date, 413 when too large"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/mesh/nudge",
+      "file": "routes_mesh.go",
+      "request": {
+        "$ref": "#/$defs/api.postMeshNudgeRequest"
+      },
+      "note": "202, no body"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mesh/ops",
+      "file": "routes_mesh.go",
+      "response": {
+        "$ref": "#/$defs/api.meshOpsPage"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/mesh/register",
+      "file": "routes_mesh.go",
+      "request": {
+        "$ref": "#/$defs/api.postMeshRegisterRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.meshRegisterResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mesh/repo/{id}/bundle",
+      "file": "routes_mesh.go",
+      "note": "a git bundle (application/x-git-bundle); 204 when up to date, 413 when too large"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mesh/secrets",
+      "file": "routes_mesh.go",
+      "response": {
+        "$ref": "#/$defs/api.meshSecretsResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mesh/snapshot",
+      "file": "routes_mesh.go",
+      "response": {
+        "$ref": "#/$defs/api.meshSnapshotPage"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/node/task-slots",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/core.TaskSlots"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/nodes",
+      "file": "routes_nodes.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/store.Node"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/nodes",
+      "file": "routes_nodes.go",
+      "request": {
+        "$ref": "#/$defs/api.addNodeRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.Node"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/nodes/{id}",
+      "file": "routes_nodes.go",
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/nodes/{id}",
+      "file": "routes_nodes.go",
+      "request": {
+        "$ref": "#/$defs/api.patchNodesRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.Node"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/pairing",
+      "file": "routes_nodes.go",
+      "response": {
+        "$ref": "#/$defs/api.pairingResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/pairing/rotate",
+      "file": "routes_nodes.go",
+      "response": {
+        "$ref": "#/$defs/api.pairingResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects",
+      "file": "routes_projects.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/store.Project"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects",
+      "file": "routes_projects.go",
+      "request": {
+        "$ref": "#/$defs/api.postProjectsRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.Project"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/projects/{id}",
+      "file": "routes_projects.go",
+      "note": "204, no body"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/{id}",
+      "file": "routes_projects.go",
+      "response": {
+        "$ref": "#/$defs/store.Project"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/projects/{id}",
+      "file": "routes_projects.go",
+      "request": {
+        "$ref": "#/$defs/api.patchProjectsRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.Project"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/{id}/backlog",
+      "file": "routes_backlog.go",
+      "response": {
+        "$ref": "#/$defs/core.Backlog"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/{id}/backlog",
+      "file": "routes_backlog.go",
+      "request": {
+        "$ref": "#/$defs/core.BacklogSpec"
+      },
+      "response": {
+        "$ref": "#/$defs/store.BacklogItem"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/{id}/canvas",
+      "file": "routes_canvas.go",
+      "response": {
+        "$ref": "#/$defs/api.canvasResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/{id}/canvas/edges",
+      "file": "routes_canvas.go",
+      "request": {
+        "$ref": "#/$defs/store.CanvasEdge"
+      },
+      "response": {
+        "$ref": "#/$defs/store.CanvasEdge"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/{id}/canvas/items",
+      "file": "routes_canvas.go",
+      "request": {
+        "$ref": "#/$defs/store.CanvasItem"
+      },
+      "response": {
+        "$ref": "#/$defs/store.CanvasItem"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/{id}/file",
+      "file": "routes_projects.go",
+      "response": {
+        "$ref": "#/$defs/gitx.FileContent"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/{id}/git/commits/{sha}",
+      "file": "routes_projects.go",
+      "response": {
+        "$ref": "#/$defs/gitx.CommitDetail"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/{id}/git/commits/{sha}/diff",
+      "file": "routes_projects.go",
+      "response": {
+        "$ref": "#/$defs/core.ProjectCommitDiffResult"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/{id}/git/graph",
+      "file": "routes_projects.go",
+      "response": {
+        "$ref": "#/$defs/core.ProjectGraphResult"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/{id}/git/refs",
+      "file": "routes_projects.go",
+      "response": {
+        "$ref": "#/$defs/core.ProjectRefsResult"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/{id}/issue-sync",
+      "file": "routes_backlog.go",
+      "response": {
+        "$ref": "#/$defs/issuesync.Status"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/projects/{id}/issue-sync",
+      "file": "routes_backlog.go",
+      "request": {
+        "$ref": "#/$defs/issuesync.Patch"
+      },
+      "response": {
+        "$ref": "#/$defs/issuesync.Status"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/{id}/issue-sync/run",
+      "file": "routes_backlog.go",
+      "response": {
+        "$ref": "#/$defs/issuesync.Status"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/{id}/search",
+      "file": "routes_projects.go",
+      "response": {
+        "$ref": "#/$defs/core.ProjectSearchResult"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/{id}/snapshot-exclude",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/api.snapshotExcludeResponse"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/projects/{id}/snapshot-exclude",
+      "file": "agents.go",
+      "request": {
+        "$ref": "#/$defs/api.putProjectsSnapshotExcludeRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.snapshotExcludeResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/projects/{id}/sync",
+      "file": "routes_projects.go",
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/projects/{id}/tree",
+      "file": "routes_projects.go",
+      "response": {
+        "$ref": "#/$defs/core.ProjectTreeResult"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/providers",
+      "file": "routes_accounts.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/core.ProviderInfo"
+        }
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/providers/{id}/defaults",
+      "file": "routes_accounts.go",
+      "request": {
+        "$ref": "#/$defs/api.putProvidersDefaultsRequest"
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/$defs/core.AgentDefaults"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/search",
+      "file": "routes_feed.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/store.SearchHit"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/secrets",
+      "file": "routes_projects.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/store.VaultSecret"
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/secrets",
+      "file": "routes_projects.go",
+      "request": {
+        "$ref": "#/$defs/vault.Input"
+      },
+      "response": {
+        "$ref": "#/$defs/store.VaultSecret"
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/secrets/{id}",
+      "file": "routes_projects.go",
+      "note": "204, no body"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/secrets/{id}",
+      "file": "routes_projects.go",
+      "request": {
+        "$ref": "#/$defs/vault.Input"
+      },
+      "response": {
+        "$ref": "#/$defs/store.VaultSecret"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/secrets/{id}/access",
+      "file": "routes_vault.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/store.VaultAccess"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/settings/balance",
+      "file": "routes_accounts.go",
+      "response": {
+        "$ref": "#/$defs/core.BalanceConfig"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/settings/balance",
+      "file": "routes_accounts.go",
+      "request": {
+        "$ref": "#/$defs/core.BalanceConfig"
+      },
+      "response": {
+        "$ref": "#/$defs/core.BalanceConfig"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/settings/general-context",
+      "file": "routes_nodes.go",
+      "response": {
+        "$ref": "#/$defs/api.textResponse"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/settings/general-context",
+      "file": "routes_nodes.go",
+      "request": {
+        "$ref": "#/$defs/api.putSettingsGeneralContextRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.textResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/settings/sync",
+      "file": "routes_nodes.go",
+      "response": {
+        "$ref": "#/$defs/api.syncSettingsResponse"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/settings/sync",
+      "file": "routes_nodes.go",
+      "request": {
+        "$ref": "#/$defs/api.putSettingsSyncRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.syncSettingsResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/settings/task-limits",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/api.taskLimitsResponse"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/settings/task-limits",
+      "file": "agents.go",
+      "request": {
+        "$ref": "#/$defs/api.putSettingsTaskLimitsRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.taskLimitsResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/settings/worker",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/core.WorkerConfig"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/settings/worker",
+      "file": "agents.go",
+      "request": {
+        "$ref": "#/$defs/core.WorkerConfig"
+      },
+      "response": {
+        "$ref": "#/$defs/core.WorkerConfig"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/stats/tools",
+      "file": "routes_stats.go",
+      "response": {
+        "$ref": "#/$defs/api.toolStatsResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storage",
+      "file": "storage.go",
+      "response": {
+        "$ref": "#/$defs/api.storageResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/storage",
+      "file": "storage.go",
+      "request": {
+        "$ref": "#/$defs/api.postStorageRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.restartingResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sync/run",
+      "file": "routes_mesh.go",
+      "response": {
+        "$ref": "#/$defs/core.SyncStatusView"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sync/status",
+      "file": "routes_mesh.go",
+      "response": {
+        "$ref": "#/$defs/core.SyncStatusView"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/tasks",
+      "file": "agents.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/store.Task"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/tasks/{id}",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/store.Task"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tasks/{id}/input",
+      "file": "agents.go",
+      "request": {
+        "$ref": "#/$defs/api.postTasksInputRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/tasks/{id}/output",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/api.taskOutputResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tasks/{id}/retry",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/store.Task"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tasks/{id}/stop",
+      "file": "agents.go",
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/toys",
+      "file": "routes_toys.go",
+      "response": {
+        "$ref": "#/$defs/api.toysResponse"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/toys/defaults",
+      "file": "routes_toys.go",
+      "request": {
+        "$ref": "#/$defs/api.putToysDefaultsRequest"
+      },
+      "response": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/usage",
+      "file": "routes_accounts.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/store.Usage"
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/usage/suggestions",
+      "file": "routes_accounts.go",
+      "response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/core.Suggestion"
+        }
+      },
+      "alt_response": {
+        "$ref": "#/$defs/api.suggestionsExplainResponse"
+      },
+      "note": "?explain=1 answers alt_response"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/work/{id}",
+      "file": "routes_work.go",
+      "response": {
+        "$ref": "#/$defs/api.okResponse"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/work/{id}",
+      "file": "routes_work.go",
+      "response": {
+        "$ref": "#/$defs/store.WorkItem"
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/work/{id}",
+      "file": "routes_work.go",
+      "request": {
+        "$ref": "#/$defs/core.WorkPatch"
+      },
+      "response": {
+        "$ref": "#/$defs/store.WorkItem"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/work/{id}/block",
+      "file": "routes_work.go",
+      "request": {
+        "$ref": "#/$defs/api.postWorkBlockRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.WorkItem"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/work/{id}/complete",
+      "file": "routes_work.go",
+      "request": {
+        "$ref": "#/$defs/api.postWorkCompleteRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.workCompleteResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/work/{id}/redeliver",
+      "file": "routes_work.go",
+      "response": {
+        "$ref": "#/$defs/api.workRedeliverResponse"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/work/{id}/transfer",
+      "file": "routes_work.go",
+      "request": {
+        "$ref": "#/$defs/api.postWorkTransferRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.WorkItem"
+      }
+    },
+    {
+      "method": "any",
+      "path": "/cat/secrets",
+      "file": "api.go",
+      "request": {
+        "$ref": "#/$defs/vault.FetchRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.secretFetchResponse"
+      },
+      "alt_response": {
+        "$ref": "#/$defs/api.secretAskResponse"
+      },
+      "note": "the per-cat secrets endpoint (docs/api.md \"On-demand secrets\"); probe answers alt_response; a refusal's error carries name"
+    },
+    {
+      "method": "GET",
+      "path": "/healthz",
+      "file": "api.go",
+      "note": "plain text ok"
+    },
+    {
+      "method": "any",
+      "path": "/mcp/",
+      "file": "api.go",
+      "note": "the per-cat MCP server (JSON-RPC, docs/mcp-tools.md); authenticated by the cat's token"
+    },
+    {
+      "method": "GET",
+      "path": "/ws/events",
+      "file": "api.go",
+      "note": "WebSocket: a stream of event envelopes (see events and envelope); ?after=<id> resumes"
+    },
+    {
+      "method": "GET",
+      "path": "/ws/pty/{id}",
+      "file": "api.go",
+      "note": "WebSocket: raw terminal bytes both ways"
+    },
+    {
+      "method": "GET",
+      "path": "/ws/task/{id}",
+      "file": "api.go",
+      "note": "WebSocket: a background task's output stream"
+    }
+  ],
+  "$defs": {
+    "api.addNodeRequest": {
+      "type": "object",
+      "properties": {
+        "URL": {
+          "type": "string"
+        },
+        "Token": {
+          "type": "string"
+        },
+        "Key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "URL",
+        "Token",
+        "Key"
+      ]
+    },
+    "api.assignmentsResponse": {
+      "type": "object",
+      "properties": {
+        "assignments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.Assignment"
+          }
+        }
+      },
+      "required": [
+        "assignments"
+      ]
+    },
+    "api.attributionResponse": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "default",
+        "email"
+      ]
+    },
+    "api.backlogClaimResponse": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/store.BacklogItem"
+        },
+        "work_item": {
+          "$ref": "#/$defs/store.WorkItem"
+        }
+      },
+      "required": [
+        "item",
+        "work_item"
+      ]
+    },
+    "api.backlogNextResponse": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/store.BacklogItem"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "reason"
+      ]
+    },
+    "api.canvasResponse": {
+      "type": "object",
+      "properties": {
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.CanvasEdge"
+          }
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.CanvasItem"
+          }
+        }
+      },
+      "required": [
+        "edges",
+        "items"
+      ]
+    },
+    "api.catMessagesPage": {
+      "type": "object",
+      "properties": {
+        "has_more": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.CatMessage"
+          }
+        }
+      },
+      "required": [
+        "has_more",
+        "items"
+      ]
+    },
+    "api.commitResponse": {
+      "type": "object",
+      "properties": {
+        "committed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "committed"
+      ]
+    },
+    "api.diffResponse": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "total_bytes": {
+          "type": "integer"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "unified": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "total_bytes",
+        "truncated",
+        "unified"
+      ]
+    },
+    "api.errorDetail": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    },
+    "api.errorResponse": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/api.errorDetail"
+        }
+      },
+      "required": [
+        "error"
+      ]
+    },
+    "api.idResponse": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "api.infoResponse": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/core.IdentityDoc"
+        },
+        "node": {
+          "$ref": "#/$defs/store.Node"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "identity",
+        "node",
+        "version"
+      ]
+    },
+    "api.knowledgeLogCreated": {
+      "type": "object",
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/core.LogEntry"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "entry",
+        "truncated"
+      ]
+    },
+    "api.knowledgeLogsPage": {
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.LogEntry"
+          }
+        },
+        "next": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "entries",
+        "next"
+      ]
+    },
+    "api.mergeResponse": {
+      "type": "object",
+      "properties": {
+        "merged": {
+          "type": "boolean"
+        },
+        "nothing_to_merge": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "merged",
+        "nothing_to_merge"
+      ]
+    },
+    "api.meshCursorsResponse": {
+      "type": "object",
+      "properties": {
+        "memory_head": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "origins": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/store.OriginRange"
+          }
+        }
+      },
+      "required": [
+        "memory_head",
+        "node_id",
+        "origins"
+      ]
+    },
+    "api.meshOpsPage": {
+      "type": "object",
+      "properties": {
+        "more": {
+          "type": "boolean"
+        },
+        "next": {
+          "type": "integer"
+        },
+        "ops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.Op"
+          }
+        }
+      },
+      "required": [
+        "more",
+        "next",
+        "ops"
+      ]
+    },
+    "api.meshRegisterResponse": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "$ref": "#/$defs/core.IdentityDoc"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "identity",
+        "ok"
+      ]
+    },
+    "api.meshSecretsResponse": {
+      "type": "object",
+      "properties": {
+        "envelopes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.Envelope"
+          }
+        },
+        "node_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "envelopes",
+        "node_id"
+      ]
+    },
+    "api.meshSnapshotPage": {
+      "type": "object",
+      "properties": {
+        "more": {
+          "type": "boolean"
+        },
+        "next": {
+          "type": "string"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.SnapRow"
+          }
+        }
+      },
+      "required": [
+        "more",
+        "next",
+        "rows"
+      ]
+    },
+    "api.nameResponse": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "api.okResponse": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok"
+      ]
+    },
+    "api.pairingResponse": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "key"
+      ]
+    },
+    "api.patchAccountsRequest": {
+      "type": "object",
+      "properties": {
+        "Label": {
+          "type": "string"
+        },
+        "Command": {
+          "type": "string"
+        },
+        "Settings": {}
+      },
+      "required": [
+        "Label",
+        "Command",
+        "Settings"
+      ]
+    },
+    "api.patchAgentsRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "context": {
+          "type": "string"
+        },
+        "avatar_seed": {
+          "type": "string"
+        },
+        "settings": {},
+        "project_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "account_id": {
+          "type": "string"
+        },
+        "keep_model": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "context",
+        "avatar_seed",
+        "settings",
+        "project_ids",
+        "account_id",
+        "keep_model"
+      ]
+    },
+    "api.patchCanvasItemsRequest": {
+      "type": "object",
+      "properties": {
+        "X": {
+          "type": "number"
+        },
+        "Y": {
+          "type": "number"
+        },
+        "W": {
+          "type": "number"
+        },
+        "H": {
+          "type": "number"
+        },
+        "Z": {
+          "type": "integer"
+        },
+        "Data": {}
+      },
+      "required": [
+        "X",
+        "Y",
+        "W",
+        "H",
+        "Z",
+        "Data"
+      ]
+    },
+    "api.patchGitCredentialsRequest": {
+      "type": "object",
+      "properties": {
+        "Label": {
+          "type": "string"
+        },
+        "Token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "Label",
+        "Token"
+      ]
+    },
+    "api.patchNodesRequest": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "Name"
+      ]
+    },
+    "api.patchProjectsRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "default_branch": {
+          "type": "string"
+        },
+        "context": {
+          "type": "string"
+        },
+        "settings": {},
+        "git_credential_id": {}
+      },
+      "required": [
+        "name",
+        "default_branch",
+        "context",
+        "settings",
+        "git_credential_id"
+      ]
+    },
+    "api.postAccountsRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "credential_kind": {
+          "type": "string"
+        },
+        "env": {},
+        "settings": {},
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.AccountNode"
+          }
+        },
+        "created_at": {
+          "type": "integer"
+        },
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "provider",
+        "protocol",
+        "label",
+        "command",
+        "credential_kind",
+        "nodes",
+        "created_at",
+        "token"
+      ]
+    },
+    "api.postAccountsStatusRequest": {
+      "type": "object",
+      "properties": {
+        "Status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "Status"
+      ]
+    },
+    "api.postAdminShutdownRequest": {
+      "type": "object",
+      "properties": {
+        "restart": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "restart"
+      ]
+    },
+    "api.postAgentsAssignmentsAckRequest": {
+      "type": "object",
+      "properties": {
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "note"
+      ]
+    },
+    "api.postAgentsAssignmentsReviewRequest": {
+      "type": "object",
+      "properties": {
+        "submission": {
+          "type": "integer"
+        },
+        "requirement": {
+          "type": "string"
+        },
+        "decision": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "submission",
+        "requirement",
+        "decision",
+        "note"
+      ]
+    },
+    "api.postAgentsAssignmentsSignoffRequest": {
+      "type": "object",
+      "properties": {
+        "submission": {
+          "type": "integer"
+        },
+        "requirement": {
+          "type": "string"
+        },
+        "decision": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "submission",
+        "requirement",
+        "decision",
+        "note"
+      ]
+    },
+    "api.postAgentsCommitRequest": {
+      "type": "object",
+      "properties": {
+        "Message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "Message"
+      ]
+    },
+    "api.postAgentsMessagesRequest": {
+      "type": "object",
+      "properties": {
+        "Text": {
+          "type": "string"
+        },
+        "Attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "assignment": {
+          "$ref": "#/$defs/core.AssignmentSpec"
+        }
+      },
+      "required": [
+        "Text",
+        "Attachments",
+        "assignment"
+      ]
+    },
+    "api.postAgentsPrRequest": {
+      "type": "object",
+      "properties": {
+        "Title": {
+          "type": "string"
+        },
+        "Body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "Title",
+        "Body"
+      ]
+    },
+    "api.postAgentsProjectRequest": {
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ]
+    },
+    "api.postAgentsWorkReorderRequest": {
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "ids"
+      ]
+    },
+    "api.postBacklogClaimRequest": {
+      "type": "object",
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id"
+      ]
+    },
+    "api.postBacklogDepsRequest": {
+      "type": "object",
+      "properties": {
+        "depends_on": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "depends_on"
+      ]
+    },
+    "api.postFeedAnswerRequest": {
+      "type": "object",
+      "properties": {
+        "Answer": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "Answer"
+      ]
+    },
+    "api.postGitCredentialsRequest": {
+      "type": "object",
+      "properties": {
+        "Kind": {
+          "type": "string"
+        },
+        "Label": {
+          "type": "string"
+        },
+        "Host": {
+          "type": "string"
+        },
+        "Token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "Kind",
+        "Label",
+        "Host",
+        "Token"
+      ]
+    },
+    "api.postKnowledgeLogsRequest": {
+      "type": "object",
+      "properties": {
+        "Text": {
+          "type": "string"
+        },
+        "Scope": {
+          "type": "string"
+        },
+        "Project": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "Text",
+        "Scope",
+        "Project"
+      ]
+    },
+    "api.postLocalModelPullRequest": {
+      "type": "object",
+      "properties": {
+        "Model": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "Model"
+      ]
+    },
+    "api.postLoginsInputRequest": {
+      "type": "object",
+      "properties": {
+        "Text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "Text"
+      ]
+    },
+    "api.postLoginsRequest": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "account_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "label",
+        "method",
+        "account_id"
+      ]
+    },
+    "api.postMeshNudgeRequest": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id"
+      ]
+    },
+    "api.postMeshRegisterRequest": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "identity": {
+          "$ref": "#/$defs/core.IdentityDoc"
+        }
+      },
+      "required": [
+        "node_id",
+        "identity"
+      ]
+    },
+    "api.postProjectsRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "upstream_kind": {
+          "type": "string"
+        },
+        "upstream_url": {
+          "type": "string"
+        },
+        "git_credential_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "upstream_kind",
+        "upstream_url",
+        "git_credential_id"
+      ]
+    },
+    "api.postStorageRequest": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "reset": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "reset"
+      ]
+    },
+    "api.postTasksInputRequest": {
+      "type": "object",
+      "properties": {
+        "Text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "Text"
+      ]
+    },
+    "api.postWorkBlockRequest": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ]
+    },
+    "api.postWorkCompleteRequest": {
+      "type": "object",
+      "properties": {
+        "receipt": {
+          "$ref": "#/$defs/core.WorkReceipt"
+        }
+      },
+      "required": [
+        "receipt"
+      ]
+    },
+    "api.postWorkTransferRequest": {
+      "type": "object",
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id"
+      ]
+    },
+    "api.putAttributionRequest": {
+      "type": "object",
+      "properties": {
+        "Email": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "Email"
+      ]
+    },
+    "api.putKnowledgeManualsRequest": {
+      "type": "object",
+      "properties": {
+        "Body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "Body"
+      ]
+    },
+    "api.putProjectsSnapshotExcludeRequest": {
+      "type": "object",
+      "properties": {
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "exclude"
+      ]
+    },
+    "api.putProvidersDefaultsRequest": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "context_size": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "model",
+        "effort",
+        "context_size"
+      ]
+    },
+    "api.putSettingsGeneralContextRequest": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "api.putSettingsSyncRequest": {
+      "type": "object",
+      "properties": {
+        "history_days": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "history_days"
+      ]
+    },
+    "api.putSettingsTaskLimitsRequest": {
+      "type": "object",
+      "properties": {
+        "heavy_slots": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "heavy_slots"
+      ]
+    },
+    "api.putToysDefaultsRequest": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "disabled"
+      ]
+    },
+    "api.restartingResponse": {
+      "type": "object",
+      "properties": {
+        "restarting": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "restarting"
+      ]
+    },
+    "api.secretAskResponse": {
+      "type": "object",
+      "properties": {
+        "ask": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "ask"
+      ]
+    },
+    "api.secretFetchResponse": {
+      "type": "object",
+      "properties": {
+        "secrets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/vault.Fetched"
+          }
+        }
+      },
+      "required": [
+        "secrets"
+      ]
+    },
+    "api.shutdownResponse": {
+      "type": "object",
+      "properties": {
+        "restart": {
+          "type": "boolean"
+        },
+        "shutting_down": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "restart",
+        "shutting_down"
+      ]
+    },
+    "api.snapshotExcludeResponse": {
+      "type": "object",
+      "properties": {
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "exclude"
+      ]
+    },
+    "api.statTool": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "calls": {
+          "type": "integer"
+        },
+        "cats": {
+          "type": "integer"
+        },
+        "avg_result_chars": {
+          "type": "integer"
+        },
+        "max_result_chars": {
+          "type": "integer"
+        },
+        "total_input_bytes": {
+          "type": "integer"
+        },
+        "avg_input_bytes": {
+          "type": "integer"
+        },
+        "max_input_bytes": {
+          "type": "integer"
+        },
+        "total_result_bytes": {
+          "type": "integer"
+        },
+        "avg_result_bytes": {
+          "type": "integer"
+        },
+        "max_result_bytes": {
+          "type": "integer"
+        },
+        "last_used": {
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "calls",
+        "cats",
+        "avg_result_chars",
+        "max_result_chars",
+        "total_input_bytes",
+        "avg_input_bytes",
+        "max_input_bytes",
+        "total_result_bytes",
+        "avg_result_bytes",
+        "max_result_bytes",
+        "last_used"
+      ]
+    },
+    "api.storageResponse": {
+      "type": "object",
+      "properties": {
+        "accounts_dir": {
+          "type": "string"
+        },
+        "configurable": {
+          "type": "boolean"
+        },
+        "data_dir": {
+          "type": "string"
+        },
+        "default_dir": {
+          "type": "string"
+        },
+        "last_error": {
+          "type": "string"
+        },
+        "moves": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "state_dir": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "accounts_dir",
+        "configurable",
+        "data_dir",
+        "default_dir",
+        "last_error",
+        "moves",
+        "state_dir"
+      ]
+    },
+    "api.suggestionsExplainResponse": {
+      "type": "object",
+      "properties": {
+        "skipped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.Skipped"
+          }
+        },
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.Suggestion"
+          }
+        }
+      },
+      "required": [
+        "skipped",
+        "suggestions"
+      ]
+    },
+    "api.syncSettingsResponse": {
+      "type": "object",
+      "properties": {
+        "history_days": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "history_days"
+      ]
+    },
+    "api.taskLimitsResponse": {
+      "type": "object",
+      "properties": {
+        "heavy_slots": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "heavy_slots"
+      ]
+    },
+    "api.taskOutputResponse": {
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "type": "integer"
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "next": {
+          "type": "integer"
+        },
+        "output": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cursor",
+        "exit_code",
+        "next",
+        "output",
+        "state"
+      ]
+    },
+    "api.terminalResponse": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "ws": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "ws"
+      ]
+    },
+    "api.textResponse": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "api.toolStatsResponse": {
+      "type": "object",
+      "properties": {
+        "days": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "string"
+        },
+        "sort": {
+          "type": "string"
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/api.statTool"
+          }
+        },
+        "totals": {
+          "$ref": "#/$defs/api.toolTotals"
+        },
+        "never_called": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled_unused": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "days",
+        "tools",
+        "totals",
+        "never_called"
+      ]
+    },
+    "api.toolTotals": {
+      "type": "object",
+      "properties": {
+        "calls": {
+          "type": "integer"
+        },
+        "input_bytes": {
+          "type": "integer"
+        },
+        "result_bytes": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "calls",
+        "input_bytes",
+        "result_bytes"
+      ]
+    },
+    "api.toysResponse": {
+      "type": "object",
+      "properties": {
+        "defaults": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "toys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/mcp.Toy"
+          }
+        }
+      },
+      "required": [
+        "defaults",
+        "toys"
+      ]
+    },
+    "api.urlResponse": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ]
+    },
+    "api.workCompleteResponse": {
+      "type": "object",
+      "properties": {
+        "changed": {
+          "type": "boolean"
+        },
+        "item": {
+          "$ref": "#/$defs/store.WorkItem"
+        }
+      },
+      "required": [
+        "changed",
+        "item"
+      ]
+    },
+    "api.workNextResponse": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/store.WorkItem"
+        }
+      },
+      "required": [
+        "item"
+      ]
+    },
+    "api.workRedeliverResponse": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/store.WorkItem"
+        },
+        "queued": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "item",
+        "queued"
+      ]
+    },
+    "core.AgentChangeLayers": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gitx.File"
+          }
+        },
+        "uncommitted": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gitx.File"
+          }
+        },
+        "committed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gitx.File"
+          }
+        }
+      },
+      "required": [
+        "files",
+        "uncommitted",
+        "committed"
+      ]
+    },
+    "core.AgentDefaults": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "context_size": {
+          "type": "string"
+        }
+      }
+    },
+    "core.AssignmentSpec": {
+      "type": "object",
+      "properties": {
+        "Goal": {
+          "type": "string"
+        },
+        "Scope": {
+          "type": "string"
+        },
+        "Constraints": {
+          "type": "string"
+        },
+        "Deliverables": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "Acceptance": {
+          "type": "string"
+        },
+        "Kind": {
+          "type": "string"
+        },
+        "Checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.AssignmentCheck"
+          }
+        },
+        "Requirements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.Requirement"
+          }
+        }
+      },
+      "required": [
+        "Goal",
+        "Scope",
+        "Constraints",
+        "Deliverables",
+        "Acceptance",
+        "Kind",
+        "Checks",
+        "Requirements"
+      ]
+    },
+    "core.Backlog": {
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.BacklogItem"
+          }
+        }
+      },
+      "required": [
+        "project_id",
+        "items"
+      ]
+    },
+    "core.BacklogPatch": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "intent": {
+          "type": "string"
+        },
+        "assignee_agent_id": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "integer"
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "intent",
+        "assignee_agent_id",
+        "priority",
+        "labels",
+        "status"
+      ]
+    },
+    "core.BacklogSpec": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "intent": {
+          "type": "string"
+        },
+        "assignee_agent_id": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "integer"
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "text",
+        "intent",
+        "assignee_agent_id",
+        "priority",
+        "labels",
+        "depends_on"
+      ]
+    },
+    "core.BalanceConfig": {
+      "type": "object",
+      "properties": {
+        "exhausted_pct": {
+          "type": "number"
+        },
+        "near_pct": {
+          "type": "number"
+        },
+        "horizon_hours": {
+          "type": "number"
+        },
+        "min_headroom_pct": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "exhausted_pct",
+        "near_pct",
+        "horizon_hours",
+        "min_headroom_pct"
+      ]
+    },
+    "core.BoopSpec": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "config": {},
+        "prompt": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "agent_id",
+        "source",
+        "config",
+        "prompt",
+        "enabled"
+      ]
+    },
+    "core.CheckStatus": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "informational": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "label",
+        "command",
+        "state"
+      ]
+    },
+    "core.Command": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "args": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "handler": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "args",
+        "description",
+        "scope",
+        "handler"
+      ]
+    },
+    "core.Completion": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string"
+        },
+        "submission": {
+          "type": "integer"
+        },
+        "requirements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.RequirementState"
+          }
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "submission",
+        "requirements",
+        "reasons"
+      ]
+    },
+    "core.ContextLayer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "delivery": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "kind",
+        "source",
+        "delivery",
+        "text",
+        "bytes",
+        "truncated"
+      ]
+    },
+    "core.ContextView": {
+      "type": "object",
+      "properties": {
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.ContextLayer"
+          }
+        },
+        "total_bytes": {
+          "type": "integer"
+        },
+        "est_tokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "layers",
+        "total_bytes",
+        "est_tokens"
+      ]
+    },
+    "core.GHRepo": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "private": {
+          "type": "boolean"
+        },
+        "updated_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "url",
+        "description",
+        "private",
+        "updated_at"
+      ]
+    },
+    "core.IdentityDoc": {
+      "type": "object",
+      "properties": {
+        "ed25519": {
+          "type": "string"
+        },
+        "x25519": {
+          "type": "string"
+        },
+        "sig": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ed25519",
+        "x25519",
+        "sig",
+        "fingerprint"
+      ]
+    },
+    "core.JobRequest": {
+      "type": "object",
+      "properties": {
+        "job_id": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "base_head": {
+          "type": "string"
+        },
+        "snapshot": {
+          "type": "string"
+        },
+        "dirty": {
+          "type": "integer"
+        },
+        "bundle": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "timeout_secs": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "job_id",
+        "project",
+        "base_head",
+        "snapshot",
+        "dirty",
+        "bundle",
+        "command",
+        "cwd",
+        "timeout_secs"
+      ]
+    },
+    "core.JobView": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "base_head": {
+          "type": "string"
+        },
+        "snapshot": {
+          "type": "string"
+        },
+        "dirty": {
+          "type": "integer"
+        },
+        "command": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "timeout_secs": {
+          "type": "integer"
+        },
+        "state": {
+          "type": "string"
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "unconfirmed": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "integer"
+        },
+        "started_at": {
+          "type": "integer"
+        },
+        "ended_at": {
+          "type": "integer"
+        },
+        "chunks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.JobChunk"
+          }
+        },
+        "last_seq": {
+          "type": "integer"
+        },
+        "more": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "origin",
+        "project",
+        "base_head",
+        "snapshot",
+        "dirty",
+        "command",
+        "cwd",
+        "timeout_secs",
+        "state",
+        "exit_code",
+        "created_at",
+        "started_at",
+        "ended_at",
+        "chunks",
+        "last_seq",
+        "more"
+      ]
+    },
+    "core.LogEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "ts": {
+          "type": "integer"
+        },
+        "date": {
+          "type": "string"
+        },
+        "cat": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "date",
+        "cat",
+        "project",
+        "scope",
+        "text"
+      ]
+    },
+    "core.Login": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "account_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "action": {
+          "$ref": "#/$defs/core.LoginAction"
+        },
+        "message": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "ws": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "provider",
+        "method",
+        "label",
+        "account_id",
+        "state",
+        "step",
+        "action",
+        "message",
+        "error",
+        "ws"
+      ]
+    },
+    "core.LoginAction": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "paste": {
+          "type": "boolean"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "hint": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "core.LoginMethod": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "default": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "default"
+      ]
+    },
+    "core.ManualInfo": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "updated_at"
+      ]
+    },
+    "core.McpServerView": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "url": {
+          "type": "string"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "integer"
+        },
+        "used_by": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "command",
+        "args",
+        "env",
+        "url",
+        "headers",
+        "description",
+        "updated_at",
+        "used_by"
+      ]
+    },
+    "core.ModelInfo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "core.NodeCaps": {
+      "type": "object",
+      "properties": {
+        "os": {
+          "type": "string"
+        },
+        "arch": {
+          "type": "string"
+        },
+        "in_container": {
+          "type": "boolean"
+        },
+        "docker": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string"
+            },
+            "detail": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode"
+          ]
+        },
+        "git": {
+          "type": "boolean"
+        },
+        "gh": {
+          "type": "boolean"
+        },
+        "browser": {
+          "type": "boolean"
+        },
+        "worker": {
+          "$ref": "#/$defs/core.WorkerAdvert"
+        }
+      },
+      "required": [
+        "os",
+        "arch",
+        "in_container",
+        "docker",
+        "git",
+        "gh",
+        "browser"
+      ]
+    },
+    "core.ProjectCommitDiffResult": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "unified": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "unified",
+        "truncated"
+      ]
+    },
+    "core.ProjectGraphResult": {
+      "type": "object",
+      "properties": {
+        "default_branch": {
+          "type": "string"
+        },
+        "head": {
+          "type": "string"
+        },
+        "commits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gitx.GraphCommit"
+          }
+        }
+      },
+      "required": [
+        "default_branch",
+        "head",
+        "commits"
+      ]
+    },
+    "core.ProjectRefsResult": {
+      "type": "object",
+      "properties": {
+        "default_branch": {
+          "type": "string"
+        },
+        "head": {
+          "type": "string"
+        },
+        "branches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gitx.RefInfo"
+          }
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gitx.RefInfo"
+          }
+        }
+      },
+      "required": [
+        "default_branch",
+        "head",
+        "branches",
+        "tags"
+      ]
+    },
+    "core.ProjectSearchResult": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "q": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gitx.SearchHit"
+          }
+        }
+      },
+      "required": [
+        "mode",
+        "ref",
+        "q",
+        "truncated",
+        "results"
+      ]
+    },
+    "core.ProjectTreeResult": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gitx.TreeEntry"
+          }
+        }
+      },
+      "required": [
+        "ref",
+        "path",
+        "entries"
+      ]
+    },
+    "core.ProviderInfo": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "dev": {
+          "type": "boolean"
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "cli_path": {
+          "type": "string"
+        },
+        "install_hint": {
+          "type": "string"
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.LoginMethod"
+          }
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.ModelInfo"
+          }
+        },
+        "efforts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.ModelInfo"
+          }
+        },
+        "contexts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.ModelInfo"
+          }
+        },
+        "defaults": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/core.AgentDefaults"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "dev",
+        "installed",
+        "cli_path",
+        "install_hint",
+        "methods",
+        "models",
+        "efforts",
+        "contexts",
+        "defaults"
+      ]
+    },
+    "core.ReportedView": {
+      "type": "object",
+      "properties": {
+        "assignment_id": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "at": {
+          "type": "integer"
+        },
+        "head": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "assignment_id",
+        "summary",
+        "at",
+        "head"
+      ]
+    },
+    "core.RequirementState": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "submission": {
+          "type": "integer"
+        },
+        "by": {
+          "type": "string"
+        },
+        "at": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "label",
+        "state",
+        "submission"
+      ]
+    },
+    "core.ReviewResult": {
+      "type": "object",
+      "properties": {
+        "assignment_id": {
+          "type": "string"
+        },
+        "submission": {
+          "type": "integer"
+        },
+        "requirement": {
+          "type": "string"
+        },
+        "decision": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string"
+        },
+        "by_id": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "head": {
+          "type": "string"
+        },
+        "at": {
+          "type": "integer"
+        },
+        "changed": {
+          "type": "boolean"
+        },
+        "delivered": {
+          "type": "boolean"
+        },
+        "warning": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "assignment_id",
+        "submission",
+        "requirement",
+        "decision",
+        "by",
+        "at",
+        "changed"
+      ]
+    },
+    "core.RevisionView": {
+      "type": "object",
+      "properties": {
+        "head": {
+          "type": "string"
+        },
+        "dirty_files": {
+          "type": "integer"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "head",
+        "dirty_files",
+        "ok"
+      ]
+    },
+    "core.SecretsStatus": {
+      "type": "object",
+      "properties": {
+        "ok_at": {
+          "type": "integer"
+        },
+        "applied": {
+          "type": "integer"
+        },
+        "deferred": {
+          "type": "integer"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ok_at",
+        "applied",
+        "deferred",
+        "error"
+      ]
+    },
+    "core.Skipped": {
+      "type": "object",
+      "properties": {
+        "account_id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "account_id",
+        "label",
+        "reason"
+      ]
+    },
+    "core.SpawnSpec": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "project_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "account_id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "context": {
+          "type": "string"
+        },
+        "settings": {},
+        "parent_id": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "avatar_seed": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "assignment": {
+          "$ref": "#/$defs/core.AssignmentSpec"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "project_id",
+        "project_ids",
+        "account_id",
+        "node_id",
+        "task",
+        "context",
+        "settings",
+        "parent_id",
+        "branch",
+        "avatar_seed",
+        "model",
+        "assignment"
+      ]
+    },
+    "core.Suggestion": {
+      "type": "object",
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "agent_name": {
+          "type": "string"
+        },
+        "from_account_id": {
+          "type": "string"
+        },
+        "to_account_id": {
+          "type": "string"
+        },
+        "to_provider": {
+          "type": "string"
+        },
+        "to_model": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "from_percent": {
+          "type": "number"
+        },
+        "to_percent": {
+          "type": "number"
+        },
+        "resets_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "agent_id",
+        "agent_name",
+        "from_account_id",
+        "to_account_id",
+        "to_provider",
+        "reason",
+        "from_percent",
+        "to_percent"
+      ]
+    },
+    "core.SyncPeerStatus": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "type": "string"
+        },
+        "key_changed": {
+          "type": "boolean"
+        },
+        "registered": {
+          "type": "boolean"
+        },
+        "memory": {
+          "type": "object",
+          "properties": {
+            "tip": {
+              "type": "string"
+            },
+            "ok_at": {
+              "type": "integer"
+            },
+            "attempt_at": {
+              "type": "integer"
+            },
+            "error": {
+              "type": "string"
+            },
+            "syncing": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "tip",
+            "ok_at",
+            "attempt_at",
+            "error",
+            "syncing"
+          ]
+        },
+        "ops": {
+          "type": "object",
+          "properties": {
+            "ok_at": {
+              "type": "integer"
+            },
+            "behind": {
+              "type": "integer"
+            },
+            "needs_resync": {
+              "type": "boolean"
+            },
+            "error": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "ok_at",
+            "behind",
+            "needs_resync",
+            "error"
+          ]
+        },
+        "secrets": {
+          "$ref": "#/$defs/core.SecretsStatus"
+        }
+      },
+      "required": [
+        "node_id",
+        "name",
+        "status",
+        "registered",
+        "memory",
+        "ops",
+        "secrets"
+      ]
+    },
+    "core.SyncRepoStatus": {
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "diverged": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "project_id",
+        "name"
+      ]
+    },
+    "core.SyncStatusView": {
+      "type": "object",
+      "properties": {
+        "blobs_pending": {
+          "type": "integer"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "parked": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.ParkedOp"
+          }
+        },
+        "peers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.SyncPeerStatus"
+          }
+        },
+        "repos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.SyncRepoStatus"
+          }
+        },
+        "secrets_missing": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "blobs_pending",
+        "node_id",
+        "parked",
+        "peers",
+        "repos",
+        "secrets_missing"
+      ]
+    },
+    "core.TaskSlots": {
+      "type": "object",
+      "properties": {
+        "heavy_slots": {
+          "type": "integer"
+        },
+        "queued": {
+          "type": "integer"
+        },
+        "running": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "heavy_slots",
+        "queued",
+        "running"
+      ]
+    },
+    "core.Verification": {
+      "type": "object",
+      "properties": {
+        "assignment_id": {
+          "type": "string"
+        },
+        "assignment_seq": {
+          "type": "integer"
+        },
+        "superseded": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.CheckStatus"
+          }
+        },
+        "revision": {
+          "$ref": "#/$defs/core.RevisionView"
+        },
+        "reported": {
+          "$ref": "#/$defs/core.ReportedView"
+        },
+        "completion": {
+          "$ref": "#/$defs/core.Completion"
+        },
+        "escalate": {
+          "type": "boolean"
+        },
+        "escalate_reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "reasons",
+        "checks",
+        "revision",
+        "reported",
+        "completion",
+        "escalate"
+      ]
+    },
+    "core.WorkPatch": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "intent": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "source_ref": {},
+        "assignment_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "intent",
+        "state",
+        "source_ref",
+        "assignment_id"
+      ]
+    },
+    "core.WorkQueue": {
+      "type": "object",
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "hold": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.WorkItem"
+          }
+        },
+        "finished": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.WorkItem"
+          }
+        }
+      },
+      "required": [
+        "agent_id",
+        "paused",
+        "hold",
+        "items",
+        "finished"
+      ]
+    },
+    "core.WorkReceipt": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string"
+        },
+        "commits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "verification": {
+          "type": "string"
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "conversation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "commits",
+        "verification",
+        "decisions",
+        "conversation"
+      ]
+    },
+    "core.WorkSpec": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "intent": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "source_ref": {},
+        "assignment_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "intent",
+        "mode",
+        "source_ref",
+        "assignment_id"
+      ]
+    },
+    "core.WorkerAdvert": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "queued": {
+          "type": "integer"
+        },
+        "slots_free": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "projects",
+        "queued",
+        "slots_free"
+      ]
+    },
+    "core.WorkerConfig": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "heavy_slots": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "projects"
+      ]
+    },
+    "events.AccountUpdated": {
+      "type": "object",
+      "properties": {
+        "account_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      }
+    },
+    "events.AgentPatch": {
+      "type": "object",
+      "properties": {
+        "avatar_seed": {
+          "type": "string"
+        },
+        "committed": {
+          "type": "boolean"
+        },
+        "context_tokens": {
+          "type": "integer"
+        },
+        "context_window": {
+          "type": "integer"
+        },
+        "ended": {
+          "type": "boolean"
+        },
+        "merged": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "status_text": {
+          "type": "string"
+        }
+      }
+    },
+    "events.AssignmentUpdated": {
+      "type": "object",
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id",
+        "id",
+        "state"
+      ]
+    },
+    "events.CanvasChanged": {
+      "type": "object",
+      "properties": {
+        "item_id": {
+          "type": "string"
+        }
+      }
+    },
+    "events.GitCredentialsChanged": {
+      "type": "object",
+      "properties": {
+        "deleted": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "events.KnowledgeUpdated": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "project"
+      ]
+    },
+    "events.MCPCall": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "error",
+        "tool"
+      ]
+    },
+    "events.MCPServersChanged": {
+      "type": "object",
+      "properties": {
+        "deleted": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "events.MessageDelta": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "events.NodeStatus": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id",
+        "status"
+      ]
+    },
+    "events.Ref": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "events.SecretsAccessed": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "outcome",
+        "project_id"
+      ]
+    },
+    "events.SecretsChanged": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "project_id"
+      ]
+    },
+    "events.SyncUpdated": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        }
+      }
+    },
+    "events.TaskOutput": {
+      "type": "object",
+      "properties": {
+        "seq": {
+          "type": "integer"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "task_id"
+      ]
+    },
+    "events.TaskUpdate": {
+      "type": "object",
+      "properties": {
+        "exit_code": {
+          "type": "integer"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "queue_position": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "task_id"
+      ]
+    },
+    "events.UsageSuggestions": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "count"
+      ]
+    },
+    "events.UsageUpdated": {
+      "type": "object",
+      "properties": {
+        "account_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "account_id"
+      ]
+    },
+    "gitx.CommitDetail": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "short": {
+          "type": "string"
+        },
+        "parents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "author": {
+          "type": "string"
+        },
+        "time": {
+          "type": "integer"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gitx.CommitFile"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "short",
+        "parents",
+        "author",
+        "time",
+        "subject",
+        "body",
+        "files"
+      ]
+    },
+    "gitx.CommitFile": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "added": {
+          "type": "integer"
+        },
+        "removed": {
+          "type": "integer"
+        },
+        "binary": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "status",
+        "added",
+        "removed",
+        "binary"
+      ]
+    },
+    "gitx.File": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "added": {
+          "type": "integer"
+        },
+        "removed": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "status",
+        "added",
+        "removed"
+      ]
+    },
+    "gitx.FileContent": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "binary": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "content": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "path",
+        "size",
+        "binary",
+        "truncated",
+        "content"
+      ]
+    },
+    "gitx.GraphCommit": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "short": {
+          "type": "string"
+        },
+        "parents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "author": {
+          "type": "string"
+        },
+        "time": {
+          "type": "integer"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/gitx.GraphRef"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "short",
+        "parents",
+        "author",
+        "time",
+        "subject",
+        "refs"
+      ]
+    },
+    "gitx.GraphRef": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ]
+    },
+    "gitx.RefInfo": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "sha": {
+          "type": "string"
+        },
+        "time": {
+          "type": "integer"
+        },
+        "default": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "sha",
+        "time"
+      ]
+    },
+    "gitx.SearchHit": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "gitx.TreeEntry": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "type",
+        "size"
+      ]
+    },
+    "issuesync.Patch": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "assignee": {
+          "type": "string"
+        },
+        "comment_back": {
+          "type": "boolean"
+        },
+        "allow_label_only": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled",
+        "label",
+        "state",
+        "assignee",
+        "comment_back",
+        "allow_label_only"
+      ]
+    },
+    "issuesync.Status": {
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "assignee": {
+          "type": "string"
+        },
+        "comment_back": {
+          "type": "boolean"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "last_run": {
+          "type": "integer"
+        },
+        "last_ok": {
+          "type": "integer"
+        },
+        "last_error": {
+          "type": "string"
+        },
+        "gate_mode": {
+          "type": "string"
+        },
+        "gate_note": {
+          "type": "string"
+        },
+        "allow_label_only": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "imported": {
+          "type": "integer"
+        },
+        "skipped": {
+          "type": "integer"
+        },
+        "closed": {
+          "type": "integer"
+        },
+        "writeback_error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "enabled",
+        "label",
+        "state",
+        "assignee",
+        "comment_back",
+        "provider",
+        "host",
+        "repo",
+        "last_run",
+        "last_ok",
+        "last_error",
+        "gate_mode",
+        "gate_note",
+        "allow_label_only",
+        "truncated",
+        "imported",
+        "skipped",
+        "closed",
+        "writeback_error"
+      ]
+    },
+    "localmodel.BinaryInfo": {
+      "type": "object",
+      "properties": {
+        "found": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "install_hint": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "found",
+        "path",
+        "install_hint"
+      ]
+    },
+    "localmodel.ModelInfo": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "type": "integer"
+        },
+        "installed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "size_bytes",
+        "installed"
+      ]
+    },
+    "localmodel.PullStatus": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "completed": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "state",
+        "completed",
+        "total"
+      ]
+    },
+    "localmodel.SetupInfo": {
+      "type": "object",
+      "properties": {
+        "binary": {
+          "$ref": "#/$defs/localmodel.BinaryInfo"
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/localmodel.ModelInfo"
+          }
+        },
+        "suggested": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/localmodel.Suggestion"
+          }
+        },
+        "state": {
+          "type": "string"
+        },
+        "pull": {
+          "$ref": "#/$defs/localmodel.PullStatus"
+        }
+      },
+      "required": [
+        "binary",
+        "models",
+        "suggested",
+        "state",
+        "pull"
+      ]
+    },
+    "localmodel.Status": {
+      "type": "object",
+      "properties": {
+        "account_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "started_by_us": {
+          "type": "boolean"
+        },
+        "idle_stop_in_secs": {
+          "type": "integer"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "account_id",
+        "state",
+        "model",
+        "started_by_us",
+        "idle_stop_in_secs",
+        "error"
+      ]
+    },
+    "localmodel.Suggestion": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "size_gb": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string"
+        },
+        "installed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "size_gb",
+        "note",
+        "installed"
+      ]
+    },
+    "mcp.Toy": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "group": {
+          "type": "string"
+        },
+        "purrvisor_only": {
+          "type": "boolean"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "builtin": {
+          "type": "boolean"
+        },
+        "providers": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "group",
+        "purrvisor_only",
+        "locked"
+      ]
+    },
+    "store.Account": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "credential_kind": {
+          "type": "string"
+        },
+        "env": {},
+        "settings": {},
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.AccountNode"
+          }
+        },
+        "created_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "provider",
+        "protocol",
+        "label",
+        "command",
+        "credential_kind",
+        "nodes",
+        "created_at"
+      ]
+    },
+    "store.AccountNode": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "node_name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id",
+        "node_name",
+        "status"
+      ]
+    },
+    "store.Agent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "avatar_seed": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "project_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "parent_id": {
+          "type": "string"
+        },
+        "parent_name": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "node_name": {
+          "type": "string"
+        },
+        "replica": {
+          "type": "boolean"
+        },
+        "account_id": {
+          "type": "string"
+        },
+        "account_label": {
+          "type": "string"
+        },
+        "supports_images": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        },
+        "status_text": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "worktree_path": {
+          "type": "string"
+        },
+        "context": {
+          "type": "string"
+        },
+        "settings": {},
+        "changes": {
+          "$ref": "#/$defs/store.Changes"
+        },
+        "tasks_running": {
+          "type": "integer"
+        },
+        "tasks_queued": {
+          "type": "integer"
+        },
+        "epoch": {
+          "type": "integer"
+        },
+        "created_at": {
+          "type": "integer"
+        },
+        "ended_at": {
+          "type": "integer"
+        },
+        "context_tokens": {
+          "type": "integer"
+        },
+        "context_window": {
+          "type": "integer"
+        },
+        "tokens_total": {
+          "type": "integer"
+        },
+        "credits_total": {
+          "type": "number"
+        },
+        "reuse": {
+          "$ref": "#/$defs/store.ReuseAdvice"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "avatar_seed",
+        "project_id",
+        "project_ids",
+        "parent_id",
+        "parent_name",
+        "node_id",
+        "node_name",
+        "replica",
+        "account_id",
+        "account_label",
+        "supports_images",
+        "status",
+        "status_text",
+        "branch",
+        "worktree_path",
+        "context",
+        "settings",
+        "changes",
+        "tasks_running",
+        "tasks_queued",
+        "epoch",
+        "created_at",
+        "context_tokens",
+        "context_window",
+        "tokens_total"
+      ]
+    },
+    "store.Assignment": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "goal": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "acceptance": {
+          "type": "string"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.AssignmentCheck"
+          }
+        },
+        "requirements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.Requirement"
+          }
+        },
+        "constraints": {
+          "type": "string"
+        },
+        "deliverables": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "submission": {
+          "type": "integer"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.AssignmentEvidence"
+          }
+        },
+        "reviews": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.AssignmentReview"
+          }
+        },
+        "kind": {
+          "type": "string"
+        },
+        "base_head": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "integer"
+        },
+        "closed_at": {
+          "type": "integer"
+        },
+        "ack": {
+          "$ref": "#/$defs/store.AssignmentAck"
+        },
+        "report": {
+          "$ref": "#/$defs/store.AssignmentReport"
+        },
+        "reported_summary": {
+          "type": "string"
+        },
+        "reported_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "agent_id",
+        "seq",
+        "goal",
+        "scope",
+        "acceptance",
+        "checks",
+        "requirements",
+        "deliverables",
+        "submission",
+        "evidence",
+        "reviews",
+        "kind",
+        "base_head",
+        "state",
+        "created_at"
+      ]
+    },
+    "store.AssignmentAck": {
+      "type": "object",
+      "properties": {
+        "by": {
+          "type": "string"
+        },
+        "at": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "by",
+        "at",
+        "note"
+      ]
+    },
+    "store.AssignmentCheck": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "command"
+      ]
+    },
+    "store.AssignmentEvidence": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "ref"
+      ]
+    },
+    "store.AssignmentReport": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "at": {
+          "type": "integer"
+        },
+        "head": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "summary",
+        "at",
+        "head"
+      ]
+    },
+    "store.AssignmentReview": {
+      "type": "object",
+      "properties": {
+        "assignment_id": {
+          "type": "string"
+        },
+        "submission": {
+          "type": "integer"
+        },
+        "requirement": {
+          "type": "string"
+        },
+        "decision": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string"
+        },
+        "by_id": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "head": {
+          "type": "string"
+        },
+        "at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "assignment_id",
+        "submission",
+        "requirement",
+        "decision",
+        "by",
+        "at"
+      ]
+    },
+    "store.BacklogItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "intent": {
+          "type": "string"
+        },
+        "assignee_agent_id": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "integer"
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "type": "string"
+        },
+        "claimed_by": {
+          "type": "string"
+        },
+        "work_item_id": {
+          "type": "string"
+        },
+        "created_by": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "integer"
+        },
+        "claimed_at": {
+          "type": "integer"
+        },
+        "done_at": {
+          "type": "integer"
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "blocked": {
+          "type": "boolean"
+        },
+        "blocked_by": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "issue": {
+          "$ref": "#/$defs/store.IssueLink"
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "text",
+        "intent",
+        "assignee_agent_id",
+        "priority",
+        "labels",
+        "status",
+        "claimed_by",
+        "work_item_id",
+        "created_by",
+        "created_at",
+        "claimed_at",
+        "done_at",
+        "depends_on",
+        "blocked",
+        "blocked_by"
+      ]
+    },
+    "store.Boop": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "agent_name": {
+          "type": "string"
+        },
+        "avatar_seed": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "config": {},
+        "prompt": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "next_fire_at": {
+          "type": "integer"
+        },
+        "last_fired_at": {
+          "type": "integer"
+        },
+        "fire_count": {
+          "type": "integer"
+        },
+        "last_error": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "agent_id",
+        "agent_name",
+        "avatar_seed",
+        "source",
+        "config",
+        "prompt",
+        "enabled",
+        "next_fire_at",
+        "last_fired_at",
+        "fire_count",
+        "last_error",
+        "created_at"
+      ]
+    },
+    "store.CanvasEdge": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "from_item": {
+          "type": "string"
+        },
+        "to_item": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "from_item",
+        "to_item",
+        "label"
+      ]
+    },
+    "store.CanvasItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "w": {
+          "type": "number"
+        },
+        "h": {
+          "type": "number"
+        },
+        "z": {
+          "type": "integer"
+        },
+        "data": {}
+      },
+      "required": [
+        "id",
+        "project_id",
+        "type",
+        "x",
+        "y",
+        "w",
+        "h",
+        "z",
+        "data"
+      ]
+    },
+    "store.CatMessage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "from": {
+          "$ref": "#/$defs/store.CatRef"
+        },
+        "to": {
+          "$ref": "#/$defs/store.CatRef"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "reply_to": {
+          "type": "string"
+        },
+        "chat_message_id": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "integer"
+        },
+        "cc": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.CatRef"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "from",
+        "to",
+        "kind",
+        "text",
+        "reply_to",
+        "chat_message_id",
+        "created_at",
+        "cc"
+      ]
+    },
+    "store.CatRef": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "avatar_seed": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "avatar_seed",
+        "kind"
+      ]
+    },
+    "store.Changes": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "integer"
+        },
+        "added": {
+          "type": "integer"
+        },
+        "removed": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "files",
+        "added",
+        "removed"
+      ]
+    },
+    "store.Envelope": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "owner_id": {
+          "type": "string"
+        },
+        "env_name": {
+          "type": "string"
+        },
+        "recipient_node": {
+          "type": "string"
+        },
+        "sender_node": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "ciphertext": {
+          "type": "string"
+        },
+        "sig": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "owner_id",
+        "env_name",
+        "recipient_node",
+        "sender_node",
+        "version",
+        "ciphertext",
+        "sig"
+      ]
+    },
+    "store.Event": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "at": {
+          "type": "integer"
+        },
+        "type": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "payload": {}
+      },
+      "required": [
+        "id",
+        "at",
+        "type",
+        "agent_id",
+        "project_id",
+        "payload"
+      ]
+    },
+    "store.FeedItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "agent_name": {
+          "type": "string"
+        },
+        "avatar_seed": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "options": {},
+        "diff_ref": {},
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "state": {
+          "type": "string"
+        },
+        "answer": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "integer"
+        },
+        "resolved_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "agent_id",
+        "agent_name",
+        "avatar_seed",
+        "kind",
+        "title",
+        "body",
+        "options",
+        "diff_ref",
+        "attachments",
+        "state",
+        "answer",
+        "created_at"
+      ]
+    },
+    "store.GitCredential": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "label",
+        "username"
+      ]
+    },
+    "store.IssueLink": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "url": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "host",
+        "repo",
+        "number",
+        "url",
+        "state"
+      ]
+    },
+    "store.Job": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "base_head": {
+          "type": "string"
+        },
+        "snapshot": {
+          "type": "string"
+        },
+        "dirty": {
+          "type": "integer"
+        },
+        "command": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "timeout_secs": {
+          "type": "integer"
+        },
+        "state": {
+          "type": "string"
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "unconfirmed": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "integer"
+        },
+        "started_at": {
+          "type": "integer"
+        },
+        "ended_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "origin",
+        "project",
+        "base_head",
+        "snapshot",
+        "dirty",
+        "command",
+        "cwd",
+        "timeout_secs",
+        "state",
+        "exit_code",
+        "created_at",
+        "started_at",
+        "ended_at"
+      ]
+    },
+    "store.JobChunk": {
+      "type": "object",
+      "properties": {
+        "seq": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "seq",
+        "data"
+      ]
+    },
+    "store.McpServer": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "url": {
+          "type": "string"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "command",
+        "args",
+        "env",
+        "url",
+        "headers",
+        "description",
+        "updated_at"
+      ]
+    },
+    "store.Message": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "role": {
+          "type": "string"
+        },
+        "content": {},
+        "created_at": {
+          "type": "integer"
+        },
+        "from": {
+          "$ref": "#/$defs/store.CatRef"
+        },
+        "delivery": {
+          "type": "string"
+        },
+        "delivered_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "session_id",
+        "agent_id",
+        "seq",
+        "role",
+        "content",
+        "created_at"
+      ]
+    },
+    "store.Node": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "is_self": {
+          "type": "boolean"
+        },
+        "url": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "capabilities": {},
+        "last_seen_at": {
+          "type": "integer"
+        },
+        "fingerprint": {
+          "type": "string"
+        },
+        "key_changed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "is_self",
+        "url",
+        "status",
+        "capabilities",
+        "last_seen_at"
+      ]
+    },
+    "store.Op": {
+      "type": "object",
+      "properties": {
+        "origin": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "hlc": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        },
+        "pk": {
+          "type": "string"
+        },
+        "op": {
+          "type": "string"
+        },
+        "ins": {
+          "type": "boolean"
+        },
+        "cols": {
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "origin",
+        "seq",
+        "hlc",
+        "table",
+        "pk",
+        "op",
+        "cols"
+      ]
+    },
+    "store.OriginRange": {
+      "type": "object",
+      "properties": {
+        "min_seq": {
+          "type": "integer"
+        },
+        "max_seq": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "min_seq",
+        "max_seq"
+      ]
+    },
+    "store.ParkedOp": {
+      "type": "object",
+      "properties": {
+        "origin": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "table": {
+          "type": "string"
+        },
+        "pk": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "at": {
+          "type": "integer"
+        },
+        "rejected": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "origin",
+        "seq",
+        "table",
+        "pk",
+        "error",
+        "at",
+        "rejected"
+      ]
+    },
+    "store.Project": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "upstream_kind": {
+          "type": "string"
+        },
+        "upstream_url": {
+          "type": "string"
+        },
+        "default_branch": {
+          "type": "string"
+        },
+        "context": {
+          "type": "string"
+        },
+        "settings": {},
+        "agent_count": {
+          "type": "integer"
+        },
+        "git_credential_id": {
+          "type": "string"
+        },
+        "git_credential": {
+          "$ref": "#/$defs/store.GitCredential"
+        },
+        "replicas": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.Replica"
+          }
+        },
+        "created_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "upstream_kind",
+        "upstream_url",
+        "default_branch",
+        "context",
+        "settings",
+        "agent_count",
+        "git_credential_id",
+        "git_credential",
+        "replicas",
+        "created_at"
+      ]
+    },
+    "store.Replica": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "node_name": {
+          "type": "string"
+        },
+        "synced_at": {
+          "type": "integer"
+        },
+        "is_origin": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "node_id",
+        "node_name",
+        "synced_at",
+        "is_origin"
+      ]
+    },
+    "store.Requirement": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ]
+    },
+    "store.ReuseAdvice": {
+      "type": "object",
+      "properties": {
+        "advice": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "advice",
+        "reason"
+      ]
+    },
+    "store.SearchHit": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "ref_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "snippet": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "ref_id",
+        "title",
+        "snippet"
+      ]
+    },
+    "store.SnapRow": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "type": "string"
+        },
+        "pk": {
+          "type": "string"
+        },
+        "hlc": {
+          "type": "string"
+        },
+        "cols": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "clocks": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "owner": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pk"
+      ]
+    },
+    "store.Task": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "wake_on": {},
+        "detached": {
+          "type": "boolean"
+        },
+        "started_at": {
+          "type": "integer"
+        },
+        "ended_at": {
+          "type": "integer"
+        },
+        "assignment_id": {
+          "type": "string"
+        },
+        "head_start": {
+          "type": "string"
+        },
+        "head_end": {
+          "type": "string"
+        },
+        "dirty_start": {
+          "type": "integer"
+        },
+        "dirty_end": {
+          "type": "integer"
+        },
+        "heavy": {
+          "type": "boolean"
+        },
+        "queued_at": {
+          "type": "integer"
+        },
+        "queue_position": {
+          "type": "integer"
+        },
+        "agent_name": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "node_name": {
+          "type": "string"
+        },
+        "placement": {
+          "type": "string"
+        },
+        "snapshot": {
+          "type": "string"
+        },
+        "base_head": {
+          "type": "string"
+        },
+        "snapshot_dirty": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "retry_of": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "agent_id",
+        "name",
+        "command",
+        "cwd",
+        "state",
+        "exit_code",
+        "wake_on",
+        "detached",
+        "started_at",
+        "assignment_id",
+        "head_start",
+        "head_end",
+        "dirty_start",
+        "dirty_end",
+        "heavy",
+        "placement"
+      ]
+    },
+    "store.Usage": {
+      "type": "object",
+      "properties": {
+        "account_id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.UsageWindow"
+          }
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "account_id",
+        "label",
+        "windows"
+      ]
+    },
+    "store.UsageWindow": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string"
+        },
+        "used": {
+          "type": "number"
+        },
+        "quota": {
+          "type": "number"
+        },
+        "percent": {
+          "type": "number"
+        },
+        "resets_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "window",
+        "used",
+        "quota",
+        "percent",
+        "resets_at"
+      ]
+    },
+    "store.VaultAccess": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "secret_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "agent_name": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "asked": {
+          "type": "boolean"
+        },
+        "why": {
+          "type": "string"
+        },
+        "at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "secret_id",
+        "name",
+        "project_id",
+        "agent_id",
+        "agent_name",
+        "reason",
+        "outcome",
+        "asked",
+        "at"
+      ]
+    },
+    "store.VaultSecret": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "expose": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "kittens": {
+          "type": "boolean"
+        },
+        "has_value": {
+          "type": "boolean"
+        },
+        "updated_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "name",
+        "description",
+        "expose",
+        "mode",
+        "kittens",
+        "has_value",
+        "updated_at"
+      ]
+    },
+    "store.WorkItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        },
+        "intent": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "source_ref": {},
+        "blocked_reason": {
+          "type": "string"
+        },
+        "assignment_id": {
+          "type": "string"
+        },
+        "receipt": {},
+        "created_at": {
+          "type": "integer"
+        },
+        "started_at": {
+          "type": "integer"
+        },
+        "dispatched_at": {
+          "type": "integer"
+        },
+        "completed_at": {
+          "type": "integer"
+        },
+        "dispatch_pending": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "agent_id",
+        "seq",
+        "text",
+        "intent",
+        "state",
+        "source_ref",
+        "blocked_reason",
+        "created_at",
+        "started_at",
+        "dispatched_at",
+        "completed_at",
+        "dispatch_pending"
+      ]
+    },
+    "vault.FetchRequest": {
+      "type": "object",
+      "properties": {
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "reason": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "probe": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "names",
+        "reason",
+        "command",
+        "probe"
+      ]
+    },
+    "vault.Fetched": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ]
+    },
+    "vault.Input": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "expose": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "kittens": {
+          "type": "boolean"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "expose",
+        "mode",
+        "kittens",
+        "value"
+      ]
+    }
+  }
+}

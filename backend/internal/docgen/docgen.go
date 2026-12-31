@@ -127,3 +127,31 @@ func Table(header []string, rows [][]string) string {
 
 // Code wraps s in backticks.
 func Code(s string) string { return "`" + s + "`" }
+
+// WriteFile replaces the whole generated repo file rel with body; changed says whether it differed.
+func WriteFile(rel string, body []byte) (changed bool, err error) {
+	root, err := Root()
+	if err != nil {
+		return false, err
+	}
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	if old, err := os.ReadFile(path); err == nil && string(old) == string(body) {
+		return false, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return false, err
+	}
+	return true, os.WriteFile(path, body, 0o644)
+}
+
+// CheckFile returns an error naming the regenerate command when the generated repo file rel differs from body.
+func CheckFile(rel string, body []byte) error {
+	_, doc, err := read(rel)
+	if err != nil {
+		return fmt.Errorf("%s: %w; run `%s` to generate it", rel, err, Command)
+	}
+	if doc != string(body) {
+		return fmt.Errorf("%s is stale; run `%s` to regenerate", rel, Command)
+	}
+	return nil
+}
