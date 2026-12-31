@@ -104,6 +104,11 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 		return t, m.launchTask(ctx, a, t, spec, re, env)
 	}
 	m.hq.add(&queuedTask{taskID: t.ID, agentID: agentID, start: func() error {
+		if spec.land != nil {
+			if err := m.prepareLand(context.Background(), t.ID, spec.land); err != nil {
+				return err
+			}
+		}
 		h, d := m.revisionNow(context.Background(), a) // the run starts now, not when it was queued
 		if err := m.DB.SetTaskStartRevision(context.Background(), t.ID, h, d); err != nil {
 			// never launch with the revision of the enqueue time
@@ -199,8 +204,11 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 		pmu.Unlock()
 		resetIdle()
 	}, func(code int, killed bool) {
-		if t.Heavy {
-			m.hq.release(t.ID) // the slot is free as soon as the process is gone
+		// A heavy task frees its slot as soon as the process is gone, a land check only after finishLand moved (or
+		// left) the default branch: the next queued landing must see the outcome when it re-merges at start.
+		land := m.isLandTask(t.ID)
+		if t.Heavy && !land {
+			m.hq.release(t.ID)
 		}
 		pmu.Lock()
 		finished = true
@@ -223,6 +231,9 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 		// The exit notification is queued before task.updated goes out: an idle boop judged on that event must
 		// see the cat's pending turn (loopBusy), not a cat that looks idle for the few ms in between.
 		m.finishLand(t.ID, state, code) // a land task tells its outcome (and cleans up) here
+		if t.Heavy && land {
+			m.hq.release(t.ID)
+		}
 		if spec.WakeOn.Exit != nil && *spec.WakeOn.Exit && !killed {
 			poke(fmt.Sprintf("finished with exit code %d after %s", code, time.Since(started).Round(time.Second)))
 		}

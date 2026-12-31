@@ -3,9 +3,9 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
-	"runtime"
 	"strings"
 	"sync"
 
@@ -119,7 +119,11 @@ func (q *slotQueue) positions() (map[string]int, int, int) {
 	return pos, len(q.running), len(q.queue)
 }
 
-// HeavySlots is the node's limit on concurrent heavy tasks (setting task_limits, default max(1, NumCPU/4)).
+// DefaultHeavySlots is the heavy slot limit when the node has no task_limits setting: one heavy run (a full gate,
+// a land_work check) at a time, so concurrent gates never compete for the machine and red-gate under load.
+const DefaultHeavySlots = 1
+
+// HeavySlots is the node's limit on concurrent heavy tasks (setting task_limits, default DefaultHeavySlots).
 func (m *Manager) HeavySlots() int {
 	if raw, err := m.DB.GetSetting(context.Background(), taskLimitsKey); err == nil {
 		var s struct {
@@ -129,7 +133,7 @@ func (m *Manager) HeavySlots() int {
 			return s.HeavySlots
 		}
 	}
-	return max(1, runtime.NumCPU()/4)
+	return DefaultHeavySlots
 }
 
 // SetHeavySlots changes the limit (1..64); queued tasks start at once when it was raised.
@@ -210,9 +214,15 @@ func (m *Manager) promote(e *queuedTask) {
 	}
 	if err := e.start(); err != nil {
 		m.hq.release(e.taskID)
-		m.failedStart(ctx, e, err)
+		if !errors.Is(err, errStartHandled) {
+			m.failedStart(ctx, e, err)
+		}
 	}
 }
+
+// errStartHandled is returned by a queued task's start when it already ended the task and told the cat (a queued
+// landing that cannot go on after re-merging onto a moved default branch): promote frees the slot, no second poke.
+var errStartHandled = errors.New("start handled")
 
 // publishFailedStart is the one terminal task.updated of a task that never ran (launchTask publishes its own).
 func (m *Manager) publishFailedStart(ctx context.Context, taskID string, code int) {

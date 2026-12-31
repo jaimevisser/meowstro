@@ -26,10 +26,12 @@ type LandSpec struct {
 }
 
 // LandResult is what StartLand reports at once. The check's outcome arrives later as a poke to the requester.
-// Status: checking (the check task runs), conflict (nothing started) or nothing_to_land.
+// Status: checking (the check task runs), queued (it waits for a heavy slot, QueuePosition is its 1-based place),
+// conflict (nothing started) or nothing_to_land.
 type LandResult struct {
 	Status        string   `json:"status"`
 	TaskID        string   `json:"task_id,omitempty"`
+	QueuePosition int      `json:"queue_position,omitempty"`
 	MergeSHA      string   `json:"merge_sha,omitempty"`
 	Branch        string   `json:"branch"`
 	Base          string   `json:"base"`
@@ -42,7 +44,9 @@ type LandResult struct {
 	Note          string   `json:"note"`
 }
 
-// landRun is a gated landing whose check task runs; finishLand acts on its exit.
+// landRun is a gated landing whose check task is queued or runs; prepareLand re-merges it when it starts, finishLand
+// acts on its end. Everything needed to redo the merge is here (repo, items by commit sha), so the check could run
+// anywhere that has the merge commit: a later change may place a queued landing on an idle paired worker at start.
 type landRun struct {
 	requester string // agent id told the outcome
 	repo      string // the bare replica
@@ -51,8 +55,30 @@ type landRun struct {
 	base      string // default branch sha the merge was made on
 	merge     string // merge commit sha
 	check     string
+	items     []landItem    // what is being landed, in merge order
 	agents    []store.Agent // the cats among what landed (told on success)
 	labels    []string      // "Name (branch)" or the plain branch
+	movedFrom string        // the base it was first merged on, when prepareLand re-merged it onto a moved branch
+	abort     string        // set by prepareLand when the landing could not go on: finishLand tells this instead
+}
+
+// landItem is one branch of a landing, pinned to the commit merged when land_work was called.
+type landItem struct {
+	a     *store.Agent // nil for a plain branch
+	tip   string       // commit merged
+	msg   string       // merge commit message
+	label string
+}
+
+// setItems sets what lands and derives the labels and cats from it.
+func (r *landRun) setItems(items []landItem) {
+	r.items, r.agents, r.labels = items, nil, nil
+	for _, it := range items {
+		r.labels = append(r.labels, it.label)
+		if it.a != nil {
+			r.agents = append(r.agents, *it.a)
+		}
+	}
 }
 
 // StartLand merges the cats' branches, each with --no-ff, onto the default branch in a temporary detached worktree
@@ -74,6 +100,7 @@ func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec Lan
 		branch string
 		path   string // the cat's worktree ("" for a plain branch)
 		label  string
+		tip    string // the branch's commit, resolved below
 	}
 	var items []item
 	seen := map[string]bool{}
@@ -163,6 +190,7 @@ func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec Lan
 			res.Skipped = append(res.Skipped, it.label+": already in "+branch)
 			continue
 		}
+		it.tip = tip
 		landing = append(landing, it)
 		res.Landing = append(res.Landing, it.label)
 	}
@@ -186,13 +214,15 @@ func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec Lan
 		return res, err
 	}
 	trailer := gitx.AttributionTrailer("Meowstro", m.AttributionEmail(ctx))
+	var merged []landItem
 	for _, it := range landing {
 		msg := "Merge " + it.branch
 		if it.a != nil {
 			msg += " (" + it.a.Name + ")"
 		}
 		msg += "\n\n" + trailer
-		if _, err := gitx.Run(ctx, wtPath, "merge", "--no-ff", "-m", msg, "refs/heads/"+it.branch); err != nil {
+		merged = append(merged, landItem{a: it.a, tip: it.tip, msg: msg, label: it.label})
+		if _, err := gitx.Run(ctx, wtPath, "merge", "--no-ff", "-m", msg, it.tip); err != nil {
 			files, _ := gitx.Run(ctx, wtPath, "diff", "--name-only", "--diff-filter=U")
 			gitx.Run(ctx, wtPath, "merge", "--abort")
 			cleanup()
@@ -211,12 +241,8 @@ func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec Lan
 		return res, err
 	}
 	res.MergeSHA = merge
-	run := &landRun{requester: requester.ID, repo: repo, tmp: tmp, wt: wtPath, branch: branch, base: base, merge: merge, check: check, labels: res.Landing}
-	for _, it := range landing {
-		if it.a != nil {
-			run.agents = append(run.agents, *it.a)
-		}
-	}
+	run := &landRun{requester: requester.ID, repo: repo, tmp: tmp, wt: wtPath, branch: branch, base: base, merge: merge, check: check}
+	run.setItems(merged)
 	no := false
 	t, err := m.StartTask(ctx, requester.ID, TaskSpec{Name: "land " + truncate(landing[0].label, 18), Command: check, Heavy: true,
 		WakeOn: WakeOn{Exit: &no}, land: run})
@@ -226,11 +252,91 @@ func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec Lan
 		}
 		return res, err
 	}
-	res.Status = "checking"
 	res.TaskID = t.ID
+	if t.State == "queued" {
+		res.Status = "queued"
+		res.QueuePosition = t.QueuePos
+		res.Note = fmt.Sprintf("Queued, position %d: check %q waits for a heavy slot as task %s (merge %s for now). When it starts it re-merges onto %s if %s moved meanwhile. You are notified when it exits: %s is fast-forwarded only if it passes. Nothing is pushed to any remote.",
+			t.QueuePos, check, t.ID, short(merge), branch, branch, branch)
+		return res, nil
+	}
+	res.Status = "checking"
 	res.Note = fmt.Sprintf("Check %q runs as heavy task %s on merge %s. You are notified when it exits: %s is fast-forwarded only if it passes and %s has not moved. Nothing is pushed to any remote.",
 		check, t.ID, short(merge), branch, branch)
 	return res, nil
+}
+
+// isLandTask reports whether taskID is the check of a landing that has not finished.
+func (m *Manager) isLandTask(taskID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.lands[taskID] != nil
+}
+
+// prepareLand runs when a landing's check task gets its heavy slot, before the check starts (under hq.launch, so it
+// is serialised with other promotions and with cancelling a queued task). When the default branch moved since the
+// merge was made (typically the landing queued ahead of it), it re-merges onto the new tip, so the check runs on
+// what would land and needs no manual re-run. When that cannot go on (a conflict, nothing left to land, a git
+// error) it ends the task, cleans up, tells the requester through finishLand and returns errStartHandled.
+func (m *Manager) prepareLand(ctx context.Context, taskID string, r *landRun) error {
+	note, err := m.remergeLand(ctx, r)
+	if err == nil && note == "" {
+		return nil
+	}
+	if err != nil {
+		note = fmt.Sprintf("land_work: could not re-merge %s onto the moved %s: %v. Nothing landed, %s untouched.", strings.Join(r.labels, ", "), r.branch, err, r.branch)
+	}
+	r.abort = note
+	code := -1
+	m.DB.FinishTask(ctx, taskID, "failed", &code)
+	m.publishFailedStart(ctx, taskID, code) // finishLand: removes the worktree and pokes the note
+	return errStartHandled
+}
+
+// remergeLand redoes the landing's merges on the default branch's current tip when it moved off r.base, skipping
+// branches that reached it meanwhile, and points r at the new merge. It returns a note for the requester when the
+// landing cannot go on (conflict, nothing left), "" when the check may run.
+func (m *Manager) remergeLand(ctx context.Context, r *landRun) (string, error) {
+	cur, err := gitx.Run(ctx, r.repo, "rev-parse", "--verify", "refs/heads/"+r.branch+"^{commit}")
+	if err != nil {
+		return "", err
+	}
+	if cur == r.base {
+		return "", nil
+	}
+	if _, err := gitx.Run(ctx, r.wt, "checkout", "--quiet", "--force", "--detach", cur); err != nil {
+		return "", err
+	}
+	what := strings.Join(r.labels, ", ")
+	var kept []landItem
+	for _, it := range r.items {
+		if _, err := gitx.Run(ctx, r.repo, "merge-base", "--is-ancestor", it.tip, cur); err == nil {
+			continue // landed meanwhile
+		}
+		if _, err := gitx.Run(ctx, r.wt, "merge", "--no-ff", "-m", it.msg, it.tip); err != nil {
+			files, _ := gitx.Run(ctx, r.wt, "diff", "--name-only", "--diff-filter=U")
+			gitx.Run(ctx, r.wt, "merge", "--abort")
+			if files != "" {
+				files = " in " + strings.ReplaceAll(files, "\n", ", ")
+			}
+			return fmt.Sprintf("land_work: %s moved from %s to %s while the check of %s was queued, and re-merging %s onto it conflicts%s: nothing landed, %s untouched, no check ran. Merge or rebase %s into that branch, then land again.",
+				r.branch, short(r.base), short(cur), what, it.label, files, r.branch, r.branch), nil
+		}
+		kept = append(kept, it)
+	}
+	if len(kept) == 0 {
+		return fmt.Sprintf("land_work: everything in %s reached %s while its check was queued: nothing to land, no check ran.", what, r.branch), nil
+	}
+	merge, err := gitx.Run(ctx, r.wt, "rev-parse", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	if r.movedFrom == "" {
+		r.movedFrom = r.base
+	}
+	r.base, r.merge = cur, merge
+	r.setItems(kept)
+	return "", nil
 }
 
 // registerLand ties a land run to its task before the task can finish.
@@ -261,7 +367,13 @@ func (m *Manager) finishLand(taskID, state string, code int) {
 		return lastLines(StripANSI(string(out)), 40)
 	}
 	var text string
+	remerged := ""
+	if r.movedFrom != "" {
+		remerged = fmt.Sprintf(" (re-merged onto %s at start: it moved from %s while the check was queued)", r.branch, short(r.movedFrom))
+	}
 	switch {
+	case r.abort != "":
+		text = r.abort
 	case state == "killed":
 		text = fmt.Sprintf("land_work: the check of %s was stopped (task %s): nothing landed, %s untouched at %s.", what, taskID, r.branch, short(r.base))
 	case state != "exited" || code != 0:
@@ -283,8 +395,8 @@ func (m *Manager) finishLand(taskID, state string, code int) {
 				r.check, short(r.merge), what, r.branch, short(r.base), short(cur))
 			break
 		}
-		text = fmt.Sprintf("land_work: landed %s. %s fast-forwarded %s..%s (merge %s). Check %q passed (exit 0). Not pushed to any remote.",
-			what, r.branch, short(r.base), short(r.merge), r.merge, r.check)
+		text = fmt.Sprintf("land_work: landed %s. %s fast-forwarded %s..%s (merge %s)%s. Check %q passed (exit 0). Not pushed to any remote.",
+			what, r.branch, short(r.base), short(r.merge), r.merge, remerged, r.check)
 		for _, a := range r.agents {
 			m.InvalidateGit(a.ID)
 			m.SystemNote(ctx, a, fmt.Sprintf("Landed into %s at %s (check %q passed).", r.branch, short(r.merge), r.check))

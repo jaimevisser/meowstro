@@ -104,6 +104,7 @@ func (le *landEnv) mainHas(file string) bool {
 type landReply struct {
 	Status        string   `json:"status"`
 	TaskID        string   `json:"task_id"`
+	QueuePosition int      `json:"queue_position"`
 	MergeSHA      string   `json:"merge_sha"`
 	Base          string   `json:"base"`
 	Check         string   `json:"check"`
@@ -274,6 +275,99 @@ func TestLandWorkRefusesWhenMainMoved(t *testing.T) {
 	le.waitTold("Re-run land_work")
 	if le.main() != moved || le.mainHas("a.txt") {
 		t.Fatal("a landing on a moved main must not touch it")
+	}
+	le.assertClean(originMain)
+}
+
+// landQueuedBehind lands Kid with a check that holds the node's one heavy slot until the returned release is called,
+// then lands Kid2 with check2: the second landing must queue behind the first.
+func (le *landEnv) landQueuedBehind(check2 string) (first, second landReply, release func()) {
+	le.t.Helper()
+	var slots struct {
+		HeavySlots int `json:"heavy_slots"`
+	}
+	le.must("GET", "/node/task-slots", nil, &slots)
+	if slots.HeavySlots != 1 {
+		le.t.Fatalf("default heavy slots = %d, want 1", slots.HeavySlots)
+	}
+	gate := filepath.Join(le.t.TempDir(), "go")
+	first = le.land(`{"agent":"Kid","check":"while [ ! -f '` + gate + `' ]; do sleep 0.05; done"}`)
+	if first.Status != "checking" {
+		le.t.Fatalf("first reply: %+v", first)
+	}
+	second = le.land(`{"agent":"Kid2","check":"` + check2 + `"}`)
+	if second.Status != "queued" || second.QueuePosition != 1 || second.TaskID == "" || second.Base != first.Base {
+		le.t.Fatalf("second landing must queue behind the first: %+v", second)
+	}
+	var task store.Task
+	le.must("GET", "/tasks/"+second.TaskID, nil, &task)
+	if task.State != "queued" || task.QueuePos != 1 || !task.Heavy {
+		le.t.Fatalf("second check task: %+v", task)
+	}
+	return first, second, func() { os.WriteFile(gate, nil, 0o644) }
+}
+
+// Two landings at once share the node's one heavy slot (the default): the second answers queued (position 1), its
+// check starts only after the first landed, and it is re-merged onto the moved main first, so it lands without a
+// re-run. Its check sees both kittens' files, which only the re-merged tree has.
+func TestLandWorkQueuesAndRemergesOnMovedMain(t *testing.T) {
+	t.Parallel()
+	le := newLandEnv(t, true, "Kid", "Kid2")
+	originMain := le.git(le.origin, "rev-parse", "refs/heads/main")
+	le.commit("Kid", "a.txt", "a\n")
+	le.commit("Kid2", "b.txt", "b\n")
+
+	first, second, release := le.landQueuedBehind("test -f a.txt && test -f b.txt")
+	release()
+	le.waitTold("land_work: landed Kid (")
+	tr := le.waitTold("land_work: landed Kid2 (")
+	if !strings.Contains(tr, "re-merged onto main at start") {
+		t.Fatalf("the second landing must say it was re-merged:\n%s", tr)
+	}
+	if !le.mainHas("a.txt") || !le.mainHas("b.txt") {
+		t.Fatal("main must hold both landings")
+	}
+	if got := le.git(le.repo, "rev-parse", "main^1"); got != first.MergeSHA {
+		t.Fatalf("the second merge must sit on the first landing %s, got parent %s", first.MergeSHA, got)
+	}
+	if le.main() == second.MergeSHA {
+		t.Fatal("the second landing must land a new merge, not the one made on the old main")
+	}
+	var t1, t2 store.Task
+	le.must("GET", "/tasks/"+first.TaskID, nil, &t1)
+	le.must("GET", "/tasks/"+second.TaskID, nil, &t2)
+	if t2.State != "exited" || t1.EndedAt == 0 || t2.StartedAt < t1.EndedAt {
+		t.Fatalf("the second check must run after the first: first %+v second %+v", t1, t2)
+	}
+	le.assertClean(originMain)
+}
+
+// A queued landing that conflicts with the landing ahead of it is reported as a conflict when it starts: no check
+// runs and main stays at the first landing.
+func TestLandWorkQueuedRemergeConflict(t *testing.T) {
+	t.Parallel()
+	le := newLandEnv(t, true, "Kid", "Kid2")
+	originMain := le.git(le.origin, "rev-parse", "refs/heads/main")
+	le.commit("Kid", "c.txt", "one\n")
+	le.commit("Kid2", "c.txt", "two\n")
+
+	first, second, release := le.landQueuedBehind("true")
+	release()
+	le.waitTold("land_work: landed Kid (")
+	tr := le.waitTold("conflicts in c.txt")
+	if !strings.Contains(tr, "nothing landed, main untouched, no check ran") {
+		t.Fatalf("conflict outcome:\n%s", tr)
+	}
+	if le.main() != first.MergeSHA {
+		t.Fatal("a conflicting queued landing must leave main at the first landing")
+	}
+	var task store.Task
+	le.must("GET", "/tasks/"+second.TaskID, nil, &task)
+	if task.State != "failed" {
+		t.Fatalf("second check task: %+v", task)
+	}
+	if strings.Contains(le.transcript(le.pv.ID), "failed to start") {
+		t.Fatal("the conflict must be told once, not as a failed start too")
 	}
 	le.assertClean(originMain)
 }

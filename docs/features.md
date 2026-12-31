@@ -79,6 +79,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] Knowledge: a memory git repo (`<data>/memory`, markdown) with per-project and general logs (`log_note`, one line per entry, cat name on each) and shared manuals (`read_manual`); SQLite only holds the search index; `/knowledge/*` API, `log` and `manual` kinds in search, a Logs tab per project and a Knowledge page (brain icon) in the UI. Node-to-node sync of the repo is not built yet. Untried against real cats and a macOS build
 - [x] Orchestration MCP tools: spawn_agent, message_agent, read_agent_transcript, merge_agent_work, list_nodes/accounts (M4)
 - [x] Gated landing: `land_work` merges kittens in a temp worktree, runs the gate as a heavy task, fast-forwards local main only when green and unmoved; code kittens get `scripts/gate.sh` checks by default
+- [x] One node-wide heavy queue (default 1 slot) for `land_work` checks and heavy runs: `land_work` answers "queued, position N" and re-merges onto a moved main when its check starts
 - [x] Purrvisors pick each kitten's tools (`enabled_toys`, required allow-list, limited to what the Toybox offers kittens) and model/effort/context size at spawn; `list_toys`/`list_models`; `whoami` reports the model
 - [x] Spawn limits (depth, children, budget) (M4)
 - [~] Feed messages with images / rendered app screenshots (M4)
