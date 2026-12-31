@@ -770,8 +770,11 @@ func TestInboundJobsShareHeavySlotsWithLocalTasks(t *testing.T) {
 		if s := r.b.m.TaskSlots(); s.Running > 1 {
 			t.Fatalf("more than one heavy slot in use: %v", s)
 		}
-		if cur, _ := r.b.m.DB.GetTask(ctx, lt.ID); cur.State == "running" && r.jobState(tk.ID) == "running" {
-			t.Fatal("the job ran beside the local heavy task at limit 1")
+		// the job first: reading the local task first could see it running just before it ends and the job start
+		if jobRunning := r.jobState(tk.ID) == "running"; jobRunning {
+			if cur, _ := r.b.m.DB.GetTask(ctx, lt.ID); cur.State == "running" {
+				t.Fatal("the job ran beside the local heavy task at limit 1")
+			}
 		}
 	}
 	if done := r.a.waitTask(tk.ID, "inbound ends", func(x store.Task) bool { return x.State != "running" }); done.State != "exited" {

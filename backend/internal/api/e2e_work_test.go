@@ -547,16 +547,26 @@ func TestWorkDispatchGuard(t *testing.T) {
 		}
 		return sb.String()
 	}
-	busy := func(ms int) {
-		e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": fmt.Sprintf("sleep %d\nsay busy-%d", ms, ms)}, nil)
-		eventually(t, "busy turn running", func() bool { return e.status(pv.ID) == "working" })
+	// busy starts a turn that holds until the returned release is called: a timed sleep can end under load before
+	// the test has queued its work behind it
+	nbusy := 0
+	busy := func() (release func()) {
+		nbusy++
+		file := filepath.Join(t.TempDir(), "release")
+		e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": fmt.Sprintf("await %s\nsay busy-%d", file, nbusy)}, nil)
+		e.waitOn("busy turn running", func() bool { return e.status(pv.ID) == "working" })
+		return func() {
+			if err := os.WriteFile(file, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	resume := func() { e.must("POST", "/agents/"+pv.ID+"/work/resume", nil, nil) }
 
 	for i, how := range []string{"cancel", "block", "complete"} {
 		secret := "SECRET-" + how
 		chat := "plain-chat-" + how
-		busy(1200)
+		release := busy()
 		w := add(secret)
 		if !get(w.ID).DispatchPending {
 			t.Fatalf("%s: not dispatch_pending behind a running turn", how)
@@ -570,9 +580,9 @@ func TestWorkDispatchGuard(t *testing.T) {
 		case "complete":
 			e.must("POST", "/work/"+w.ID+"/complete", map[string]any{}, nil)
 		}
-		eventually(t, how+": chat reached the provider", func() bool { return strings.Contains(assistant(), "You said: "+chat) })
-		eventually(t, how+": idle", func() bool { return e.status(pv.ID) == "idle" })
-		time.Sleep(300 * time.Millisecond)
+		release()
+		e.waitOn(how+": chat reached the provider", func() bool { return strings.Contains(assistant(), "You said: "+chat) })
+		e.waitSettled(pv.ID)
 		if strings.Contains(assistant(), secret) {
 			t.Fatalf("%s: the dropped item's text reached the provider:\n%s", how, assistant())
 		}
@@ -584,11 +594,11 @@ func TestWorkDispatchGuard(t *testing.T) {
 	}
 	// a batch of only dropped prompts runs no turn at all
 	before := strings.Count(assistant(), "You said:")
-	busy(800)
+	release := busy()
 	w := add("SECRET-alone")
 	e.must("PATCH", "/work/"+w.ID, map[string]any{"state": "cancelled"}, nil)
-	eventually(t, "idle again", func() bool { return e.status(pv.ID) == "idle" })
-	time.Sleep(300 * time.Millisecond)
+	release()
+	e.waitSettled(pv.ID)
 	if strings.Count(assistant(), "You said:") != before || strings.Contains(assistant(), "SECRET-alone") {
 		t.Fatal("an empty batch ran a provider turn")
 	}
@@ -597,8 +607,9 @@ func TestWorkDispatchGuard(t *testing.T) {
 	// the ack reaches the provider and publishes work.updated with dispatch_pending cleared
 	ch, cancel := e.m.Bus.Subscribe()
 	defer cancel()
-	busy(800)
+	release = busy()
 	p := add("PROVIDER-SEES-THIS")
+	release()
 	got := false
 	deadline := time.After(waitLimit)
 	for !got {
