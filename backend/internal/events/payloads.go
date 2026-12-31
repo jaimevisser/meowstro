@@ -17,6 +17,7 @@ type AgentPatch struct {
 	Ended         *bool   `json:"ended,omitempty"`
 	Merged        *bool   `json:"merged,omitempty"`
 	Name          *string `json:"name,omitempty"`
+	ReadyToLand   *bool   `json:"ready_to_land,omitempty"` // janitor: done with unlanded commits for long enough
 	Status        *string `json:"status,omitempty"`
 	StatusText    *string `json:"status_text,omitempty"`
 }
