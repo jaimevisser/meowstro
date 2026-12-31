@@ -63,7 +63,7 @@ func TestJanitorRetiresAndFlags(t *testing.T) {
 		})
 	}
 	e.must("POST", "/agents/"+messy.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"committed"}`}, nil)
-	e.waitOn("Messy done", func() bool { return e.status(messy.ID) == "done" })
+	e.waitOn("Messy done", func() bool { return e.status(messy.ID) == "done" && !e.m.LoopBusyForTest(messy.ID) })
 	e.waitSettled(pv.ID)
 
 	e.m.SweepFinished(ctx) // starts the countdowns
