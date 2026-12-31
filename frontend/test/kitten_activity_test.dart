@@ -46,7 +46,7 @@ void main() {
       test('$s beats pink', () => expect(showsKittenActive(status: s, activeKittens: k), isFalse));
     }
     test('running tasks beat pink', () => expect(showsKittenActive(status: 'idle', tasksRunning: 1, activeKittens: k), isFalse));
-    test('context warning beats pink', () => expect(showsKittenActive(status: 'idle', contextTokens: 150000, activeKittens: k), isFalse));
+    test('a high context does not hide pink (the ring is separate)', () => expect(showsKittenActive(status: 'idle', activeKittens: k), isTrue));
   });
 
   test('tooltip names one kitten or counts several', () {

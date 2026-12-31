@@ -19,9 +19,10 @@ String statusDotTooltip({required String status, int contextTokens = 0, int cont
 }
 
 /// Whether a Purrvisor's dot shows the pink "kittens active" state. Lowest priority: only when nothing else applies, i.e. the
-/// status is plain idle, no task runs and the context is below the warning level (the ring stays dim).
-bool showsKittenActive({required String status, int tasksRunning = 0, int contextTokens = 0, int contextWindow = 0, List<String> activeKittens = const []}) =>
-    activeKittens.isNotEmpty && status == 'idle' && tasksRunning == 0 && contextTokens <= contextWarnTokens(contextWindow);
+/// status is plain idle and no task runs. The context ring is a separate indicator around the dot and does not suppress it
+/// (a long-running Purrvisor is usually past the warning level and is exactly the one that waits on kittens).
+bool showsKittenActive({required String status, int tasksRunning = 0, List<String> activeKittens = const []}) =>
+    activeKittens.isNotEmpty && status == 'idle' && tasksRunning == 0;
 
 class StatusDot extends StatefulWidget {
   final String status;
@@ -49,7 +50,7 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     final tasks = widget.tasksRunning > 0 && widget.status != 'working' && widget.status != 'failed';
-    final pink = showsKittenActive(status: widget.status, tasksRunning: widget.tasksRunning, contextTokens: widget.contextTokens, contextWindow: widget.contextWindow, activeKittens: widget.activeKittens);
+    final pink = showsKittenActive(status: widget.status, tasksRunning: widget.tasksRunning, activeKittens: widget.activeKittens);
     final col = switch (widget.status) { 'working' => C.ok, 'failed' => C.bad, _ when tasks => C.blue, 'waiting' => C.accent, _ when pink => C.pink, _ => C.dim };
     final dot = Container(width: 8, height: 8, decoration: BoxDecoration(color: col, shape: BoxShape.circle));
     final pulsing = widget.status == 'working' || tasks;
