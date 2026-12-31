@@ -444,7 +444,7 @@ func TestBacklogMove(t *testing.T) {
 		t.Fatal(order())
 	}
 	mv := func(id, before, after string, intent *string) error {
-		_, err := db.MoveBacklog(ctx, id, before, after, intent)
+		_, _, err := db.MoveBacklog(ctx, id, before, after, intent, false)
 		return err
 	}
 	if err := mv(d.ID, a.ID, "", nil); err != nil || order() != "dabc" {
@@ -458,13 +458,13 @@ func TestBacklogMove(t *testing.T) {
 	}
 	// a move across the board column changes the intent in the same step
 	inv := "investigate"
-	got, err := db.MoveBacklog(ctx, c.ID, b.ID, "", &inv)
+	got, _, err := db.MoveBacklog(ctx, c.ID, b.ID, "", &inv, false)
 	if err != nil || got.Intent != "investigate" || order() != "cbad" {
 		t.Fatalf("intent move: %v %+v %s", err, got, order())
 	}
 	// only the intent changes without an anchor
 	disc := "discuss"
-	if got, err = db.MoveBacklog(ctx, b.ID, "", "", &disc); err != nil || got.Intent != "discuss" || order() != "cbad" {
+	if got, _, err = db.MoveBacklog(ctx, b.ID, "", "", &disc, false); err != nil || got.Intent != "discuss" || order() != "cbad" {
 		t.Fatalf("intent only: %v %+v %s", err, got, order())
 	}
 	// the item adopts the anchor's priority (order is priority first)
@@ -472,7 +472,7 @@ func TestBacklogMove(t *testing.T) {
 	if order() != "hicbad" {
 		t.Fatal(order())
 	}
-	if got, err = db.MoveBacklog(ctx, hi.ID, "", d.ID, nil); err != nil || got.Priority != 0 || order() != "cbadhi" {
+	if got, _, err = db.MoveBacklog(ctx, hi.ID, "", d.ID, nil, false); err != nil || got.Priority != 0 || order() != "cbadhi" {
 		t.Fatalf("adopt priority: %v %+v %s", err, got, order())
 	}
 	// refusals: itself, another project, a claimed or done anchor/item

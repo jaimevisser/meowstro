@@ -2456,6 +2456,30 @@
       "name": "backlog_claim"
     },
     {
+      "description": "Give back a backlog item you claimed (its work item is cancelled, no hold; the item is open again). intent: move it to that column too.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "intent": {
+            "type": "string",
+            "enum": [
+              "do",
+              "investigate",
+              "discuss",
+              "review"
+            ]
+          }
+        },
+        "required": [
+          "item"
+        ]
+      },
+      "name": "backlog_release"
+    },
+    {
       "description": "Suggest the highest-priority unblocked backlog item you may claim (never claims).",
       "inputSchema": {
         "type": "object",
@@ -2536,4 +2560,5 @@ work_next true false {"type":"object","properties":{"item":{"type":"string"}}}
 backlog_add true false {"type":"object","properties":{"title":{"type":"string"},"text":{"type":"string"},"intent":{"type":"string","enum":["do","investigate","discuss","review"]},"assignee":{"type":"string"},"priority":{"type":"integer","description":"higher first"},"labels":{"type":"array","items":{"type":"string"}},"depends_on":{"type":"array","items":{"type":"string"},"description":"backlog item ids"},"project":{"type":"string"}}}
 backlog_list true false {"type":"object","properties":{"project":{"type":"string"},"status":{"type":"string"}}}
 backlog_claim true false {"type":"object","properties":{"item":{"type":"string"}},"required":["item"]}
+backlog_release true false {"type":"object","properties":{"item":{"type":"string"},"intent":{"type":"string","enum":["do","investigate","discuss","review"]}},"required":["item"]}
 backlog_next true false {"type":"object","properties":{}}

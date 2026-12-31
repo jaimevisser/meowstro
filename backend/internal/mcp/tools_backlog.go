@@ -58,6 +58,16 @@ func backlogTools() []Tool {
 			}
 			return map[string]any{"item": b, "work_item": w}, nil
 		}},
+		{Name: "backlog_release", PurrvisorOnly: true, Description: "Give back a backlog item you claimed (its work item is cancelled, no hold; the item is open again). intent: move it to that column too.", Schema: `{"type":"object","properties":{"item":{"type":"string"},"intent":{"type":"string","enum":["do","investigate","discuss","review"]}},"required":["item"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct {
+				Item   string
+				Intent *string
+			}
+			if err := c.Bind(&a); err != nil {
+				return nil, err
+			}
+			return c.M.ReleaseBacklog(ctx, a.Item, a.Intent, c.Agent.ID)
+		}},
 		{Name: "backlog_next", PurrvisorOnly: true, Description: "Suggest the highest-priority unblocked backlog item you may claim (never claims).", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			b, reason, err := c.M.NextBacklog(ctx, c.Agent.ID, true)
 			if err != nil {

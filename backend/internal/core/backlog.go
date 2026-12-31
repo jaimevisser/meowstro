@@ -259,12 +259,67 @@ func (m *Manager) MoveBacklog(ctx context.Context, id string, mv BacklogMove) (s
 	if mv.Intent != nil && !backlogIntents[*mv.Intent] {
 		return store.BacklogItem{}, badf("intent must be do, investigate, discuss or review")
 	}
-	b, err := m.DB.MoveBacklog(ctx, id, mv.Before, mv.After, mv.Intent)
+	// a claimed item dragged into an open column (do, investigate, discuss) is released and placed in one step
+	release := mv.Intent != nil && releaseColumns[*mv.Intent]
+	b, prev, err := m.DB.MoveBacklog(ctx, id, mv.Before, mv.After, mv.Intent, release)
 	if err != nil {
+		if errors.Is(err, store.ErrBacklogState) {
+			return b, fmt.Errorf("%w: only an open item can be moved, or a claimed one into the do, investigate or discuss column (which releases it)", ErrConflict)
+		}
 		return b, backlogErr(err)
+	}
+	if prev.ID != "" {
+		m.afterRelease(ctx, b, prev, "")
 	}
 	m.publishBacklog(ctx, b.ProjectID)
 	return b, nil
+}
+
+// releaseColumns are the board columns a claimed item may be dragged back into (POST /backlog/{id}/move).
+var releaseColumns = map[string]bool{"do": true, "investigate": true, "discuss": true}
+
+// ReleaseBacklog returns a claimed item to open: its work item is cancelled (one transaction, store.ReleaseBacklog)
+// WITHOUT the queue hold, since the release comes from the board (byAgent "") or from the claimer's own tool call
+// (byAgent = the claimer; any other agent is refused). intent, when set, moves it to another column in the same step.
+// The item keeps its priority, dependencies and addressee. 409 for an item that is open, done or cancelled.
+func (m *Manager) ReleaseBacklog(ctx context.Context, id string, intent *string, byAgent string) (store.BacklogItem, error) {
+	if intent != nil && !backlogIntents[*intent] {
+		return store.BacklogItem{}, badf("intent must be do, investigate, discuss or review")
+	}
+	cur, err := m.DB.GetBacklog(ctx, id)
+	if err != nil {
+		return cur, err
+	}
+	if cur.Status != "claimed" {
+		return cur, fmt.Errorf("%w: the item is %s; only a claimed item can be released", ErrConflict, cur.Status)
+	}
+	if byAgent != "" && byAgent != cur.ClaimedBy {
+		return cur, fmt.Errorf("%w: only the Purrvisor that claimed the item (or the user) can release it", ErrForbidden)
+	}
+	if err := m.RequireOwner(ctx, "agent", cur.ClaimedBy); err != nil {
+		return cur, err
+	}
+	b, prev, err := m.DB.ReleaseBacklog(ctx, id, intent)
+	if err != nil {
+		if errors.Is(err, store.ErrBacklogState) {
+			return b, fmt.Errorf("%w: the item is no longer claimed", ErrConflict)
+		}
+		return b, err
+	}
+	m.afterRelease(ctx, b, prev, byAgent)
+	m.publishBacklog(ctx, b.ProjectID)
+	return b, nil
+}
+
+// afterRelease runs after a claimed item's work item was cancelled by a release (no hold): the claimer's queue is
+// published and its free slots refilled. A release by someone other than the claimer tells the claimer to stop when
+// a turn had already started on the item.
+func (m *Manager) afterRelease(ctx context.Context, b store.BacklogItem, prev store.WorkItem, byAgent string) {
+	if prev.State == "active" && prev.DispatchedAt != 0 && byAgent != prev.AgentID {
+		m.Poke(prev.AgentID, fmt.Sprintf("Backlog item %s was released back to the backlog by the user: work item %s is cancelled. Stop working on it (it is no longer yours) and do not call work_complete for it.", b.ID, prev.ID))
+	}
+	m.advanceWork(ctx, prev.AgentID, false)
+	m.publishWork(ctx, prev.AgentID)
 }
 
 // RemoveBacklog deletes a non-claimed item and its dependency edges.

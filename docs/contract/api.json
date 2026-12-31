@@ -799,6 +799,17 @@
       }
     },
     {
+      "method": "POST",
+      "path": "/api/v1/backlog/{id}/release",
+      "file": "routes_backlog.go",
+      "request": {
+        "$ref": "#/$defs/api.postBacklogReleaseRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.BacklogItem"
+      }
+    },
+    {
       "method": "GET",
       "path": "/api/v1/boops",
       "file": "routes_boops.go",
@@ -2806,6 +2817,17 @@
       "required": [
         "before",
         "after",
+        "intent"
+      ]
+    },
+    "api.postBacklogReleaseRequest": {
+      "type": "object",
+      "properties": {
+        "intent": {
+          "type": "string"
+        }
+      },
+      "required": [
         "intent"
       ]
     },
@@ -7740,6 +7762,9 @@
           "type": "string"
         },
         "source_ref": {},
+        "backlog_id": {
+          "type": "string"
+        },
         "blocked_reason": {
           "type": "string"
         },
@@ -7771,6 +7796,7 @@
         "intent",
         "state",
         "source_ref",
+        "backlog_id",
         "blocked_reason",
         "created_at",
         "started_at",

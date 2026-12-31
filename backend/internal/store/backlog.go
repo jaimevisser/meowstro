@@ -277,22 +277,88 @@ func (db *DB) UpdateBacklog(ctx context.Context, id string, fn func(*BacklogItem
 	return b, tx.Commit()
 }
 
+// BacklogReleaseReason is the blocked_reason of a work item whose backlog item was released.
+const BacklogReleaseReason = "released: the backlog item went back to the backlog"
+
+// releaseTx cancels the work item of a claimed backlog item inside tx, WITHOUT the queue hold; the backlog_work_cancelled
+// trigger returns the item to open (same priority, deps, addressee). Returns the work item as it was before.
+func releaseTx(ctx context.Context, tx *sql.Tx, it BacklogItem) (WorkItem, error) {
+	if it.Status != "claimed" || it.WorkItemID == "" {
+		return WorkItem{}, ErrBacklogState
+	}
+	w, err := getWork(ctx, tx, it.WorkItemID)
+	if err != nil {
+		return w, err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE work_item SET state='cancelled', blocked_reason=?, completed_at=? WHERE id=? AND state IN ('queued','active','waiting','saved')`,
+		BacklogReleaseReason, Now(), w.ID)
+	if err != nil {
+		return w, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return w, ErrBacklogState
+	}
+	var st string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM backlog_item WHERE id=?`, it.ID).Scan(&st); err != nil {
+		return w, err
+	}
+	if st != "open" { // the trigger keeps the two in step; anything else is a bug, not a state to commit
+		return w, fmt.Errorf("backlog item %s is %s after its work item was cancelled", it.ID, st)
+	}
+	return w, nil
+}
+
+// ReleaseBacklog returns a claimed item to open in ONE transaction: its work item is cancelled without the queue hold
+// (the trigger reopens the item) and intent, when set, moves it to another column in the same step. ErrBacklogState
+// for an item that is not claimed. prev is the work item as it was before the release (its state tells whether it
+// was active).
+func (db *DB) ReleaseBacklog(ctx context.Context, id string, intent *string) (it BacklogItem, prev WorkItem, err error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return it, prev, err
+	}
+	defer tx.Rollback()
+	if it, err = getBacklog(ctx, tx, id); err != nil {
+		return it, prev, err
+	}
+	if prev, err = releaseTx(ctx, tx, it); err != nil {
+		return it, prev, err
+	}
+	if intent != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE backlog_item SET intent=? WHERE id=? AND status='open'`, *intent, id); err != nil {
+			return it, prev, err
+		}
+	}
+	if it, err = getBacklog(ctx, tx, id); err != nil {
+		return it, prev, err
+	}
+	return it, prev, tx.Commit()
+}
+
 // MoveBacklog places an open item immediately before or after another open item of the same project, in ONE
 // transaction: it adopts the anchor's priority (order is priority, then rank) and the ranks of that priority tier are
 // renumbered, so the result is exact however many items tie. intent, when set, is changed in the same step (a move to
-// another board column). With no anchor only the intent changes. Neither item may be claimed or done.
-func (db *DB) MoveBacklog(ctx context.Context, id, before, after string, intent *string) (BacklogItem, error) {
+// another board column). With no anchor only the intent changes. The anchor may not be claimed or done; the item
+// itself may be claimed only with release set (a drag back into an open column): its work item is then cancelled
+// without the queue hold in the same transaction (see ReleaseBacklog) and prev is that work item as it was.
+func (db *DB) MoveBacklog(ctx context.Context, id, before, after string, intent *string, release bool) (it BacklogItem, prev WorkItem, err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return BacklogItem{}, err
+		return BacklogItem{}, prev, err
 	}
 	defer tx.Rollback()
-	it, err := getBacklog(ctx, tx, id)
+	it, err = getBacklog(ctx, tx, id)
 	if err != nil {
-		return it, err
+		return it, prev, err
+	}
+	if it.Status == "claimed" && release {
+		if prev, err = releaseTx(ctx, tx, it); err != nil {
+			return it, prev, err
+		}
+		it.Status = "open"
 	}
 	if it.Status != "open" {
-		return it, ErrBacklogState
+		return it, prev, ErrBacklogState
 	}
 	anchor, below := before, false
 	if after != "" {
@@ -302,25 +368,25 @@ func (db *DB) MoveBacklog(ctx context.Context, id, before, after string, intent 
 	if anchor != "" {
 		a, err := getBacklog(ctx, tx, anchor)
 		if err != nil {
-			return it, err
+			return it, prev, err
 		}
 		if a.ProjectID != it.ProjectID {
-			return it, ErrBacklogProject
+			return it, prev, ErrBacklogProject
 		}
 		if a.Status != "open" || a.ID == it.ID {
-			return it, ErrBacklogState
+			return it, prev, ErrBacklogState
 		}
 		prio = a.Priority
 		rows, err := tx.QueryContext(ctx, `SELECT id FROM backlog_item WHERE project_id=? AND status='open' AND priority=? AND id<>? ORDER BY rank, created_at, id`, it.ProjectID, prio, id)
 		if err != nil {
-			return it, err
+			return it, prev, err
 		}
 		var ids []string
 		for rows.Next() {
 			var x string
 			if err := rows.Scan(&x); err != nil {
 				rows.Close()
-				return it, err
+				return it, prev, err
 			}
 			ids = append(ids, x)
 		}
@@ -337,7 +403,7 @@ func (db *DB) MoveBacklog(ctx context.Context, id, before, after string, intent 
 		ids = append(ids[:at], append([]string{id}, ids[at:]...)...)
 		for i, x := range ids {
 			if _, err := tx.ExecContext(ctx, `UPDATE backlog_item SET rank=? WHERE id=?`, i+1, x); err != nil {
-				return it, err
+				return it, prev, err
 			}
 		}
 	}
@@ -347,15 +413,15 @@ func (db *DB) MoveBacklog(ctx context.Context, id, before, after string, intent 
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE backlog_item SET intent=?, priority=? WHERE id=? AND status='open'`, in, prio, id)
 	if err != nil {
-		return it, err
+		return it, prev, err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return it, ErrBacklogState
+		return it, prev, ErrBacklogState
 	}
 	if it, err = getBacklog(ctx, tx, id); err != nil {
-		return it, err
+		return it, prev, err
 	}
-	return it, tx.Commit()
+	return it, prev, tx.Commit()
 }
 
 // DeleteBacklog removes a non-claimed item (its dependency edges go with it, which frees its dependents).

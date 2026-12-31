@@ -683,3 +683,118 @@ func TestBacklogTitle(t *testing.T) {
 		t.Fatalf("backlog_list: %v %s", ok, out)
 	}
 }
+
+// Release: a claimed item drops back to open (queued work item, the active one, via the board move and over MCP);
+// no queue hold, the next item starts, priority/deps/addressee stay; 409 for open, done and cancelled items.
+func TestBacklogRelease(t *testing.T) {
+	t.Parallel()
+	b := newBacklogEnv(t, "bl-release")
+	ann, bob := b.pv("Ann"), b.pv("Bob")
+	queue := func(a store.Agent) core.WorkQueue {
+		var q core.WorkQueue
+		b.must("GET", "/agents/"+a.ID+"/work", nil, &q)
+		return q
+	}
+
+	// Ann is busy on personal work: the claimed item queues behind it
+	var personal store.WorkItem
+	b.must("POST", "/agents/"+ann.ID+"/work", map[string]any{"text": "personal"}, &personal)
+	b.waitOn("personal active", func() bool { return mustWork(t, b.env, personal.ID).State == "active" })
+	dep := b.add(map[string]any{"title": "dep"})
+	b.must("PATCH", "/backlog/"+dep.ID, map[string]any{"status": "done"}, nil)
+	one := b.add(map[string]any{"title": "one", "priority": 3, "assignee_agent_id": ann.ID, "depends_on": []string{dep.ID}})
+	w1 := b.claim(one.ID, ann)
+	if w1.State != "queued" {
+		t.Fatalf("claimed personal-lane order %+v", w1)
+	}
+
+	// 1. release of a queued (not active) work item: open again, same priority/deps/addressee, no hold
+	var rel store.BacklogItem
+	b.must("POST", "/backlog/"+one.ID+"/release", map[string]any{"intent": "investigate"}, &rel)
+	if rel.Status != "open" || rel.ClaimedBy != "" || rel.WorkItemID != "" || rel.Intent != "investigate" || rel.Priority != 3 ||
+		rel.AssigneeAgentID != ann.ID || len(rel.DependsOn) != 1 {
+		t.Fatalf("released %+v", rel)
+	}
+	if w := mustWork(t, b.env, w1.ID); w.State != "cancelled" || w.BlockedReason != store.BacklogReleaseReason || w.BacklogID != "" {
+		t.Fatalf("work item %+v", w)
+	}
+	if q := queue(ann); q.Hold {
+		t.Fatal("release set the hold")
+	}
+	for _, c := range []struct {
+		id   string
+		want int
+	}{{one.ID, 409}, {dep.ID, 409}, {"nope", 404}} {
+		if got := b.do("POST", "/backlog/"+c.id+"/release", nil, nil); got != c.want {
+			t.Fatalf("release %s: %d, want %d", c.id, got, c.want)
+		}
+	}
+	gone := b.add(map[string]any{"title": "gone"})
+	b.must("PATCH", "/backlog/"+gone.ID, map[string]any{"status": "cancelled"}, nil)
+	if got := b.do("POST", "/backlog/"+gone.ID+"/release", nil, nil); got != 409 {
+		t.Fatalf("release cancelled: %d", got)
+	}
+
+	// 2. release of the ACTIVE claimed item (Bob, idle): no hold, Bob is told to stop, his next item starts
+	two := b.add(map[string]any{"title": "two"})
+	w2 := b.claim(two.ID, bob)
+	b.waitOn("two dispatched", func() bool { w := mustWork(t, b.env, w2.ID); return w.State == "active" && !w.DispatchPending })
+	if w := mustWork(t, b.env, w2.ID); w.BacklogID != two.ID {
+		t.Fatalf("backlog_id %+v", w)
+	}
+	b.waitSettled(bob.ID)
+	var next store.WorkItem
+	b.must("POST", "/agents/"+bob.ID+"/work", map[string]any{"text": "after two"}, &next)
+	b.must("POST", "/backlog/"+two.ID+"/release", nil, &rel)
+	if rel.Status != "open" || rel.Intent != "do" {
+		t.Fatalf("released active %+v", rel)
+	}
+	if q := queue(bob); q.Hold {
+		t.Fatal("releasing the active item set the hold")
+	}
+	b.waitOn("next item started", func() bool { return mustWork(t, b.env, next.ID).State == "active" })
+	b.waitTranscript(bob.ID, "was released back to the backlog by the user")
+
+	// 3. via the board move: a claimed item dragged into the discuss column, placed before another open item
+	three := b.add(map[string]any{"title": "three", "assignee_agent_id": ann.ID})
+	w3 := b.claim(three.ID, ann)
+	if c := b.do("POST", "/backlog/"+three.ID+"/move", map[string]any{"before": two.ID}, nil); c != 409 {
+		t.Fatalf("move of a claimed item without a column: %d", c)
+	}
+	if c := b.do("POST", "/backlog/"+three.ID+"/move", map[string]any{"intent": "review"}, nil); c != 409 {
+		t.Fatalf("claimed item into review: %d", c)
+	}
+	var mv store.BacklogItem
+	b.must("POST", "/backlog/"+three.ID+"/move", map[string]any{"before": two.ID, "intent": "discuss"}, &mv)
+	if mv.Status != "open" || mv.Intent != "discuss" || mv.WorkItemID != "" {
+		t.Fatalf("moved %+v", mv)
+	}
+	if w := mustWork(t, b.env, w3.ID); w.State != "cancelled" {
+		t.Fatalf("moved item's work %+v", w)
+	}
+	var bl core.Backlog
+	b.must("GET", "/projects/"+b.proj.ID+"/backlog", nil, &bl)
+	pos := map[string]int{}
+	for i, it := range bl.Items {
+		pos[it.ID] = i
+	}
+	if pos[three.ID] > pos[two.ID] {
+		t.Fatalf("three not placed before two: %+v", bl.Items)
+	}
+
+	// 4. MCP: only the claimer may release; the claimer's own release sets no hold either
+	four := b.add(map[string]any{"title": "four", "assignee_agent_id": ann.ID})
+	w4 := b.claim(four.ID, ann)
+	if out, ok := b.mcpTool(bob.ID, "backlog_release", map[string]any{"item": four.ID}); ok {
+		t.Fatalf("Bob released Ann's item: %s", out)
+	}
+	if out, ok := b.mcpTool(ann.ID, "backlog_release", map[string]any{"item": four.ID, "intent": "investigate"}); !ok || !strings.Contains(out, `"status":"open"`) {
+		t.Fatalf("backlog_release: %v %s", ok, out)
+	}
+	if w := mustWork(t, b.env, w4.ID); w.State != "cancelled" {
+		t.Fatalf("w4 %+v", w)
+	}
+	if q := queue(ann); q.Hold {
+		t.Fatal("the claimer's release set the hold")
+	}
+}
