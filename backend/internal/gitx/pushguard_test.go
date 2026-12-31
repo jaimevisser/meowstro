@@ -66,7 +66,7 @@ func TestGuardPush(t *testing.T) {
 	if err := PushOrigin(ctx, wt, "", ":refs/heads/agent/x"); err != nil || upHas("refs/heads/agent/x") {
 		t.Fatalf("delete via PushOrigin: %v", err)
 	}
-	if err := Fetch(ctx, repo); err != nil {
+	if _, err := Fetch(ctx, repo); err != nil {
 		t.Fatalf("fetch through a guarded origin: %v", err)
 	}
 

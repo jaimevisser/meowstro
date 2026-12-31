@@ -209,6 +209,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 		}
 	}
 	m.reapJobs(ctx)
+	m.migrateFetchRefspecs(ctx)
 	go m.ReattachPlaced()
 	m.initKnowledge()
 	m.initLocalModel()
