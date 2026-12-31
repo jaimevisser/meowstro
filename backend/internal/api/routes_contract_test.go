@@ -1,6 +1,12 @@
 package api
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+
+	"github.com/jaimevisser/meowstro/backend/internal/contract"
+	"github.com/jaimevisser/meowstro/backend/internal/core"
+)
 
 // Every route has a routeIO entry (docs/contract/api.json describes it) and every entry is a route.
 func TestRouteIOComplete(t *testing.T) {
@@ -18,5 +24,21 @@ func TestRouteIOComplete(t *testing.T) {
 		if io.In == nil && io.Out == nil && io.Note == "" {
 			t.Errorf("routeIO %q: no body declared; say why in Note", p)
 		}
+	}
+}
+
+// The response structs that replaced map literals keep their JSON keys sorted, so the wire bytes stay what the map
+// produced (contract.KeyOrderProblems).
+func TestResponseKeysSorted(t *testing.T) {
+	vs := []any{errorDetail{}, replicaError{}, core.SyncStatusView{}, core.TaskSlots{}, core.WorkerAdvert{}}
+	for _, io := range routeIO {
+		for _, v := range []any{io.Out, io.Alt} {
+			if v != nil && reflect.TypeOf(v).Kind() == reflect.Struct && reflect.TypeOf(v).PkgPath() == reflect.TypeFor[okResponse]().PkgPath() && reflect.TypeOf(v) != reflect.TypeFor[toolStatsResponse]() {
+				vs = append(vs, v)
+			}
+		}
+	}
+	for _, p := range contract.KeyOrderProblems(vs...) {
+		t.Error(p)
 	}
 }

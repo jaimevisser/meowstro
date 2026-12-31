@@ -62,7 +62,7 @@ func TestWorkQueue(t *testing.T) {
 	quiet := func() { time.Sleep(400 * time.Millisecond) }
 	setStatus := func(a store.Agent, st string) {
 		e.m.DB.SetAgentStatus(ctx, a.ID, st, "")
-		e.m.Bus.Publish("agent.updated", a.ID, proj.ID, nil)
+		e.m.Bus.Publish("agent.updated", a.ID, proj.ID, events.AgentPatch{Status: events.Ptr(st), StatusText: events.Ptr("")})
 	}
 
 	// a standing queue_drained boop on Boss; a note never dispatches; validation
@@ -265,13 +265,13 @@ func TestWorkQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.m.Bus.Publish("task.updated", kit2.ID, proj.ID, nil)
+	e.m.Bus.Publish("task.updated", kit2.ID, proj.ID, events.TaskUpdate{TaskID: tk.ID, State: "running"})
 	quiet()
 	if idleFired() != 0 {
 		t.Fatal("project_idle fired with a background task running")
 	}
 	e.m.DB.FinishTask(ctx, tk.ID, "done", nil)
-	e.m.Bus.Publish("task.updated", kit2.ID, proj.ID, nil)
+	e.m.Bus.Publish("task.updated", kit2.ID, proj.ID, events.TaskUpdate{TaskID: tk.ID, State: "done"})
 	eventually(t, "project idle", func() bool { return idleFired() >= 1 })
 	eventually(t, "once boop deleted", func() bool { _, err := e.m.DB.GetBoop(ctx, pi.ID); return err != nil })
 }
@@ -462,7 +462,7 @@ func TestProjectIdleRecipient(t *testing.T) {
 	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "name": "Kit", "account_id": acc.ID}, &kit)
 	set := func(a store.Agent, st string) {
 		e.m.DB.SetAgentStatus(ctx, a.ID, st, "")
-		e.m.Bus.Publish("agent.updated", a.ID, proj.ID, nil)
+		e.m.Bus.Publish("agent.updated", a.ID, proj.ID, events.AgentPatch{Status: events.Ptr(st), StatusText: events.Ptr("")})
 	}
 	fires := func(id string) int {
 		b, err := e.m.DB.GetBoop(ctx, id)

@@ -16,7 +16,7 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 )
 
-// Every Bus.Publish in the backend names an event type of the catalog, with a typed payload: not nil and not a map
+// Every Bus.Publish in the backend (tests included) names an event type of the catalog, with a typed payload: not nil and not a map
 // literal (a map's keys are invisible to the contract). The payload's Go type is checked at runtime by the api e2e
 // tests (events.OnPublish + CheckPayload).
 func TestPublishCallsAreInContract(t *testing.T) {
@@ -28,7 +28,7 @@ func TestPublishCallsAreInContract(t *testing.T) {
 	fset := token.NewFileSet()
 	n := 0
 	err = filepath.WalkDir(filepath.Join(root, "backend"), func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "/internal/contract/events_test.go") {
 			return err
 		}
 		f, err := parser.ParseFile(fset, path, nil, 0)

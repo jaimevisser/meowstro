@@ -8,6 +8,7 @@ import (
 
 	"github.com/jaimevisser/meowstro/backend/internal/auth"
 	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -40,7 +41,7 @@ func TestBalancingSuggestionsAndCrossProviderSwitch(t *testing.T) {
 	put(cl2, "5h", 99, now+3600_000) // exhausted too: not a target
 	put(co, "month", 10, now+300*3600_000)
 
-	e.m.Bus.Publish("usage.updated", "", "", map[string]string{"account_id": cl1.ID}) // what a meter refresh does
+	e.m.Bus.Publish("usage.updated", "", "", events.UsageUpdated{AccountID: cl1.ID}) // what a meter refresh does
 
 	spawn := func(name, parent, model string, acc store.Account) store.Agent {
 		body := map[string]any{"kind": "agent", "name": name, "account_id": acc.ID, "settings": map[string]any{"model": model, "effort": "high"}}
