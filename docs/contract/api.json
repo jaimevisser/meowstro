@@ -2202,21 +2202,21 @@
         "identity": {
           "$ref": "#/$defs/core.IdentityDoc"
         },
+        "keeping_awake": {
+          "type": "boolean"
+        },
         "node": {
           "$ref": "#/$defs/store.Node"
         },
         "version": {
           "type": "string"
-        },
-        "keeping_awake": {
-          "type": "boolean"
         }
       },
       "required": [
         "identity",
+        "keeping_awake",
         "node",
-        "version",
-        "keeping_awake"
+        "version"
       ]
     },
     "api.keepAwakeResponse": {

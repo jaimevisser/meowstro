@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
-import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/settings/keep_awake_switch.dart';
 
 class _Api extends ApiClient {
