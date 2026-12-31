@@ -752,7 +752,9 @@ func TestInboundJobsShareHeavySlotsWithLocalTasks(t *testing.T) {
 	var local store.Agent
 	r.b.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Local", "account_id": acc.ID, "task": "say hi"}, &local)
 	r.b.must("PUT", "/settings/task-limits", map[string]int{"heavy_slots": 1}, nil)
-	lt, err := r.b.m.StartTask(ctx, local.ID, core.TaskSpec{Name: "localheavy", Command: "sleep 2", Heavy: true})
+	// the local task holds the slot until released: a timed sleep can end under load before the job is seen queued
+	release := filepath.Join(t.TempDir(), "release")
+	lt, err := r.b.m.StartTask(ctx, local.ID, core.TaskSpec{Name: "localheavy", Command: "while [ ! -e " + release + " ]; do sleep 0.05; done", Heavy: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -761,6 +763,9 @@ func TestInboundJobsShareHeavySlotsWithLocalTasks(t *testing.T) {
 	}
 	tk := r.place("echo inbound")
 	eventually(t, "inbound job queued behind the local task", func() bool { return r.jobState(tk.ID) == "queued" })
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for end := time.Now().Add(waitLimit); r.jobState(tk.ID) != "exited" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		if s := r.b.m.TaskSlots(); s.Running > 1 {
 			t.Fatalf("more than one heavy slot in use: %v", s)
