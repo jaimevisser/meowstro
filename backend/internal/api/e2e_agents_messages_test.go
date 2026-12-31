@@ -393,7 +393,8 @@ func TestHierarchyNeverPaused(t *testing.T) {
 	t.Parallel()
 	c := newCats(t, "Kit")
 	kit := c.kids["Kit"]
-	steps := make([][2]string, 14) // 7 messages each way: over the loop limit, under the rate cap
+	// one more than the loop limit (each hop nests the rest of the chain, so the payload doubles per hop: keep it short under -race)
+	steps := make([][2]string, core.CatLoopLimit+1)
 	for i := range steps {
 		steps[i] = [2]string{[]string{"Whiskers", "Kit"}[i%2], []string{"Kit", "Whiskers"}[i%2]}
 	}
@@ -403,7 +404,7 @@ func TestHierarchyNeverPaused(t *testing.T) {
 			t.Logf("delivered %d; Whiskers:\n%s\nKit:\n%s", len(c.catMessages(kit.ID, "kind=note&limit=200").Items), c.transcript(c.pv.ID), c.transcript(kit.ID))
 		}
 	})
-	eventually(t, "all 14 delivered", func() bool { return len(c.catMessages(kit.ID, "kind=note&limit=200").Items) == 14 })
+	eventually(t, "whole chain delivered", func() bool { return len(c.catMessages(kit.ID, "kind=note&limit=200").Items) == len(steps) })
 	if p, _ := c.m.DB.GetCatPair(context.Background(), c.pv.ID, kit.ID); p.Paused || p.Count != 0 {
 		t.Fatalf("hierarchy pair tracked: %+v", p)
 	}
