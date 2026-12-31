@@ -615,3 +615,15 @@ func waitTaskEvent(t *testing.T, evs <-chan store.Event, taskID string) {
 		}
 	}
 }
+
+// A /compact runs alone: it is never merged with the plain prompts around it.
+func TestTakeBatchRunsCompactAlone(t *testing.T) {
+	q := []queuedPrompt{{text: "p1"}, {text: "/compact"}, {text: "p2"}, {text: "p3"}}
+	for i, want := range []int{1, 1, 2} {
+		var batch []queuedPrompt
+		batch, q = takeBatch(q)
+		if len(batch) != want {
+			t.Fatalf("batch %d: %d prompts, want %d", i, len(batch), want)
+		}
+	}
+}

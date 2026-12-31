@@ -467,6 +467,48 @@ func TestTranscriptPaging(t *testing.T) {
 	}
 }
 
+// The compacting ring (status_text "compacting") stops when the provider reports the compaction done, even while the
+// turn goes on, and a queued /compact is never merged with the plain prompts around it.
+func TestCompactingStatusEndsWithCompaction(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "cmp"}, &proj)
+	dir := t.TempDir()
+	g1, g2, g3 := filepath.Join(dir, "g1"), filepath.Join(dir, "g2"), filepath.Join(dir, "g3")
+	open := func(p string) {
+		if err := os.WriteFile(p, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID, "task": "await " + g1}, &ag)
+	text := func() (string, string) {
+		var a struct {
+			Status     string `json:"status"`
+			StatusText string `json:"status_text"`
+		}
+		e.must("GET", "/agents/"+ag.ID, nil, &a)
+		return a.Status, a.StatusText
+	}
+	e.waitOn("first turn running", func() bool { s, _ := text(); return s == "working" })
+	// queued behind the busy turn: the compaction, then plain work
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "/compact\nawait " + g2 + "\ncompacted 5000\nawait " + g3}, nil)
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "bash echo follow-up"}, nil)
+	open(g1)
+	e.waitOn("compacting", func() bool { _, st := text(); return st == "compacting" })
+	open(g2) // the provider reports the compaction done; the turn is still running (g3)
+	e.waitOn("ring stops", func() bool { s, st := text(); return s == "working" && st == "" })
+	if strings.Contains(e.transcript(ag.ID), "ran: echo follow-up") {
+		t.Fatal("the queued message must not run inside the /compact turn")
+	}
+	open(g3)
+	e.waitTranscript(ag.ID, "ran: echo follow-up")
+	e.waitSettled(ag.ID)
+}
+
 func TestContextTokens(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

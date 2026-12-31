@@ -48,6 +48,7 @@ type runner struct {
 	queue   []queuedPrompt
 	running bool
 	cancel  context.CancelFunc
+	compact bool   // the running turn is a /compact: nothing rides along (TakeMidTurn)
 	after   string // slash command to run once the turn loop is idle (QueueSelfCommand)
 }
 
@@ -646,7 +647,7 @@ func (m *Manager) TakeMidTurn(ctx context.Context, agentID string) []string {
 	}
 	var texts, ids []string
 	r.mu.Lock()
-	if r.running { // an MCP call only comes from a running turn; an idle loop has nothing queued anyway
+	if r.running && !r.compact { // an MCP call only comes from a running turn; an idle loop has nothing queued anyway
 		keep := r.queue[:0]
 		for _, q := range r.queue {
 			if q.midTurn == "" {
@@ -761,6 +762,7 @@ func (m *Manager) loop(agentID string, r *runner) {
 		prompt := strings.Join(texts, "\n\n")
 		ctx, cancel := context.WithCancel(m.ctx)
 		r.cancel = cancel
+		r.compact = isCompact(prompt)
 		r.mu.Unlock()
 		if acked {
 			m.publishWork(m.ctx, agentID) // the item is no longer dispatch_pending
@@ -768,6 +770,9 @@ func (m *Manager) loop(agentID string, r *runner) {
 		m.markDelivered(m.ctx, delivered, "turn")
 		m.runTurn(ctx, agentID, prompt, images, batch[0].asgID)
 		cancel()
+		r.mu.Lock()
+		r.compact = false
+		r.mu.Unlock()
 	}
 }
 
@@ -827,15 +832,22 @@ func (m *Manager) reconcileInterrupted(ctx context.Context) {
 
 func (m *Manager) setStatus(a store.Agent, status, text string) {
 	m.DB.SetAgentStatus(context.Background(), a.ID, status, text)
+	if status == "working" && text == "" { // SetAgentStatus keeps the old text on ""; a running turn has none (not a stale "compacting")
+		m.DB.SetAgentStatusText(context.Background(), a.ID, "")
+	}
 	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, events.AgentPatch{Status: events.Ptr(status), StatusText: events.Ptr(text)})
 }
 
-// takeBatch splits the head of the queue into the next turn: a structured prompt runs alone (two briefs are never
-// merged), and plain prompts queued together run as one turn.
+// isCompact: the prompt is the provider's /compact command, which must run as a turn of its own (the context ring
+// spins for the whole turn, so merging it with queued work would keep it spinning after the compaction is done).
+func isCompact(text string) bool { return strings.HasPrefix(strings.TrimSpace(text), "/compact") }
+
+// takeBatch splits the head of the queue into the next turn: a structured prompt or a /compact runs alone (two
+// briefs are never merged), and plain prompts queued together run as one turn.
 func takeBatch(queue []queuedPrompt) (batch, rest []queuedPrompt) {
 	n := 1
-	if queue[0].asgID == "" {
-		for n < len(queue) && queue[n].asgID == "" {
+	if queue[0].asgID == "" && !isCompact(queue[0].text) {
+		for n < len(queue) && queue[n].asgID == "" && !isCompact(queue[n].text) {
 			n++
 		}
 	}
@@ -925,7 +937,7 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 	if a.WorktreePath != "" && agentSetting(a, "cwd") == "scratch" {
 		spec.AddDirs = []string{a.WorktreePath}
 	}
-	if strings.HasPrefix(strings.TrimSpace(prompt), "/compact") {
+	if isCompact(prompt) {
 		m.setStatus(a, "working", "compacting") // clients spin the context ring
 	} else {
 		m.setStatus(a, "working", "")
@@ -964,6 +976,9 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 			tu.creditsSeen, tu.creditsOK, tu.nano, tu.callInput = true, ev.CreditsOK, ev.NanoAiu, ev.CallInput
 		case provider.EvCompacted:
 			compacted = ev.ContextTokens
+			if isCompact(prompt) { // the compaction is over: stop the ring even if the turn goes on
+				m.setStatus(a, "working", "")
+			}
 		case provider.EvDone:
 			final, isErr = ev.Text, ev.IsError
 		}
