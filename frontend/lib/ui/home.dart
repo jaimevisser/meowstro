@@ -63,102 +63,183 @@ class _LiveSyncState extends ConsumerState<LiveSync> {
     ref.invalidate(issueSyncProvider);
   }
 
+  final _unknown = <String>{};
+
   void _on(ApiEvent e) {
     if (!mounted) return;
-    final t = e.type;
     if (affectsAssignments(e)) {
       // the cat's own assignments and verdict, without depending on assignment.updated
       ref.invalidate(assignmentsProvider(e.agentId));
       ref.invalidate(verificationProvider(e.agentId));
       ref.invalidate(assignmentVerificationProvider);
     }
-    if (t.startsWith('agent.')) {
-      ref.invalidate(agentsProvider);
-      ref.invalidate(projectsProvider);
-      if (e.agentId.isNotEmpty) {
-        ref.invalidate(changesProvider(e.agentId));
-        ref.invalidate(diffProvider);
-      }
-    } else if (t.startsWith('feed.')) {
-      ref.invalidate(feedProvider);
-      ref.invalidate(purrsProvider);
-    } else if (t.startsWith('boop.')) {
-      ref.invalidate(boopsProvider);
-    } else if (t == 'knowledge.updated') {
-      // every write (a note, a cat's log_note, a manual saved or deleted); the open lists refetch
-      // a memory sync pull (kind 'sync') can change manuals and logs at once
-      final kind = e.payload['kind'];
-      if (kind == 'manual' || kind == 'sync') {
-        ref.invalidate(manualsProvider);
-        ref.invalidate(manualProvider);
-      }
-      if (kind != 'manual') {
-        final project = (e.payload['project'] ?? e.projectId).toString();
-        ref.read(knowledgeEventsProvider.notifier).logWritten(project);
-        ref.invalidate(knowledgeCatsProvider);
-      }
-    } else if (t == 'assignment.updated') {
-      // created, closed or acknowledged: the cat's list and verification both change
-      ref.invalidate(assignmentsProvider);
-      ref.invalidate(verificationProvider);
-      ref.invalidate(assignmentVerificationProvider);
-    } else if (t == 'work.updated') {
-      // the payload is the whole queue of the Purrvisor: replace the cached one, no refetch
-      if (e.agentId.isNotEmpty) ref.read(workQueueProvider(e.agentId).notifier).applyEvent(e.payload);
-    } else if (t == 'backlog.updated') {
-      // the payload is the whole backlog of the project: replace the cached one, no refetch
-      final pid = (e.payload['project_id'] ?? e.projectId).toString();
-      if (pid.isNotEmpty) ref.read(backlogProvider(pid).notifier).applyEvent(e.payload);
-    } else if (t == 'issue_sync.updated') {
-      final pid = (e.payload['project_id'] ?? e.projectId).toString();
-      if (pid.isNotEmpty) ref.read(issueSyncProvider(pid).notifier).applyEvent(e.payload);
-    } else if (t == 'sync.updated') {
-      ref.invalidate(syncStatusProvider);
-    } else if (t == 'node.status') {
-      ref.invalidate(nodesProvider);
-      // agents, accounts and projects carry node names, which may just have changed
-      ref.invalidate(agentsProvider);
-      ref.invalidate(accountsProvider);
-      ref.invalidate(projectsProvider);
-    } else if (t == 'mcp_servers.changed') {
-      // a registry server was added, edited or deleted (from any client); a delete also updates the cats and projects that had it
-      ref.invalidate(mcpServersProvider);
-      ref.invalidate(agentsProvider);
-      ref.invalidate(projectsProvider);
-    } else if (t == 'git_credentials.changed') {
-      // added, renamed, re-tokened or deleted; a delete also clears the projects that used it
-      ref.invalidate(gitCredentialsProvider);
-      ref.invalidate(projectsProvider);
-    } else if (t == 'secrets.changed') {
-      // a secret was added, renamed, re-valued, exposed or deleted (global or a project's): the payload never carries a value.
-      // Invalidating the family refreshes every scope; the lists are small.
-      ref.invalidate(secretsProvider);
-    } else if (t == 'secrets.accessed') {
-      // a cat fetched (or was refused) a secret on demand: {id, project_id, outcome}, never a value
-      ref.invalidate(secretAccessProvider);
-    } else if (t == 'project.deleted') {
-      // removed here or by another client: an open project leaves the view and the lists refetch
-      final id = e.payload['id']?.toString() ?? e.projectId;
-      if (id.isNotEmpty) forgetProject(ref, id);
-    } else if (t == 'usage.updated' || t == 'account.updated') {
-      ref.invalidate(usageProvider);
-      if (t == 'account.updated') ref.invalidate(accountsProvider);
-    } else if (t == 'usage.suggestions') {
-      // the set of balancing suggestions changed on the node (its payload is only the count)
-      ref.invalidate(balanceExplainProvider);
-    } else if (affectsTaskQueue(e)) {
-      // a task changed state or position (queued, running, exited, cancelled): the cat's list, its dot and the heavy queue view
-      if (e.agentId.isNotEmpty) ref.invalidate(tasksProvider(e.agentId));
-      ref.invalidate(agentsProvider); // tasks_running on the cat's dot
-      ref.invalidate(nodeTasksProvider);
-      ref.invalidate(taskSlotsProvider);
-    } else if (t == 'message.created' && e.agentId.isNotEmpty) {
-      ref.invalidate(agentsProvider); // status/changes may have moved
+    final handle = liveSyncHandlers[e.type];
+    if (handle != null) {
+      handle(ref, e);
+    } else if (_unknown.add(e.type)) {
+      debugPrint('LiveSync: no handler for event type "${e.type}" (not in docs/contract/api.json?); ignored');
     }
   }
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// What a WS event refreshes, keyed by event type. Every type of docs/contract/api.json has an entry
+/// (test/contract_test.dart checks both ways); a no-op entry names who handles that event instead.
+typedef LiveSyncHandler = void Function(WidgetRef ref, ApiEvent e);
+
+final Map<String, LiveSyncHandler> liveSyncHandlers = {
+  'account.updated': _usageOrAccount,
+  'agent.created': _agent,
+  'agent.updated': _agent,
+  'assignment.updated': _assignment,
+  'backlog.updated': _backlog,
+  'boop.deleted': _boops,
+  'boop.updated': _boops,
+  'canvas.changed': _none, // CanvasNotifier (state/canvas_state.dart)
+  'cat_message.created': _none, // CatMessagesNotifier (state/cat_messages.dart)
+  'feed.created': _feed,
+  'feed.updated': _feed,
+  'git_credentials.changed': _gitCredentials,
+  'issue_sync.updated': _issueSync,
+  'knowledge.updated': _knowledge,
+  'local_model.pull': _none, // the local model panel (ui/settings/local_model_panel.dart)
+  'local_model.state': _none, // LocalModelStateRow (ui/settings/local_model_state_row.dart)
+  'login.updated': _none, // the login wizard (ui/settings/login_wizard.dart)
+  'mcp.call': _none, // not shown
+  'mcp_servers.changed': _mcpServers,
+  'message.created': _messageCreated, // the transcript itself: MessagesNotifier (state/messages.dart)
+  'message.delta': _none, // MessagesNotifier
+  'message.updated': _none, // MessagesNotifier
+  'node.status': _nodeStatus,
+  'project.created': _none, // the project list refreshes on agent and node events
+  'project.deleted': _projectDeleted,
+  'project.updated': _none, // as project.created
+  'secrets.accessed': _secretsAccessed,
+  'secrets.changed': _secretsChanged,
+  'sync.updated': _sync,
+  'task.output': _none, // the task view polls its output (ui/center/tasks/task_view.dart)
+  'task.updated': _taskQueue,
+  'usage.suggestions': _usageSuggestions,
+  'usage.updated': _usageOrAccount,
+  'work.updated': _work,
+};
+
+void _none(WidgetRef ref, ApiEvent e) {}
+
+void _agent(WidgetRef ref, ApiEvent e) {
+  ref.invalidate(agentsProvider);
+  ref.invalidate(projectsProvider);
+  if (e.agentId.isNotEmpty) {
+    ref.invalidate(changesProvider(e.agentId));
+    ref.invalidate(diffProvider);
+  }
+}
+
+void _feed(WidgetRef ref, ApiEvent e) {
+  ref.invalidate(feedProvider);
+  ref.invalidate(purrsProvider);
+}
+
+void _boops(WidgetRef ref, ApiEvent e) => ref.invalidate(boopsProvider);
+
+/// Every write (a note, a cat's log_note, a manual saved or deleted); the open lists refetch. A memory sync pull
+/// (kind 'sync') can change manuals and logs at once.
+void _knowledge(WidgetRef ref, ApiEvent e) {
+  final kind = e.payload['kind'];
+  if (kind == 'manual' || kind == 'sync') {
+    ref.invalidate(manualsProvider);
+    ref.invalidate(manualProvider);
+  }
+  if (kind != 'manual') {
+    final project = (e.payload['project'] ?? e.projectId).toString();
+    ref.read(knowledgeEventsProvider.notifier).logWritten(project);
+    ref.invalidate(knowledgeCatsProvider);
+  }
+}
+
+/// Created, closed or acknowledged: the cat's list and verification both change.
+void _assignment(WidgetRef ref, ApiEvent e) {
+  ref.invalidate(assignmentsProvider);
+  ref.invalidate(verificationProvider);
+  ref.invalidate(assignmentVerificationProvider);
+}
+
+/// The payload is the whole queue of the Purrvisor: replace the cached one, no refetch.
+void _work(WidgetRef ref, ApiEvent e) {
+  if (e.agentId.isNotEmpty) ref.read(workQueueProvider(e.agentId).notifier).applyEvent(e.payload);
+}
+
+/// The payload is the whole backlog of the project: replace the cached one, no refetch.
+void _backlog(WidgetRef ref, ApiEvent e) {
+  final pid = (e.payload['project_id'] ?? e.projectId).toString();
+  if (pid.isNotEmpty) ref.read(backlogProvider(pid).notifier).applyEvent(e.payload);
+}
+
+void _issueSync(WidgetRef ref, ApiEvent e) {
+  final pid = (e.payload['project_id'] ?? e.projectId).toString();
+  if (pid.isNotEmpty) ref.read(issueSyncProvider(pid).notifier).applyEvent(e.payload);
+}
+
+void _sync(WidgetRef ref, ApiEvent e) => ref.invalidate(syncStatusProvider);
+
+void _nodeStatus(WidgetRef ref, ApiEvent e) {
+  ref.invalidate(nodesProvider);
+  // agents, accounts and projects carry node names, which may just have changed
+  ref.invalidate(agentsProvider);
+  ref.invalidate(accountsProvider);
+  ref.invalidate(projectsProvider);
+}
+
+/// A registry server was added, edited or deleted (from any client); a delete also updates the cats and projects
+/// that had it.
+void _mcpServers(WidgetRef ref, ApiEvent e) {
+  ref.invalidate(mcpServersProvider);
+  ref.invalidate(agentsProvider);
+  ref.invalidate(projectsProvider);
+}
+
+/// Added, renamed, re-tokened or deleted; a delete also clears the projects that used it.
+void _gitCredentials(WidgetRef ref, ApiEvent e) {
+  ref.invalidate(gitCredentialsProvider);
+  ref.invalidate(projectsProvider);
+}
+
+/// A secret was added, renamed, re-valued, exposed or deleted (global or a project's): the payload never carries a
+/// value. Invalidating the family refreshes every scope; the lists are small.
+void _secretsChanged(WidgetRef ref, ApiEvent e) => ref.invalidate(secretsProvider);
+
+/// A cat fetched (or was refused) a secret on demand: {id, project_id, outcome}, never a value.
+void _secretsAccessed(WidgetRef ref, ApiEvent e) => ref.invalidate(secretAccessProvider);
+
+/// Removed here or by another client: an open project leaves the view and the lists refetch.
+void _projectDeleted(WidgetRef ref, ApiEvent e) {
+  final id = e.payload['id']?.toString() ?? e.projectId;
+  if (id.isNotEmpty) forgetProject(ref, id);
+}
+
+void _usageOrAccount(WidgetRef ref, ApiEvent e) {
+  ref.invalidate(usageProvider);
+  if (e.type == 'account.updated') ref.invalidate(accountsProvider);
+}
+
+/// The set of balancing suggestions changed on the node (its payload is only the count).
+void _usageSuggestions(WidgetRef ref, ApiEvent e) => ref.invalidate(balanceExplainProvider);
+
+/// A task changed state or position (queued, running, exited, cancelled): the cat's list, its dot and the heavy
+/// queue view.
+void _taskQueue(WidgetRef ref, ApiEvent e) {
+  if (!affectsTaskQueue(e)) return;
+  if (e.agentId.isNotEmpty) ref.invalidate(tasksProvider(e.agentId));
+  ref.invalidate(agentsProvider); // tasks_running on the cat's dot
+  ref.invalidate(nodeTasksProvider);
+  ref.invalidate(taskSlotsProvider);
+}
+
+/// A cat's status or changes may have moved.
+void _messageCreated(WidgetRef ref, ApiEvent e) {
+  if (e.agentId.isNotEmpty) ref.invalidate(agentsProvider);
 }
 
 class Home extends ConsumerWidget {
