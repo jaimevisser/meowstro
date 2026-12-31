@@ -155,6 +155,7 @@ type Manager struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	jobHook  func(stage, id string) // test seam: called while a job is promoted ("promoted") and before it starts ("prepared")
+	taskHook func(stage, id string) // test seam: called when a task's row is finished, local or placed ("finished"), before its exit is told
 	jobMu    sync.Mutex
 	jobRuns  map[string]*jobRun
 	placed   map[string]*placedRun // origin side: drivers of placed tasks
