@@ -64,9 +64,6 @@ func TestJanitorRetiresAndFlags(t *testing.T) {
 	}
 	// the kitten reports done (the status is set directly: the report_done turn races its own end-of-turn status)
 	e.waitSettled(messy.ID)
-	if err := e.m.DB.SetAgentStatus(ctx, messy.ID, "done", "committed"); err != nil {
-		t.Fatal(err)
-	}
 	e.waitSettled(pv.ID)
 
 	e.m.SweepFinished(ctx) // starts the countdowns
@@ -90,6 +87,10 @@ func TestJanitorRetiresAndFlags(t *testing.T) {
 	}
 
 	clk.Advance(6 * time.Hour)
+	// the kitten reports done only now: advancing the fake clock fires timers that may reset a status set earlier
+	if err := e.m.DB.SetAgentStatus(ctx, messy.ID, "done", "committed"); err != nil {
+		t.Fatal(err)
+	}
 	e.m.SweepFinished(ctx)
 	got = store.Agent{}
 	e.must("GET", "/agents/"+messy.ID, nil, &got)
