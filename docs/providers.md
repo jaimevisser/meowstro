@@ -35,6 +35,8 @@ type Session interface {
 
 ## Login
 
+A missing CLI can be installed from the wizard on macOS with Homebrew (`POST /providers/{id}/install`, fixed commands: grok `brew install --cask grok-build`, claude `brew install --cask claude-code`, copilot `brew install copilot-cli gh`; agy none, hint only). Other systems show the hint.
+
 The UI "Add account" is a wizard ([api.md](api.md#login-wizard)): the user only picks a provider. The node chooses the protocol and runs the CLI login in a hidden PTY under the account home, parses the URL/one-time code from the output, and the client opens the browser.
 
 - **Claude**: `claude auth login` (completion detected by polling `claude auth status`); optional second method `claude setup-token` yields a one-year portable token stored sealed as `CLAUDE_CODE_OAUTH_TOKEN`.
@@ -147,6 +149,8 @@ Later: `agy acp` (ACP over stdio) once the headless mode is proven.
 Provider id `grok` (label "Grok Build"), protocol `grok-cli`, command `grok`. xAI's Grok Build CLI. Modelled on agy: one headless process per turn, no ACP client (`grok agent stdio` exists and is out of scope).
 
 **Nothing here was run signed in.** There is no signed-in Grok account on this machine, so every claim below is one of: *verified signed out* (run against the real binary), *from the CLI's own docs* (read, not run), or *unverified*. A first signed-in test is still needed before the provider is called proven.
+
+On macOS the Add account wizard installs Grok Build with Homebrew: `brew install --cask grok-build` (the cask; `brew install grok` is an unrelated regex tool). xAI's curl script below is the other route and is never run by Meowstro. Homebrew links `grok` into `/opt/homebrew/bin`, which `LookCLI` searches. Meowstro running the cask install itself is unverified.
 
 Installed for the investigation with the vendor script (`curl -fsSL https://x.ai/cli/unified/install.sh | bash`, read first) under a throwaway `HOME` and `GROK_HOME`: grok 2.0.31 (public 1.0.122), macOS arm64. The install also unpacks the CLI's user guide into `$GROK_HOME/docs/user-guide/`; the stream and usage shapes below come from it.
 

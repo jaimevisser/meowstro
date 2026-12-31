@@ -141,6 +141,13 @@ func (s *Server) accountRoutes(p string) {
 		s.M.RefreshCapabilities()
 		return writeJSON(w, s.M.Providers())
 	})
+	s.handle("POST "+p+"/providers/{id}/install", func(w http.ResponseWriter, r *http.Request) error {
+		res, err := s.M.InstallProvider(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, res)
+	})
 	s.handle("PUT "+p+"/providers/{id}/defaults", func(w http.ResponseWriter, r *http.Request) error {
 		var in putProvidersDefaultsRequest
 		if err := bind(r, &in); err != nil {

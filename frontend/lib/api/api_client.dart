@@ -16,6 +16,12 @@ class ApiException implements Exception {
 String apiErrorText(Object e) => e is ApiException ? e.message : '$e';
 
 /// Typed client for docs/api.md. All UI talks to the backend through this.
+/// Cancels an in-flight request (keeps dio out of the UI layer).
+class ApiCancel {
+  final CancelToken _t = CancelToken();
+  void cancel() => _t.cancel();
+}
+
 class ApiClient {
   final String baseUrl;
   final String token;
@@ -42,13 +48,13 @@ class ApiClient {
     );
   }
 
-  Future<dynamic> _req(String method, String path, {Object? body, Map<String, dynamic>? query, String? contentType}) async =>
-      (await _send(method, path, body: body, query: query, contentType: contentType)).data;
+  Future<dynamic> _req(String method, String path, {Object? body, Map<String, dynamic>? query, String? contentType, CancelToken? cancel, Duration? receiveTimeout}) async =>
+      (await _send(method, path, body: body, query: query, contentType: contentType, cancel: cancel, receiveTimeout: receiveTimeout)).data;
 
   /// Like [_req] but returns the whole response (for headers).
-  Future<Response<dynamic>> _send(String method, String path, {Object? body, Map<String, dynamic>? query, String? contentType}) async {
+  Future<Response<dynamic>> _send(String method, String path, {Object? body, Map<String, dynamic>? query, String? contentType, CancelToken? cancel, Duration? receiveTimeout}) async {
     try {
-      return await _dio.request<dynamic>(path, data: body, queryParameters: query, options: Options(method: method, contentType: contentType));
+      return await _dio.request<dynamic>(path, data: body, queryParameters: query, cancelToken: cancel, options: Options(method: method, contentType: contentType, receiveTimeout: receiveTimeout));
     } on DioException catch (e) {
       final d = e.response?.data;
       // the knowledge routes answer `{error: "<sentence>"}`; the rest `{error: {code, message}}`
@@ -101,6 +107,10 @@ class ApiClient {
   Future<void> patchAccount(String id, Json body) => _req('PATCH', '/accounts/$id', body: body);
   Future<void> deleteAccount(String id) => _req('DELETE', '/accounts/$id');
   Future<List<ProviderInfo>> providers() async => _l(await _req('GET', '/providers'), ProviderInfo.fromJson);
+  /// Runs the node's fixed install command for a provider CLI; resolves when it finishes (can take minutes).
+  /// Cancelling [cancel] closes the request, which stops the install on the node.
+  Future<InstallResult> installProvider(String id, {ApiCancel? cancel}) async =>
+      InstallResult.fromJson(_m(await _req('POST', '/providers/$id/install', body: const {}, cancel: cancel?._t, receiveTimeout: const Duration(minutes: 25))));
   Future<Login> startLogin(Json body) async => Login.fromJson(_m(await _req('POST', '/logins', body: body)));
   Future<Login> login(String id) async => Login.fromJson(_m(await _req('GET', '/logins/$id')));
   Future<void> loginInput(String id, String text) => _req('POST', '/logins/$id/input', body: {'text': text});

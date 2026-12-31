@@ -1579,6 +1579,14 @@
       }
     },
     {
+      "method": "POST",
+      "path": "/api/v1/providers/{id}/install",
+      "file": "routes_accounts.go",
+      "response": {
+        "$ref": "#/$defs/core.InstallResult"
+      }
+    },
+    {
       "method": "GET",
       "path": "/api/v1/search",
       "file": "routes_feed.go",
@@ -3956,6 +3964,29 @@
         "fingerprint"
       ]
     },
+    "core.InstallResult": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "output": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "provider": {
+          "$ref": "#/$defs/core.ProviderInfo"
+        }
+      },
+      "required": [
+        "ok",
+        "output",
+        "error",
+        "provider"
+      ]
+    },
     "core.JobRequest": {
       "type": "object",
       "properties": {
@@ -4506,6 +4537,9 @@
         "install_hint": {
           "type": "string"
         },
+        "install_command": {
+          "type": "string"
+        },
         "methods": {
           "type": "array",
           "items": {
@@ -4545,6 +4579,7 @@
         "installed",
         "cli_path",
         "install_hint",
+        "install_command",
         "methods",
         "models",
         "efforts",

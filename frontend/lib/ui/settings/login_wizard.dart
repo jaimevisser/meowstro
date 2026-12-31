@@ -30,6 +30,10 @@ class LoginWizardDialog extends ConsumerStatefulWidget {
 class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
   ProviderInfo? provider;
   String? methodId;
+  bool installing = false;
+  String? installError;
+  Object? _installToken;
+  ApiCancel? _installCancel;
   bool showDev = false, showOthers = false, showDetails = false, busy = false;
   final label = TextEditingController();
   bool labelEdited = false;
@@ -59,6 +63,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
     if (l != null && !l.terminal) _api.cancelLogin(l.id).catchError((Object _) {});
     label.dispose();
     paste.dispose();
+    _installCancel?.cancel();
     super.dispose();
   }
 
@@ -258,11 +263,82 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('${p.name} CLI was not found on this node.', style: const TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
-          SelectableText(p.installHint, style: mono.copyWith(fontSize: 12)),
-          const SizedBox(height: 8),
-          OutlinedButton(onPressed: () => ref.invalidate(providersCatalogProvider), child: const Text('Check again')),
+          if (p.installCommand.isNotEmpty) ...[
+            const Text('Meowstro can install it with:', style: TextStyle(color: C.dim, fontSize: 12)),
+            const SizedBox(height: 4),
+            SelectableText(p.installCommand, key: const ValueKey('install-command'), style: mono.copyWith(fontSize: 12)),
+            const SizedBox(height: 8),
+            _installControls(p),
+          ] else ...[
+            SelectableText(p.installHint, style: mono.copyWith(fontSize: 12)),
+            const SizedBox(height: 8),
+            OutlinedButton(onPressed: () => ref.invalidate(providersCatalogProvider), child: const Text('Check again')),
+          ],
         ]),
       );
+
+  ProviderInfo? _catalogEntry(String id) => ref.read(providersCatalogProvider).asData?.value.where((p) => p.id == id).firstOrNull;
+
+  Widget _installControls(ProviderInfo p) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (installing)
+          Row(children: [
+            const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('Installing… this can take a few minutes.')),
+            TextButton(key: const ValueKey('install-cancel'), onPressed: _cancelInstall, child: const Text('Cancel')),
+          ])
+        else
+          Row(children: [
+            FilledButton.icon(key: const ValueKey('install-button'), onPressed: () => _install(p), icon: const Icon(Icons.download, size: 16), label: Text(installError == null ? 'Install' : 'Try again')),
+            const SizedBox(width: 8),
+            OutlinedButton(onPressed: () => ref.invalidate(providersCatalogProvider), child: const Text('Check again')),
+          ]),
+        if (installError != null) ...[
+          const SizedBox(height: 8),
+          WizardErrorBox(installError!),
+        ],
+      ]);
+
+  /// Runs the install; the request stays open until brew finishes. Cancelling closes it, which stops the install.
+  Future<void> _install(ProviderInfo p) async {
+    final token = _installToken = Object();
+    final cancel = _installCancel = ApiCancel();
+    setState(() {
+      installing = true;
+      installError = null;
+    });
+    try {
+      final r = await _api.installProvider(p.id, cancel: cancel);
+      if (!mounted || _installToken != token) return;
+      if (r.ok) ref.invalidate(providersCatalogProvider);
+      if (r.ok && r.provider.installed) {
+        setState(() {
+          installing = false;
+          if (provider?.id == p.id) provider = r.provider;
+        });
+        await _retry();
+        return;
+      }
+      setState(() {
+        installing = false;
+        final out = r.output.trim();
+        installError = [if (r.error.isNotEmpty) r.error else 'The CLI is still not found after the install.', if (out.isNotEmpty) out].join('\n');
+      });
+    } catch (e) {
+      if (mounted && _installToken == token) {
+        setState(() {
+          installing = false;
+          installError = '$e';
+        });
+      }
+    }
+  }
+
+  void _cancelInstall() {
+    _installToken = null;
+    _installCancel?.cancel(); // closes the request; the node stops brew when it ends
+    setState(() => installing = false);
+  }
 
   Widget _methods(ProviderInfo p) {
     final def = p.defaultMethod;
@@ -344,6 +420,12 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
           const Text('The provider CLI needs to be installed first.', style: TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
           SelectableText(v.text, style: mono.copyWith(fontSize: 12)),
+          if (_catalogEntry(l.provider) case final p? when p.installCommand.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            SelectableText(p.installCommand, key: const ValueKey('install-command'), style: mono.copyWith(fontSize: 12)),
+            const SizedBox(height: 8),
+            _installControls(p),
+          ],
         ]);
       case WizardStep.done:
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

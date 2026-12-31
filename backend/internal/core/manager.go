@@ -65,6 +65,8 @@ type Config struct {
 	// GitInfoHook is a test seam: it runs at the start of every git-info refresh (gitinfo.go) with the refresh's
 	// context, so a test can make one cat's git slow or blocked.
 	GitInfoHook func(ctx context.Context, agentID string)
+	// InstallRunner replaces running the fixed provider install command (tests; nil runs brew for real).
+	InstallRunner InstallRunner
 }
 
 // Clock is the node's timer clock (Config.Clock or the wall clock).
@@ -100,6 +102,8 @@ type Manager struct {
 	// shell under it, so two callers (a cat's terminal_send and the user opening the card) cannot both
 	// find no shell and start one each, splitting the "shared" terminal in two.
 	termLocks sync.Map
+
+	installs installState // running provider CLI installs
 
 	// backlogLookup overrides how the authoritative backlog link of a work item is read (tests inject failures).
 	backlogLookup func(ctx context.Context, workID string) (store.BacklogItem, bool, error)

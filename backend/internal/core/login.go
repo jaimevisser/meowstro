@@ -26,18 +26,21 @@ type LoginMethod struct {
 
 // ProviderInfo is a provider catalog entry for the Add account wizard.
 type ProviderInfo struct {
-	ID          string           `json:"id"`
-	Name        string           `json:"name"`
-	Description string           `json:"description"`
-	Dev         bool             `json:"dev"`
-	Installed   bool             `json:"installed"`
-	CLIPath     string           `json:"cli_path"`
-	InstallHint string           `json:"install_hint"`
-	Methods     []LoginMethod    `json:"methods"`
-	Models      []ModelInfo      `json:"models"`
-	Efforts     []ModelInfo      `json:"efforts"`  // reasoning effort levels, empty when unsupported
-	Contexts    []ModelInfo      `json:"contexts"` // context window sizes, empty when unsupported
-	Defaults    ProviderDefaults `json:"defaults"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Dev         bool   `json:"dev"`
+	Installed   bool   `json:"installed"`
+	CLIPath     string `json:"cli_path"`
+	InstallHint string `json:"install_hint"`
+	// InstallCommand is the exact command POST /providers/{id}/install runs ("" = none on this node: not macOS with
+	// Homebrew, or no known package).
+	InstallCommand string           `json:"install_command"`
+	Methods        []LoginMethod    `json:"methods"`
+	Models         []ModelInfo      `json:"models"`
+	Efforts        []ModelInfo      `json:"efforts"`  // reasoning effort levels, empty when unsupported
+	Contexts       []ModelInfo      `json:"contexts"` // context window sizes, empty when unsupported
+	Defaults       ProviderDefaults `json:"defaults"`
 }
 
 // ModelInfo is a selectable model; an empty ID means the provider default.
@@ -53,6 +56,9 @@ func (m *Manager) Providers() []ProviderInfo {
 	cp := LookCLI("copilot")
 	list := m.providerCatalog(cl, gh, cp)
 	for i := range list {
+		if !list[i].Installed {
+			list[i].InstallCommand = m.installCommand(list[i].ID)
+		}
 		list[i].Defaults = m.DefaultsFor(context.Background(), list[i].ID)
 	}
 	return list
@@ -85,7 +91,7 @@ func (m *Manager) providerCatalog(cl, gh, cp string) []ProviderInfo {
 			Models:  cachedAgyModels(),
 			Efforts: []ModelInfo{{"", "Default"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}, {"xhigh", "Extra high"}, {"max", "Max"}, {"none", "None"}}},
 		{ID: "grok", Name: "Grok Build", Description: "xAI Grok Build CLI (grok)", Installed: LookCLI("grok") != "", CLIPath: LookCLI("grok"),
-			InstallHint: "Install with: curl -fsSL https://x.ai/cli/unified/install.sh | bash  (it links grok into ~/.local/bin)",
+			InstallHint: "Install with: brew install --cask grok-build  (or: curl -fsSL https://x.ai/cli/unified/install.sh | bash, which links grok into ~/.local/bin)",
 			Methods: []LoginMethod{
 				{ID: "build", Name: "Sign in with Grok Build", Description: "Runs grok login --device-auth and picks \"Sign in with Grok Build\"; open the link and approve.", Default: true},
 				{ID: "grok", Name: "Sign in with Grok", Description: "Same, but picks \"Sign in with Grok\" (a grok.com account)."},

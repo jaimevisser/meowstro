@@ -28,6 +28,7 @@ final models = <String, Model>{
   'LoginMethod': const Model(['core.LoginMethod'], LoginMethod.fromJson),
   'ModelOption': const Model(['core.ModelInfo'], ModelOption.fromJson),
   'ProviderInfo': const Model(['core.ProviderInfo'], ProviderInfo.fromJson),
+  'InstallResult': const Model(['core.InstallResult'], InstallResult.fromJson),
   'Agent': const Model(['store.Agent'], Agent.fromJson),
   'AssignmentCheck': const Model(['store.AssignmentCheck'], AssignmentCheck.fromJson),
   'AssignmentAck': const Model(['store.AssignmentAck'], AssignmentAck.fromJson),

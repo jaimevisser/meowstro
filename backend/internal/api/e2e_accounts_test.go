@@ -3,9 +3,11 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel/fakeollama"
@@ -380,5 +382,62 @@ func TestGrokProviderAndAccount(t *testing.T) {
 	var d struct{ Model string }
 	if code := e.do("PUT", "/providers/grok/defaults", map[string]any{"kind": "agent", "effort": "high"}, &d); code != 200 {
 		t.Fatalf("defaults %d", code)
+	}
+}
+
+func TestProviderInstall(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var ran [][]string
+	started, release := make(chan struct{}), make(chan struct{})
+	e := newEnvOpts(t, envOpts{installRunner: func(ctx context.Context, argv []string) ([]byte, error) {
+		mu.Lock()
+		ran = append(ran, argv)
+		mu.Unlock()
+		switch argv[len(argv)-1] {
+		case "claude-code":
+			return []byte("Error: boom"), errors.New("exit status 1")
+		case "gh": // copilot: block until released
+			close(started)
+			<-release
+		}
+		return []byte("==> Installed"), nil
+	}})
+	var res struct {
+		OK       bool
+		Output   string
+		Error    string
+		Provider struct{ ID string }
+	}
+	e.must("POST", "/providers/grok/install", map[string]any{}, &res)
+	if !res.OK || res.Output != "==> Installed" || res.Provider.ID != "grok" {
+		t.Fatalf("grok install: %+v", res)
+	}
+	if got := strings.Join(ran[0], " "); got != "brew install --cask grok-build" {
+		t.Fatalf("ran %q", got)
+	}
+	e.must("POST", "/providers/claude/install", map[string]any{}, &res)
+	if res.OK || res.Error == "" || !strings.Contains(res.Output, "boom") {
+		t.Fatalf("failing install: %+v", res)
+	}
+	// agy, the fake provider and unknown ids have no command; a client cannot supply one.
+	for _, id := range []string{"agy", "fake", "nope"} {
+		if code := e.do("POST", "/providers/"+id+"/install", map[string]any{"command": "rm -rf /"}, nil); code != 400 {
+			t.Fatalf("%s: %d", id, code)
+		}
+	}
+	// One install per provider at a time.
+	done := make(chan int)
+	go func() { done <- e.do("POST", "/providers/copilot/install", map[string]any{}, nil) }()
+	<-started
+	if code := e.do("POST", "/providers/copilot/install", map[string]any{}, nil); code != 409 {
+		t.Fatalf("second install: %d", code)
+	}
+	close(release)
+	if code := <-done; code != 200 {
+		t.Fatalf("first install: %d", code)
+	}
+	if got := strings.Join(ran[len(ran)-1], " "); got != "brew install copilot-cli gh" {
+		t.Fatalf("ran %q", got)
 	}
 }
