@@ -13,6 +13,7 @@ import (
 )
 
 func TestAuthRequired(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	resp, _ := http.Get(e.url + "/api/v1/info")
 	if resp.StatusCode != 401 {
@@ -26,6 +27,7 @@ func TestAuthRequired(t *testing.T) {
 }
 
 func TestStorageInfo(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var st struct {
 		DataDir      string `json:"data_dir"`
@@ -41,6 +43,7 @@ func TestStorageInfo(t *testing.T) {
 }
 
 func TestRenameNode(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var info struct{ Node store.Node }
 	e.must("GET", "/info", nil, &info)
@@ -63,6 +66,7 @@ func TestRenameNode(t *testing.T) {
 
 // Nodes pair with a key: a headless node's pairing key is all a peer needs, and the key can be rotated.
 func TestPairingKey(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	key, err := auth.LoadSecretFile(filepath.Join(dir, "pairing-key"))
 	if err != nil {
@@ -127,6 +131,7 @@ func TestPairingKey(t *testing.T) {
 
 // With pairing disabled there is nothing to rotate and the endpoint says so.
 func TestPairingDisabled(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var pk struct{ Enabled bool }
 	if code := e.do("GET", "/pairing", nil, &pk); code != 200 || pk.Enabled {
@@ -138,6 +143,7 @@ func TestPairingDisabled(t *testing.T) {
 }
 
 func TestAttributionEmail(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var a struct{ Email, Default string }
 	e.must("GET", "/attribution", nil, &a)

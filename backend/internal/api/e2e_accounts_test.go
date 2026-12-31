@@ -13,6 +13,7 @@ import (
 )
 
 func TestLoginWizardFake(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var ps []struct {
 		ID        string
@@ -57,6 +58,7 @@ func TestLoginWizardFake(t *testing.T) {
 }
 
 func TestProviderDefaults(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var d map[string]map[string]string
 	e.must("PUT", "/providers/fake/defaults", map[string]any{"kind": "purrvisor", "model": "opus", "effort": "high"}, &d)
@@ -86,6 +88,7 @@ func fakeOllamaBinary(t *testing.T) string {
 }
 
 func TestLocalModel(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var fakeAcc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &fakeAcc)
@@ -305,6 +308,7 @@ func TestLocalModelSetupAndPull(t *testing.T) {
 }
 
 func TestAgyProviderAndAccount(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var ps []struct {
 		ID      string

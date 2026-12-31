@@ -173,8 +173,10 @@ func TestPlacedTaskRunsOnWorkerWithExactSnapshot(t *testing.T) {
 }
 
 func TestPlacedTaskCancel(t *testing.T) {
+	t.Parallel()
 	r := newPlacementRig(t)
-	tk := r.place("echo started; sleep 60")
+	sleeper := fmt.Sprintf("sleep 60.%06d", time.Now().UnixNano()%1000000) // unique: other tests run sleeps too
+	tk := r.place("echo started; " + sleeper)
 	eventually(t, "job running", func() bool {
 		j, err := r.b.m.DB.GetJob(context.Background(), tk.ID)
 		return err == nil && j.State == "running" && strings.Contains(r.a.taskOutput(tk.ID), "started")
@@ -188,15 +190,15 @@ func TestPlacedTaskCancel(t *testing.T) {
 		j, _ := r.b.m.DB.GetJob(context.Background(), tk.ID)
 		return j.State == "cancelled"
 	})
-	if out, _ := exec.Command("pgrep", "-f", "sleep 60").Output(); strings.TrimSpace(string(out)) != "" {
-		time.Sleep(500 * time.Millisecond)
-		if out, _ := exec.Command("pgrep", "-f", "sleep 60").Output(); strings.TrimSpace(string(out)) != "" {
-			t.Fatalf("the cancelled job's process still runs: %s", out)
-		}
-	}
+	eventually(t, "the cancelled job's process is gone", func() bool {
+		out, _ := exec.Command("pgrep", "-f", sleeper).Output()
+		return strings.TrimSpace(string(out)) == ""
+	})
 }
 
 func TestPlacedTaskFailsWithReasonNeverRunsElsewhere(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	r := newPlacementRig(t)
 	// a project the worker does not allow
 	var other store.Project
@@ -239,6 +241,8 @@ func TestPlacedTaskFailsWithReasonNeverRunsElsewhere(t *testing.T) {
 }
 
 func TestPlacedTaskLostConnectionIsUnknownAndNeverAutoRetried(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	r := newPlacementRig(t)
 	r.a.m.SetPlacedGrace(1500 * time.Millisecond)
 	tk := r.place("echo begun; sleep 4; echo end")
@@ -287,6 +291,7 @@ func TestPlacedTaskLostConnectionIsUnknownAndNeverAutoRetried(t *testing.T) {
 
 // task_start's node argument reaches the placement (by node name), through the cat's MCP tool.
 func TestPlacedTaskThroughMCPTool(t *testing.T) {
+	t.Parallel()
 	r := newPlacementRig(t)
 	args, _ := json.Marshal(map[string]any{"name": "viamcp", "command": "echo via-mcp-on-worker", "node": "test"})
 	r.a.must("POST", "/agents/"+r.cat.ID+"/messages", map[string]string{"text": "tool task_start " + string(args)}, nil)
@@ -304,9 +309,12 @@ func TestPlacedTaskThroughMCPTool(t *testing.T) {
 
 // The worker's own slots apply: with one slot a second job waits there, then runs; both results come back.
 func TestPlacedTasksShareWorkerSlots(t *testing.T) {
+	t.Parallel()
 	r := newPlacementRig(t)
 	r.b.must("PUT", "/settings/worker", map[string]any{"enabled": true, "projects": []string{r.proj.ID}, "heavy_slots": 1}, nil)
-	t1 := r.place("echo first; sleep 2")
+	// the first job holds the slot until the test releases it, so the second is sure to queue behind it
+	release := filepath.Join(t.TempDir(), "release")
+	t1 := r.place(fmt.Sprintf("echo first; while [ ! -e %q ]; do sleep 0.02; done", release))
 	eventually(t, "first running", func() bool {
 		j, err := r.b.m.DB.GetJob(context.Background(), t1.ID)
 		return err == nil && j.State == "running"
@@ -316,6 +324,9 @@ func TestPlacedTasksShareWorkerSlots(t *testing.T) {
 		j, err := r.b.m.DB.GetJob(context.Background(), t2.ID)
 		return err == nil && j.State == "queued"
 	})
+	if err := os.WriteFile(release, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	// each result reaches the origin on its own, so t2's exit may land there before t1's: wait for both, and
 	// judge the single slot by the worker's own job times
 	d2 := r.a.waitTask(t2.ID, "second ends", func(x store.Task) bool { return x.State != "running" })
@@ -347,6 +358,7 @@ func TestPlacedTasksShareWorkerSlots(t *testing.T) {
 // Origin restart: the re-attach routine resumes a running placed task whose job is live on the worker (output and
 // exit still arrive), and fails one whose job was never submitted. Run directly on a seeded manager, no real restart.
 func TestPlacedTaskReattachAfterOriginRestart(t *testing.T) {
+	t.Parallel()
 	r := newPlacementRig(t)
 	ctx := context.Background()
 	a, b := r.a, r.b
@@ -445,6 +457,8 @@ func (r *placementRig) seedUnknown(command string) store.Task {
 
 // Cancel racing the promotion of a job never lets the process start, whichever side of the registration it hits.
 func TestJobCancelInterleavings(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	r := newPlacementRig(t)
 	ctx := context.Background()
 	peer := r.a.m.NodeID
@@ -513,6 +527,7 @@ func (r *placementRig) tasksNamed(command string) []store.Task {
 
 // Retry: N concurrent callers (and later ones) get the one replacement; only one job ever exists for it.
 func TestPlacedRetryConcurrentAndRepeatedGivesOneReplacement(t *testing.T) {
+	t.Parallel()
 	r := newPlacementRig(t)
 	tk := r.seedUnknown("echo retried-once")
 	const n = 6
@@ -570,6 +585,8 @@ func TestPlacedRetryConcurrentAndRepeatedGivesOneReplacement(t *testing.T) {
 // A crash after the replacement row was written and before it was dispatched: a repeat retry (or the restart
 // re-attach) resumes that same task; it never makes another, and the job id (= task id) cannot double-submit.
 func TestPlacedRetryResumesAnUndispatchedReplacement(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	r := newPlacementRig(t)
 	ctx := context.Background()
 	for _, via := range []string{"retry", "restart"} {
@@ -607,6 +624,7 @@ func TestPlacedRetryResumesAnUndispatchedReplacement(t *testing.T) {
 // The worker restarted and cannot prove the job's process is gone: it reports the job lost-unconfirmed, and the
 // origin refuses to retry (the task stays unknown, no replacement).
 func TestPlacedRetryRefusedWhenWorkerRestartLeftTheJobUnconfirmed(t *testing.T) {
+	t.Parallel()
 	r := newPlacementRig(t)
 	tk := r.seedUnknown("echo may-still-run")
 	// a job row "running" with no runner in this process = what a restart leaves behind
@@ -663,6 +681,8 @@ func TestPlacedLostSubmitResponseThenOfflineIsUnknown(t *testing.T) {
 // A placed check passes only on an exact clean match; an edited tree, or a clean tree the snapshot cannot hold
 // (tracked secret), stays stale. The end revision is recorded.
 func TestPlacedCheckVerification(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	r := newPlacementRig(t)
 	ctx := context.Background()
 	if _, err := r.a.m.OpenAssignment(ctx, r.cat, core.AssignmentSpec{Goal: "g", Checks: []store.AssignmentCheck{{Label: "ok", Command: "echo ok"}}}); err != nil {
@@ -712,6 +732,8 @@ func TestPlacedCheckVerification(t *testing.T) {
 
 // One heavy-slot ceiling for the node: an inbound job waits for a local heavy task at limit 1, never runs beside it.
 func TestInboundJobsShareHeavySlotsWithLocalTasks(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	r := newPlacementRig(t)
 	ctx := context.Background()
 	var acc store.Account
@@ -728,7 +750,7 @@ func TestInboundJobsShareHeavySlotsWithLocalTasks(t *testing.T) {
 	}
 	tk := r.place("echo inbound")
 	eventually(t, "inbound job queued behind the local task", func() bool { return r.jobState(tk.ID) == "queued" })
-	for end := time.Now().Add(15 * time.Second); r.jobState(tk.ID) != "exited" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(waitLimit); r.jobState(tk.ID) != "exited" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		if s := r.b.m.TaskSlots(); s.Running > 1 {
 			t.Fatalf("more than one heavy slot in use: %v", s)
 		}
@@ -753,6 +775,7 @@ func TestInboundJobsShareHeavySlotsWithLocalTasks(t *testing.T) {
 // A job lost at a worker restart stays unconfirmed however often a cancel is requested (a cancel proves nothing
 // about a process that may still run): retry keeps refusing and no replacement task appears.
 func TestLostUnconfirmedJobStaysUnconfirmedAfterCancel(t *testing.T) {
+	t.Parallel()
 	r := newPlacementRig(t)
 	ctx := context.Background()
 	tk := r.seedUnknown("echo orphan")
@@ -785,6 +808,7 @@ func TestLostUnconfirmedJobStaysUnconfirmedAfterCancel(t *testing.T) {
 // The original submit is delayed past a cancel + retry: the cancel leaves a tombstone, the late submit finds it and
 // never runs, and only the replacement executes. A worker that answers a bare 404 confirms nothing.
 func TestDelayedOriginalSubmitNeverRunsAlongsideTheReplacement(t *testing.T) {
+	t.Parallel()
 	r := newPlacementRig(t)
 	ctx := context.Background()
 	ran := filepath.Join(t.TempDir(), "ran")

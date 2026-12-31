@@ -124,6 +124,7 @@ func tree(t *testing.T, e *env) string {
 }
 
 func TestSyncStatusSkeleton(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	var st syncStatus
@@ -172,6 +173,7 @@ func TestSyncStatusSkeleton(t *testing.T) {
 
 // (a) a log written on A shows up on B (list and search), pushed by the nudge after the debounced commit.
 func TestSyncLogPropagates(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	a.userLog("platypus finding from A")
@@ -187,6 +189,7 @@ func TestSyncLogPropagates(t *testing.T) {
 // (b) both nodes write concurrently (different files) and both end up with everything; (c) both append to the same
 // legacy file name, which the union attribute merges.
 func TestSyncConcurrentWrites(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	a.stop()
@@ -236,6 +239,7 @@ func TestSyncConcurrentWrites(t *testing.T) {
 
 // (d) a manual edited on both sides: the newer edit wins on both nodes and the loser is kept under .conflicts.
 func TestSyncManualConflict(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	a.putManual("shared", "# Use when base\nbase")
@@ -276,6 +280,7 @@ func TestSyncManualConflict(t *testing.T) {
 // (e) B is unreachable while A writes; when B returns (pull on /sync/run, as the 60 s loop or an online transition
 // would) it catches up, and A gets B's writes made meanwhile.
 func TestSyncOfflineReturn(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	a.userLog("before the outage")
@@ -315,6 +320,7 @@ func TestSyncOfflineReturn(t *testing.T) {
 
 // (f) the first sync of two independently seeded repos (unrelated histories) merges cleanly.
 func TestSyncFirstSyncUnrelatedHistories(t *testing.T) {
+	t.Parallel()
 	a, b := newEnv(t), newEnv(t) // not paired yet: each has its own seed commit
 	a.userLog("only on A")
 	b.userLog("only on B")

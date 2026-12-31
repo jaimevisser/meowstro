@@ -14,6 +14,7 @@ import (
 )
 
 func TestProjectlessAgentSwitchesProjects(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake · test"}, &acc)
@@ -61,6 +62,7 @@ func TestProjectlessAgentSwitchesProjects(t *testing.T) {
 }
 
 func TestEditAgentProjects(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -138,6 +140,7 @@ func TestEditAgentProjects(t *testing.T) {
 // line that starts with "tool ", so each message carries the tool call the recipient makes next.
 // message_agent runs a known slash command in the child (/new starts a new session); an unknown "/x" stays a message.
 func TestMessageAgentRunsSlashCommands(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -165,6 +168,7 @@ func TestMessageAgentRunsSlashCommands(t *testing.T) {
 }
 
 func TestCancelAlwaysLeavesWorking(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -210,6 +214,7 @@ func TestCancelAlwaysLeavesWorking(t *testing.T) {
 }
 
 func TestSwitchAccount(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	mkAcc := func(provider, label string) store.Account {
 		var a store.Account
@@ -362,6 +367,7 @@ func mkLocalAccount(t *testing.T, e *env) store.Account {
 }
 
 func TestTranscriptPaging(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -446,6 +452,7 @@ func TestTranscriptPaging(t *testing.T) {
 }
 
 func TestContextTokens(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -503,6 +510,7 @@ func TestContextTokens(t *testing.T) {
 }
 
 func TestCopilotCredits(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -572,6 +580,7 @@ func TestCopilotCredits(t *testing.T) {
 
 // New projects and cats get folders named after what the UI shows; a taken name gets -2.
 func TestDataFolderNames(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	data := e.m.Cfg.DataDir
 	var acc store.Account
@@ -603,6 +612,7 @@ func TestDataFolderNames(t *testing.T) {
 
 // compact_self / new_self queue the command for the calling Purrvisor to run after its turn; kittens do not have them.
 func TestSelfCommands(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)

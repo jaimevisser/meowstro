@@ -11,6 +11,7 @@ import (
 )
 
 func TestToybox(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -54,6 +55,7 @@ func TestToybox(t *testing.T) {
 }
 
 func TestSpawnWithEnabledToys(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -105,6 +107,7 @@ func TestSpawnWithEnabledToys(t *testing.T) {
 }
 
 func TestMcpServers(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -199,6 +202,7 @@ func TestMcpServers(t *testing.T) {
 }
 
 func TestMcpServersChangedEvents(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	evs, unsub := e.m.Bus.Subscribe()
 	defer unsub()
@@ -209,7 +213,7 @@ func TestMcpServersChangedEvents(t *testing.T) {
 	e.must("POST", "/agents", map[string]any{"name": "A", "account_id": acc.ID, "settings": map[string]any{"mcp_servers": []string{"web"}}}, &a)
 	want := func(typ string, check func(store.Event) bool) {
 		t.Helper()
-		deadline := time.After(10 * time.Second)
+		deadline := time.After(waitLimit)
 		for {
 			select {
 			case ev := <-evs:
@@ -232,6 +236,7 @@ func TestMcpServersChangedEvents(t *testing.T) {
 }
 
 func TestMcpServersMultiProjectUnion(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)

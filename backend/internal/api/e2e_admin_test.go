@@ -24,6 +24,7 @@ func (e *env) fakeShutdown() (fakeApp, chan int) {
 }
 
 func TestAdminShutdown(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	app, exit := e.fakeShutdown()
 	var out map[string]any
@@ -44,6 +45,7 @@ func TestAdminShutdown(t *testing.T) {
 }
 
 func TestAdminShutdownPlainAndPairing(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	key, _ := auth.LoadSecretFile(filepath.Join(dir, "pairing-key"))
 	e := newEnvAuth(t, auth.Config{PairingKey: key, PairingFile: filepath.Join(dir, "pairing-key")})
@@ -70,6 +72,7 @@ func TestAdminShutdownPlainAndPairing(t *testing.T) {
 }
 
 func TestShutdownAppTool(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	app, exit := e.fakeShutdown()
 	var acc store.Account

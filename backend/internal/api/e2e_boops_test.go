@@ -7,10 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
 func TestBoops(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -64,7 +66,7 @@ func TestBoops(t *testing.T) {
 	defer unsub()
 	e.must("DELETE", "/boops/"+b.ID, nil, nil)
 	// the cat's own turn events may interleave: wait for the boop.deleted one
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(waitLimit)
 	for got := false; !got; {
 		select {
 		case ev := <-events:
@@ -83,6 +85,7 @@ func TestBoops(t *testing.T) {
 }
 
 func TestNodeStartBoop(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -157,6 +160,7 @@ func TestNodeStartBoop(t *testing.T) {
 }
 
 func TestBoopToolsForCats(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -180,7 +184,8 @@ func TestBoopToolsForCats(t *testing.T) {
 }
 
 func TestOnceBoopsAreDeletedAfterFiring(t *testing.T) {
-	e := newEnv(t)
+	t.Parallel()
+	e := newEnvClock(t, clock.NewFake(time.Now())) // the scheduler only ticks when the test says so
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
 	var pv store.Agent
@@ -198,7 +203,7 @@ func TestOnceBoopsAreDeletedAfterFiring(t *testing.T) {
 		At   int64
 	}
 	json.Unmarshal(b.Config, &cfg)
-	if b.Source != "schedule" || cfg.Kind != "once" || b.Name != "Boss wake-up" || b.NextFireAt != cfg.At || cfg.At < store.Now() || cfg.At > store.Now()+3000 {
+	if b.Source != "schedule" || cfg.Kind != "once" || b.Name != "Boss wake-up" || b.NextFireAt != cfg.At || cfg.At != e.clk.Now().Add(2*time.Second).UnixMilli() {
 		t.Fatalf("boop %+v cfg %+v", b, cfg)
 	}
 	if !strings.Contains(e.transcript(pv.ID), "in_secs must be positive") {
@@ -206,10 +211,11 @@ func TestOnceBoopsAreDeletedAfterFiring(t *testing.T) {
 	}
 
 	// it fires once with the standard message and is then gone (and the UI is told)
-	eventually(t, "fired", func() bool {
+	e.tick() // 2s later
+	e.waitOn("fired", func() bool {
 		return strings.Contains(e.transcript(pv.ID), `Boop! \"Boss wake-up\" was scheduled for you.`) && strings.Contains(e.transcript(pv.ID), "re-check CI")
 	})
-	eventually(t, "deleted after firing", func() bool { return len(boops()) == 0 })
+	e.waitOn("deleted after firing", func() bool { return len(boops()) == 0 })
 	evs, _ := e.m.DB.ListEvents(ctx, 0, 5000)
 	deleted := 0
 	for _, ev := range evs {
@@ -226,9 +232,10 @@ func TestOnceBoopsAreDeletedAfterFiring(t *testing.T) {
 	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Gone", "account_id": acc.ID}, &kid)
 	var kb store.Boop
 	e.must("POST", "/boops", map[string]any{"name": "late", "agent_id": kid.ID, "source": "schedule", "prompt": "x",
-		"config": map[string]any{"kind": "once", "at": store.Now() + 1500}}, &kb)
+		"config": map[string]any{"kind": "once", "at": e.clk.Now().Add(1500 * time.Millisecond).UnixMilli()}}, &kb)
 	e.must("DELETE", "/agents/"+kid.ID, nil, nil)
-	eventually(t, "failed once boop keeps its error", func() bool {
+	e.tick()
+	e.waitOn("failed once boop keeps its error", func() bool {
 		g, err := e.m.DB.GetBoop(ctx, kb.ID)
 		return err == nil && strings.Contains(g.LastError, "archived")
 	})
@@ -239,7 +246,7 @@ func TestOnceBoopsAreDeletedAfterFiring(t *testing.T) {
 	// DELETE /boops publishes boop.deleted and a manual fire leaves a once boop in place
 	var mb store.Boop
 	e.must("POST", "/boops", map[string]any{"name": "manual", "agent_id": pv.ID, "source": "schedule", "prompt": "y",
-		"config": map[string]any{"kind": "once", "at": store.Now() + 3600_000}}, &mb)
+		"config": map[string]any{"kind": "once", "at": e.clk.Now().Add(time.Hour).UnixMilli()}}, &mb)
 	e.must("POST", "/boops/"+mb.ID+"/fire", nil, nil)
 	if _, err := e.m.DB.GetBoop(ctx, mb.ID); err != nil {
 		t.Fatal("a manual fire must not delete the boop")
@@ -258,6 +265,8 @@ func TestOnceBoopsAreDeletedAfterFiring(t *testing.T) {
 }
 
 func TestWatchBoops(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)

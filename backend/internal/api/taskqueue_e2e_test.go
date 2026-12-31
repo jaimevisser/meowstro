@@ -15,6 +15,8 @@ import (
 )
 
 func TestHeavyTaskQueue(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake · q"}, &acc)
@@ -153,6 +155,7 @@ func TestHeavyTaskQueue(t *testing.T) {
 
 // A cat with only queued tasks is busy: tasks_running counts them and no idle boop fires until they are gone.
 func TestQueuedTasksCountAsActive(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake · qa"}, &acc)
@@ -197,6 +200,7 @@ func TestQueuedTasksCountAsActive(t *testing.T) {
 
 // The slot is free by the time the final task.updated (exit or failed start) is published.
 func TestHeavySlotReleasedBeforeFinalEvent(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake · rel"}, &acc)
@@ -208,7 +212,7 @@ func TestHeavySlotReleasedBeforeFinalEvent(t *testing.T) {
 	events, unsub := e.m.Bus.Subscribe()
 	defer unsub()
 	final := func(id string) int { // running slots seen when the final event of task id arrives
-		deadline := time.After(10 * time.Second)
+		deadline := time.After(waitLimit)
 		for {
 			select {
 			case ev := <-events:
@@ -248,6 +252,7 @@ func TestHeavySlotReleasedBeforeFinalEvent(t *testing.T) {
 
 // A heavy task that fails to start publishes exactly one terminal task.updated.
 func TestFailedHeavyStartPublishesOneTerminalUpdate(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake · one"}, &acc)

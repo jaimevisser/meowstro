@@ -10,6 +10,7 @@ import (
 )
 
 func TestCanvasAndProjectSettings(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var proj store.Project
 	e.must("POST", "/projects", map[string]any{"name": "cv"}, &proj)
@@ -48,6 +49,7 @@ func TestCanvasAndProjectSettings(t *testing.T) {
 var outputLine = regexp.MustCompile(`[\r\n]hello-shared`)
 
 func TestSharedTerminal(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -95,6 +97,7 @@ func TestSharedTerminal(t *testing.T) {
 }
 
 func TestCanvasTerminalShell(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var proj store.Project
 	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)

@@ -58,6 +58,7 @@ func tick() { time.Sleep(3 * time.Millisecond) }
 func syncBoth(a, b *env) { a.syncRun(); b.syncRun(); a.syncRun() }
 
 func TestOpsSharedTablesPropagate(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	var p store.Project
@@ -111,6 +112,7 @@ func TestOpsSharedTablesPropagate(t *testing.T) {
 }
 
 func TestOpsConcurrentEditsConverge(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	var p store.Project
@@ -144,6 +146,7 @@ func TestOpsConcurrentEditsConverge(t *testing.T) {
 }
 
 func TestOpsDeleteBeatsConcurrentEdit(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	var p store.Project
@@ -167,6 +170,8 @@ func TestOpsDeleteBeatsConcurrentEdit(t *testing.T) {
 }
 
 func TestOpsOfflineNodeCatchesUp(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	var p store.Project
@@ -200,6 +205,7 @@ func TestOpsOfflineNodeCatchesUp(t *testing.T) {
 
 // Chain A - B - C with A and C unpaired: C gets A's ops through B (cursor per origin).
 func TestOpsRelayThroughMiddleNode(t *testing.T) {
+	t.Parallel()
 	a, bm, c := newEnv(t), newEnv(t), newEnv(t)
 	pair := func(x, y *env) {
 		x.must("POST", "/nodes", map[string]string{"url": y.url, "key": y.tok}, nil)
@@ -225,6 +231,7 @@ func TestOpsRelayThroughMiddleNode(t *testing.T) {
 }
 
 func TestOpsClockSkewQuarantined(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	a.m.DB.Exec(`UPDATE sync_state SET ms=?`, store.Now()+3600000) // A's clock runs an hour ahead
@@ -241,6 +248,7 @@ func TestOpsClockSkewQuarantined(t *testing.T) {
 
 // Decision 6: no secret enters the oplog or reaches a peer.
 func TestOpsSecretsDoNotSync(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	ctx := context.Background()
@@ -275,6 +283,7 @@ func TestOpsSecretsDoNotSync(t *testing.T) {
 }
 
 func TestMeshOpsEndpoint(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	var p store.Project
