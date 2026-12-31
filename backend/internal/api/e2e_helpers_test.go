@@ -76,6 +76,8 @@ type envOpts struct {
 	auth  auth.Config
 	seed  func(*store.DB) // fills the database before the node starts
 	clock *clock.Fake     // nil = the wall clock
+	// gitHook runs at the start of every git-info refresh (core.Config.GitInfoHook): makes a cat's git slow.
+	gitHook func(ctx context.Context, agentID string)
 }
 
 func newEnvOpts(t *testing.T, o envOpts) *env {
@@ -98,6 +100,7 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 	if o.clock != nil {
 		ccfg.Clock = o.clock
 	}
+	ccfg.GitInfoHook = o.gitHook
 	m, err := core.New(ccfg, db, events.New(db))
 	if err != nil {
 		t.Fatal(err)
@@ -145,6 +148,31 @@ func (e *env) pvProject() []string {
 	var p store.Project
 	e.must("POST", "/projects", map[string]any{"name": fmt.Sprintf("home-%d", time.Now().UnixNano())}, &p)
 	return []string{p.ID}
+}
+
+// mcpTool calls an MCP tool as agentID and returns the text of its result (or of its error).
+func (e *env) mcpTool(agentID, tool string, args map[string]any) (string, bool) {
+	e.t.Helper()
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args}})
+	resp, err := http.Post(e.url+"/mcp/"+e.m.AgentToken(agentID), "application/json", bytes.NewReader(body))
+	if err != nil {
+		e.t.Error(err)
+		return "", false
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || len(out.Result.Content) != 1 {
+		e.t.Errorf("%s over MCP: %v %+v", tool, err, out)
+		return "", false
+	}
+	return out.Result.Content[0].Text, !out.Result.IsError
 }
 
 func (e *env) must(method, path string, body any, out any) {
