@@ -42,7 +42,7 @@ Every tool the server registers, in `tools/list` order, with its registry area (
 | `task_wait` | A | tasks | Wait up to 60s for a task. Discouraged: end your turn and wait for the notification. |
 | `checkpoint` | A | git | Commit work-in-progress in your worktree so it is safe. |
 | `get_diff` | A | git | Worktree diff vs base: patch if small, else stat + hint. path: one file/dir; patch: all (20 KB cap); stat: files only. |
-| `sync_upstream` | A | git | Fetch the project's upstream into refs/remotes/origin/* and fast-forward local branches that are behind. Never rewrites or deletes a local branch; ahead/diverged ones are kept and named. |
+| `sync_upstream` | A | git | Fetch upstream; fast-forward only, keeps local work. |
 | `push_branch` | A | git | Push. Purrvisor: ref,to,force,expect,delete |
 | `open_pr` | A | git | Open a pull request for your branch through the project's upstream (GitHub PR or GitLab MR). |
 | `rebase_onto` | A | git | Rebase your branch onto a ref; aborts and reports on conflict. |
