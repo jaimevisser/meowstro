@@ -4,9 +4,11 @@
 # Works from a plain terminal and from a cat shell (Go tests scrub the cat's git env themselves, see
 # backend/internal/testenv).
 #
-#   scripts/gate.sh             # everything
+#   scripts/gate.sh             # everything (the gate before reporting done; land_work runs it too)
 #   scripts/gate.sh backend     # Go steps only
 #   scripts/gate.sh frontend    # Flutter steps only
+#   scripts/gate.sh quick       # while working (a few minutes): gofmt, go vet, go test -race -short (skips the
+#                               # slowest e2e tests, see slowTest in backend/internal/api), flutter analyze
 #
 # GATE_GO_TIMEOUT (default 20m) is go test's -timeout; GATE_GO_P sets go test -p (default: Go's, one
 # package per CPU). Extra go test flags can go in GATE_GO_FLAGS (e.g. "-run TestFoo -count=1").
@@ -20,7 +22,7 @@ fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 what=${1:-all}
-case $what in all|backend|frontend) ;; *) echo "usage: $0 [all|backend|frontend]" >&2; exit 2;; esac
+case $what in all|backend|frontend|quick) ;; *) echo "usage: $0 [all|backend|frontend|quick]" >&2; exit 2;; esac
 
 failed=()
 step() { # step <name> <dir> <cmd...>
@@ -47,6 +49,7 @@ gofmt_clean() {
 
 go_test() {
 	local args=(-race -count=1 -timeout "${GATE_GO_TIMEOUT:-20m}")
+	[ "$what" = quick ] && args+=(-short)
 	[ -n "${GATE_GO_P:-}" ] && args+=(-p "$GATE_GO_P")
 	# shellcheck disable=SC2086 # GATE_GO_FLAGS is a flag list on purpose
 	go test "${args[@]}" ${GATE_GO_FLAGS:-} ./...
@@ -59,11 +62,15 @@ if [ "$what" != frontend ]; then
 fi
 if [ "$what" != backend ]; then
 	step "flutter analyze" frontend flutter analyze
-	step "flutter test" frontend flutter test
+	[ "$what" != quick ] && step "flutter test" frontend flutter test
 fi
 
 if [ ${#failed[@]} -gt 0 ]; then
-	echo "GATE FAILED: ${failed[*]}"
+	echo "GATE FAILED: ${failed[*]} ($((SECONDS))s)"
 	exit 1
 fi
-echo "GATE OK"
+if [ "$what" = quick ]; then
+	echo "GATE OK (quick, ${SECONDS}s): run the full scripts/gate.sh before reporting done"
+else
+	echo "GATE OK (${SECONDS}s)"
+fi
