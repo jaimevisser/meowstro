@@ -446,7 +446,7 @@
       "name": "get_diff"
     },
     {
-      "description": "Fetch the project's upstream into this node's replica.",
+      "description": "Fetch upstream; fast-forward only, keeps local work.",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -1321,7 +1321,7 @@
       "name": "get_diff"
     },
     {
-      "description": "Fetch the project's upstream into this node's replica.",
+      "description": "Fetch upstream; fast-forward only, keeps local work.",
       "inputSchema": {
         "type": "object",
         "properties": {}

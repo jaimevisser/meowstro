@@ -191,8 +191,7 @@ func (m *Manager) cloneReplica(ctx context.Context, n store.Node, p store.Projec
 	}
 	if p.UpstreamURL != "" { // pushing and `SyncProject` keep working with this node's own credentials
 		gitx.Run(ctx, repo, "remote", "add", "origin", p.UpstreamURL)
-		gitx.Run(ctx, repo, "config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*")
-		gitx.GuardPush(ctx, repo)
+		gitx.GuardPush(ctx, repo) // also sets the safe fetch refspec: origin's branches never land in refs/heads
 	}
 	if err := m.DB.SetReplica(ctx, p.ID, m.NodeID, repo, false); err != nil {
 		return fail(err)

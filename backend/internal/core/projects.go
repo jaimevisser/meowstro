@@ -64,13 +64,11 @@ func ghCloner(ctx context.Context, url, dest string) error {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return badf("gh repo clone: %v: %s", err, strings.TrimSpace(string(out)))
 		}
-		gitx.Run(ctx, dest, "config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*")
-		return nil
+		return nil // CloneBare sets the fetch refspec
 	}
 	if _, err := gitx.Run(ctx, "", "clone", "--bare", url, dest); err != nil {
 		return badf("%v", err)
 	}
-	gitx.Run(ctx, dest, "config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*")
 	return nil
 }
 
@@ -130,7 +128,6 @@ func (m *Manager) CreateProjectWith(ctx context.Context, name, kind, url, credID
 					if _, err := gitx.Run(ctx, "", "clone", "--bare", cu, dest); err != nil {
 						return badf("%v", err)
 					}
-					gitx.Run(ctx, dest, "config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*")
 					return nil
 				}
 			}
@@ -209,20 +206,50 @@ func (m *Manager) OpenPR(ctx context.Context, agentID, title, body string) (stri
 	return strings.TrimSpace(string(out)), nil
 }
 
-// SyncProject fetches the project's replica from its upstream.
+// SyncProject fetches the project's replica from its upstream (see SyncProjectReport).
 func (m *Manager) SyncProject(ctx context.Context, projectID string) error {
+	_, err := m.SyncProjectReport(ctx, projectID)
+	return err
+}
+
+// SyncProjectReport fetches upstream into refs/remotes/origin/* and fast-forwards the local branches that are
+// behind; local branches that are ahead or diverged are kept (and logged), none is rewritten or deleted.
+func (m *Manager) SyncProjectReport(ctx context.Context, projectID string) (gitx.SyncResult, error) {
 	p, err := m.DB.GetProject(ctx, projectID)
 	if err != nil {
-		return err
+		return gitx.SyncResult{}, err
 	}
 	for _, r := range p.Replicas {
 		if r.NodeID == m.NodeID {
-			if err := gitx.Fetch(m.gitCtx(ctx, p), r.RepoPath); err != nil {
-				return err
+			res, err := gitx.Fetch(m.gitCtx(ctx, p), r.RepoPath)
+			if err != nil {
+				return res, err
+			}
+			if s := res.Summary(); s != "" {
+				slog.Info("upstream sync", "project", p.Name, "branches", s)
 			}
 			gitx.GuardPush(ctx, r.RepoPath)
-			return m.DB.SetReplica(ctx, projectID, m.NodeID, r.RepoPath, r.IsOrigin)
+			return res, m.DB.SetReplica(ctx, projectID, m.NodeID, r.RepoPath, r.IsOrigin)
 		}
 	}
-	return badf("no replica on this node")
+	return gitx.SyncResult{}, badf("no replica on this node")
+}
+
+// migrateFetchRefspecs rewrites the fetch refspec of every replica on this node that still has the old mirror
+// refspec (+refs/heads/*:refs/heads/*), which makes a plain `git fetch origin` reset and prune local branches.
+// Config only; no ref is touched.
+func (m *Manager) migrateFetchRefspecs(ctx context.Context) {
+	ps, err := m.DB.ListProjects(ctx)
+	if err != nil {
+		return
+	}
+	for _, p := range ps {
+		for _, r := range p.Replicas {
+			if r.NodeID == m.NodeID && r.RepoPath != "" {
+				if err := gitx.EnsureFetchRefspec(ctx, r.RepoPath); err != nil {
+					slog.Warn("fetch refspec migration", "repo", r.RepoPath, "err", err)
+				}
+			}
+		}
+	}
 }
