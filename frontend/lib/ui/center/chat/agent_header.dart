@@ -61,6 +61,7 @@ class AgentHeader extends ConsumerWidget {
               ),
             // the branch and worktree stay reachable here for debugging
             if (a.branch.isNotEmpty && !a.replica) Tooltip(message: a.worktreePath.isEmpty ? a.branch : 'worktree ${a.worktreePath}', child: Pill(a.branch, icon: Icons.call_split)),
+            if (a.readyToLand && !a.replica) const Tooltip(message: 'Done with unlanded commits for a while', child: Pill('ready to land', icon: Icons.flight_land)),
             if (a.status == 'working' && !a.replica) TinyIcon(Icons.stop_circle_outlined, 'Interrupt', () => guarded(context, () => ref.read(apiProvider).cancel(a.id))),
             if (a.changes.files > 0 && !a.replica)
               TextButton(
