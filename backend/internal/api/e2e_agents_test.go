@@ -140,8 +140,6 @@ func TestEditAgentProjects(t *testing.T) {
 	}
 }
 
-// chainScript builds the prompt that makes a ping-pong between cats happen on its own: the fake provider runs every
-// line that starts with "tool ", so each message carries the tool call the recipient makes next.
 // message_agent runs a known slash command in the child (/new starts a new session); an unknown "/x" stays a message.
 func TestMessageAgentRunsSlashCommands(t *testing.T) {
 	t.Parallel()
@@ -513,7 +511,7 @@ func TestContextTokens(t *testing.T) {
 	// /compact: the provider reports the post-compact size; the ring follows without a new turn (a compact that reports
 	// none keeps the old value, see store tests)
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "/compact"}, nil)
-	eventually(t, "compact turn", func() bool { return e.status(ag.ID) == "idle" && strings.Contains(e.transcript(ag.ID), "/compact") })
+	e.waitOn("compact turn", func() bool { return strings.Contains(e.transcript(ag.ID), "/compact") && e.settled(ag.ID) })
 	if a := get(); a.ContextTokens != 2004 {
 		t.Fatalf("compact without a reported size must keep the context: %d", a.ContextTokens)
 	}

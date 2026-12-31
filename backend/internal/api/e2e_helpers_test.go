@@ -83,6 +83,8 @@ type envOpts struct {
 	keepAwake keepawake.Starter
 	// installRunner is core.Config.InstallRunner: stands in for running brew.
 	installRunner core.InstallRunner
+	// catLoopLimit is core.Config.CatLoopLimit (0 = the default of 12): a small one keeps loop-guard chains short.
+	catLoopLimit int
 }
 
 func newEnvOpts(t *testing.T, o envOpts) *env {
@@ -108,6 +110,7 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 	ccfg.GitInfoHook = o.gitHook
 	ccfg.KeepAwake = o.keepAwake
 	ccfg.InstallRunner = o.installRunner
+	ccfg.CatLoopLimit = o.catLoopLimit
 	m, err := core.New(ccfg, db, events.New(db))
 	if err != nil {
 		t.Fatal(err)
@@ -348,17 +351,13 @@ func (e *env) toolResults(agentID string) []string {
 	return out
 }
 
-func chainScript(steps [][2]string, i int) string { // steps[i] = {from, to}
-	text := fmt.Sprintf("hop %d", i)
-	if i+1 < len(steps) {
-		text += "\n" + chainScript(steps, i+1)
-	}
-	b, _ := json.Marshal(map[string]string{"to": steps[i][1], "text": text})
+// chainTool is the tool call that starts a ping-pong between steps[0]'s two cats: len(steps) messages in all. The
+// fake provider answers "Message from X: hop n/m" with "hop n+1/m" (see provider/fake.go), so a message stays
+// small however long the chain is.
+func chainTool(steps [][2]string) string {
+	b, _ := json.Marshal(map[string]string{"to": steps[0][1], "text": fmt.Sprintf("hop 1/%d", len(steps))})
 	return "tool send_message " + string(b)
 }
-
-// chainTool is the tool call that starts the chain at steps[0] (its text carries the rest).
-func chainTool(steps [][2]string) string { return chainScript(steps, 0) }
 
 type catsEnv struct {
 	*env
@@ -368,8 +367,11 @@ type catsEnv struct {
 }
 
 // newCats starts a Purrvisor (Whiskers, project p1) that spawns the given kittens with send_message/find_cats.
-func newCats(t *testing.T, names ...string) *catsEnv {
-	e := newEnv(t)
+func newCats(t *testing.T, names ...string) *catsEnv { return newCatsLoop(t, 0, names...) }
+
+// newCatsLoop is newCats on a node whose loop guard pauses a pair after loopLimit messages (0 = the default).
+func newCatsLoop(t *testing.T, loopLimit int, names ...string) *catsEnv {
+	e := newEnvOpts(t, envOpts{catLoopLimit: loopLimit})
 	c := &catsEnv{env: e, kids: map[string]store.Agent{}}
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)

@@ -62,3 +62,14 @@ func TestRelation(t *testing.T) {
 		}
 	}
 }
+
+func TestCatLoopLimitDefault(t *testing.T) {
+	m := &Manager{}
+	if got := m.catLoopLimit(); got != CatLoopLimit {
+		t.Fatalf("default limit %d, want %d", got, CatLoopLimit)
+	}
+	m.Cfg.CatLoopLimit = 3
+	if got := m.catLoopLimit(); got != 3 {
+		t.Fatalf("configured limit %d", got)
+	}
+}
