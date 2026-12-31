@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jaimevisser/meowstro/backend/internal/core/coreerr"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel"
 	"github.com/jaimevisser/meowstro/backend/internal/provider"
@@ -129,16 +130,16 @@ type Manager struct {
 }
 
 // ErrBadRequest marks user errors (HTTP 400).
-var ErrBadRequest = errors.New("bad request")
+var ErrBadRequest = coreerr.ErrBadRequest
 
 // ErrConflict: the request clashes with the current state (HTTP 409).
-var ErrConflict = errors.New("conflict")
+var ErrConflict = coreerr.ErrConflict
 
 // ErrKeyChanged: a peer presents a different key than the one pinned for it (HTTP 409 key_changed).
 var ErrKeyChanged = errors.New("key_changed")
 
 // ErrForbidden: the caller is authenticated but not allowed to do this.
-var ErrForbidden = errors.New("forbidden")
+var ErrForbidden = coreerr.ErrForbidden
 
 // ErrImagesUnsupported: the agent's provider cannot take images (HTTP 400, code images_unsupported).
 var ErrImagesUnsupported = errors.New("images unsupported")
@@ -150,9 +151,7 @@ func (e imagesUnsupportedError) Is(target error) bool {
 	return target == ErrImagesUnsupported || target == ErrBadRequest
 }
 
-func badf(format string, a ...any) error {
-	return fmt.Errorf("%w: %s", ErrBadRequest, fmt.Sprintf(format, a...))
-}
+func badf(format string, a ...any) error { return coreerr.Badf(format, a...) }
 
 // New creates the manager, ensuring node identity, keys and directories exist.
 func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
