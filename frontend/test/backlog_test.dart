@@ -8,10 +8,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
+import 'package:meowstro/state/backlog.dart';
 import 'package:meowstro/state/backlog_logic.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/center/backlog/backlog_tab.dart';
+import 'package:meowstro/ui/center/work/work_row.dart';
 
 typedef J = Map<String, dynamic>;
 
@@ -52,7 +54,7 @@ class FakeNode implements HttpClientAdapter {
     if (o.method == 'GET' && o.path == '/projects/p1/backlog') return _json({'project_id': 'p1', 'items': items});
     if (o.method == 'POST' && o.path == '/projects/p1/backlog') {
       final b = o.data as Map;
-      final n = item('new${items.length}', b['text'] as String, priority: (b['priority'] as int?) ?? 0, createdAt: 100 + items.length);
+      final n = item('new${items.length}', (b['text'] as String?) ?? '', priority: (b['priority'] as int?) ?? 0, createdAt: 100 + items.length);
       items = [...items, n];
       return _json(n, 201);
     }
@@ -62,6 +64,7 @@ class FakeNode implements HttpClientAdapter {
       if (e != null) return _json({'error': {'code': 'x', 'message': e.message}}, e.status);
       return _json({'item': item('a', 'x', status: 'claimed', claimedBy: 'pv'), 'work_item': {'id': 'w1'}});
     }
+    if (o.method == 'GET' && o.path.startsWith('/backlog/')) return _json(items.firstWhere((i) => '/backlog/${i['id']}' == o.path));
     if (o.method == 'GET' && o.path == '/agents/pv/backlog/next') return _json({'item': null, 'reason': 'queue is paused'});
     return _json(<String, dynamic>{});
   }
@@ -83,6 +86,11 @@ Future<ProviderContainer> pumpTab(WidgetTester t, FakeNode node, {Size size = co
   ));
   await t.pumpAndSettle();
   return pc;
+}
+
+Future<void> openCard(WidgetTester t, String id) async {
+  await t.tap(find.byKey(ValueKey('open-$id')));
+  await t.pumpAndSettle();
 }
 
 void main() {
@@ -125,25 +133,28 @@ void main() {
     expect(t(409, 'claimed by Mochi'), contains('just claimed by Mochi'));
     expect(t(409, 'blocked by [b]'), contains('blocked by unfinished items'));
     expect(t(409, 'queue is paused'), contains("Taco's work queue is paused or held"));
-    expect(t(409, 'Taco is not available for Anyone items'), contains('busy right now'));
+    expect(t(409, 'something else'), 'something else'); // an unknown refusal is shown as the node said it
     expect(t(403, 'item is addressed to another agent'), contains('addressed to Mochi'));
     expect(t(403, 'no access to project'), contains('no access'));
   });
 
-  testWidgets('capture: Enter adds the text exactly as typed, the field clears', (t) async {
+  testWidgets('the + of a column opens the new-item form with that intent; Add creates it with title and text', (t) async {
     final node = FakeNode();
     await pumpTab(t, node);
-    expect(find.textContaining('The backlog is empty'), findsOneWidget);
-    await t.enterText(find.byKey(const ValueKey('backlog-capture')), '  Fix the thing  ');
-    await t.testTextInput.receiveAction(TextInputAction.done);
+    expect(find.byKey(const ValueKey('backlog-capture')), findsNothing); // no capture field any more
+    await t.tap(find.byKey(const ValueKey('add-investigate')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('edit-title')), 'Fix the thing');
+    await t.enterText(find.byKey(const ValueKey('edit-text')), '  details  ');
+    await t.tap(find.byKey(const ValueKey('detail-save')));
     await t.pumpAndSettle();
     expect(node.mutations, ['POST /projects/p1/backlog']);
-    expect(node.requests.firstWhere((r) => r.method == 'POST').body, {'text': '  Fix the thing  ', 'intent': 'do', 'priority': 0});
-    expect(t.widget<TextField>(find.byKey(const ValueKey('backlog-capture'))).controller!.text, isEmpty);
-    expect(find.text('  Fix the thing  '), findsOneWidget);
-    // a blank line sends nothing
-    await t.enterText(find.byKey(const ValueKey('backlog-capture')), '   ');
-    await t.testTextInput.receiveAction(TextInputAction.done);
+    expect(node.requests.firstWhere((r) => r.method == 'POST').body, {'title': 'Fix the thing', 'text': '  details  ', 'intent': 'investigate', 'priority': 0});
+    expect(find.byKey(const ValueKey('backlog-detail')), findsNothing);
+    // nothing to add: no request
+    await t.tap(find.byKey(const ValueKey('add-doIt')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('detail-save')));
     await t.pumpAndSettle();
     expect(node.mutations.length, 1);
   });
@@ -171,6 +182,7 @@ void main() {
   testWidgets('claim: explicit choice of a Purrvisor, and conflicts are shown in plain words', (t) async {
     final node = FakeNode()..items = [item('a', 'Take me')];
     await pumpTab(t, node);
+    await openCard(t, 'a');
     Future<void> claim(String who) async {
       await t.tap(find.byKey(const ValueKey('claim-menu')));
       await t.pumpAndSettle();
@@ -184,17 +196,14 @@ void main() {
     node.claimError = (status: 409, message: 'queue is paused');
     await claim('Taco');
     expect(find.textContaining("Taco's work queue is paused or held"), findsOneWidget);
-    node.claimError = (status: 409, message: 'Taco is not available for Anyone items');
-    await claim('Taco');
-    expect(find.textContaining('busy right now'), findsOneWidget);
     node.claimError = (status: 409, message: 'blocked by b');
     await claim('Mochi');
     expect(find.textContaining('blocked by unfinished items'), findsOneWidget);
     node.claimError = (status: 403, message: 'addressed to someone else');
     await claim('Mochi');
     expect(find.textContaining('may not claim this item'), findsOneWidget);
-    expect(node.mutations.where((m) => m.endsWith('/claim')).length, 5);
-    expect(node.requests.where((r) => r.path.endsWith('/claim')).map((r) => (r.body as Map)['agent_id']), ['pv', 'pv', 'pv', 'pv2', 'pv2']);
+    expect(node.mutations.where((m) => m.endsWith('/claim')).length, 4);
+    expect(node.requests.where((r) => r.path.endsWith('/claim')).map((r) => (r.body as Map)['agent_id']), ['pv', 'pv', 'pv2', 'pv2']);
     // success
     node.claimError = null;
     await claim('Taco');
@@ -204,7 +213,7 @@ void main() {
   testWidgets('a claimed item links to its claimer\'s Work item', (t) async {
     final node = FakeNode()..items = [item('a', 'Taken', status: 'claimed', claimedBy: 'pv')];
     final pc = await pumpTab(t, node);
-    expect(find.text('Claimed by Taco'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('cat-a')), matching: find.text('Taco')), findsOneWidget);
     expect(find.byKey(const ValueKey('claim-menu')), findsNothing);
     await t.tap(find.byKey(const ValueKey('open-work')));
     await t.pump();
@@ -220,7 +229,7 @@ void main() {
     pc.read(backlogProvider('p1').notifier).applyEvent({'project_id': 'p1', 'items': [item('a', 'First', status: 'claimed', claimedBy: 'pv2'), item('n', 'Brand new', priority: 9)]});
     await t.pumpAndSettle();
     expect(find.text('Brand new'), findsOneWidget);
-    expect(find.text('Claimed by Mochi'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('cat-a')), matching: find.text('Mochi')), findsOneWidget);
     expect(node.mutations, isEmpty);
   });
 
@@ -232,23 +241,68 @@ void main() {
         item('d', 'Claimed one', status: 'claimed', claimedBy: 'pv2'),
       ];
     await pumpTab(t, node, size: const Size(320, 700));
-    await t.tap(find.byIcon(Icons.tune));
+    await t.tap(find.byKey(const ValueKey('add-investigate')));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('backlog-labels')), findsOneWidget);
+    expect(find.byKey(const ValueKey('edit-labels')), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('a claimed item takes no new dependency; an open one does', (t) async {
+  testWidgets('a claimed item cannot be edited or deleted; an open one is edited with dependencies', (t) async {
     final node = FakeNode()..items = [item('a', 'Taken', status: 'claimed', claimedBy: 'pv'), item('b', 'Open one')];
     await pumpTab(t, node);
-    await t.tap(find.byTooltip('Edit').last); // Open comes first, Claimed last
+    expect(find.byTooltip('Edit'), findsNothing); // no per-card clutter
+    await openCard(t, 'a');
+    expect(find.byKey(const ValueKey('detail-edit')), findsNothing);
+    expect(find.byKey(const ValueKey('detail-delete')), findsNothing);
+    await t.tap(find.byKey(const ValueKey('detail-close')));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('dep-picker')), findsNothing);
-    await t.tap(find.text('Cancel'));
-    await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Edit').first);
+    await openCard(t, 'b');
+    await t.tap(find.byKey(const ValueKey('detail-edit')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('dep-picker')), findsOneWidget);
+  });
+
+  testWidgets('detail shows title and full text; Edit saves title/text/intent/assignee with one PATCH', (t) async {
+    final node = FakeNode()..items = [{...item('a', 'Long details here\nsecond line'), 'title': 'The title'}];
+    await pumpTab(t, node);
+    expect(find.text('The title'), findsOneWidget); // the card shows the title, not the text
+    expect(find.textContaining('second line'), findsNothing);
+    await openCard(t, 'a');
+    expect(find.byKey(const ValueKey('detail-title')), findsOneWidget);
+    expect(find.textContaining('second line'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('detail-edit')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('edit-title')), 'New title');
+    await t.tap(find.byKey(const ValueKey('intent-discuss')));
+    await t.tap(find.byKey(const ValueKey('detail-save')));
+    await t.pumpAndSettle();
+    final r = node.requests.firstWhere((r) => r.method == 'PATCH');
+    expect(r.path, '/backlog/a');
+    expect((r.body as Map)['title'], 'New title');
+    expect((r.body as Map)['intent'], 'discuss');
+  });
+
+  testWidgets('Delete is in the detail view, asks, then removes', (t) async {
+    final node = FakeNode()..items = [item('a', 'Remove me')];
+    await pumpTab(t, node);
+    expect(find.byTooltip('Remove'), findsNothing);
+    await openCard(t, 'a');
+    await t.tap(find.byKey(const ValueKey('detail-delete')));
+    await t.pumpAndSettle();
+    expect(node.mutations, isEmpty);
+    await t.tap(find.byKey(const ValueKey('delete-confirm')));
+    await t.pumpAndSettle();
+    expect(node.mutations, ['DELETE /backlog/a']);
+    expect(find.byKey(const ValueKey('backlog-detail')), findsNothing);
+  });
+
+  testWidgets('a backlog focus (from a work row) opens that card', (t) async {
+    final node = FakeNode()..items = [{...item('a', 'Linked'), 'title': 'Linked card'}];
+    final pc = await pumpTab(t, node);
+    pc.read(backlogFocusProvider.notifier).set('a');
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('detail-title')), findsOneWidget);
+    expect(pc.read(backlogFocusProvider), '');
   });
 
   testWidgets('a row disposed while its claim is in flight: no exception, the refusal is still told', (t) async {
@@ -257,6 +311,7 @@ void main() {
       ..claimGate = Completer<void>()
       ..claimError = (status: 409, message: 'claimed by Mochi');
     final pc = await pumpTab(t, node);
+    await openCard(t, 'a');
     await t.tap(find.byKey(const ValueKey('claim-menu')));
     await t.pumpAndSettle();
     await t.tap(find.text('Claim for Taco'));
@@ -279,19 +334,49 @@ void main() {
         item('n', 'For Mochi', assignee: 'pv2', createdAt: 3),
       ];
     await pumpTab(t, node);
-    final menus = find.byKey(const ValueKey('claim-menu'));
-    expect(t.widget<PopupMenuButton<Agent>>(menus.at(1)).enabled, isFalse);
-    expect(t.widget<PopupMenuButton<Agent>>(menus.at(1)).tooltip, 'Blocked by “Base”');
-    await t.tap(menus.at(0)); // Anyone: both Purrvisors
+    PopupMenuButton<Agent> menu() => t.widget<PopupMenuButton<Agent>>(find.byKey(const ValueKey('claim-menu')));
+    Future<void> close() async {
+      await t.tap(find.byKey(const ValueKey('detail-close')));
+      await t.pumpAndSettle();
+    }
+
+    await openCard(t, 'c');
+    expect(menu().enabled, isFalse);
+    expect(menu().tooltip, 'Blocked by “Base”');
+    await close();
+    await openCard(t, 'b'); // Anyone: both Purrvisors
+    await t.tap(find.byKey(const ValueKey('claim-menu')));
     await t.pumpAndSettle();
     expect(find.text('Claim for Taco'), findsOneWidget);
     expect(find.text('Claim for Mochi'), findsOneWidget);
     await t.tapAt(const Offset(5, 5));
     await t.pumpAndSettle();
-    await t.tap(menus.at(2)); // named for Mochi
+    await close();
+    await openCard(t, 'n'); // named for Mochi
+    await t.tap(find.byKey(const ValueKey('claim-menu')));
     await t.pumpAndSettle();
     expect(find.text('Claim for Mochi'), findsOneWidget);
     expect(find.text('Claim for Taco'), findsNothing);
     expect(node.mutations, isEmpty);
+  });
+
+  testWidgets('a work row links back to its backlog card', (t) async {
+    final node = FakeNode()..items = [item('a', 'Taken', status: 'claimed', claimedBy: 'pv')];
+    late ProviderContainer pc;
+    await t.pumpWidget(ProviderScope(
+      overrides: [apiProvider.overrideWithValue(ApiClient('http://x', 't', dio: Dio()..httpClientAdapter = node))],
+      child: MaterialApp(home: Scaffold(body: Consumer(builder: (c, ref, _) {
+        pc = ProviderScope.containerOf(c);
+        return const WorkRow(WorkItem(id: 'w1', agentId: 'pv', text: 'Taken', backlogId: 'a'));
+      }))),
+    ));
+    await t.tap(find.byKey(const ValueKey('backlog-link-w1')));
+    await t.pumpAndSettle();
+    expect(pc.read(selectionProvider).view, AppView.projectBacklog);
+    expect(pc.read(selectionProvider).id, 'p1');
+    expect(pc.read(backlogFocusProvider), 'a');
+    // personal work has no link
+    await t.pumpWidget(ProviderScope(key: const ValueKey('second'), overrides: [apiProvider.overrideWithValue(ApiClient('http://x', 't', dio: Dio()..httpClientAdapter = node))], child: const MaterialApp(home: Scaffold(body: WorkRow(WorkItem(id: 'w2', text: 'mine'))))));
+    expect(find.byKey(const ValueKey('backlog-link-w2')), findsNothing);
   });
 }
