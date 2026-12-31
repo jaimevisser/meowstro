@@ -13,7 +13,8 @@ import (
 type BacklogItem struct {
 	ID              string   `json:"id"`
 	ProjectID       string   `json:"project_id"`
-	Text            string   `json:"text"`
+	Title           string   `json:"title"`             // one line (migration 202612311200); the card heading
+	Text            string   `json:"text"`              // the details; may be empty when there is a title
 	Intent          string   `json:"intent"`            // do | investigate | discuss | review
 	AssigneeAgentID string   `json:"assignee_agent_id"` // "" = Anyone
 	Priority        int      `json:"priority"`          // higher first
@@ -46,7 +47,7 @@ type ClaimError struct{ Code, Msg string }
 
 func (e *ClaimError) Error() string { return e.Msg }
 
-const backlogCols = `id,project_id,text,intent,COALESCE(assignee_agent_id,''),priority,rank,labels,status,COALESCE(claimed_by,''),COALESCE(work_item_id,''),created_by,created_at,claimed_at,done_at`
+const backlogCols = `id,project_id,title,text,intent,COALESCE(assignee_agent_id,''),priority,rank,labels,status,COALESCE(claimed_by,''),COALESCE(work_item_id,''),created_by,created_at,claimed_at,done_at`
 
 type queryer interface {
 	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
@@ -57,7 +58,7 @@ type queryer interface {
 func scanBacklog(r interface{ Scan(...any) error }) (BacklogItem, error) {
 	var b BacklogItem
 	var labels string
-	err := r.Scan(&b.ID, &b.ProjectID, &b.Text, &b.Intent, &b.AssigneeAgentID, &b.Priority, &b.Rank, &labels, &b.Status, &b.ClaimedBy, &b.WorkItemID, &b.CreatedBy, &b.CreatedAt, &b.ClaimedAt, &b.DoneAt)
+	err := r.Scan(&b.ID, &b.ProjectID, &b.Title, &b.Text, &b.Intent, &b.AssigneeAgentID, &b.Priority, &b.Rank, &labels, &b.Status, &b.ClaimedBy, &b.WorkItemID, &b.CreatedBy, &b.CreatedAt, &b.ClaimedAt, &b.DoneAt)
 	if json.Unmarshal([]byte(labels), &b.Labels) != nil || b.Labels == nil {
 		b.Labels = []string{}
 	}
@@ -220,8 +221,8 @@ func (db *DB) AddBacklog(ctx context.Context, b BacklogItem) (BacklogItem, error
 	defer tx.Rollback()
 	b.ID, b.CreatedAt, b.Status = NewID(), Now(), "open"
 	labels, _ := json.Marshal(nonNil(b.Labels))
-	if _, err := tx.ExecContext(ctx, `INSERT INTO backlog_item(id,project_id,text,intent,assignee_agent_id,priority,labels,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,'open',?,?)`,
-		b.ID, b.ProjectID, b.Text, b.Intent, nullStr(b.AssigneeAgentID), b.Priority, string(labels), b.CreatedBy, b.CreatedAt); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO backlog_item(id,project_id,title,text,intent,assignee_agent_id,priority,labels,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,'open',?,?)`,
+		b.ID, b.ProjectID, b.Title, b.Text, b.Intent, nullStr(b.AssigneeAgentID), b.Priority, string(labels), b.CreatedBy, b.CreatedAt); err != nil {
 		return b, err
 	}
 	for _, d := range b.DependsOn {
@@ -262,8 +263,8 @@ func (db *DB) UpdateBacklog(ctx context.Context, id string, fn func(*BacklogItem
 		b.DoneAt = Now()
 	}
 	labels, _ := json.Marshal(nonNil(b.Labels))
-	res, err := tx.ExecContext(ctx, `UPDATE backlog_item SET text=?,intent=?,assignee_agent_id=?,priority=?,labels=?,status=?,done_at=? WHERE id=? AND status=?`,
-		b.Text, b.Intent, nullStr(b.AssigneeAgentID), b.Priority, string(labels), b.Status, b.DoneAt, id, prev)
+	res, err := tx.ExecContext(ctx, `UPDATE backlog_item SET title=?,text=?,intent=?,assignee_agent_id=?,priority=?,labels=?,status=?,done_at=? WHERE id=? AND status=?`,
+		b.Title, b.Text, b.Intent, nullStr(b.AssigneeAgentID), b.Priority, string(labels), b.Status, b.DoneAt, id, prev)
 	if err != nil {
 		return b, err
 	}
@@ -504,7 +505,7 @@ func (db *DB) ClaimBacklog(ctx context.Context, itemID, agentID string, selfAsk 
 		refMap["issue"] = map[string]any{"provider": l.Provider, "host": l.Host, "repo": l.Repo, "number": l.Number, "url": l.URL}
 	}
 	ref, _ := json.Marshal(refMap)
-	w := WorkItem{ID: NewID(), AgentID: agentID, Text: it.Text, Intent: it.Intent, State: "queued", SourceRef: ref}
+	w := WorkItem{ID: NewID(), AgentID: agentID, Text: BacklogWorkText(it.Title, it.Text), Intent: it.Intent, State: "queued", SourceRef: ref}
 	now := Now()
 	res, err := tx.ExecContext(ctx, `UPDATE backlog_item AS i SET status='claimed', claimed_by=?, work_item_id=?, claimed_at=? WHERE i.id=? AND i.status='open' AND (i.assignee_agent_id IS NULL OR i.assignee_agent_id=?) AND NOT `+unmetDep,
 		agentID, w.ID, now, itemID, agentID)
@@ -521,6 +522,20 @@ func (db *DB) ClaimBacklog(ctx context.Context, itemID, agentID string, selfAsk 
 		return it, zw, err
 	}
 	return it, w, tx.Commit()
+}
+
+// BacklogWorkText is the text of the work item a claim creates: the title, a blank line, then the text. The title
+// alone when the text is empty; the text alone when it already starts with the title (a title derived from the
+// text's first line is not repeated).
+func BacklogWorkText(title, text string) string {
+	t := strings.TrimSpace(text)
+	switch {
+	case t == "":
+		return title
+	case title == "" || strings.HasPrefix(t, title):
+		return text
+	}
+	return title + "\n\n" + text
 }
 
 func firstNonEmpty(a, b string) string {

@@ -558,3 +558,128 @@ func TestBacklogBoardMoveAndAssign(t *testing.T) {
 		t.Fatalf("claimed anchor: %d", code)
 	}
 }
+
+// backlogEnv is a node with one project and Purrvisors on it, for the board tests below.
+type backlogEnv struct {
+	*env
+	proj store.Project
+	acc  store.Account
+}
+
+func newBacklogEnv(t *testing.T, name string) *backlogEnv {
+	e := newEnv(t)
+	b := &backlogEnv{env: e}
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &b.acc)
+	e.must("POST", "/projects", map[string]any{"name": name}, &b.proj)
+	return b
+}
+
+func (b *backlogEnv) pv(name string) store.Agent {
+	var a store.Agent
+	b.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{b.proj.ID}, "name": name, "account_id": b.acc.ID}, &a)
+	return a
+}
+
+func (b *backlogEnv) add(body map[string]any) store.BacklogItem {
+	var it store.BacklogItem
+	b.must("POST", "/projects/"+b.proj.ID+"/backlog", body, &it)
+	return it
+}
+
+func (b *backlogEnv) item(id string) store.BacklogItem {
+	var it store.BacklogItem
+	b.must("GET", "/backlog/"+id, nil, &it)
+	return it
+}
+
+func (b *backlogEnv) claim(id string, a store.Agent) store.WorkItem {
+	var r struct {
+		WorkItem store.WorkItem `json:"work_item"`
+	}
+	b.must("POST", "/backlog/"+id+"/claim", map[string]any{"agent_id": a.ID}, &r)
+	return r.WorkItem
+}
+
+// Title: create with title (+ text, or alone), derived from the text, validation, PATCH, the claimed work item's
+// text and the backlog.updated payload.
+func TestBacklogTitle(t *testing.T) {
+	t.Parallel()
+	b := newBacklogEnv(t, "bl-title")
+	ann := b.pv("Ann")
+	base := "/projects/" + b.proj.ID + "/backlog"
+	evs, cancel := b.m.Bus.Subscribe()
+	defer cancel()
+
+	full := b.add(map[string]any{"title": "  Fix the\n door ", "text": "It squeaks.\n"})
+	if full.Title != "Fix the door" || full.Text != "It squeaks.\n" {
+		t.Fatalf("title+text %+v", full)
+	}
+	only := b.add(map[string]any{"title": "Title only"})
+	if only.Title != "Title only" || only.Text != "" {
+		t.Fatalf("title only %+v", only)
+	}
+	derived := b.add(map[string]any{"text": "\n  First line here  \nsecond line"})
+	if derived.Title != "First line here" || derived.Text != "\n  First line here  \nsecond line" {
+		t.Fatalf("derived %+v", derived)
+	}
+	if long := b.add(map[string]any{"text": strings.Repeat("x", 120)}); len(long.Title) != 80 {
+		t.Fatalf("derived title is cut to 80: %d", len(long.Title))
+	}
+	for _, body := range []map[string]any{{"title": " ", "text": "\n "}, {}, {"title": strings.Repeat("y", 201)}} {
+		if c := b.do("POST", base, body, nil); c != 400 {
+			t.Fatalf("create %v: %d", body, c)
+		}
+	}
+	if c := b.do("POST", base, map[string]any{"title": strings.Repeat("y", 200)}, nil); c != 200 {
+		t.Fatalf("200-char title: %d", c)
+	}
+
+	// PATCH: title edited, blank title refused, text may become empty
+	var p store.BacklogItem
+	b.must("PATCH", "/backlog/"+derived.ID, map[string]any{"title": "Renamed", "text": ""}, &p)
+	if p.Title != "Renamed" || p.Text != "" {
+		t.Fatalf("patch %+v", p)
+	}
+	if c := b.do("PATCH", "/backlog/"+derived.ID, map[string]any{"title": "  "}, nil); c != 400 {
+		t.Fatalf("blank title patch: %d", c)
+	}
+	if c := b.do("PATCH", "/backlog/"+derived.ID, map[string]any{"title": strings.Repeat("y", 201)}, nil); c != 400 {
+		t.Fatalf("long title patch: %d", c)
+	}
+
+	// the claim's work item: title, blank line, text (title alone when there is no text)
+	w := b.claim(full.ID, ann)
+	if w.Text != "Fix the door\n\nIt squeaks.\n" {
+		t.Fatalf("work text %q", w.Text)
+	}
+	b.waitTranscript(ann.ID, "Fix the door", "It squeaks.")
+	if c := b.do("PATCH", "/backlog/"+full.ID, map[string]any{"title": "x"}, nil); c != 409 {
+		t.Fatalf("title of a claimed item: %d", c)
+	}
+
+	// backlog.updated carries the title
+	deadline := time.After(waitLimit)
+	for found := false; !found; {
+		select {
+		case ev := <-evs:
+			if ev.Type != "backlog.updated" || ev.ProjectID != b.proj.ID {
+				continue
+			}
+			var bl core.Backlog
+			json.Unmarshal(ev.Payload, &bl)
+			for _, it := range bl.Items {
+				found = found || it.ID == derived.ID && it.Title == "Renamed"
+			}
+		case <-deadline:
+			t.Fatal("no backlog.updated with the new title")
+		}
+	}
+
+	// MCP: backlog_add with a title, backlog_list returns it
+	if out, ok := b.mcpTool(ann.ID, "backlog_add", map[string]any{"title": "From a cat", "text": "details", "project": b.proj.ID}); !ok || !strings.Contains(out, `"title":"From a cat"`) {
+		t.Fatalf("backlog_add: %v %s", ok, out)
+	}
+	if out, ok := b.mcpTool(ann.ID, "backlog_list", map[string]any{"project": b.proj.ID}); !ok || !strings.Contains(out, `"title":"From a cat"`) {
+		t.Fatalf("backlog_list: %v %s", ok, out)
+	}
+}

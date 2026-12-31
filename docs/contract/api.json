@@ -3646,6 +3646,9 @@
     "core.BacklogPatch": {
       "type": "object",
       "properties": {
+        "title": {
+          "type": "string"
+        },
         "text": {
           "type": "string"
         },
@@ -3669,6 +3672,7 @@
         }
       },
       "required": [
+        "title",
         "text",
         "intent",
         "assignee_agent_id",
@@ -3680,6 +3684,9 @@
     "core.BacklogSpec": {
       "type": "object",
       "properties": {
+        "title": {
+          "type": "string"
+        },
         "text": {
           "type": "string"
         },
@@ -3706,6 +3713,7 @@
         }
       },
       "required": [
+        "title",
         "text",
         "intent",
         "assignee_agent_id",
@@ -6489,6 +6497,9 @@
         "project_id": {
           "type": "string"
         },
+        "title": {
+          "type": "string"
+        },
         "text": {
           "type": "string"
         },
@@ -6553,6 +6564,7 @@
       "required": [
         "id",
         "project_id",
+        "title",
         "text",
         "intent",
         "assignee_agent_id",

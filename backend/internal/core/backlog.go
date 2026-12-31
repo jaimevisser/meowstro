@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
@@ -19,6 +20,7 @@ const backlogHistory = 20
 
 // BacklogSpec captures an item.
 type BacklogSpec struct {
+	Title           string   `json:"title"`
 	Text            string   `json:"text"`
 	Intent          string   `json:"intent"`
 	AssigneeAgentID string   `json:"assignee_agent_id"`
@@ -29,6 +31,7 @@ type BacklogSpec struct {
 
 // BacklogPatch edits an item (see PatchBacklog).
 type BacklogPatch struct {
+	Title           *string   `json:"title"`
 	Text            *string   `json:"text"`
 	Intent          *string   `json:"intent"`
 	AssigneeAgentID *string   `json:"assignee_agent_id"`
@@ -103,8 +106,9 @@ func (m *Manager) AddBacklog(ctx context.Context, projectID, createdBy string, s
 			return store.BacklogItem{}, fmt.Errorf("%w: no access to this project", ErrForbidden)
 		}
 	}
-	if strings.TrimSpace(s.Text) == "" { // stored exactly as given, only blank is refused
-		return store.BacklogItem{}, badf("write what the item is about")
+	title, err := backlogTitle(s.Title, s.Text) // text is stored exactly as given
+	if err != nil {
+		return store.BacklogItem{}, err
 	}
 	if s.Intent == "" {
 		s.Intent = "do"
@@ -115,13 +119,47 @@ func (m *Manager) AddBacklog(ctx context.Context, projectID, createdBy string, s
 	if err := m.checkAssignee(ctx, projectID, s.AssigneeAgentID); err != nil {
 		return store.BacklogItem{}, err
 	}
-	b, err := m.DB.AddBacklog(ctx, store.BacklogItem{ProjectID: projectID, Text: s.Text, Intent: s.Intent, AssigneeAgentID: s.AssigneeAgentID,
+	b, err := m.DB.AddBacklog(ctx, store.BacklogItem{ProjectID: projectID, Title: title, Text: s.Text, Intent: s.Intent, AssigneeAgentID: s.AssigneeAgentID,
 		Priority: s.Priority, Labels: normLabels(s.Labels), CreatedBy: createdBy, DependsOn: s.DependsOn})
 	if err != nil {
 		return b, backlogErr(err)
 	}
 	m.publishBacklog(ctx, projectID)
 	return b, nil
+}
+
+// backlogTitleMax is the longest title in characters.
+const backlogTitleMax = 200
+
+// derivedTitleMax: a title taken from the text's first line is cut to this many characters (as the migration did).
+const derivedTitleMax = 80
+
+// normTitle puts a title on one line: whitespace runs (newlines too) become one space, ends trimmed.
+func normTitle(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// backlogTitle validates a create: a non-blank title, or a text whose first non-blank line becomes the title.
+func backlogTitle(title, text string) (string, error) {
+	if t := normTitle(title); t != "" {
+		if utf8.RuneCountInString(t) > backlogTitleMax {
+			return "", badf("the title is longer than %d characters", backlogTitleMax)
+		}
+		return t, nil
+	}
+	if strings.TrimSpace(text) == "" {
+		return "", badf("give the item a title (or a text whose first line becomes the title)")
+	}
+	return DeriveBacklogTitle(text), nil
+}
+
+// DeriveBacklogTitle is the title of an item created with text only: its first non-blank line, trimmed, at most 80
+// characters (the same rule the migration used for existing items).
+func DeriveBacklogTitle(text string) string {
+	line, _, _ := strings.Cut(strings.TrimLeft(text, " \t\r\n"), "\n")
+	line = normTitle(line)
+	if r := []rune(line); len(r) > derivedTitleMax {
+		line = strings.TrimSpace(string(r[:derivedTitleMax]))
+	}
+	return line
 }
 
 func backlogErr(err error) error {
@@ -152,14 +190,27 @@ func (m *Manager) PatchBacklog(ctx context.Context, id string, p BacklogPatch) (
 	projectID := cur.ProjectID
 	b, err := m.DB.UpdateBacklog(ctx, id, func(b *store.BacklogItem) error {
 		editable := b.Status == "open" || b.Status == "cancelled"
-		if (p.Text != nil || p.Intent != nil || p.AssigneeAgentID != nil || p.Status != nil) && !editable {
+		if (p.Title != nil || p.Text != nil || p.Intent != nil || p.AssigneeAgentID != nil || p.Status != nil) && !editable {
 			return fmt.Errorf("%w: the item is %s (cancel its work item to return it to the backlog)", ErrConflict, b.Status)
 		}
-		if p.Text != nil {
-			if strings.TrimSpace(*p.Text) == "" {
-				return badf("write what the item is about")
+		if p.Title != nil {
+			t := normTitle(*p.Title)
+			if t == "" {
+				return badf("the title must not be blank")
 			}
-			b.Text = *p.Text
+			if utf8.RuneCountInString(t) > backlogTitleMax {
+				return badf("the title is longer than %d characters", backlogTitleMax)
+			}
+			b.Title = t
+		}
+		if p.Text != nil {
+			b.Text = *p.Text // may be empty: the title says what the item is
+		}
+		if strings.TrimSpace(b.Title) == "" { // an old item without a title: never left with neither
+			if strings.TrimSpace(b.Text) == "" {
+				return badf("give the item a title")
+			}
+			b.Title = DeriveBacklogTitle(b.Text)
 		}
 		if p.Intent != nil {
 			if !backlogIntents[*p.Intent] {

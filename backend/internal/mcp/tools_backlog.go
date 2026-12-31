@@ -10,12 +10,12 @@ import (
 // backlogTools: the shared project backlog (docs/api.md "Shared backlog"). Claiming is always an explicit call.
 func backlogTools() []Tool {
 	return []Tool{
-		{Name: "backlog_add", PurrvisorOnly: true, Description: "Capture an item in the shared project backlog. assignee: a Purrvisor name/id, omit = Anyone.", Schema: `{"type":"object","properties":{"text":{"type":"string"},"intent":{"type":"string","enum":["do","investigate","discuss","review"]},"assignee":{"type":"string"},"priority":{"type":"integer","description":"higher first"},"labels":{"type":"array","items":{"type":"string"}},"depends_on":{"type":"array","items":{"type":"string"},"description":"backlog item ids"},"project":{"type":"string"}},"required":["text"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "backlog_add", PurrvisorOnly: true, Description: "Capture a shared backlog item: title (one line) and/or text (no title = text's first line). assignee: Purrvisor name/id, omit = Anyone.", Schema: `{"type":"object","properties":{"title":{"type":"string"},"text":{"type":"string"},"intent":{"type":"string","enum":["do","investigate","discuss","review"]},"assignee":{"type":"string"},"priority":{"type":"integer","description":"higher first"},"labels":{"type":"array","items":{"type":"string"}},"depends_on":{"type":"array","items":{"type":"string"},"description":"backlog item ids"},"project":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
-				Text, Intent, Assignee string
-				Priority               int
-				Labels                 []string
-				DependsOn              []string `json:"depends_on"`
+				Title, Text, Intent, Assignee string
+				Priority                      int
+				Labels                        []string
+				DependsOn                     []string `json:"depends_on"`
 			}
 			if err := c.Bind(&a); err != nil {
 				return nil, err
@@ -32,7 +32,7 @@ func backlogTools() []Tool {
 				}
 				assignee = x.ID
 			}
-			return c.M.AddBacklog(ctx, pid, c.Agent.ID, core.BacklogSpec{Text: a.Text, Intent: a.Intent, AssigneeAgentID: assignee, Priority: a.Priority, Labels: a.Labels, DependsOn: a.DependsOn})
+			return c.M.AddBacklog(ctx, pid, c.Agent.ID, core.BacklogSpec{Title: a.Title, Text: a.Text, Intent: a.Intent, AssigneeAgentID: assignee, Priority: a.Priority, Labels: a.Labels, DependsOn: a.DependsOn})
 		}},
 		{Name: "backlog_list", PurrvisorOnly: true, Description: "The project's shared backlog (open and claimed by priority; blocked_by = unmet dependencies). status: comma list, default open+claimed.", Schema: `{"type":"object","properties":{"project":{"type":"string"},"status":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Status string }
