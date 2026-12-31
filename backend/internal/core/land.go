@@ -286,9 +286,7 @@ func (m *Manager) finishLand(taskID, state string, code int) {
 		text = fmt.Sprintf("land_work: landed %s. %s fast-forwarded %s..%s (merge %s). Check %q passed (exit 0). Not pushed to any remote.",
 			what, r.branch, short(r.base), short(r.merge), r.merge, r.check)
 		for _, a := range r.agents {
-			m.mu.Lock()
-			delete(m.changes, a.ID)
-			m.mu.Unlock()
+			m.InvalidateGit(a.ID)
 			m.SystemNote(ctx, a, fmt.Sprintf("Landed into %s at %s (check %q passed).", r.branch, short(r.merge), r.check))
 			m.Bus.Publish("agent.updated", a.ID, a.ProjectID, events.AgentPatch{Merged: events.Ptr(true)})
 		}

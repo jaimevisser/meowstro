@@ -80,19 +80,32 @@ func adviseReuse(in reuseInput) store.ReuseAdvice {
 	return store.ReuseAdvice{Advice: advice, Reason: reason}
 }
 
-// ReuseAdvice is the reuse guidance for a cat now. Git is only read when a compact or new is on the table.
+// ReuseAdvice is the reuse guidance for a cat now. Git is only read when a compact or new is on the table, through
+// the git-info cache (bounded by ctx and GitInfoTimeout).
 func (m *Manager) ReuseAdvice(ctx context.Context, a store.Agent) store.ReuseAdvice {
+	return m.reuseAdvice(ctx, a, func() GitInfo { return m.GitInfo(ctx, a) })
+}
+
+// ReuseAdviceFrom is ReuseAdvice on a git-info snapshot: a stale one counts as unreadable git (no reset guidance).
+func (m *Manager) ReuseAdviceFrom(ctx context.Context, a store.Agent, gi GitInfo) store.ReuseAdvice {
+	return m.reuseAdvice(ctx, a, func() GitInfo { return gi })
+}
+
+func (m *Manager) reuseAdvice(ctx context.Context, a store.Agent, git func() GitInfo) store.ReuseAdvice {
 	in := reuseInput{Tokens: a.ContextTokens, Window: a.ContextWindow, Status: a.Status}
 	if acc, err := m.DB.GetAccount(ctx, a.AccountID); err == nil {
 		in.Provider = acc.Provider
 	}
 	if in.Tokens >= ReuseCompactTokens || (in.Window > 0 && float64(in.Tokens)/float64(in.Window) >= ReuseCompactFrac) {
-		if rev := m.observeRevision(ctx, a); rev.OK {
-			in.Dirty = rev.Dirty
+		gi := git()
+		if gi.Rev.OK && !gi.Stale {
+			in.Dirty = gi.Rev.Dirty
 		} else {
 			in.GitUnknown = true
 		}
-		in.Unmerged = m.agentChanges(ctx, a).Files
+		if a.WorktreePath != "" {
+			in.Unmerged = gi.Changes.Files
+		}
 	}
 	return adviseReuse(in)
 }

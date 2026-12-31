@@ -81,9 +81,7 @@ func (m *Manager) ensurePrimaryWorktree(ctx context.Context, a store.Agent) (sto
 	if newCwd := m.agentCwdPath(na); newCwd != oldCwd {
 		m.moveProviderDir(ctx, na, oldCwd, newCwd)
 	}
-	m.mu.Lock()
-	delete(m.changes, a.ID)
-	m.mu.Unlock()
+	m.InvalidateGit(a.ID)
 	m.Bus.Publish("agent.updated", na.ID, na.ProjectID, na)
 	return na, nil
 }

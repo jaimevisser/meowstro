@@ -51,11 +51,6 @@ type runner struct {
 	after   string // slash command to run once the turn loop is idle (QueueSelfCommand)
 }
 
-type changeCache struct {
-	at time.Time
-	c  store.Changes
-}
-
 // SpawnAgent creates an agent (with a worktree for project agents) and optionally starts its first task.
 func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, error) {
 	if s.Kind == "" {
@@ -1051,18 +1046,17 @@ func (m *Manager) ArchiveAgent(ctx context.Context, id string) error {
 	return nil
 }
 
-// ListAgentViews returns agents with computed change summaries.
+// AgentView is the agent with its change summary (from the git-info cache, see gitinfo.go). It waits for git at
+// most until ctx ends or GitInfoTimeout; then the last known summary is used.
 func (m *Manager) AgentView(ctx context.Context, a store.Agent) store.Agent {
 	a.Changes = m.agentChanges(ctx, a)
 	return a
 }
 
-// AgentViewFresh is AgentView without the 3 s changes cache, for decisions that must not act on stale counts
+// AgentViewFresh is AgentView without the GitInfoTTL cache, for decisions that must not act on stale counts
 // (a kitten reporting done right after its last edit).
 func (m *Manager) AgentViewFresh(ctx context.Context, a store.Agent) store.Agent {
-	m.mu.Lock()
-	delete(m.changes, a.ID)
-	m.mu.Unlock()
+	m.InvalidateGit(a.ID)
 	return m.AgentView(ctx, a)
 }
 
@@ -1070,26 +1064,7 @@ func (m *Manager) agentChanges(ctx context.Context, a store.Agent) store.Changes
 	if a.WorktreePath == "" {
 		return store.Changes{}
 	}
-	m.mu.Lock()
-	c, ok := m.changes[a.ID]
-	m.mu.Unlock()
-	if ok && time.Since(c.at) < 3*time.Second {
-		return c.c
-	}
-	var out store.Changes
-	if wt, err := m.DB.AgentWorktree(ctx, a.ID); err == nil {
-		if files, err := gitx.EffectiveChanges(ctx, wt.Path, m.reviewTip(ctx, wt), wt.BaseRef); err == nil {
-			out.Files = len(files)
-			for _, f := range files {
-				out.Added += f.Added
-				out.Removed += f.Removed
-			}
-		}
-	}
-	m.mu.Lock()
-	m.changes[a.ID] = changeCache{at: time.Now(), c: out}
-	m.mu.Unlock()
-	return out
+	return m.GitInfo(ctx, a).Changes
 }
 
 // ---------- git actions ----------
@@ -1203,9 +1178,7 @@ func (m *Manager) CommitAgent(ctx context.Context, agentID, msg string) (bool, e
 	if err != nil {
 		return false, err
 	}
-	m.mu.Lock()
-	delete(m.changes, agentID)
-	m.mu.Unlock()
+	m.InvalidateGit(agentID)
 	ok, err := gitx.Commit(ctx, wt.Path, msg)
 	if ok {
 		if a, e := m.DB.GetAgent(ctx, agentID); e == nil {
@@ -1245,9 +1218,7 @@ func (m *Manager) MergeAgent(ctx context.Context, agentID string) (bool, error) 
 	if err := gitx.Merge(ctx, repo, proj.DefaultBranch, wt.Branch, m.AttributionEmail(ctx)); err != nil {
 		return false, err
 	}
-	m.mu.Lock()
-	delete(m.changes, agentID)
-	m.mu.Unlock()
+	m.InvalidateGit(agentID)
 	m.SystemNote(ctx, a, fmt.Sprintf("Merged %s into %s.", wt.Branch, proj.DefaultBranch))
 	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, events.AgentPatch{Merged: events.Ptr(true)})
 	return true, nil
