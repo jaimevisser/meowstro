@@ -471,3 +471,21 @@ func TestCreateRetryTaskIsDurableAndSingle(t *testing.T) {
 		t.Fatalf("RetryReplacement: %+v %v", cur, err)
 	}
 }
+
+func TestWeightedTokens(t *testing.T) {
+	db, n, acc, _ := setup(t)
+	ctx := context.Background()
+	a, err := db.CreateAgent(ctx, Agent{Name: "c", Kind: "agent", NodeID: n.ID, AccountID: acc.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := db.CreateSession(ctx, a.ID)
+	if err := db.RecordTurnUsage(ctx, TurnUsage{AgentID: a.ID, SessionID: s.ID, Input: 100, Output: 10, CacheRead: 1000, CacheWrite: 80}, 0); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := db.GetAgent(ctx, a.ID)
+	// 100 + 5*10 + 0.1*1000 + 1.25*80 = 350
+	if got.WeightedTokens != 350 {
+		t.Fatalf("weighted_tokens %d, want 350", got.WeightedTokens)
+	}
+}

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"github.com/jaimevisser/meowstro/backend/internal/store"
@@ -150,4 +151,31 @@ func (m *Manager) ValidateModelChoice(provider, model, effort, contextSize strin
 		return err
 	}
 	return check("context_size", contextSize, info.Contexts, false)
+}
+
+// kittenModelHard marks work that deserves the stronger model: design, concurrency, flaky tests.
+var kittenModelHard = regexp.MustCompile(`(?i)\b(design|architect\w*|concurren\w*|race|races|deadlock\w*|flak(?:e|y|iness))\b`)
+
+// DefaultKittenModel picks the model of a kitten spawned without one: a code kitten gets Sonnet, unless its task or
+// assignment text marks it design/concurrency/flaky, then Opus. Returns "" (provider default) with the reason when
+// the work is not code or the provider offers no such model. The reason is for the spawn result.
+func (m *Manager) DefaultKittenModel(provider, kind string, texts ...string) (model, reason string) {
+	if kind != "code" {
+		return "", "provider default (not a code assignment)"
+	}
+	var has = map[string]bool{}
+	for _, p := range m.Providers() {
+		if p.ID == provider {
+			for _, o := range p.Models {
+				has[o.ID] = true
+			}
+		}
+	}
+	if !has["sonnet"] || !has["opus"] {
+		return "", "provider default (provider has no sonnet/opus choice)"
+	}
+	if w := kittenModelHard.FindString(strings.Join(texts, "\n")); w != "" {
+		return "opus", "opus: code kitten, but the task mentions \"" + strings.ToLower(w) + "\" (design/concurrency/flaky work)"
+	}
+	return "sonnet", "sonnet: bounded code work (default for code kittens; pass model to override, or mention design/concurrency/flaky for opus)"
 }

@@ -6263,6 +6263,9 @@
         "tokens_total": {
           "type": "integer"
         },
+        "weighted_tokens": {
+          "type": "integer"
+        },
         "credits_total": {
           "type": "number"
         },
@@ -6298,7 +6301,8 @@
         "created_at",
         "context_tokens",
         "context_window",
-        "tokens_total"
+        "tokens_total",
+        "weighted_tokens"
       ]
     },
     "store.Assignment": {

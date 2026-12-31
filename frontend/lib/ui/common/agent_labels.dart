@@ -1,6 +1,7 @@
 
 
 import 'package:meowstro/models/models.dart';
+import 'package:meowstro/ui/common/format.dart';
 
 /// The cat that spawned [a]: `parent_name` if the backend sent one (works for archived parents), else a lookup by `parent_id` in [all]; '' if none.
 String parentLabel(Agent a, Iterable<Agent> all) {
@@ -13,5 +14,5 @@ String parentLabel(Agent a, Iterable<Agent> all) {
 String agentSub(Agent a, Map<String, Project> projects, [Iterable<Agent> all = const []]) {
   final p = projects[a.projectId]?.name ?? '';
   final par = parentLabel(a, all);
-  return [p, if (par.isNotEmpty) '↳ $par'].where((s) => s.isNotEmpty).join(' · ');
+  return [p, if (par.isNotEmpty) '↳ $par', if (a.weightedTokens > 0) '${formatTokens(a.weightedTokens)} wtk'].where((s) => s.isNotEmpty).join(' · ');
 }

@@ -798,3 +798,19 @@ func TestGeneralDelegationMixedRequirements(t *testing.T) {
 		}
 	}
 }
+
+// spawn_agent says which model the kitten got and why; a provider with no sonnet/opus choice keeps its default.
+func TestSpawnReportsModelReason(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "name": "Whiskers", "project_ids": []string{proj.ID}, "account_id": acc.ID, "settings": map[string]any{"max_children": 5},
+		"task": `tool spawn_agent {"project":"p1","task":"fix it","name":"Kid","enabled_toys":[],"assignment":{"kind":"code","checks":[{"command":"echo ok"}]}}`}, &pv)
+	eventually(t, "spawn result names the model reason", func() bool {
+		return strings.Contains(e.transcript(pv.ID), "model_reason") && strings.Contains(e.transcript(pv.ID), "provider default (provider has no sonnet/opus choice)")
+	})
+}

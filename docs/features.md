@@ -107,6 +107,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] Balancing suggestions: deterministic Go ranking (no LLM) proposes moving idle cats off nearly spent accounts, shortest usage windows emptied first; `GET /usage/suggestions`, `usage.suggestions` event, thresholds in `GET/PUT /settings/balance` (backend; UI by Pixel is a separate step)
 - [x] Cross-provider moves when the cat keeps the same model (model-equivalence table: Claude alias/id → Copilot `claude-<family>-<major>.<minor>`; `keep_model` on the PATCH)
 - [x] Purrvisor tools `usage_suggestions` and `switch_account` for its own kittens
+- [x] Weighted token cost per cat (`weighted_tokens`: input 1, output 5, cache read 0.1, cache write 1.25) as a dim "wtk" label in the kitten row; `spawn_agent` defaults code kittens to Sonnet (Opus for design/concurrency/flaky) and reports `model_reason`
 - [ ] Later: keep the exact history when switching between two accounts of the same provider (copy the session file); switch automatically (never without the user's say-so)
 
 ### Sandbox
