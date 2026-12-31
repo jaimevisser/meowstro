@@ -153,15 +153,17 @@ class ApiClient {
   // --- shared backlog (docs/api.md "Shared backlog")
   Future<Backlog> backlog(String projectId, {String? status, int? history}) async =>
       Backlog.fromJson(_m(await _req('GET', '/projects/$projectId/backlog', query: {'status': ?status, 'history': ?history})));
-  Future<BacklogItem> createBacklogItem(String projectId, {required String text, String intent = 'do', String assigneeAgentId = '', int priority = 0, List<String> labels = const [], List<String> dependsOn = const []}) async =>
+  Future<BacklogItem> createBacklogItem(String projectId, {String title = '', String text = '', String intent = 'do', String assigneeAgentId = '', int priority = 0, List<String> labels = const [], List<String> dependsOn = const []}) async =>
       BacklogItem.fromJson(_m(await _req('POST', '/projects/$projectId/backlog', body: {
-        'text': text,
+        if (title.isNotEmpty) 'title': title,
+        if (text.isNotEmpty || title.isEmpty) 'text': text,
         'intent': intent,
         if (assigneeAgentId.isNotEmpty) 'assignee_agent_id': assigneeAgentId,
         'priority': priority,
         if (labels.isNotEmpty) 'labels': labels,
         if (dependsOn.isNotEmpty) 'depends_on': dependsOn,
       })));
+  Future<BacklogItem> backlogItem(String id) async => BacklogItem.fromJson(_m(await _req('GET', '/backlog/$id')));
   Future<BacklogItem> patchBacklogItem(String id, Json body) async => BacklogItem.fromJson(_m(await _req('PATCH', '/backlog/$id', body: body)));
   /// The board drag in one step: place the item before/after another open one and/or change its intent (docs/api.md `POST /backlog/{id}/move`).
   Future<BacklogItem> moveBacklogItem(String id, {String? before, String? after, String? intent}) async =>

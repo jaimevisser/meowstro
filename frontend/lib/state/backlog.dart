@@ -32,3 +32,24 @@ final backlogProvider =
     AsyncNotifierProvider.family<BacklogNotifier, Backlog, String>(
       BacklogNotifier.new,
     );
+
+/// A backlog card another screen wants opened (a work row's "Backlog card" link). The Backlog tab opens its detail view
+/// once the item is in the loaded backlog, then clears this.
+class BacklogFocusNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+  void set(String itemId) => state = itemId;
+  void clear() => state = '';
+}
+
+final backlogFocusProvider = NotifierProvider<BacklogFocusNotifier, String>(BacklogFocusNotifier.new);
+
+/// The work item the Work tab highlights (a backlog card's "Work item" link).
+class WorkFocusNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+  void set(String workItemId) => state = workItemId;
+  void clear() => state = '';
+}
+
+final workFocusProvider = NotifierProvider<WorkFocusNotifier, String>(WorkFocusNotifier.new);
