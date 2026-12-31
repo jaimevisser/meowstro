@@ -82,29 +82,20 @@ func InitBare(ctx context.Context, dest, branch string) error {
 }
 
 // CloneBare clones url into a bare repo at dest. If cloner is non-nil it is used instead of git
-// (e.g. `gh repo clone`).
+// (e.g. `gh repo clone`). The replica is left with the safe fetch refspec (see SafeFetchRefspec) and
+// refs/remotes/origin/* seeded from the cloned branches.
 func CloneBare(ctx context.Context, url, dest string, cloner func(ctx context.Context, url, dest string) error) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
 	if cloner != nil {
-		return cloner(ctx, url, dest)
+		if err := cloner(ctx, url, dest); err != nil {
+			return err
+		}
+	} else if _, err := Run(ctx, "", "clone", "--bare", url, dest); err != nil {
+		return err
 	}
-	_, err := Run(ctx, "", "clone", "--bare", url, dest)
-	if err == nil {
-		// make remote branches visible for fetch
-		Run(ctx, dest, "config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*")
-	}
-	return err
-}
-
-// Fetch updates the bare replica from origin (no-op if there is no origin).
-func Fetch(ctx context.Context, repo string) error {
-	if _, err := Run(ctx, repo, "remote", "get-url", "origin"); err != nil {
-		return nil
-	}
-	_, err := Run(ctx, repo, "fetch", "--prune", "origin", "+refs/heads/*:refs/heads/*")
-	return err
+	return InitOrigin(ctx, dest)
 }
 
 // DefaultBranch returns the repo's HEAD branch name.
@@ -123,7 +114,11 @@ func AddWorktree(ctx context.Context, repo, path, branch, base string) (string, 
 	}
 	sha, err := Run(ctx, repo, "rev-parse", base)
 	if err != nil {
-		return "", err
+		// a branch that exists only upstream is not a local branch (see Fetch): branch from origin's copy
+		var err2 error
+		if sha, err2 = Run(ctx, repo, "rev-parse", "--verify", "-q", "refs/remotes/origin/"+base); err2 != nil {
+			return "", err
+		}
 	}
 	if _, err := Run(ctx, repo, "worktree", "add", "-b", branch, path, sha); err != nil {
 		return "", err
@@ -314,6 +309,10 @@ const savedPushURL = "meowstro.pushurl"
 func GuardPush(ctx context.Context, repo string) error {
 	if _, err := Run(ctx, repo, "config", "--get", "remote.origin.url"); err != nil {
 		return nil
+	}
+	// the same moments also migrate an old mirror refspec, so a plain `git fetch origin` in a worktree is safe
+	if err := EnsureFetchRefspec(ctx, repo); err != nil {
+		return err
 	}
 	cur, _ := Run(ctx, repo, "config", "--get-all", "remote.origin.pushurl")
 	if cur == BlockedPushURL {

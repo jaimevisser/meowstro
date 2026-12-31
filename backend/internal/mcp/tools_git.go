@@ -19,8 +19,15 @@ func gitTools() []Tool {
 			return map[string]bool{"committed": ok}, err
 		}},
 		{Name: "get_diff", Description: "Worktree diff vs base: patch if small, else stat + hint. path: one file/dir; patch: all (20 KB cap); stat: files only.", Schema: `{"type":"object","properties":{"agent_id":{"type":"string","description":"Purrvisors: a child agent"},"path":{"type":"string","description":"A file or directory."},"stat":{"type":"boolean","description":"Files with +/- counts only."},"patch":{"type":"boolean","description":"Whole patch."},"exclude":{"type":"array","items":{"type":"string"}}}}`, Run: toolGetDiff},
-		{Name: "sync_upstream", Description: "Fetch the project's upstream into this node's replica.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
-			return "synced", c.M.SyncProject(ctx, c.M.ProjectOf(ctx, c.Agent))
+		{Name: "sync_upstream", Description: "Fetch the project's upstream into refs/remotes/origin/* and fast-forward local branches that are behind. Never rewrites or deletes a local branch; ahead/diverged ones are kept and named.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
+			res, err := c.M.SyncProjectReport(ctx, c.M.ProjectOf(ctx, c.Agent))
+			if err != nil {
+				return nil, err
+			}
+			if s := res.Summary(); s != "" {
+				return "synced; " + s, nil
+			}
+			return "synced", nil
 		}},
 		{Name: "push_branch", Description: "Push. Purrvisor: ref,to,force,expect,delete", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
