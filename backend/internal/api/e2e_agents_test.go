@@ -498,16 +498,16 @@ func TestCompactingStatusEndsWithCompaction(t *testing.T) {
 	e.waitOn("first turn running", func() bool { s, _ := text(); return s == "working" })
 	// queued behind the busy turn: the compaction, then plain work
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "/compact\nawait " + g2 + "\ncompacted 5000\nawait " + g3}, nil)
-	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say follow-up"}, nil)
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "bash echo follow-up"}, nil)
 	open(g1)
 	e.waitOn("compacting", func() bool { _, st := text(); return st == "compacting" })
 	open(g2) // the provider reports the compaction done; the turn is still running (g3)
 	e.waitOn("ring stops", func() bool { s, st := text(); return s == "working" && st == "" })
-	if strings.Contains(e.transcript(ag.ID), "follow-up") {
+	if strings.Contains(e.transcript(ag.ID), "ran: echo follow-up") {
 		t.Fatal("the queued message must not run inside the /compact turn")
 	}
 	open(g3)
-	e.waitTranscript(ag.ID, "follow-up")
+	e.waitTranscript(ag.ID, "ran: echo follow-up")
 	e.waitSettled(ag.ID)
 }
 
