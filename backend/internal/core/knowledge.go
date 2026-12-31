@@ -561,8 +561,8 @@ func (m *Manager) kFlush() {
 		labels = append(labels, l)
 	}
 	m.kn.labels = nil
-	m.kn.gitMu.Unlock()
 	if len(labels) == 0 {
+		m.kn.gitMu.Unlock()
 		return
 	}
 	sort.Strings(labels)
@@ -570,7 +570,13 @@ func (m *Manager) kFlush() {
 	if len(msg) > 200 {
 		msg = msg[:200] + "…"
 	}
-	m.kCommitNow(msg)
+	// committed under the same lock that took the labels: a concurrent kFlush (Close's) finds nothing to do only
+	// after this commit is done, so no commit writes the repo once Close has returned
+	committed := m.commitLocked(msg)
+	m.kn.gitMu.Unlock()
+	if committed {
+		go m.nudgePeers()
+	}
 }
 
 func (m *Manager) kCommitNow(msg string) {

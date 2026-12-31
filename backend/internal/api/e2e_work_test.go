@@ -109,8 +109,9 @@ func TestWorkQueue(t *testing.T) {
 	// 2. A waits on kittens and its turn ends: nothing advances
 	eventually(t, "A consumed by a turn", func() bool { return !get(a.ID).DispatchPending })
 	setStatus(kit, "working")
-	eventually(t, "boss idle", func() bool { return e.status(pv.ID) == "idle" })
-	quiet()
+	// the baseline counts the fake's echo of the dispatch too, which lands at the end of the turn: take it once the
+	// turn is over (status idle alone can read before a queued turn has started)
+	e.waitSettled(pv.ID)
 	base := dispatches()
 	setStatus(kit, "idle")
 	quiet()
@@ -134,7 +135,7 @@ func TestWorkQueue(t *testing.T) {
 		t.Fatal("B should be active, C queued")
 	}
 	// duplicate completion events are no-ops
-	quiet()
+	e.waitSettled(pv.ID) // B's turn and its echo are over
 	n := dispatches()
 	for i := 0; i < 2; i++ {
 		if w, changed := complete(a.ID); changed || w.State != "done" {
@@ -262,12 +263,14 @@ func TestWorkQueue(t *testing.T) {
 	if idleFired() != 0 {
 		t.Fatal("project_idle fired while another cat still works on the project")
 	}
-	e.m.DB.SetAgentStatus(ctx, kit2.ID, "idle", "")
-	tk, err := e.m.DB.CreateTask(ctx, store.Task{AgentID: kit2.ID, Name: "bg", Command: "sleep", State: "running"}) // a background task keeps the project busy (blue dot in the UI)
+	// a background task keeps the project busy (blue dot in the UI): it starts before kit2 goes idle, so the project
+	// never looks idle in between (any event in that gap would rightly fire project_idle)
+	tk, err := e.m.DB.CreateTask(ctx, store.Task{AgentID: kit2.ID, Name: "bg", Command: "sleep", State: "running"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.m.Bus.Publish("task.updated", kit2.ID, proj.ID, events.TaskUpdate{TaskID: tk.ID, State: "running"})
+	setStatus(kit2, "idle")
 	quiet()
 	if idleFired() != 0 {
 		t.Fatal("project_idle fired with a background task running")
@@ -402,8 +405,7 @@ func TestWorkQueueHardening(t *testing.T) {
 	finish(e2.ID)
 	eventually(t, "queue runs", func() bool { return state(d.ID) == "active" })
 	finish(d.ID)
-	eventually(t, "idle", func() bool { return e.status(pv.ID) == "idle" })
-	quiet()
+	e.waitSettled(pv.ID)
 	// crash before the ack: the item is active, nothing is in memory (as after a restart)
 	f := add("F", "later")
 	e.must("PATCH", "/work/"+f.ID, map[string]any{"state": "saved"}, nil)
@@ -420,12 +422,15 @@ func TestWorkQueueHardening(t *testing.T) {
 	e.m.ResumeQueues()
 	e.m.ResumeQueues() // a second start finds the message queued or consumed: never a second copy
 	eventually(t, "turn started on it", func() bool { return !get(f.ID).DispatchPending })
-	quiet()
+	// the ack is at the start of the turn; the fake echoes the prompt at its end ("You said: ..."), so count the
+	// copies once the turn is over
+	e.waitSettled(pv.ID)
 	n := sent()
 	e.m.ResumeQueues()
 	var out struct{ Queued bool }
 	e.must("POST", "/work/"+f.ID+"/redeliver", nil, &out)
 	quiet()
+	e.waitSettled(pv.ID) // a wrongly queued copy would have run by now
 	if out.Queued || sent() != n || n == 0 {
 		t.Fatalf("duplicate after the ack: queued=%v copies %d (was %d)", out.Queued, sent(), n)
 	}

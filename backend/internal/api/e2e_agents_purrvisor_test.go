@@ -472,10 +472,13 @@ func TestKittenPresets(t *testing.T) {
 			"tool spawn_agent {\"project\":\"p1\",\"task\":\"say none\",\"name\":\"None\"}\n" +
 			"tool spawn_agent {\"project\":\"p1\",\"task\":\"say x\",\"name\":\"Explicit\",\"preset\":\"tester\",\"enabled_toys\":[\"terminal_send\"]}\n" +
 			"tool list_toys {}"}, &pv)
-	eventually(t, "spawn attempts answered", func() bool {
+	// every spawn attempt answered and list_toys too: it is the turn's last call, and the policy check at the end
+	// reads its result
+	e.waitOn("spawn attempts and list_toys answered", func() bool {
 		tr := e.transcript(pv.ID)
 		return strings.Contains(tr, "dropped_by_policy") && strings.Contains(tr, "unknown preset") &&
-			strings.Contains(tr, "enabled_toys or preset is required") && strings.Contains(tr, "not available for kittens: terminal_send")
+			strings.Contains(tr, "enabled_toys or preset is required") && strings.Contains(tr, "not available for kittens: terminal_send") &&
+			strings.Contains(tr, `preset_note\"`)
 	})
 	kids := map[string]store.Agent{}
 	var list []store.Agent
