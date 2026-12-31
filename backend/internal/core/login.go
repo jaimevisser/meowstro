@@ -84,6 +84,14 @@ func (m *Manager) providerCatalog(cl, gh, cp string) []ProviderInfo {
 			},
 			Models:  cachedAgyModels(),
 			Efforts: []ModelInfo{{"", "Default"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}, {"xhigh", "Extra high"}, {"max", "Max"}, {"none", "None"}}},
+		{ID: "grok", Name: "Grok Build", Description: "xAI Grok Build CLI (grok)", Installed: LookCLI("grok") != "", CLIPath: LookCLI("grok"),
+			InstallHint: "Install with: curl -fsSL https://x.ai/cli/unified/install.sh | bash  (it links grok into ~/.local/bin)",
+			Methods: []LoginMethod{
+				{ID: "build", Name: "Sign in with Grok Build", Description: "Runs grok login --device-auth and picks \"Sign in with Grok Build\"; open the link and approve.", Default: true},
+				{ID: "grok", Name: "Sign in with Grok", Description: "Same, but picks \"Sign in with Grok\" (a grok.com account)."},
+			},
+			Models:  cachedGrokModels(),
+			Efforts: []ModelInfo{{"", "Default"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}}},
 		{ID: "fake", Name: "Demo provider", Description: "Scripted fake agent for demos and tests", Dev: true, Installed: true,
 			Methods: []LoginMethod{{ID: "none", Name: "No login", Default: true}}, Models: []ModelInfo{{"", "Default"}}},
 	}
@@ -218,6 +226,8 @@ func (m *Manager) StartLogin(ctx context.Context, provider, label, method, accou
 			err = m.loginGH(lctx, l)
 		case provider == "agy":
 			err = m.loginAgy(lctx, l)
+		case provider == "grok":
+			err = m.loginGrok(lctx, l)
 		default:
 			err = fmt.Errorf("unsupported login method %s/%s", provider, method)
 		}
@@ -625,4 +635,84 @@ func agyLoggedIn(ctx context.Context, bin string, env []string) bool {
 	cmd := exec.CommandContext(c, bin, "login", "--status")
 	cmd.Env = env
 	return cmd.Run() == nil
+}
+
+// loginGrok runs `grok login --device-auth` in the account home (GROK_HOME, see AccountEnv). On a PTY (grok 2.0.31,
+// observed signed out) it first shows a menu, "Choose a sign-in method: Sign in with Grok Build / Sign in with Grok",
+// then prints "Open this URL in a browser to sign in" and polls until the browser sign-in is done: there is no code to
+// paste. The menu choice is sent by this wizard (Enter, or Down+Enter for the second entry); the end of the sign-in
+// is `grok whoami --format json` saying isAuthenticated. The final approval in a browser was NOT run (no account).
+func (m *Manager) loginGrok(ctx context.Context, l *Login) error {
+	env, err := m.AccountEnv(ctx, l.AccountID, false)
+	if err != nil {
+		return err
+	}
+	choice := "\r"
+	if l.Method == "grok" {
+		choice = "\x1b[B\r"
+	}
+	var picked bool
+	exit, err := m.runLoginPTY(ctx, l, env, func(all string) {
+		l.mu.Lock()
+		p := l.pty
+		l.mu.Unlock()
+		if !picked && p != nil && strings.Contains(StripANSI(all), "Choose a sign-in method") {
+			picked = true
+			p.Write([]byte(choice))
+		}
+		if u := ExtractURL(all, func(u string) bool { return strings.Contains(u, "/login") || strings.Contains(u, "auth") }); u != "" {
+			l.mu.Lock()
+			cur := l.Action
+			l.mu.Unlock()
+			if cur == nil || cur.URL != u {
+				l.set(func() {
+					l.State, l.Step = "action", "Sign in with your browser"
+					l.Action = &LoginAction{Type: "open_url", URL: u, Hint: "Approve the sign-in in the browser; this finishes by itself."}
+				})
+			}
+		}
+	}, "grok", "login", "--device-auth")
+	if err != nil {
+		return err
+	}
+	bin := LookCLI("grok")
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("login timed out")
+		case code := <-exit:
+			if code == 0 || grokLoggedIn(ctx, bin, env) {
+				return nil
+			}
+			return fmt.Errorf("grok login exited with code %d", code)
+		case <-tick.C:
+			if grokLoggedIn(ctx, bin, env) {
+				l.set(func() { l.State, l.Step, l.Action = "verifying", "Finishing sign-in…", nil })
+				return nil
+			}
+		}
+	}
+}
+
+// grokLoggedIn is `grok whoami --format json`: exit 0 either way, "isAuthenticated" says which (verified signed out).
+func grokLoggedIn(ctx context.Context, bin string, env []string) bool {
+	c, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(c, bin, "whoami", "--format", "json")
+	cmd.Dir = os.TempDir()
+	cmd.Env = env
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	return grokAuthenticated(out)
+}
+
+func grokAuthenticated(out []byte) bool {
+	var w struct {
+		IsAuthenticated bool `json:"isAuthenticated"`
+	}
+	return json.Unmarshal(out, &w) == nil && w.IsAuthenticated
 }

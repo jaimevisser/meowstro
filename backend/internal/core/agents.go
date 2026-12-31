@@ -916,7 +916,7 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 		switch acc.Provider {
 		case "claude":
 			spec.Env = append(spec.Env, "CLAUDE_CODE_EFFORT_LEVEL="+lvl)
-		case "copilot", "agy":
+		case "copilot", "agy", "grok":
 			spec.Effort = lvl
 		}
 	}

@@ -225,6 +225,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	go m.ResumeQueues()
 	m.loadCopilotModels()
 	m.loadAgyModels()
+	m.loadGrokModels()
 	m.firstPoll.Add(1)
 	go m.usagePoller()
 	go m.balanceLoop()
@@ -427,13 +428,13 @@ func (m *Manager) NewAccount(ctx context.Context, a store.Account, token string)
 		return a, err
 	}
 	if a.Protocol == "" {
-		a.Protocol = map[string]string{"fake": "fake", "claude": "claude-headless", "copilot": "copilot-cli", "agy": "agy-cli", "ollama": provider.LocalLLMProtocol}[a.Provider]
+		a.Protocol = map[string]string{"fake": "fake", "claude": "claude-headless", "copilot": "copilot-cli", "agy": "agy-cli", "grok": "grok-cli", "ollama": provider.LocalLLMProtocol}[a.Provider]
 		if a.Protocol == "" {
 			a.Protocol = "claude-headless"
 		}
 	}
 	if a.Command == "" {
-		a.Command = map[string]string{"claude": "claude", "copilot": "copilot", "agy": "agy"}[a.Provider]
+		a.Command = map[string]string{"claude": "claude", "copilot": "copilot", "agy": "agy", "grok": "grok"}[a.Provider]
 	}
 	if token != "" {
 		a.CredentialKind = "token"
@@ -500,7 +501,7 @@ func (m *Manager) AccountEnv(ctx context.Context, accountID string, withSecrets 
 		// never leak other accounts' tokens or node settings into agent processes
 		if strings.HasPrefix(kv, "PATH=") || strings.HasPrefix(kv, "MEOWSTRO_") || strings.HasPrefix(kv, "CLAUDE_CODE_OAUTH_TOKEN=") || strings.HasPrefix(kv, "HOME=") ||
 			strings.HasPrefix(kv, "XDG_") || strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") || strings.HasPrefix(kv, "CODEX_HOME=") ||
-			strings.HasPrefix(kv, "COPILOT_HOME=") {
+			strings.HasPrefix(kv, "COPILOT_HOME=") || strings.HasPrefix(kv, "GROK_HOME=") || strings.HasPrefix(kv, "XAI_API_KEY=") {
 			continue
 		}
 		env = append(env, kv)
@@ -524,6 +525,11 @@ func (m *Manager) AccountEnv(ctx context.Context, accountID string, withSecrets 
 		// "reset" a missing login keychain. This switch (found in the binary, see docs/providers.md) forces the
 		// file-based store (<home>/.gemini/antigravity-cli/antigravity-oauth-token-unified) so the keychain is never touched.
 		env = append(env, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1")
+	}
+	if acc.Provider == "grok" {
+		// Grok keeps its config, login (auth.json), sessions and trusted folders under GROK_HOME; without it every
+		// account shares ~/.grok. Credentials are plain files there, not the keychain, so the fake HOME is safe.
+		env = append(env, "GROK_HOME="+filepath.Join(home, ".grok"))
 	}
 	var extra map[string]string
 	if json.Unmarshal(acc.Env, &extra) == nil {
