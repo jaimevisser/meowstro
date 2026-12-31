@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"os"
 	"path/filepath"
 	"strings"
@@ -289,7 +290,7 @@ func (m *Manager) finishLand(taskID, state string, code int) {
 			delete(m.changes, a.ID)
 			m.mu.Unlock()
 			m.SystemNote(ctx, a, fmt.Sprintf("Landed into %s at %s (check %q passed).", r.branch, short(r.merge), r.check))
-			m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"merged": true})
+			m.Bus.Publish("agent.updated", a.ID, a.ProjectID, events.AgentPatch{Merged: events.Ptr(true)})
 		}
 	}
 	gitx.RemoveWorktree(ctx, r.repo, r.wt)

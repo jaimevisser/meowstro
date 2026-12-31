@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"net/url"
 	"regexp"
 	"sort"
@@ -120,7 +121,7 @@ func (m *Manager) PutMcpServer(ctx context.Context, s store.McpServer) (McpServe
 	if err := m.DB.PutMcpServer(ctx, s); err != nil {
 		return McpServerView{}, err
 	}
-	m.Bus.Publish("mcp_servers.changed", "", "", map[string]any{"name": s.Name})
+	m.Bus.Publish("mcp_servers.changed", "", "", events.MCPServersChanged{Name: s.Name})
 	return m.GetMcpServer(ctx, s.Name, false)
 }
 
@@ -175,7 +176,7 @@ func (m *Manager) DeleteMcpServer(ctx context.Context, name string) error {
 			}
 		}
 	}
-	m.Bus.Publish("mcp_servers.changed", "", "", map[string]any{"name": name, "deleted": true})
+	m.Bus.Publish("mcp_servers.changed", "", "", events.MCPServersChanged{Name: name, Deleted: true})
 	return nil
 }
 

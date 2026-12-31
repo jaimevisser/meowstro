@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"strconv"
 	"strings"
 	"sync"
@@ -207,7 +208,7 @@ func (m *Manager) armAndFire(ctx context.Context, b store.Boop, met, once bool) 
 func (m *Manager) removeBoop(ctx context.Context, b store.Boop) {
 	delete(m.watch.trip, b.ID)
 	if m.DB.DeleteBoop(ctx, b.ID) == nil {
-		m.Bus.Publish("boop.deleted", b.AgentID, "", map[string]any{"id": b.ID})
+		m.Bus.Publish("boop.deleted", b.AgentID, "", events.Ref{ID: b.ID})
 	}
 }
 

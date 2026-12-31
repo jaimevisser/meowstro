@@ -42,7 +42,7 @@ func (s *Server) boopRoutes(p string) {
 		if err := s.M.DeleteBoop(r.Context(), id); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]bool{"ok": true})
+		return writeJSON(w, okResponse{OK: true})
 	})
 	s.handle("POST "+p+"/boops/{id}/fire", func(w http.ResponseWriter, r *http.Request) error {
 		b, err := s.M.FireBoop(r.Context(), r.PathValue("id"))

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"strings"
 	"time"
 
@@ -131,6 +132,6 @@ func (m *Manager) recomputeSuggestions() {
 	m.balKey = b.String()
 	m.balMu.Unlock()
 	if changed {
-		m.Bus.Publish("usage.suggestions", "", "", map[string]int{"count": len(s)})
+		m.Bus.Publish("usage.suggestions", "", "", events.UsageSuggestions{Count: len(s)})
 	}
 }

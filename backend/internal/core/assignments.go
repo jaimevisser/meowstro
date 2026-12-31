@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -147,7 +148,7 @@ func (m *Manager) OpenAssignment(ctx context.Context, a store.Agent, s Assignmen
 	if err != nil {
 		return asg, err
 	}
-	m.Bus.Publish("assignment.updated", a.ID, a.ProjectID, map[string]any{"id": asg.ID, "agent_id": a.ID, "state": asg.State})
+	m.Bus.Publish("assignment.updated", a.ID, a.ProjectID, events.AssignmentUpdated{ID: asg.ID, AgentID: a.ID, State: asg.State})
 	return asg, nil
 }
 
@@ -175,7 +176,7 @@ func (m *Manager) AckAssignment(ctx context.Context, agentID, assignmentID, by, 
 	}
 	asg, _ = m.DB.GetAssignment(ctx, asg.ID)
 	a, _ := m.DB.GetAgent(ctx, agentID)
-	m.Bus.Publish("assignment.updated", agentID, a.ProjectID, map[string]any{"id": asg.ID, "agent_id": agentID, "state": asg.State})
+	m.Bus.Publish("assignment.updated", agentID, a.ProjectID, events.AssignmentUpdated{ID: asg.ID, AgentID: agentID, State: asg.State})
 	return asg, nil
 }
 
@@ -363,7 +364,7 @@ func (m *Manager) publishAssignment(ctx context.Context, agentID, projectID stri
 	if err != nil {
 		return
 	}
-	m.Bus.Publish("assignment.updated", agentID, projectID, map[string]any{"id": asg.ID, "agent_id": agentID, "state": asg.State})
+	m.Bus.Publish("assignment.updated", agentID, projectID, events.AssignmentUpdated{ID: asg.ID, AgentID: agentID, State: asg.State})
 }
 
 // AssignmentVerification is the verification of a cat's active assignment, computed now.

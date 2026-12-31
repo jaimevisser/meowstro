@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
@@ -68,7 +69,7 @@ func canvasTools() []Tool {
 			}
 			it, err := c.M.DB.CreateCanvasItem(ctx, store.CanvasItem{ProjectID: pid, Type: a.Type, X: a.X, Y: a.Y, W: a.W, H: a.H, Data: a.Data})
 			if err == nil {
-				c.M.Bus.Publish("canvas.changed", c.Agent.ID, pid, map[string]string{"item_id": it.ID})
+				c.M.Bus.Publish("canvas.changed", c.Agent.ID, pid, events.CanvasChanged{ItemID: it.ID})
 			}
 			return it, err
 		}},
@@ -89,7 +90,7 @@ func canvasTools() []Tool {
 				return nil, bad("project not accessible")
 			}
 			err = c.M.DB.UpdateCanvasItem(ctx, a.ID, a.X, a.Y, a.W, a.H, nil, a.Data)
-			c.M.Bus.Publish("canvas.changed", c.Agent.ID, pid, map[string]string{"item_id": a.ID})
+			c.M.Bus.Publish("canvas.changed", c.Agent.ID, pid, events.CanvasChanged{ItemID: a.ID})
 			return "ok", err
 		}},
 		{Name: "canvas_remove", Description: "Remove a canvas item.", Schema: `{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
@@ -105,7 +106,7 @@ func canvasTools() []Tool {
 				return nil, bad("project not accessible")
 			}
 			err = c.M.DB.DeleteCanvasItem(ctx, a.ID)
-			c.M.Bus.Publish("canvas.changed", c.Agent.ID, pid, nil)
+			c.M.Bus.Publish("canvas.changed", c.Agent.ID, pid, events.CanvasChanged{})
 			return "ok", err
 		}},
 		{Name: "canvas_link", Description: "Connect two canvas items with an edge.", Schema: `{"type":"object","properties":{"from":{"type":"string"},"to":{"type":"string"},"label":{"type":"string"}},"required":["from","to"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
@@ -121,7 +122,7 @@ func canvasTools() []Tool {
 				return nil, bad("project not accessible")
 			}
 			e, err := c.M.DB.CreateCanvasEdge(ctx, store.CanvasEdge{ProjectID: pid, From: a.From, To: a.To, Label: a.Label})
-			c.M.Bus.Publish("canvas.changed", c.Agent.ID, pid, nil)
+			c.M.Bus.Publish("canvas.changed", c.Agent.ID, pid, events.CanvasChanged{})
 			return e, err
 		}},
 	}

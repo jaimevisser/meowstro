@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"sort"
 	"strings"
 	"time"
@@ -41,7 +42,7 @@ func init() {
 				return "", "", err
 			}
 			if a.ContextTokens != 0 || a.ContextWindow != 0 {
-				m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"context_tokens": 0, "context_window": 0})
+				m.Bus.Publish("agent.updated", a.ID, a.ProjectID, events.AgentPatch{ContextTokens: events.Ptr[int64](0), ContextWindow: events.Ptr[int64](0)})
 			}
 			return "Started a new session.", "", nil
 		}},
@@ -63,13 +64,13 @@ func init() {
 			}
 			n := strings.TrimSpace(args)
 			m.DB.UpdateAgent(ctx, a.ID, &n, nil, nil, nil)
-			m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"name": n})
+			m.Bus.Publish("agent.updated", a.ID, a.ProjectID, events.AgentPatch{Name: events.Ptr(n)})
 			return "Renamed to " + n + ".", "", nil
 		}},
 		{"reroll", "", "New cat face", "both", "node", func(m *Manager, ctx context.Context, a store.Agent, _ string) (string, string, error) {
 			seed := store.NewID()
 			m.DB.UpdateAgent(ctx, a.ID, nil, nil, &seed, nil)
-			m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"avatar_seed": seed})
+			m.Bus.Publish("agent.updated", a.ID, a.ProjectID, events.AgentPatch{AvatarSeed: events.Ptr(seed)})
 			return "New face rolled.", "", nil
 		}},
 		{"pause", "", "Stop work but keep state", "both", "node", func(m *Manager, ctx context.Context, a store.Agent, _ string) (string, string, error) {
@@ -311,7 +312,7 @@ func cmdPin(m *Manager, ctx context.Context, a store.Agent, _ string) (string, s
 		if err != nil {
 			return "", "", err
 		}
-		m.Bus.Publish("canvas.changed", a.ID, a.ProjectID, map[string]string{"item_id": item.ID})
+		m.Bus.Publish("canvas.changed", a.ID, a.ProjectID, events.CanvasChanged{ItemID: item.ID})
 		return "Pinned to the canvas.", "", nil
 	}
 	return "", "", badf("no reply to pin")

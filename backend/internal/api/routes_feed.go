@@ -26,7 +26,7 @@ func (s *Server) feedRoutes(p string) {
 		return writeJSON(w, out)
 	})
 	s.handle("POST "+p+"/feed/{id}/answer", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct{ Answer string }
+		var in postFeedAnswerRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -66,7 +66,7 @@ func (s *Server) feedRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]string{"id": id})
+		return writeJSON(w, idResponse{ID: id})
 	})
 	s.handle("GET "+p+"/search", func(w http.ResponseWriter, r *http.Request) error {
 		hs, err := s.M.DB.Search(r.Context(), r.URL.Query().Get("q"), 30)

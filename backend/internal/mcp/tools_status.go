@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"strings"
 	"time"
 
@@ -29,7 +30,7 @@ func statusTools() []Tool {
 			} else {
 				c.M.DB.SetAgentStatusText(ctx, c.Agent.ID, a.Text)
 			}
-			c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, map[string]any{"status_text": a.Text})
+			c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, events.AgentPatch{StatusText: events.Ptr(a.Text)})
 			return "ok", nil
 		}},
 		{Name: "report_done", Description: "Declare work finished (your Purrvisor is told, or the feed gets the summary). evidence: refs you claim, never checked; meets evidence requirements only.", Schema: `{"type":"object","properties":{"summary":{"type":"string"},"needs_review":{"type":"boolean"},"evidence":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["file","link","commit","note"]},"ref":{"type":"string"},"note":{"type":"string"}},"required":["kind","ref"]}}},"required":["summary"]}`, Run: toolReportDone},
@@ -136,7 +137,7 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 	}
 	if sup, ok := supervisor(ctx, c); ok {
 		c.M.DB.SetAgentStatus(ctx, c.Agent.ID, "done", firstLine(a.Summary))
-		c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, map[string]any{"status": "done"})
+		c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, events.AgentPatch{Status: events.Ptr("done")})
 		text := fmt.Sprintf("%s finished: %s\n%s", c.Agent.Name, a.Summary, evidence)
 		summary := strings.TrimSpace(a.Summary)
 		if summary == "" {
@@ -157,7 +158,7 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 		}
 	}
 	c.M.DB.SetAgentStatus(ctx, c.Agent.ID, "done", firstLine(a.Summary))
-	c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, map[string]any{"status": "done"})
+	c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, events.AgentPatch{Status: events.Ptr("done")})
 	c.M.NotifyParent(ctx, c.Agent, "done", fmt.Sprintf("%s finished: %s", c.Agent.Name, a.Summary))
 	return map[string]any{"feed_id": f.ID, "reported": reported, "observed": ev, "verification": ver}, nil
 }

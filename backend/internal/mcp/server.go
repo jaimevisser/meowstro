@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"io"
 	"net/http"
 	"strings"
@@ -190,7 +191,7 @@ func (s *Server) handle(ctx context.Context, agentID string, req rpcReq) map[str
 			// anything), in the result returned to the provider and in the mcp.call event
 			sink := s.M.SinkFor(ctx, a)
 			res, err := t.Run(ctx, &Call{M: s.M, Agent: a, Args: sink.JSON(p.Arguments)})
-			s.M.Bus.Publish("mcp.call", a.ID, a.ProjectID, map[string]any{"tool": t.Name, "error": sink.Text(errString(err))})
+			s.M.Bus.Publish("mcp.call", a.ID, a.ProjectID, events.MCPCall{Tool: t.Name, Error: sink.Text(errString(err))})
 			content := []map[string]any{{"type": "text", "text": sink.Text(render(res))}}
 			if err != nil {
 				content[0]["text"] = sink.Text(errorJSON(err))

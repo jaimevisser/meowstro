@@ -102,6 +102,10 @@ func (s *Server) handle(pattern string, h handler) {
 	s.routeLog = append(s.routeLog, Route{Pattern: pattern, File: filepath.Base(file)})
 	kind := ownerKind(pattern)
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		if observeIO != nil {
+			observedWriters.Store(w, pattern)
+			defer observedWriters.Delete(w)
+		}
 		if kind != "" {
 			if err := s.M.RequireOwner(r.Context(), kind, r.PathValue("id")); err != nil {
 				writeErr(w, err)
@@ -120,7 +124,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	if errors.As(err, &rep) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
-		json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "replica", "message": rep.Error(), "owner_node": rep.OwnerID, "owner_name": rep.OwnerName}})
+		json.NewEncoder(w).Encode(replicaErrorResponse{Error: replicaError{Code: "replica", Message: rep.Error(), OwnerNode: rep.OwnerID, OwnerName: rep.OwnerName}})
 		return
 	}
 	switch {
@@ -149,15 +153,17 @@ func writeErr(w http.ResponseWriter, err error) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code, "message": msg}})
+	json.NewEncoder(w).Encode(errorResponse{Error: errorDetail{Code: code, Message: msg}})
 }
 
 func writeJSON(w http.ResponseWriter, v any) error {
+	observeOut(w, v)
 	w.Header().Set("Content-Type", "application/json")
 	return json.NewEncoder(w).Encode(v)
 }
 
 func writeStatusJSON(w http.ResponseWriter, status int, v any) error {
+	observeOut(w, v)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	return json.NewEncoder(w).Encode(v)
@@ -174,6 +180,9 @@ func bind(r *http.Request, v any) error {
 	if err := json.Unmarshal(b, v); err != nil {
 		return core.ErrBadRequest
 	}
+	if observeIO != nil {
+		observeIO(r.Pattern, "in", v)
+	}
 	return nil
 }
 
@@ -185,7 +194,7 @@ func (s *Server) routes() {
 			return err
 		}
 		n.Capabilities, _ = json.Marshal(s.M.CapsNow())
-		return writeJSON(w, map[string]any{"node": n, "version": s.M.Cfg.Version, "identity": s.M.IdentityDoc()})
+		return writeJSON(w, infoResponse{Node: n, Version: s.M.Cfg.Version, Identity: s.M.IdentityDoc()})
 	})
 
 	s.nodeRoutes(p)
@@ -214,7 +223,7 @@ func (s *Server) routes() {
 }
 
 func (s *Server) addNode(w http.ResponseWriter, r *http.Request) error {
-	var in struct{ URL, Token, Key string }
+	var in addNodeRequest
 	if err := bind(r, &in); err != nil {
 		return err
 	}

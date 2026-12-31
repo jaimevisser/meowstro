@@ -56,7 +56,7 @@ func (s *Server) catSecrets(w http.ResponseWriter, r *http.Request) {
 			catErr(w, http.StatusBadRequest, "bad_request", strings.TrimPrefix(strings.TrimPrefix(err.Error(), core.ErrBadRequest.Error()+": "), core.ErrForbidden.Error()+": "), "")
 			return
 		}
-		writeJSON(w, map[string]any{"ask": ask})
+		writeJSON(w, secretAskResponse{Ask: ask})
 		return
 	}
 	out, err := s.M.Vault.Fetch(r.Context(), agentID, in)
@@ -71,14 +71,10 @@ func (s *Server) catSecrets(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		catErr(w, http.StatusInternalServerError, "internal", "could not fetch the secrets", "")
 	default:
-		writeJSON(w, map[string]any{"secrets": out})
+		writeJSON(w, secretFetchResponse{Secrets: out})
 	}
 }
 
 func catErr(w http.ResponseWriter, status int, code, msg, name string) {
-	e := map[string]string{"code": code, "message": msg}
-	if name != "" {
-		e["name"] = name
-	}
-	writeStatusJSON(w, status, map[string]any{"error": e})
+	writeStatusJSON(w, status, errorResponse{Error: errorDetail{Code: code, Message: msg, Name: name}})
 }

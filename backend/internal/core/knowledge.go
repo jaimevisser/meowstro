@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -248,7 +249,7 @@ func (m *Manager) appendLog(ctx context.Context, cat, text, projectDir, projectI
 		return LogEntry{}, false, err
 	}
 	m.kScheduleCommit("log: " + cat)
-	m.Bus.Publish("knowledge.updated", "", projectID, map[string]string{"kind": "log", "project": projectID})
+	m.Bus.Publish("knowledge.updated", "", projectID, events.KnowledgeUpdated{Kind: "log", Project: projectID})
 	return LogEntry{ID: e.ID, TS: ts, Date: date, Cat: cat, Project: projectID, Scope: scope, Text: text}, truncated, nil
 }
 
@@ -462,7 +463,7 @@ func (m *Manager) PutManual(ctx context.Context, name, body string) (ManualInfo,
 		return ManualInfo{}, false, err
 	}
 	m.kScheduleCommit("manual: " + n)
-	m.Bus.Publish("knowledge.updated", "", "", map[string]string{"kind": "manual", "project": ""})
+	m.Bus.Publish("knowledge.updated", "", "", events.KnowledgeUpdated{Kind: "manual", Project: ""})
 	mi, err := m.GetManual(n)
 	return mi, created, err
 }
@@ -489,7 +490,7 @@ func (m *Manager) DeleteManual(ctx context.Context, name string) error {
 		return err
 	}
 	m.kScheduleCommit("manual: " + n)
-	m.Bus.Publish("knowledge.updated", "", "", map[string]string{"kind": "manual", "project": ""})
+	m.Bus.Publish("knowledge.updated", "", "", events.KnowledgeUpdated{Kind: "manual", Project: ""})
 	return nil
 }
 

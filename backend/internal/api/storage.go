@@ -12,10 +12,10 @@ import (
 func (s *Server) storageRoutes(p string) {
 	s.handle("GET "+p+"/storage", func(w http.ResponseWriter, r *http.Request) error {
 		c := s.M.Cfg
-		return writeJSON(w, map[string]any{
-			"data_dir": c.DataDir, "default_dir": c.DefaultDir, "accounts_dir": c.AccountsRoot(), "state_dir": c.StateRoot(),
-			"configurable": c.Configurable && c.Restart != nil, "last_error": c.StorageError,
-			"moves": []string{"meowstro.db", "node.key", "repos", "work", "scratch"},
+		return writeJSON(w, storageResponse{
+			DataDir: c.DataDir, DefaultDir: c.DefaultDir, AccountsDir: c.AccountsRoot(), StateDir: c.StateRoot(),
+			Configurable: c.Configurable && c.Restart != nil, LastError: c.StorageError,
+			Moves: []string{"meowstro.db", "node.key", "repos", "work", "scratch"},
 		})
 	})
 	// Schedules the move and restarts the node; the files move before anything is opened.
@@ -24,16 +24,13 @@ func (s *Server) storageRoutes(p string) {
 		if !c.Configurable || c.Restart == nil {
 			return core.ErrBadRequest
 		}
-		var in struct {
-			Path  string `json:"path"`
-			Reset bool   `json:"reset"`
-		}
+		var in postStorageRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
 		if in.Reset {
 			if c.DataDir == c.DefaultDir {
-				return writeJSON(w, map[string]any{"restarting": false})
+				return writeJSON(w, restartingResponse{Restarting: false})
 			}
 			if err := storage.ScheduleReset(c.StateRoot(), c.DataDir); err != nil {
 				return err
@@ -53,7 +50,7 @@ func (s *Server) storageRoutes(p string) {
 			_ = s.M.DB.Close()
 			c.Restart()
 		}()
-		return writeJSON(w, map[string]any{"restarting": true})
+		return writeJSON(w, restartingResponse{Restarting: true})
 	})
 }
 

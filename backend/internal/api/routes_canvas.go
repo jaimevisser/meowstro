@@ -1,7 +1,7 @@
 package api
 
 import (
-	"encoding/json"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"net/http"
 
@@ -16,7 +16,7 @@ func (s *Server) canvasRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]any{"items": items, "edges": edges})
+		return writeJSON(w, canvasResponse{Items: items, Edges: edges})
 	})
 	s.handle("POST "+p+"/projects/{id}/canvas/items", func(w http.ResponseWriter, r *http.Request) error {
 		var it store.CanvasItem
@@ -34,7 +34,7 @@ func (s *Server) canvasRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		s.M.Bus.Publish("canvas.changed", "", it.ProjectID, map[string]string{"item_id": it.ID})
+		s.M.Bus.Publish("canvas.changed", "", it.ProjectID, events.CanvasChanged{ItemID: it.ID})
 		return writeJSON(w, it)
 	})
 	s.handle("POST "+p+"/canvas/items/{id}/terminal", func(w http.ResponseWriter, r *http.Request) error {
@@ -43,14 +43,10 @@ func (s *Server) canvasRoutes(p string) {
 			slog.Warn("canvas terminal: attach failed", "item", r.PathValue("id"), "err", err)
 			return err
 		}
-		return writeJSON(w, map[string]string{"id": id, "ws": "/ws/pty/" + id})
+		return writeJSON(w, terminalResponse{ID: id, WS: "/ws/pty/" + id})
 	})
 	s.handle("PATCH "+p+"/canvas/items/{id}", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			X, Y, W, H *float64
-			Z          *int
-			Data       json.RawMessage
-		}
+		var in patchCanvasItemsRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -62,7 +58,7 @@ func (s *Server) canvasRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		s.M.Bus.Publish("canvas.changed", "", it.ProjectID, map[string]string{"item_id": it.ID})
+		s.M.Bus.Publish("canvas.changed", "", it.ProjectID, events.CanvasChanged{ItemID: it.ID})
 		return writeJSON(w, it)
 	})
 	s.handle("DELETE "+p+"/canvas/items/{id}", func(w http.ResponseWriter, r *http.Request) error {
@@ -73,8 +69,8 @@ func (s *Server) canvasRoutes(p string) {
 		if err := s.M.DB.DeleteCanvasItem(r.Context(), r.PathValue("id")); err != nil {
 			return err
 		}
-		s.M.Bus.Publish("canvas.changed", "", pid, nil)
-		return writeJSON(w, map[string]bool{"ok": true})
+		s.M.Bus.Publish("canvas.changed", "", pid, events.CanvasChanged{})
+		return writeJSON(w, okResponse{OK: true})
 	})
 	s.handle("POST "+p+"/projects/{id}/canvas/edges", func(w http.ResponseWriter, r *http.Request) error {
 		var e store.CanvasEdge
@@ -86,7 +82,7 @@ func (s *Server) canvasRoutes(p string) {
 		if err != nil {
 			return core.ErrBadRequest
 		}
-		s.M.Bus.Publish("canvas.changed", "", e.ProjectID, nil)
+		s.M.Bus.Publish("canvas.changed", "", e.ProjectID, events.CanvasChanged{})
 		return writeJSON(w, e)
 	})
 	s.handle("DELETE "+p+"/canvas/edges/{id}", func(w http.ResponseWriter, r *http.Request) error {
@@ -97,7 +93,7 @@ func (s *Server) canvasRoutes(p string) {
 		if err := s.M.DB.DeleteCanvasEdge(r.Context(), r.PathValue("id")); err != nil {
 			return err
 		}
-		s.M.Bus.Publish("canvas.changed", "", pid, nil)
-		return writeJSON(w, map[string]bool{"ok": true})
+		s.M.Bus.Publish("canvas.changed", "", pid, events.CanvasChanged{})
+		return writeJSON(w, okResponse{OK: true})
 	})
 }

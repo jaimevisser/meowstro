@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"net/http"
 	"os"
 	"os/exec"
@@ -302,7 +303,7 @@ func (m *Manager) finishLogin(l *Login) {
 	if home, err := m.AccountHome(m.ctx, l.AccountID); err == nil {
 		_ = m.DB.SetAccountNode(m.ctx, l.AccountID, m.NodeID, home, "ready")
 	}
-	m.Bus.Publish("account.updated", "", "", map[string]string{"account_id": l.AccountID})
+	m.Bus.Publish("account.updated", "", "", events.AccountUpdated{AccountID: l.AccountID})
 	l.set(func() { l.State, l.Action, l.Step, l.Message = "done", nil, "Signed in", "Signed in as "+l.Label })
 	m.cleanupLogin(m.ctx, l, false)
 }
@@ -326,7 +327,7 @@ func (m *Manager) cleanupLogin(ctx context.Context, l *Login, failed bool) {
 			if home != "" {
 				_ = removeOwned(m.Cfg.AccountsRoot(), filepath.Dir(home)) // accounts/<name>, never the root itself
 			}
-			m.Bus.Publish("account.updated", "", "", map[string]string{"account_id": l.AccountID})
+			m.Bus.Publish("account.updated", "", "", events.AccountUpdated{AccountID: l.AccountID})
 		}
 	}
 }

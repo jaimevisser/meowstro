@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"io"
 	"regexp"
 	"sync"
@@ -102,5 +103,5 @@ func (m *Manager) fetchBlobs(ctx context.Context) {
 		}(a)
 	}
 	wg.Wait()
-	m.Bus.Publish("sync.updated", "", "", map[string]string{"kind": "blobs"})
+	m.Bus.Publish("sync.updated", "", "", events.SyncUpdated{Kind: "blobs"})
 }

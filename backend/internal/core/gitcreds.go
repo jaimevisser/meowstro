@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"io"
 	"log/slog"
 	"net/http"
@@ -162,7 +163,7 @@ func (m *Manager) AddGitCredential(ctx context.Context, kind, label, host, token
 		m.DB.DeleteGitCredential(ctx, c.ID)
 		return c, err
 	}
-	m.Bus.Publish("git_credentials.changed", "", "", map[string]string{"id": c.ID})
+	m.Bus.Publish("git_credentials.changed", "", "", events.GitCredentialsChanged{ID: c.ID})
 	return c, nil
 }
 
@@ -201,7 +202,7 @@ func (m *Manager) UpdateGitCredential(ctx context.Context, id string, label, tok
 			return c, err
 		}
 	}
-	m.Bus.Publish("git_credentials.changed", "", "", map[string]string{"id": id})
+	m.Bus.Publish("git_credentials.changed", "", "", events.GitCredentialsChanged{ID: id})
 	return m.DB.GetGitCredential(ctx, id)
 }
 
@@ -219,7 +220,7 @@ func (m *Manager) DeleteGitCredential(ctx context.Context, id string) error {
 			m.Bus.Publish("project.updated", "", p.ID, p)
 		}
 	}
-	m.Bus.Publish("git_credentials.changed", "", "", map[string]any{"id": id, "deleted": true})
+	m.Bus.Publish("git_credentials.changed", "", "", events.GitCredentialsChanged{ID: id, Deleted: true})
 	return nil
 }
 

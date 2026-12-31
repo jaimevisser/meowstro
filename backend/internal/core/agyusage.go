@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"math"
 	"os"
 	"os/exec"
@@ -153,6 +154,6 @@ func (m *Manager) storeAgyUsage(ctx context.Context, accountID string, out []byt
 		}
 	}
 	m.liveUsage.Store(accountID, true)
-	m.Bus.Publish("usage.updated", "", "", map[string]string{"account_id": accountID})
+	m.Bus.Publish("usage.updated", "", "", events.UsageUpdated{AccountID: accountID})
 	return nil
 }

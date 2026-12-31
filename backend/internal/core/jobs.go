@@ -78,13 +78,21 @@ func (m *Manager) SetWorkerConfig(ctx context.Context, c WorkerConfig) (WorkerCo
 }
 
 // WorkerCaps is what a node advertises in node.capabilities.worker (nil when it is not a worker).
-func (m *Manager) WorkerCaps() map[string]any {
+func (m *Manager) WorkerCaps() *WorkerAdvert {
 	c := m.WorkerConfig()
 	if !c.Enabled {
 		return nil
 	}
 	_, running, queued := m.hq.positions()
-	return map[string]any{"enabled": true, "projects": c.Projects, "slots_free": max(0, c.HeavySlots-running), "queued": queued}
+	return &WorkerAdvert{Enabled: true, Projects: c.Projects, SlotsFree: max(0, c.HeavySlots-running), Queued: queued}
+}
+
+// WorkerAdvert is the worker part of a node's capabilities. Its keys are in sorted order (it replaced a map).
+type WorkerAdvert struct {
+	Enabled   bool     `json:"enabled"`
+	Projects  []string `json:"projects"`
+	Queued    int      `json:"queued"`
+	SlotsFree int      `json:"slots_free"`
 }
 
 // JobRequest is POST /mesh/jobs.

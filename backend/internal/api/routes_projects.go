@@ -18,12 +18,7 @@ func (s *Server) projectRoutes(p string) {
 		return writeJSON(w, ps)
 	})
 	s.handle("POST "+p+"/projects", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			Name          string `json:"name"`
-			UpstreamKind  string `json:"upstream_kind"`
-			UpstreamURL   string `json:"upstream_url"`
-			GitCredential string `json:"git_credential_id"`
-		}
+		var in postProjectsRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -41,13 +36,7 @@ func (s *Server) projectRoutes(p string) {
 		return writeJSON(w, pr)
 	})
 	s.handle("PATCH "+p+"/projects/{id}", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			Name          *string         `json:"name"`
-			DefaultBranch *string         `json:"default_branch"`
-			Context       *string         `json:"context"`
-			Settings      json.RawMessage `json:"settings"`
-			GitCredential json.RawMessage `json:"git_credential_id"`
-		}
+		var in patchProjectsRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -87,7 +76,7 @@ func (s *Server) projectRoutes(p string) {
 		if err := s.M.SyncProject(r.Context(), r.PathValue("id")); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]bool{"ok": true})
+		return writeJSON(w, okResponse{OK: true})
 	})
 	s.handle("GET "+p+"/projects/{id}/tree", func(w http.ResponseWriter, r *http.Request) error {
 		q := r.URL.Query()
@@ -187,7 +176,7 @@ func (s *Server) projectRoutes(p string) {
 		return writeJSON(w, cs)
 	})
 	s.handle("POST "+p+"/git-credentials", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct{ Kind, Label, Host, Token string }
+		var in postGitCredentialsRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -198,7 +187,7 @@ func (s *Server) projectRoutes(p string) {
 		return writeJSON(w, c)
 	})
 	s.handle("PATCH "+p+"/git-credentials/{id}", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct{ Label, Token *string }
+		var in patchGitCredentialsRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}

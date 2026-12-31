@@ -170,9 +170,9 @@ func TestQueuedTasksCountAsActive(t *testing.T) {
 		e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "tool task_start " + string(args)}, nil)
 	}
 	start(a, "x1")
-	eventually(t, "x1 running", func() bool { return e.m.TaskSlots()["running"] == 1 })
+	eventually(t, "x1 running", func() bool { return e.m.TaskSlots().Running == 1 })
 	start(b, "y1")
-	eventually(t, "y1 queued", func() bool { return e.m.TaskSlots()["queued"] == 1 && e.status(b.ID) == "idle" })
+	eventually(t, "y1 queued", func() bool { return e.m.TaskSlots().Queued == 1 && e.status(b.ID) == "idle" })
 	var got store.Agent
 	e.must("GET", "/agents/"+b.ID, nil, &got)
 	if got.TasksRunning != 1 || got.TasksQueued != 1 {

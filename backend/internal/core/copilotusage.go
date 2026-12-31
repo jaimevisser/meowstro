@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"io"
 	"net/http"
 	"strings"
@@ -78,6 +79,6 @@ func (m *Manager) RefreshCopilotUsage(ctx context.Context, accountID string) err
 	}
 	m.DB.PutUsage(ctx, accountID, "month", used, 100, resets)
 	m.liveUsage.Store(accountID, true)
-	m.Bus.Publish("usage.updated", "", "", map[string]string{"account_id": accountID})
+	m.Bus.Publish("usage.updated", "", "", events.UsageUpdated{AccountID: accountID})
 	return nil
 }

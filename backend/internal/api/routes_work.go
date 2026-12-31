@@ -31,9 +31,7 @@ func (s *Server) workRoutes(p string) {
 		return writeJSON(w, it)
 	})
 	s.handle("POST "+p+"/agents/{id}/work/reorder", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			IDs []string `json:"ids"`
-		}
+		var in postAgentsWorkReorderRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -62,14 +60,14 @@ func (s *Server) workRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]any{"item": it})
+		return writeJSON(w, workNextResponse{Item: it})
 	})
 	s.handle("POST "+p+"/work/{id}/redeliver", func(w http.ResponseWriter, r *http.Request) error {
 		it, queued, err := s.M.RedeliverWork(r.Context(), r.PathValue("id"))
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]any{"item": it, "queued": queued})
+		return writeJSON(w, workRedeliverResponse{Item: it, Queued: queued})
 	})
 	s.handle("GET "+p+"/work/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		it, err := s.M.DB.GetWorkItem(r.Context(), r.PathValue("id"))
@@ -93,12 +91,10 @@ func (s *Server) workRoutes(p string) {
 		if err := s.M.RemoveWork(r.Context(), r.PathValue("id")); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]bool{"ok": true})
+		return writeJSON(w, okResponse{OK: true})
 	})
 	s.handle("POST "+p+"/work/{id}/transfer", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			AgentID string `json:"agent_id"`
-		}
+		var in postWorkTransferRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -109,9 +105,7 @@ func (s *Server) workRoutes(p string) {
 		return writeJSON(w, it)
 	})
 	s.handle("POST "+p+"/work/{id}/complete", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			Receipt core.WorkReceipt `json:"receipt"`
-		}
+		var in postWorkCompleteRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -119,12 +113,10 @@ func (s *Server) workRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]any{"item": it, "changed": changed})
+		return writeJSON(w, workCompleteResponse{Item: it, Changed: changed})
 	})
 	s.handle("POST "+p+"/work/{id}/block", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			Reason string `json:"reason"`
-		}
+		var in postWorkBlockRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}

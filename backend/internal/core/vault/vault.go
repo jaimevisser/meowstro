@@ -94,7 +94,7 @@ func (s *Service) publish(v store.VaultSecret) {
 	if v.ProjectID != nil {
 		pid = *v.ProjectID
 	}
-	s.d.Bus.Publish("secrets.changed", "", pid, map[string]any{"id": v.ID, "project_id": v.ProjectID})
+	s.d.Bus.Publish("secrets.changed", "", pid, events.SecretsChanged{ID: v.ID, ProjectID: v.ProjectID})
 }
 
 // List lists one scope ("" = global).

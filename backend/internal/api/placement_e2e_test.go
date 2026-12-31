@@ -723,13 +723,13 @@ func TestInboundJobsShareHeavySlotsWithLocalTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := r.b.m.TaskSlots(); s["running"] != 1 {
+	if s := r.b.m.TaskSlots(); s.Running != 1 {
 		t.Fatalf("slots: %v", s)
 	}
 	tk := r.place("echo inbound")
 	eventually(t, "inbound job queued behind the local task", func() bool { return r.jobState(tk.ID) == "queued" })
 	for end := time.Now().Add(15 * time.Second); r.jobState(tk.ID) != "exited" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-		if s := r.b.m.TaskSlots(); s["running"] > 1 {
+		if s := r.b.m.TaskSlots(); s.Running > 1 {
 			t.Fatalf("more than one heavy slot in use: %v", s)
 		}
 		if cur, _ := r.b.m.DB.GetTask(ctx, lt.ID); cur.State == "running" && r.jobState(tk.ID) == "running" {

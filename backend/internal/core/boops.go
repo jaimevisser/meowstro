@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"strings"
 	"time"
 
@@ -181,7 +182,7 @@ func (m *Manager) DeleteBoop(ctx context.Context, id string) error {
 	m.watch.mu.Lock()
 	delete(m.watch.trip, id)
 	m.watch.mu.Unlock()
-	m.Bus.Publish("boop.deleted", b.AgentID, "", map[string]any{"id": id})
+	m.Bus.Publish("boop.deleted", b.AgentID, "", events.Ref{ID: id})
 	return nil
 }
 
@@ -311,7 +312,7 @@ func (m *Manager) runDueBoops() {
 		m.fire(ctx, &b)
 		if b.LastError == "" && isOnce(b) { // a one-time boop is removed after its single firing
 			if m.DB.DeleteBoop(ctx, b.ID) == nil {
-				m.Bus.Publish("boop.deleted", b.AgentID, "", map[string]any{"id": b.ID})
+				m.Bus.Publish("boop.deleted", b.AgentID, "", events.Ref{ID: b.ID})
 			}
 			continue
 		}

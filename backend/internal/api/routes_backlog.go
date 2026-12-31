@@ -59,12 +59,10 @@ func (s *Server) backlogRoutes(p string) {
 		if err := s.M.RemoveBacklog(r.Context(), r.PathValue("id")); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]bool{"ok": true})
+		return writeJSON(w, okResponse{OK: true})
 	})
 	s.handle("POST "+p+"/backlog/{id}/deps", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			DependsOn string `json:"depends_on"`
-		}
+		var in postBacklogDepsRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -82,9 +80,7 @@ func (s *Server) backlogRoutes(p string) {
 		return writeJSON(w, it)
 	})
 	s.handle("POST "+p+"/backlog/{id}/claim", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			AgentID string `json:"agent_id"`
-		}
+		var in postBacklogClaimRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -92,14 +88,14 @@ func (s *Server) backlogRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]any{"item": it, "work_item": wk})
+		return writeJSON(w, backlogClaimResponse{Item: it, WorkItem: wk})
 	})
 	s.handle("GET "+p+"/agents/{id}/backlog/next", func(w http.ResponseWriter, r *http.Request) error {
 		it, reason, err := s.M.NextBacklog(r.Context(), r.PathValue("id"), false)
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]any{"item": it, "reason": reason})
+		return writeJSON(w, backlogNextResponse{Item: it, Reason: reason})
 	})
 }
 

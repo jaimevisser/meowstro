@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jaimevisser/meowstro/backend/internal/dirname"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	mrand "math/rand/v2"
 	"mime"
@@ -829,7 +830,7 @@ func (m *Manager) reconcileInterrupted(ctx context.Context) {
 
 func (m *Manager) setStatus(a store.Agent, status, text string) {
 	m.DB.SetAgentStatus(context.Background(), a.ID, status, text)
-	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"status": status, "status_text": text})
+	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, events.AgentPatch{Status: events.Ptr(status), StatusText: events.Ptr(text)})
 }
 
 // takeBatch splits the head of the queue into the next turn: a structured prompt runs alone (two briefs are never
@@ -1003,7 +1004,7 @@ func (m *Manager) setContextAfterCompact(ctx context.Context, a store.Agent, ses
 		slog.Warn("set context after compact", "agent", a.ID, "err", err)
 		return
 	}
-	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"context_tokens": tokens})
+	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, events.AgentPatch{ContextTokens: events.Ptr(tokens)})
 }
 
 func orObj(b json.RawMessage) []byte {
@@ -1046,7 +1047,7 @@ func (m *Manager) ArchiveAgent(ctx context.Context, id string) error {
 	if err := m.DB.EndAgent(ctx, id); err != nil {
 		return err
 	}
-	m.Bus.Publish("agent.updated", id, a.ProjectID, map[string]any{"status": "done", "ended": true})
+	m.Bus.Publish("agent.updated", id, a.ProjectID, events.AgentPatch{Status: events.Ptr("done"), Ended: events.Ptr(true)})
 	return nil
 }
 
@@ -1208,7 +1209,7 @@ func (m *Manager) CommitAgent(ctx context.Context, agentID, msg string) (bool, e
 	ok, err := gitx.Commit(ctx, wt.Path, msg)
 	if ok {
 		if a, e := m.DB.GetAgent(ctx, agentID); e == nil {
-			m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"committed": true})
+			m.Bus.Publish("agent.updated", a.ID, a.ProjectID, events.AgentPatch{Committed: events.Ptr(true)})
 		}
 	}
 	return ok, err
@@ -1248,7 +1249,7 @@ func (m *Manager) MergeAgent(ctx context.Context, agentID string) (bool, error) 
 	delete(m.changes, agentID)
 	m.mu.Unlock()
 	m.SystemNote(ctx, a, fmt.Sprintf("Merged %s into %s.", wt.Branch, proj.DefaultBranch))
-	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, map[string]any{"merged": true})
+	m.Bus.Publish("agent.updated", a.ID, a.ProjectID, events.AgentPatch{Merged: events.Ptr(true)})
 	return true, nil
 }
 
@@ -1378,12 +1379,12 @@ func (m *Manager) recordTurnTokens(ctx context.Context, a store.Agent, sess stor
 	m.addMessage(ctx, a, "usage", []map[string]any{um})
 	tok := last.Context()
 	if (tok > 0 && cur.ContextTokens != tok) || (t.window > 0 && cur.ContextWindow != t.window) {
-		p := map[string]any{"context_tokens": cur.ContextTokens}
+		p := events.AgentPatch{ContextTokens: events.Ptr(cur.ContextTokens)}
 		if tok > 0 {
-			p["context_tokens"] = tok
+			p.ContextTokens = events.Ptr(tok)
 		}
 		if w := max(t.window, cur.ContextWindow); w > 0 {
-			p["context_window"] = w
+			p.ContextWindow = events.Ptr(w)
 		}
 		m.Bus.Publish("agent.updated", a.ID, a.ProjectID, p)
 	}

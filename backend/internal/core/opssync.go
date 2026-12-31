@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"net/url"
 
@@ -140,7 +141,7 @@ func (m *Manager) publishChanges(ctx context.Context, chs []store.Change) {
 		case "project":
 			switch c.Kind {
 			case "del":
-				m.Bus.Publish("project.deleted", "", c.PK, map[string]string{"id": c.PK})
+				m.Bus.Publish("project.deleted", "", c.PK, events.Ref{ID: c.PK})
 			default:
 				p, err := m.DB.GetProject(ctx, c.PK)
 				if err != nil {
@@ -155,12 +156,12 @@ func (m *Manager) publishChanges(ctx context.Context, chs []store.Change) {
 		case "canvas_item", "canvas_edge":
 			if k := c.Table + c.PK; !seen[k] {
 				seen[k] = true
-				m.Bus.Publish("canvas.changed", "", c.ProjectID, map[string]string{"item_id": c.PK})
+				m.Bus.Publish("canvas.changed", "", c.ProjectID, events.CanvasChanged{ItemID: c.PK})
 			}
 		case "git_credential":
-			m.Bus.Publish("git_credentials.changed", "", "", map[string]string{"id": c.PK})
+			m.Bus.Publish("git_credentials.changed", "", "", events.GitCredentialsChanged{ID: c.PK})
 		case "provider_account":
-			m.Bus.Publish("account.updated", "", "", map[string]string{"id": c.PK})
+			m.Bus.Publish("account.updated", "", "", events.AccountUpdated{ID: c.PK})
 		case "agent":
 			if c.Kind == "del" {
 				continue
@@ -189,7 +190,7 @@ func (m *Manager) publishChanges(ctx context.Context, chs []store.Change) {
 			}
 		case "boop":
 			if c.Kind == "del" {
-				m.Bus.Publish("boop.deleted", "", "", map[string]any{"id": c.PK})
+				m.Bus.Publish("boop.deleted", "", "", events.Ref{ID: c.PK})
 			} else if b, err := m.DB.GetBoop(ctx, c.PK); err == nil {
 				m.Bus.Publish("boop.updated", b.AgentID, "", b)
 			}
@@ -210,7 +211,7 @@ func (m *Manager) publishChanges(ctx context.Context, chs []store.Change) {
 		}
 	}
 	if len(chs) > 0 {
-		m.Bus.Publish("sync.updated", "", "", map[string]string{"kind": "ops"})
+		m.Bus.Publish("sync.updated", "", "", events.SyncUpdated{Kind: "ops"})
 	}
 }
 

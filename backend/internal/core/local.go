@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"path/filepath"
 	"strings"
 	"time"
@@ -71,7 +72,7 @@ func (m *Manager) DeleteAccount(ctx context.Context, id string) error {
 	if acc.Protocol == provider.LocalLLMProtocol {
 		m.Local.AccountRemoved()
 	}
-	m.Bus.Publish("account.updated", "", "", map[string]string{"account_id": id})
+	m.Bus.Publish("account.updated", "", "", events.AccountUpdated{AccountID: id})
 	return nil
 }
 
