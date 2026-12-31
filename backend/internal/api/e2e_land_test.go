@@ -107,6 +107,7 @@ type landReply struct {
 	MergeSHA      string   `json:"merge_sha"`
 	Base          string   `json:"base"`
 	Check         string   `json:"check"`
+	CheckReason   string   `json:"check_reason"`
 	Landing       []string `json:"landing"`
 	ConflictFiles []string `json:"conflict_files"`
 	Warnings      []string `json:"warnings"`
@@ -421,4 +422,49 @@ func TestLandWorkPlainBranchApproval(t *testing.T) {
 	if !le.mainHas("topic.txt") {
 		t.Fatal("approved branch landing did not reach main")
 	}
+}
+
+// With no check named, land_work picks it from the merged diff: a frontend-only branch runs
+// "scripts/gate.sh frontend" (a stub on main that records its arguments) and says why.
+func TestLandWorkChoosesFrontendCheck(t *testing.T) {
+	t.Parallel()
+	le := newLandEnv(t, true, "Kid")
+	clone := filepath.Join(t.TempDir(), "clone")
+	le.git(filepath.Dir(clone), "clone", "-b", "main", le.repo, clone)
+	if err := os.MkdirAll(filepath.Join(clone, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stub := "#!/bin/sh\necho \"gate-args:$*\"\n"
+	if err := os.WriteFile(filepath.Join(clone, "scripts", "gate.sh"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	le.git(clone, "add", ".")
+	le.git(clone, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "add gate stub")
+	le.git(clone, "push", "origin", "main")
+
+	k := le.kids["Kid"]
+	le.git(k.WorktreePath, "merge", "main")
+	if err := os.MkdirAll(filepath.Join(k.WorktreePath, "frontend", "lib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(k.WorktreePath, "frontend", "lib", "a.dart"), []byte("//\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	le.must("POST", "/agents/"+k.ID+"/commit", map[string]string{"message": "frontend only"}, nil)
+
+	r := le.land(`{"agents":["Kid"]}`)
+	if r.Status != "checking" || r.Check != "scripts/gate.sh frontend" || !strings.Contains(r.CheckReason, "frontend") {
+		t.Fatalf("reply: %+v", r)
+	}
+	tr := le.waitTold("land_work: landed")
+	if !strings.Contains(tr, "scripts/gate.sh frontend") || !strings.Contains(tr, "chosen: "+r.CheckReason) {
+		t.Fatalf("outcome must name the check and why:\n%s", tr)
+	}
+	var out string
+	eventually(t, "check output", func() bool {
+		var o struct{ Output string }
+		le.must("GET", "/tasks/"+r.TaskID+"/output", nil, &o)
+		out = o.Output
+		return strings.Contains(out, "gate-args:frontend")
+	})
 }

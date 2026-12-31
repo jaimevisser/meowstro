@@ -34,6 +34,7 @@ type LandResult struct {
 	Branch        string   `json:"branch"`
 	Base          string   `json:"base"`
 	Check         string   `json:"check"`
+	CheckReason   string   `json:"check_reason"` // "explicit check", or why land_work chose Check from the merged diff
 	Landing       []string `json:"landing"`
 	Skipped       []string `json:"skipped,omitempty"`
 	Conflict      string   `json:"conflict,omitempty"`
@@ -51,6 +52,7 @@ type landRun struct {
 	base      string // default branch sha the merge was made on
 	merge     string // merge commit sha
 	check     string
+	reason    string        // why check was chosen
 	agents    []store.Agent // the cats among what landed (told on success)
 	labels    []string      // "Name (branch)" or the plain branch
 }
@@ -62,10 +64,10 @@ type landRun struct {
 // Only committed work lands: a cat's uncommitted files are reported as a warning, not committed for it.
 func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec LandSpec) (LandResult, error) {
 	check := strings.TrimSpace(spec.Check)
-	if check == "" {
-		check = DefaultLandCheck
-	}
 	res := LandResult{Check: check, Landing: []string{}}
+	if check != "" {
+		res.CheckReason = "explicit check"
+	}
 	if len(spec.AgentIDs) == 0 && len(spec.Branches) == 0 {
 		return res, badf("name at least one agent or branch to land")
 	}
@@ -211,7 +213,16 @@ func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec Lan
 		return res, err
 	}
 	res.MergeSHA = merge
-	run := &landRun{requester: requester.ID, repo: repo, tmp: tmp, wt: wtPath, branch: branch, base: base, merge: merge, check: check, labels: res.Landing}
+	if check == "" { // no explicit check: choose by what the merged diff touches (landcheck.go)
+		names, err := gitx.Run(ctx, wtPath, "diff", "--name-only", base, merge)
+		if err != nil {
+			cleanup()
+			return res, err
+		}
+		check, res.CheckReason = chooseCheck(strings.Split(names, "\n"))
+		res.Check = check
+	}
+	run := &landRun{requester: requester.ID, repo: repo, tmp: tmp, wt: wtPath, branch: branch, base: base, merge: merge, check: check, reason: res.CheckReason, labels: res.Landing}
 	for _, it := range landing {
 		if it.a != nil {
 			run.agents = append(run.agents, *it.a)
@@ -228,8 +239,8 @@ func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec Lan
 	}
 	res.Status = "checking"
 	res.TaskID = t.ID
-	res.Note = fmt.Sprintf("Check %q runs as heavy task %s on merge %s. You are notified when it exits: %s is fast-forwarded only if it passes and %s has not moved. Nothing is pushed to any remote.",
-		check, t.ID, short(merge), branch, branch)
+	res.Note = fmt.Sprintf("Check %q (%s) runs as heavy task %s on merge %s. You are notified when it exits: %s is fast-forwarded only if it passes and %s has not moved. Nothing is pushed to any remote.",
+		check, res.CheckReason, t.ID, short(merge), branch, branch)
 	return res, nil
 }
 
@@ -265,8 +276,8 @@ func (m *Manager) finishLand(taskID, state string, code int) {
 	case state == "killed":
 		text = fmt.Sprintf("land_work: the check of %s was stopped (task %s): nothing landed, %s untouched at %s.", what, taskID, r.branch, short(r.base))
 	case state != "exited" || code != 0:
-		text = fmt.Sprintf("land_work: check %q FAILED (exit %d) on merge %s of %s: nothing landed, %s untouched at %s.\nLast output:\n%s\n(task_output task_id=%s for more.)",
-			r.check, code, short(r.merge), what, r.branch, short(r.base), tail(), taskID)
+		text = fmt.Sprintf("land_work: check %q FAILED (exit %d) on merge %s of %s: nothing landed, %s untouched at %s. Check chosen: %s.\nLast output:\n%s\n(task_output task_id=%s for more.)",
+			r.check, code, short(r.merge), what, r.branch, short(r.base), r.reason, tail(), taskID)
 	default:
 		cur, _ := gitx.Run(ctx, r.repo, "rev-parse", "--verify", "refs/heads/"+r.branch)
 		moved := cur != r.base
@@ -283,8 +294,8 @@ func (m *Manager) finishLand(taskID, state string, code int) {
 				r.check, short(r.merge), what, r.branch, short(r.base), short(cur))
 			break
 		}
-		text = fmt.Sprintf("land_work: landed %s. %s fast-forwarded %s..%s (merge %s). Check %q passed (exit 0). Not pushed to any remote.",
-			what, r.branch, short(r.base), short(r.merge), r.merge, r.check)
+		text = fmt.Sprintf("land_work: landed %s. %s fast-forwarded %s..%s (merge %s). Check %q passed (exit 0; chosen: %s). Not pushed to any remote.",
+			what, r.branch, short(r.base), short(r.merge), r.merge, r.check, r.reason)
 		for _, a := range r.agents {
 			m.InvalidateGit(a.ID)
 			m.SystemNote(ctx, a, fmt.Sprintf("Landed into %s at %s (check %q passed).", r.branch, short(r.merge), r.check))
