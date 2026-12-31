@@ -63,8 +63,13 @@ type Service struct {
 	runMu sync.Mutex // one run (or write-back status update) at a time on this node
 }
 
-// New builds the service.
-func New(d Deps) *Service { return &Service{d: d} }
+// New builds the service. Mask is required: a comment must never reach a tracker unmasked.
+func New(d Deps) *Service {
+	if d.Mask == nil {
+		panic("issuesync: Deps.Mask (the outbound sink) is required")
+	}
+	return &Service{d: d}
+}
 
 // Patch edits the configuration (nil = unchanged).
 type Patch struct {

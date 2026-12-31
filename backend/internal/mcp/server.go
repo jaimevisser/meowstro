@@ -186,11 +186,14 @@ func (s *Server) handle(ctx context.Context, agentID string, req rpcReq) map[str
 			if t.Name != p.Name {
 				continue
 			}
-			res, err := t.Run(ctx, &Call{M: s.M, Agent: a, Args: s.M.RedactArgs(ctx, a, p.Arguments)})
-			s.M.Bus.Publish("mcp.call", a.ID, a.ProjectID, map[string]any{"tool": t.Name, "error": errString(err)})
-			content := []map[string]any{{"type": "text", "text": render(res)}}
+			// outbound sink: the cat's vault values are masked in the args (before the tool stores or syncs
+			// anything), in the result returned to the provider and in the mcp.call event
+			sink := s.M.SinkFor(ctx, a)
+			res, err := t.Run(ctx, &Call{M: s.M, Agent: a, Args: sink.JSON(p.Arguments)})
+			s.M.Bus.Publish("mcp.call", a.ID, a.ProjectID, map[string]any{"tool": t.Name, "error": sink.Text(errString(err))})
+			content := []map[string]any{{"type": "text", "text": sink.Text(render(res))}}
 			if err != nil {
-				content[0]["text"] = errorJSON(err)
+				content[0]["text"] = sink.Text(errorJSON(err))
 			}
 			// Messages that may reach the cat mid-turn (an answer to its question, a prompt from its supervisor)
 			// ride along as separate text blocks after the result, never inside its JSON. approve is answered to

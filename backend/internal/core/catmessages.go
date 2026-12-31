@@ -145,7 +145,7 @@ func (m *Manager) addQueuedMessage(ctx context.Context, a store.Agent, role, tex
 	if err != nil {
 		return store.Message{}, false
 	}
-	msg, err := m.DB.AddMessageDelivery(ctx, s.ID, role, m.redactContent(ctx, a, []map[string]any{{"type": "text", "text": text}}), fromAgentID, "queued")
+	msg, err := m.storeMessage(ctx, a, s.ID, role, []map[string]any{{"type": "text", "text": text}}, fromAgentID, "queued")
 	if err != nil {
 		return store.Message{}, false
 	}
