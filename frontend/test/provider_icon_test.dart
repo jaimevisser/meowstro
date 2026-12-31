@@ -13,6 +13,14 @@ void main() {
     expect(find.byTooltip('agy'), findsOneWidget);
   });
 
+  testWidgets('grok shows its own tinted mark', (t) async {
+    await t.pumpWidget(const MaterialApp(home: Scaffold(body: Center(child: ProviderIcon('grok')))));
+    await t.pump();
+    final svg = t.widget<SvgPicture>(find.byType(SvgPicture));
+    expect(svg.colorFilter, const ColorFilter.mode(Color(0xFFE6EDF3), BlendMode.srcIn));
+    expect(find.byTooltip('grok'), findsOneWidget);
+  });
+
   testWidgets('an unknown provider still shows the fallback chip icon', (t) async {
     await t.pumpWidget(const MaterialApp(home: Scaffold(body: Center(child: ProviderIcon('mystery')))));
     expect(find.byIcon(Icons.memory), findsOneWidget);

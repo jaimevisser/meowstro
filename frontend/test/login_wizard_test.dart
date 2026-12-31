@@ -33,6 +33,12 @@ void main() {
     expect(v.prompt, 'If the browser shows a code, paste it here');
   });
 
+  test('grok login (backend shape) opens the link and finishes by itself', () {
+    final v = wizardView(Login.fromJson({'id': 'L', 'provider': 'grok', 'state': 'action', 'action': {'type': 'open_url', 'url': 'https://cursor.com/api/auth/login?x=1', 'hint': 'Approve the sign-in in the browser; this finishes by itself.'}}));
+    expect(v.step, WizardStep.openUrl);
+    expect(v.canPaste, false);
+  });
+
   test('wizardView maps states', () {
     WizardView v(Map<String, dynamic> j) => wizardView(Login.fromJson({'id': 'L', ...j}));
     expect(v({'state': 'starting'}).step, WizardStep.starting);
