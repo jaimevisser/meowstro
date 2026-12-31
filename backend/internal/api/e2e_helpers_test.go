@@ -348,17 +348,13 @@ func (e *env) toolResults(agentID string) []string {
 	return out
 }
 
-func chainScript(steps [][2]string, i int) string { // steps[i] = {from, to}
-	text := fmt.Sprintf("hop %d", i)
-	if i+1 < len(steps) {
-		text += "\n" + chainScript(steps, i+1)
-	}
-	b, _ := json.Marshal(map[string]string{"to": steps[i][1], "text": text})
+// chainTool is the tool call that starts a ping-pong between steps[0]'s two cats: len(steps) messages in all. The
+// fake provider answers "Message from X: hop n/m" with "hop n+1/m" (see provider/fake.go), so a message stays
+// small however long the chain is.
+func chainTool(steps [][2]string) string {
+	b, _ := json.Marshal(map[string]string{"to": steps[0][1], "text": fmt.Sprintf("hop 1/%d", len(steps))})
 	return "tool send_message " + string(b)
 }
-
-// chainTool is the tool call that starts the chain at steps[0] (its text carries the rest).
-func chainTool(steps [][2]string) string { return chainScript(steps, 0) }
 
 type catsEnv struct {
 	*env

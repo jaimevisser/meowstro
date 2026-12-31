@@ -3,6 +3,8 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -366,10 +368,15 @@ func TestWatchBoops(t *testing.T) {
 		t.Fatalf("boops %d", count("Boop!"))
 	}
 	// a running background task holds it back until the task ends
-	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool task_start {"command":"sleep 2","name":"nap"}`}, nil)
+	// the task holds until released, so settling slowly under load cannot let it end before the check
+	release := filepath.Join(t.TempDir(), "release")
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool task_start {"command":"while [ ! -e ` + release + ` ]; do sleep 0.05; done","name":"nap"}`}, nil)
 	e.waitOn("turn with task", func() bool { return strings.Contains(e.transcript(ag.ID), "nap") && e.settled(ag.ID) })
 	if count("no tasks running") != 2 {
 		t.Fatalf("fired with a task running: %d", count("no tasks running"))
+	}
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	eventually(t, "fires when the task ended", func() bool { return count("no tasks running") == 3 })
 	e.must("DELETE", "/boops/"+b.ID, nil, nil)

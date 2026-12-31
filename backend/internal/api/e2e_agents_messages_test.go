@@ -393,8 +393,7 @@ func TestHierarchyNeverPaused(t *testing.T) {
 	t.Parallel()
 	c := newCats(t, "Kit")
 	kit := c.kids["Kit"]
-	// one more than the loop limit (each hop nests the rest of the chain, so the payload doubles per hop: keep it short under -race)
-	steps := make([][2]string, core.CatLoopLimit+1)
+	steps := make([][2]string, 14) // 7 messages each way: over the loop limit, under the rate cap
 	for i := range steps {
 		steps[i] = [2]string{[]string{"Whiskers", "Kit"}[i%2], []string{"Kit", "Whiskers"}[i%2]}
 	}
