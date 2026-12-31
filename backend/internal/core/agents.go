@@ -1056,6 +1056,7 @@ func (m *Manager) ArchiveAgent(ctx context.Context, id string) error {
 // most until ctx ends or GitInfoTimeout; then the last known summary is used.
 func (m *Manager) AgentView(ctx context.Context, a store.Agent) store.Agent {
 	a.Changes = m.agentChanges(ctx, a)
+	a.ReadyToLand = m.ReadyToLand(a.ID)
 	return a
 }
 

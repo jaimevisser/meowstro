@@ -130,6 +130,7 @@ type Agent struct {
 	TasksRunning   int             `json:"tasks_running"` // running + queued: a cat with only queued tasks is not idle
 	TasksQueued    int             `json:"tasks_queued"`
 	Epoch          int             `json:"epoch"`
+	ReadyToLand    bool            `json:"ready_to_land,omitempty"` // set by AgentView: done with unlanded commits for long enough (janitor)
 	CreatedAt      int64           `json:"created_at"`
 	EndedAt        int64           `json:"ended_at,omitempty"`
 	ContextTokens  int64           `json:"context_tokens"`          // last call's total input of the current session; 0 unknown
