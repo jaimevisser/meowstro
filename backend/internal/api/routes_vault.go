@@ -9,13 +9,14 @@ import (
 	"strings"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/core/vault"
 )
 
 // vaultRoutes: the access log of a secret (UI). The cats' own endpoint is catSecrets (outside the node auth).
 func (s *Server) vaultRoutes(p string) {
 	s.handle("GET "+p+"/secrets/{id}/access", func(w http.ResponseWriter, r *http.Request) error {
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		out, err := s.M.SecretAccess(r.Context(), r.PathValue("id"), limit)
+		out, err := s.M.Vault.AccessLog(r.Context(), r.PathValue("id"), limit)
 		if err != nil {
 			return err
 		}
@@ -34,7 +35,7 @@ func (s *Server) catSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	agentID, found := s.M.AgentForSecretToken(strings.TrimSpace(tok))
+	agentID, found := s.M.Vault.AgentForToken(strings.TrimSpace(tok))
 	if !ok || !found {
 		catErr(w, http.StatusUnauthorized, "unauthorized", "unknown cat token (it changes when the node restarts: start a new task or turn)", "")
 		return
@@ -44,13 +45,13 @@ func (s *Server) catSecrets(w http.ResponseWriter, r *http.Request) {
 		catErr(w, http.StatusBadRequest, "bad_request", "unreadable body", "")
 		return
 	}
-	var in core.SecretFetch
+	var in vault.FetchRequest
 	if err := json.Unmarshal(body, &in); err != nil {
 		catErr(w, http.StatusBadRequest, "bad_request", "body must be JSON {names, reason?, command?, probe?}", "")
 		return
 	}
 	if in.Probe {
-		ask, err := s.M.SecretAskNames(r.Context(), agentID, in.Names)
+		ask, err := s.M.Vault.AskNames(r.Context(), agentID, in.Names)
 		if err != nil {
 			catErr(w, http.StatusBadRequest, "bad_request", strings.TrimPrefix(strings.TrimPrefix(err.Error(), core.ErrBadRequest.Error()+": "), core.ErrForbidden.Error()+": "), "")
 			return
@@ -58,8 +59,8 @@ func (s *Server) catSecrets(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"ask": ask})
 		return
 	}
-	out, err := s.M.FetchSecrets(r.Context(), agentID, in)
-	var den core.SecretDenied
+	out, err := s.M.Vault.Fetch(r.Context(), agentID, in)
+	var den vault.Denied
 	switch {
 	case errors.As(err, &den):
 		catErr(w, http.StatusForbidden, den.Why, den.Error(), den.Name)

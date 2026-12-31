@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/core/vault"
 )
 
 func (s *Server) projectRoutes(p string) {
@@ -144,36 +144,36 @@ func (s *Server) projectRoutes(p string) {
 		return writeJSON(w, res)
 	})
 	s.handle("GET "+p+"/secrets", func(w http.ResponseWriter, r *http.Request) error {
-		out, err := s.M.ListSecrets(r.Context(), r.URL.Query().Get("project"))
+		out, err := s.M.Vault.List(r.Context(), r.URL.Query().Get("project"))
 		if err != nil {
 			return err
 		}
 		return writeJSON(w, out)
 	})
 	s.handle("POST "+p+"/secrets", func(w http.ResponseWriter, r *http.Request) error {
-		var in core.SecretInput
+		var in vault.Input
 		if err := bind(r, &in); err != nil {
 			return err
 		}
-		v, err := s.M.CreateSecret(r.Context(), r.URL.Query().Get("project"), in)
+		v, err := s.M.Vault.Create(r.Context(), r.URL.Query().Get("project"), in)
 		if err != nil {
 			return err
 		}
 		return writeJSON(w, v)
 	})
 	s.handle("PUT "+p+"/secrets/{id}", func(w http.ResponseWriter, r *http.Request) error {
-		var in core.SecretInput
+		var in vault.Input
 		if err := bind(r, &in); err != nil {
 			return err
 		}
-		v, err := s.M.UpdateSecret(r.Context(), r.PathValue("id"), in)
+		v, err := s.M.Vault.Update(r.Context(), r.PathValue("id"), in)
 		if err != nil {
 			return err
 		}
 		return writeJSON(w, v)
 	})
 	s.handle("DELETE "+p+"/secrets/{id}", func(w http.ResponseWriter, r *http.Request) error {
-		if err := s.M.DeleteSecret(r.Context(), r.PathValue("id")); err != nil {
+		if err := s.M.Vault.Delete(r.Context(), r.PathValue("id")); err != nil {
 			return err
 		}
 		w.WriteHeader(http.StatusNoContent)

@@ -1,0 +1,31 @@
+# Store writes made directly from internal/api and internal/mcp (TestAPIAndMCPDoNotWriteTheStore).
+# api and mcp must not write to the store: writes go through core (a Manager method or a service).
+# This list holds the violations that existed when the rule was added (2026-12-31). It may ONLY SHRINK:
+# never add a line or raise a count; move the write into core instead, then lower or delete the entry
+# (the test also fails when an entry allows more than the code still does).
+# Format: package/file<TAB>enclosing func<TAB>store method<TAB>count
+api/agents.go	Server.agentRoutes	UpdateAgent	1
+api/api.go	Server.addNode	UpsertNode	1
+api/routes_accounts.go	Server.accountRoutes	SetAccountNode	1
+api/routes_accounts.go	Server.accountRoutes	SetAccountSettings	1
+api/routes_accounts.go	Server.accountRoutes	UpdateAccount	1
+api/routes_canvas.go	Server.canvasRoutes	CreateCanvasEdge	1
+api/routes_canvas.go	Server.canvasRoutes	CreateCanvasItem	1
+api/routes_canvas.go	Server.canvasRoutes	DeleteCanvasEdge	1
+api/routes_canvas.go	Server.canvasRoutes	DeleteCanvasItem	1
+api/routes_canvas.go	Server.canvasRoutes	UpdateCanvasItem	1
+api/routes_feed.go	Server.feedRoutes	PutAttachment	1
+api/routes_nodes.go	Server.nodeRoutes	DeleteNode	1
+api/routes_nodes.go	Server.nodeRoutes	RenameNode	1
+api/routes_nodes.go	Server.nodeRoutes	SetSetting	1
+api/routes_projects.go	Server.projectRoutes	SetProjectGitCredential	1
+api/routes_projects.go	Server.projectRoutes	UpdateProject	1
+mcp/tools_canvas.go	canvasTools	CreateCanvasEdge	1
+mcp/tools_canvas.go	canvasTools	CreateCanvasItem	1
+mcp/tools_canvas.go	canvasTools	DeleteCanvasItem	1
+mcp/tools_canvas.go	canvasTools	UpdateCanvasItem	1
+mcp/tools_status.go	statusTools	SetAgentStatus	1
+mcp/tools_status.go	statusTools	SetAgentStatusText	1
+mcp/tools_status.go	toolReportDone	SetAgentStatus	2
+mcp/tools_talk.go	toolAttach	PutAttachment	1
+mcp/tools_talk.go	toolScreenshot	PutAttachment	1

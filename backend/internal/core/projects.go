@@ -151,7 +151,7 @@ func (m *Manager) CreateProjectWith(ctx context.Context, name, kind, url, credID
 		return p, err
 	}
 	p, _ = m.DB.GetProject(ctx, p.ID)
-	m.DB.Index(ctx, "project", p.ID, p.Name, p.UpstreamURL)
+	m.indexProject(ctx, p)
 	m.Bus.Publish("project.created", "", p.ID, p)
 	return p, nil
 }

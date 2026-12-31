@@ -51,11 +51,10 @@ func (m *Manager) PostFeed(ctx context.Context, s FeedSpec) (store.FeedItem, err
 	if s.DiffRef != nil {
 		diff, _ = json.Marshal(s.DiffRef)
 	}
-	f, err := m.DB.CreateFeedItem(ctx, store.FeedItem{AgentID: s.AgentID, Kind: s.Kind, Title: s.Title, Body: s.Body, Options: opts, DiffRef: diff, Attachments: s.Attachments})
+	f, err := m.createFeed(ctx, a, store.FeedItem{AgentID: s.AgentID, Kind: s.Kind, Title: s.Title, Body: s.Body, Options: opts, DiffRef: diff, Attachments: s.Attachments})
 	if err != nil {
 		return f, err
 	}
-	m.index(ctx, a, "feed", f.ID, f.Title, f.Body)
 	if (s.Kind == "question" || s.Kind == "approval") && !s.KeepStatus {
 		m.setStatus(a, "waiting", truncate(s.Title, 120))
 	}

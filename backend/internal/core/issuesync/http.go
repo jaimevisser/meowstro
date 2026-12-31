@@ -1,9 +1,10 @@
-package core
+package issuesync
 
 import (
 	"context"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -39,11 +40,11 @@ func itoa(n int) string {
 	return string(b[i:])
 }
 
-// gitGet is a GET against the host's REST API that keeps the status line and headers (ETag, 304). ifNoneMatch may be
+// get is a GET against the host's REST API that keeps the status line and headers (ETag, 304). ifNoneMatch may be
 // empty. A 304 returns (304, header, nil, nil); any other non-2xx status is a *gitStatusError; transport errors are
 // plain errors without URL or token.
-func gitGet(ctx context.Context, kind, host, token, path, ifNoneMatch string) (int, http.Header, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", GitAPIBase(kind, host)+path, nil)
+func (s *Service) get(ctx context.Context, kind, host, token, path, ifNoneMatch string) (int, http.Header, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", s.d.APIBase(kind, host)+path, nil)
 	if err != nil {
 		return 0, nil, nil, badf("invalid host %q", host)
 	}
@@ -56,7 +57,7 @@ func gitGet(ctx context.Context, kind, host, token, path, ifNoneMatch string) (i
 	if ifNoneMatch != "" {
 		req.Header.Set("If-None-Match", ifNoneMatch)
 	}
-	resp, err := gitHTTP.Do(req)
+	resp, err := s.d.Client.Do(req)
 	if err != nil {
 		return 0, nil, nil, badf("could not reach %s: %v", host, errNoURL(err))
 	}
@@ -69,6 +70,13 @@ func gitGet(ctx context.Context, kind, host, token, path, ifNoneMatch string) (i
 		return resp.StatusCode, resp.Header, data, &gitStatusError{Status: resp.StatusCode, Host: host}
 	}
 	return resp.StatusCode, resp.Header, data, nil
+}
+
+func errNoURL(err error) error {
+	if ue, ok := err.(*url.Error); ok {
+		return ue.Err
+	}
+	return err
 }
 
 func statusOf(err error) int {

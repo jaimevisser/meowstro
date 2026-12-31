@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/core/issuesync"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
@@ -225,7 +226,7 @@ func TestIssueSyncGitHub(t *testing.T) {
 	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{proj.ID}, "name": "Ann", "account_id": acc.ID}, &ann)
 
 	base := "/projects/" + proj.ID + "/issue-sync"
-	var st core.IssueSyncStatus
+	var st issuesync.Status
 	e.must("GET", base, nil, &st)
 	if st.Enabled || st.Label != "meowstro" || st.State != "open" {
 		t.Fatalf("defaults %+v", st)
@@ -242,13 +243,13 @@ func TestIssueSyncGitHub(t *testing.T) {
 	evs, unsub := e.m.Bus.Subscribe()
 	defer unsub()
 	e.must("PUT", base, map[string]any{"enabled": true, "comment_back": true}, &st)
-	sawUpdate := func(want func(core.IssueSyncStatus) bool) {
+	sawUpdate := func(want func(issuesync.Status) bool) {
 		t.Helper()
 		eventually(t, "issue_sync.updated", func() bool {
 			for {
 				select {
 				case ev := <-evs:
-					var got core.IssueSyncStatus
+					var got issuesync.Status
 					if ev.Type == "issue_sync.updated" && ev.ProjectID == proj.ID && ev.AgentID == "" && json.Unmarshal(ev.Payload, &got) == nil && want(got) {
 						return true
 					}
@@ -258,7 +259,7 @@ func TestIssueSyncGitHub(t *testing.T) {
 			}
 		})
 	}
-	sawUpdate(func(s core.IssueSyncStatus) bool { return s.Enabled })
+	sawUpdate(func(s issuesync.Status) bool { return s.Enabled })
 	if !st.Enabled || !st.CommentBack || st.Provider != "github" || st.Repo != "octo/cats" {
 		t.Fatalf("enabled %+v", st)
 	}
@@ -274,7 +275,7 @@ func TestIssueSyncGitHub(t *testing.T) {
 	if st.LastError != "" || st.Imported != 2 || st.Skipped != 1 || st.GateMode != "triage" || st.LastOK == 0 {
 		t.Fatalf("first run %+v", st)
 	}
-	sawUpdate(func(s core.IssueSyncStatus) bool { return s.Imported == 2 && s.LastOK != 0 })
+	sawUpdate(func(s issuesync.Status) bool { return s.Imported == 2 && s.LastOK != 0 })
 	items := backlog()
 	if len(items) != 2 {
 		t.Fatalf("want 2 items (outsider and PR skipped), got %d", len(items))
@@ -467,10 +468,10 @@ func TestIssueSyncGitHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m2.Close()
-	if _, err := m2.RunIssueSync(ctx, proj.ID); err != nil {
+	if _, err := m2.Issues.Run(ctx, proj.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m2.RunIssueSync(ctx, proj.ID); err != nil {
+	if _, err := m2.Issues.Run(ctx, proj.ID); err != nil {
 		t.Fatal(err)
 	}
 	seen := map[int64]int{}
@@ -516,7 +517,7 @@ func TestIssueSyncGitLab(t *testing.T) {
 	e.must("POST", "/projects", map[string]any{"name": "lab"}, &proj)
 	e.m.DB.Exec(`UPDATE project SET upstream_kind='gitlab', upstream_url='git@git.example.com:grp/sub/cats.git' WHERE id=?`, proj.ID)
 	base := "/projects/" + proj.ID + "/issue-sync"
-	var st core.IssueSyncStatus
+	var st issuesync.Status
 	e.must("PUT", base, map[string]any{"enabled": true}, &st)
 	if st.Provider != "gitlab" || st.Repo != "grp/sub/cats" || st.Host != "git.example.com" {
 		t.Fatalf("%+v", st)
@@ -574,7 +575,7 @@ func issueEnv(t *testing.T, f *fakeTracker) (e *env, proj store.Project, base st
 	e.must("POST", "/projects", map[string]any{"name": "cats"}, &proj)
 	e.m.DB.Exec(`UPDATE project SET upstream_kind='github', upstream_url='https://github.com/octo/cats.git' WHERE id=?`, proj.ID)
 	base = "/projects/" + proj.ID + "/issue-sync"
-	var st core.IssueSyncStatus
+	var st issuesync.Status
 	e.must("PUT", base, map[string]any{"enabled": true}, &st)
 	items = func() []store.BacklogItem {
 		var out struct {
@@ -605,7 +606,7 @@ func TestIssueSyncFullPageWithPRsDoesNotClose(t *testing.T) {
 	f.issues = append(f.issues, map[string]any{"number": 500, "title": "a PR", "body": "x", "html_url": "u", "updated_at": "t", "pull_request": map[string]any{"url": "x"}, "_by": "bob"})
 	f.issues = append(f.issues, issue(150, "second page", "b", "bob")) // lands on page 2
 	e, proj, base, items := issueEnv(t, f)
-	var st core.IssueSyncStatus
+	var st issuesync.Status
 	e.must("POST", base+"/run", nil, &st)
 	if st.LastError != "" || st.Imported != 100 || st.Truncated {
 		t.Fatalf("first run: %+v", st)
@@ -626,7 +627,7 @@ func TestIssueSyncPageCapClosesNothing(t *testing.T) {
 	}
 	e, _, base, items := issueEnv(t, f)
 	// pre-import issue 1001 as if an earlier (smaller) listing had seen it, then let it fall beyond the cap
-	var st core.IssueSyncStatus
+	var st issuesync.Status
 	f.mu.Lock()
 	keep := f.issues
 	f.issues = f.issues[:5]
@@ -666,7 +667,7 @@ func TestIssueSyncEditAfterApproval(t *testing.T) {
 	b["_author"] = "alice"
 	f.issues = []map[string]any{a, b}
 	e, _, base, items := issueEnv(t, f)
-	var st core.IssueSyncStatus
+	var st issuesync.Status
 	e.must("POST", base+"/run", nil, &st)
 	if st.Imported != 2 {
 		t.Fatalf("%+v", st)
@@ -703,7 +704,7 @@ func TestIssueSyncCommentRedactsVault(t *testing.T) {
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
 	var ann store.Agent
 	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{proj.ID}, "name": "Ann", "account_id": acc.ID}, &ann)
-	var st core.IssueSyncStatus
+	var st issuesync.Status
 	e.must("PUT", base, map[string]any{"comment_back": true}, &st)
 	e.must("POST", base+"/run", nil, &st)
 	it := itemOf(items(), 1)

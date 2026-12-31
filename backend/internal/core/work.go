@@ -392,7 +392,7 @@ func (m *Manager) CompleteWork(ctx context.Context, id string, r WorkReceipt) (w
 	m.publishWork(ctx, w.AgentID)
 	m.publishBacklogProject(ctx, blProject) // the work_item trigger marked its backlog item done
 	if blItem.Issue != nil {
-		m.issueComment(blItem.ProjectID, blItem.ID, "Meowstro finished this item. Outcome: "+cleanLine(r.Outcome, 500))
+		m.Issues.Comment(blItem.ProjectID, blItem.ID, "Meowstro finished this item. Outcome: "+cleanLine(r.Outcome, 500))
 	}
 	return w, true, nil
 }
