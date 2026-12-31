@@ -106,6 +106,7 @@ final models = <String, Model>{
   'SyncMemory': const Model(['core.SyncPeerStatus#memory'], SyncMemory.fromJson),
   'TaskInfo': const Model(['store.Task'], TaskInfo.fromJson),
   'TaskSlots': const Model(['core.TaskSlots'], TaskSlots.fromJson),
+  'KeepAwakeSettings': Model(['api.keepAwakeResponse'], KeepAwakeSettings.fromJson, toJson: (o) => (o as KeepAwakeSettings).toJson()),
   'TaskLimits': Model(['api.taskLimitsResponse'], TaskLimits.fromJson, toJson: (o) => (o as TaskLimits).toJson()),
   'Toy': const Model(['mcp.Toy'], Toy.fromJson),
   'ToyCatalog': const Model(['api.toysResponse'], ToyCatalog.fromJson),

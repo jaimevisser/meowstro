@@ -9,6 +9,7 @@ import 'package:meowstro/state/task_logic.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/add_node_dialog.dart';
 import 'package:meowstro/ui/settings/general_instructions.dart';
+import 'package:meowstro/ui/settings/keep_awake_switch.dart';
 import 'package:meowstro/ui/settings/pairing_key_card.dart';
 import 'package:meowstro/ui/settings/sync_status.dart';
 import 'package:meowstro/ui/theme.dart';
@@ -30,6 +31,7 @@ class NodesTab extends ConsumerWidget {
       if (sync != null) ReplicaSyncLines(sync),
       if (sync != null && sync.secretsMissing > 0) const SecretsPendingLine(),
       const PairingKeyCard(),
+      const KeepAwakeSwitch(),
       nodes.when(
         loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2)),
         error: (e, _) => Text('$e', style: const TextStyle(color: C.bad)),

@@ -137,6 +137,10 @@ type putSettingsSyncRequest struct {
 	HistoryDays int `json:"history_days"`
 }
 
+type putSettingsKeepAwakeRequest struct {
+	KeepAwake bool `json:"keep_awake"`
+}
+
 type patchNodesRequest struct{ Name string }
 
 type postProjectsRequest struct {

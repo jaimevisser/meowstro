@@ -42,3 +42,12 @@ class MNode {
         keyChanged: j['key_changed'] == true,
       );
 }
+
+/// The node's keep-awake setting (`GET/PUT /settings/keep-awake`): [keepAwake] is the switch, [keepingAwake] whether the
+/// node holds the Mac awake right now (a cat or task is working).
+class KeepAwakeSettings {
+  final bool keepAwake, keepingAwake;
+  const KeepAwakeSettings({this.keepAwake = true, this.keepingAwake = false});
+  factory KeepAwakeSettings.fromJson(Json j) => KeepAwakeSettings(keepAwake: j['keep_awake'] != false, keepingAwake: j['keeping_awake'] == true);
+  Json toJson() => {'keep_awake': keepAwake};
+}

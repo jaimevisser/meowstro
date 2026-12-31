@@ -194,7 +194,7 @@ func (s *Server) routes() {
 			return err
 		}
 		n.Capabilities, _ = json.Marshal(s.M.CapsNow())
-		return writeJSON(w, infoResponse{Node: n, Version: s.M.Cfg.Version, Identity: s.M.IdentityDoc()})
+		return writeJSON(w, infoResponse{Node: n, Version: s.M.Cfg.Version, Identity: s.M.IdentityDoc(), KeepingAwake: s.M.KeepingAwake()})
 	})
 
 	s.nodeRoutes(p)

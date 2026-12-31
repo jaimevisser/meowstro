@@ -22,6 +22,7 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"github.com/jaimevisser/meowstro/backend/internal/core/coreerr"
 	"github.com/jaimevisser/meowstro/backend/internal/core/issuesync"
+	"github.com/jaimevisser/meowstro/backend/internal/core/keepawake"
 	"github.com/jaimevisser/meowstro/backend/internal/core/vault"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel"
@@ -58,6 +59,9 @@ type Config struct {
 	// Clock schedules the timers tests control (task wake-ups, ask timeouts, boops, retries, grace periods;
 	// see internal/core/clock). Nil is the wall clock; tests pass a *clock.Fake.
 	Clock clock.Clock
+	// KeepAwake starts the idle-sleep assertion while the node is busy (main sets keepawake.Caffeinate(); nil, which
+	// tests leave, never asserts). The timing is on Clock.
+	KeepAwake keepawake.Starter
 	// GitInfoHook is a test seam: it runs at the start of every git-info refresh (gitinfo.go) with the refresh's
 	// context, so a test can make one cat's git slow or blocked.
 	GitInfoHook func(ctx context.Context, agentID string)
@@ -102,6 +106,8 @@ type Manager struct {
 
 	// Vault is the credential vault service (secrets, secrets tokens, access log, mask values).
 	Vault *vault.Service
+	// Awake holds the macOS idle-sleep assertion while a turn or task runs (keepawake.go).
+	Awake *keepawake.Service
 	// Issues is the issue sync service (tracker issues -> backlog items, comment write-back).
 	Issues *issuesync.Service
 
@@ -197,6 +203,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	m.NodeID = id
 	m.Vault = m.newVault()
 	m.Issues = m.newIssueSync()
+	m.initKeepAwake()
 	if err := db.SyncInstall(ctx, id); err != nil {
 		return nil, fmt.Errorf("sync install: %w", err)
 	}
@@ -261,6 +268,7 @@ func (m *Manager) Close() {
 		slog.Warn("close: turns still unwinding")
 	}
 	m.kFlush()
+	m.Awake.Close() // last: the -w child would die with the node anyway
 }
 
 // startTurnLoop reports whether a new turn loop may run; it registers the loop with turns when it may.

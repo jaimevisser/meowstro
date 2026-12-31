@@ -1668,6 +1668,25 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/settings/keep-awake",
+      "file": "routes_nodes.go",
+      "response": {
+        "$ref": "#/$defs/api.keepAwakeResponse"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/settings/keep-awake",
+      "file": "routes_nodes.go",
+      "request": {
+        "$ref": "#/$defs/api.putSettingsKeepAwakeRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.keepAwakeResponse"
+      }
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/settings/sync",
       "file": "routes_nodes.go",
       "response": {
@@ -2188,12 +2207,31 @@
         },
         "version": {
           "type": "string"
+        },
+        "keeping_awake": {
+          "type": "boolean"
         }
       },
       "required": [
         "identity",
         "node",
-        "version"
+        "version",
+        "keeping_awake"
+      ]
+    },
+    "api.keepAwakeResponse": {
+      "type": "object",
+      "properties": {
+        "keep_awake": {
+          "type": "boolean"
+        },
+        "keeping_awake": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "keep_awake",
+        "keeping_awake"
       ]
     },
     "api.knowledgeLogCreated": {
@@ -3007,6 +3045,17 @@
       },
       "required": [
         "text"
+      ]
+    },
+    "api.putSettingsKeepAwakeRequest": {
+      "type": "object",
+      "properties": {
+        "keep_awake": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "keep_awake"
       ]
     },
     "api.putSettingsSyncRequest": {
