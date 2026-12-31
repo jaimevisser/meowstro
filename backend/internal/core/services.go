@@ -32,7 +32,7 @@ func (m *Manager) newIssueSync() *issuesync.Service {
 
 func (m *Manager) newVault() *vault.Service {
 	return vault.New(vault.Deps{
-		DB: m.DB, Bus: m.Bus, NodeID: m.NodeID, Seal: m.seal, Open: m.open, Approvals: vaultApprovals{m},
+		DB: m.DB, Bus: m.Bus, NodeID: m.NodeID, Seal: m.seal, Open: m.open, Approvals: vaultApprovals{m}, Clock: m.clk,
 		Env: func() vault.EnvConfig {
 			return vault.EnvConfig{NodeURL: m.Cfg.MCPBase, Helper: m.Cfg.SecretHelper, HooksDir: filepath.Join(m.Cfg.DataDir, "hooks")}
 		},

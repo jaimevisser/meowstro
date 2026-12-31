@@ -16,6 +16,7 @@ import (
 // event carries it. The other sink paths are covered by core's TestOutboundSinkMasksEveryPath and, end to end, by
 // TestVaultCRUDDeliveryAndRedaction, TestVaultValueRedactedInMCPToolArguments and TestIssueSyncCommentRedactsVault.
 func TestOutboundSinkMasksMCPCalls(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	const val = "MCP-RESULT-VALUE-4b3a2c1d"
 	const marker = "‹secret:MCP_KEY›"

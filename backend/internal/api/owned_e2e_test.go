@@ -52,6 +52,7 @@ func (e *env) code(method, path string, body any) (int, apiErr) {
 }
 
 func TestOwnedCatHistoryReplicatesAndIsReadOnly(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	var acc store.Account
@@ -129,6 +130,7 @@ func TestOwnedCatHistoryReplicatesAndIsReadOnly(t *testing.T) {
 }
 
 func TestOwnedOfflineNodeCatchesUpOnCatHistory(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	var acc store.Account
@@ -173,6 +175,7 @@ func firstBoop(e *env) string {
 }
 
 func TestOwnedBlobsFetchedBySHA(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	img := bytes.Repeat([]byte("PNG-BYTES-"), 100)
@@ -230,6 +233,7 @@ func (e *env) repoOf(projectID string) string {
 }
 
 func TestOwnedRepoReplicaClonesAndFollows(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	var proj store.Project
@@ -307,6 +311,7 @@ func TestOwnedRepoReplicaClonesAndFollows(t *testing.T) {
 }
 
 func TestSyncHistoryDaysSetting(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var out struct {
 		HistoryDays int `json:"history_days"`

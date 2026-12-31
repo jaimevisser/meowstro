@@ -44,6 +44,7 @@ type infoDoc struct {
 }
 
 func TestNodeKeysArePinnedAtPairing(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	var ib infoDoc
@@ -71,6 +72,7 @@ func TestNodeKeysArePinnedAtPairing(t *testing.T) {
 }
 
 func TestNodeKeyImpersonationAndChangeAreRefused(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 3)
 	a, b, c := ns[0], ns[1], ns[2]
 	var ic infoDoc
@@ -106,6 +108,7 @@ func TestNodeKeyImpersonationAndChangeAreRefused(t *testing.T) {
 }
 
 func TestSignedPeerCalls(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	const path = "/api/v1/mesh/cursors"
@@ -136,6 +139,7 @@ func TestSignedPeerCalls(t *testing.T) {
 // Rotating the pairing key must not break pairs that already exchanged keys, and the pairing key is no credential for
 // the peer routes.
 func TestPairingKeyOnlyIntroduces(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	key := "pairing-key-pairing-key-pairing-0123456"
 	a := newEnvAuth(t, auth.Config{PairingKey: key, PairingFile: filepath.Join(dir, "pairing-key")})

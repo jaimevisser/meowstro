@@ -13,7 +13,8 @@ type usageState struct {
 	liveUsage sync.Map // accountID → true once a live reading succeeded (cost accounting is then skipped)
 	usageErrs sync.Map // accountID → last error text ("" = fine)
 	balMu     sync.Mutex
-	balKey    string // fingerprint of the last published suggestion set
+	balKey    string         // fingerprint of the last published suggestion set
+	firstPoll sync.WaitGroup // done once the poller's first refresh at start is over (tests wait on it)
 }
 
 func (m *Manager) refreshAllUsage() {
@@ -79,6 +80,7 @@ func (m *Manager) usagePoller() {
 	t := time.NewTicker(2 * time.Minute)
 	defer t.Stop()
 	m.refreshAllUsage()
+	m.firstPoll.Done()
 	m.pruneTurnUsage()
 	prune := time.NewTicker(24 * time.Hour)
 	defer prune.Stop()
@@ -93,6 +95,10 @@ func (m *Manager) usagePoller() {
 		}
 	}
 }
+
+// WaitFirstUsagePollForTest waits until the usage poller's refresh at start is over: accounts a test creates
+// afterwards are not refreshed (and given a meter error) until the next 2-minute tick.
+func (m *Manager) WaitFirstUsagePollForTest() { m.firstPoll.Wait() }
 
 // pruneTurnUsage drops token rows older than 90 days.
 func (m *Manager) pruneTurnUsage() {

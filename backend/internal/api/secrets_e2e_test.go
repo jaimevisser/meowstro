@@ -391,6 +391,8 @@ func keys(m map[string][]string) []string {
 }
 
 func TestSecretsLateNodeOfflineHolderReplayAndTamper(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	var f secretFixture
@@ -433,6 +435,8 @@ func TestSecretsLateNodeOfflineHolderReplayAndTamper(t *testing.T) {
 }
 
 func TestUnpairedNodeGetsNoMoreSecrets(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	ns := startNodes(t, 3)
 	a, b, c := ns[0], ns[1], ns[2]
 	var f secretFixture
@@ -472,6 +476,7 @@ func TestUnpairedNodeGetsNoMoreSecrets(t *testing.T) {
 
 // The base instructions and the context preview follow the toys the MCP server actually offers the cat.
 func TestContextFollowsEnabledToys(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)

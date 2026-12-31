@@ -6,6 +6,7 @@ package vault
 import (
 	"context"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"regexp"
 	"sort"
 	"strings"
@@ -72,11 +73,13 @@ type Deps struct {
 	Open      func([]byte) ([]byte, error)
 	Approvals Approvals
 	Env       func() EnvConfig
+	Clock     clock.Clock // times the ask timeout; nil = the wall clock
 }
 
 // Service is the vault. Its lock (mu) is a leaf: nothing else is locked while it is held.
 type Service struct {
-	d Deps
+	d   Deps
+	clk clock.Clock
 
 	mu         sync.Mutex
 	tokens     map[string]string // secrets token -> agent id (POST /cat/secrets)
@@ -86,7 +89,7 @@ type Service struct {
 
 // New builds the service.
 func New(d Deps) *Service {
-	return &Service{d: d, tokens: map[string]string{}, byAgent: map[string]string{}}
+	return &Service{d: d, clk: clock.Or(d.Clock), tokens: map[string]string{}, byAgent: map[string]string{}}
 }
 
 func (s *Service) publish(v store.VaultSecret) {

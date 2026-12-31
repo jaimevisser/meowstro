@@ -16,6 +16,7 @@ import (
 )
 
 func TestAgentContextLayers(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	claude, err := e.m.NewAccount(ctx, store.Account{Provider: "claude", Label: "Claude test"}, "test-token")
@@ -127,6 +128,7 @@ func TestAgentContextLayers(t *testing.T) {
 }
 
 func TestAgentContextRepoFilesPerProtocol(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	agy, err := e.m.NewAccount(ctx, store.Account{Provider: "agy", Label: "agy test"}, "test-token")
@@ -197,6 +199,7 @@ func mustJSON(t *testing.T, v any) []byte {
 }
 
 func TestGeneralContext(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	var acc store.Account
@@ -266,6 +269,7 @@ func TestGeneralContext(t *testing.T) {
 }
 
 func TestWhoamiSlim(t *testing.T) {
+	t.Parallel()
 	c := newCats(t, "Ann")
 	pv := c.pv.ID
 	unesc := func(s string) string { return strings.NewReplacer(`\"`, `"`, `\n`, "\n").Replace(s) }
@@ -292,6 +296,8 @@ func TestWhoamiSlim(t *testing.T) {
 
 // A Purrvisor works in a worktree of its primary project (the first of project_ids).
 func TestPurrvisorPrimaryProject(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	data := e.m.Cfg.DataDir

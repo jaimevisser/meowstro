@@ -22,6 +22,7 @@ type kLogPage struct {
 }
 
 func TestKnowledge(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	evs, unsub := e.m.Bus.Subscribe()
 	defer unsub()
@@ -251,6 +252,7 @@ loop:
 
 // The index is rebuilt from the files at start, even when it was lost.
 func TestKnowledgeRebuild(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	mem := filepath.Join(e.m.Cfg.DataDir, "memory")
 	dir := filepath.Join(mem, "general", "log")

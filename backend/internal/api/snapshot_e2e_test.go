@@ -24,6 +24,8 @@ func pairLate(x, y *env) {
 // A node that pairs after the peer compacted its oplog gets everything: shared rows, tombstones, a cat with its
 // whole history. No secret travels.
 func TestSnapshotLateJoinerGetsAllData(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	a, c := newEnv(t), newEnv(t)
 	var acc store.Account
 	a.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake", "env": map[string]string{"TOKEN": "SNAP-SECRET-789"}}, &acc)
@@ -79,6 +81,8 @@ func TestSnapshotLateJoinerGetsAllData(t *testing.T) {
 // A paired node that was away longer than the horizon catches up: new rows, edits, deleted rows and deleted
 // cats; its own rows survive.
 func TestSnapshotNodeBehindTheHorizonCatchesUp(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	var acc store.Account

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"os"
@@ -48,7 +49,7 @@ var (
 type knowledgeState struct {
 	mu     sync.Mutex
 	gitMu  sync.Mutex
-	timer  *time.Timer
+	timer  clock.Timer
 	labels map[string]bool
 }
 
@@ -544,7 +545,7 @@ func (m *Manager) kScheduleCommit(label string) {
 	}
 	m.kn.labels[label] = true
 	if m.kn.timer == nil {
-		m.kn.timer = time.AfterFunc(commitDelay, m.kFlush)
+		m.kn.timer = m.clk.AfterFunc(commitDelay, m.kFlush)
 	}
 }
 

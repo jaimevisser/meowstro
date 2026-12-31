@@ -135,6 +135,7 @@ func readAllowlist(t *testing.T) map[string]int {
 }
 
 func TestAPIAndMCPDoNotWriteTheStore(t *testing.T) {
+	t.Parallel()
 	got, allow := storeWrites(t), readAllowlist(t)
 	var errs []string
 	for k, n := range got {
@@ -157,6 +158,7 @@ func TestAPIAndMCPDoNotWriteTheStore(t *testing.T) {
 
 // The rule itself: a write on the store handle is caught, a read and a non-store receiver are not.
 func TestStoreWriteDetection(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]bool{"SetAgentStatus": true, "Settings": false, "UpdateCanvasItem": true, "GetAgent": false,
 		"ListAgents": false, "ExecContext": true, "Exec": true, "Index": true, "IndexOf": true, "Indexed": false, "PutAttachment": true,
 		"KnowledgeAddEntry": true, "KnowledgeLogs": false, "EndAgent": true, "Endpoint": false, "Close": false} {

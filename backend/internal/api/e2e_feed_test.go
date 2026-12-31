@@ -14,6 +14,7 @@ import (
 )
 
 func TestAgentTaskFeedFlow(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake · test"}, &acc)
@@ -192,6 +193,7 @@ func TestAgentTaskFeedFlow(t *testing.T) {
 }
 
 func TestImagesInChat(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)

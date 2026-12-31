@@ -55,6 +55,7 @@ func newCat(t *testing.T, e *env, name, kind, settings string) store.Agent {
 }
 
 func TestToolStatsEndpoint(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	kitten := newCat(t, e, "Biscuit", "agent", `{}`)
 	seedCalls(t, e, kitten, "mcp__meowstro__whoami")
@@ -86,6 +87,7 @@ func TestToolStatsEndpoint(t *testing.T) {
 }
 
 func TestToolStatsFilters(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	// the allow-list turns on terminal_read, canvas_add and the shell; Bash is the shell's provider name
 	kitten := newCat(t, e, "Biscuit", "agent", `{"enabled_toys":["terminal_read","canvas_add","builtin_shell"]}`)
@@ -144,6 +146,7 @@ func TestToolStatsFilters(t *testing.T) {
 }
 
 func TestToolStatsBytes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := t.Context()
 	kitten := newCat(t, e, "Biscuit", "agent", `{}`)
