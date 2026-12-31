@@ -264,6 +264,8 @@ func TestVaultOnDemandRunAndScope(t *testing.T) {
 
 // mode ask: the helper waits for the user's Allow; without an answer it is denied after the timeout.
 func TestVaultAskApprovedAndTimedOut(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	e := newEnv(t)
 	e.withSecretHelper()
 	var acc store.Account
@@ -372,6 +374,7 @@ func TestVaultAskApprovedAndTimedOut(t *testing.T) {
 // Revocation is immediate: one running process fetches, the secret is deleted (or hidden), the same process is
 // refused on its next fetch. The node is the source of truth, not the env the process started with.
 func TestVaultRevokedMidSession(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.withSecretHelper()
 	var acc store.Account
@@ -468,6 +471,7 @@ func (e *env) dbHasText(s string) []string {
 }
 
 func TestVaultCRUDDeliveryAndRedaction(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -652,6 +656,7 @@ func TestVaultCRUDDeliveryAndRedaction(t *testing.T) {
 // A vault value rotated on A reaches B as a new envelope; a delete on A removes it on B; a node removed from the mesh
 // keeps nothing new.
 func TestVaultRotationAndDeleteSync(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	var s vaultItem
@@ -682,6 +687,7 @@ func TestVaultRotationAndDeleteSync(t *testing.T) {
 
 // A vault secret never overrides a key the account env already sets: the account value wins in a task's env.
 func TestVaultSecretDoesNotOverrideAccountEnv(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake", "env": map[string]string{"CLASH_KEY": "ACCOUNT-VALUE-aa11"}}, &acc)
@@ -713,6 +719,7 @@ func vaultRows(e *env, name string) (n int, id string) {
 // A and B create the same name while unpaired, then pair: one row on both, the LWW winner's value on both, and sync
 // keeps applying other ops.
 func TestVaultConcurrentCreateConverges(t *testing.T) {
+	t.Parallel()
 	a, b := newEnv(t), newEnv(t)
 	var sa, sb vaultItem
 	a.must("POST", "/secrets", map[string]any{"name": "FOO", "value": "VALUE-FROM-A-1111"}, &sa)
@@ -747,6 +754,7 @@ func TestVaultConcurrentCreateConverges(t *testing.T) {
 
 // Delete on A, re-create of the same name on B (or on A itself): the secret comes back everywhere.
 func TestVaultDeleteThenRecreateAcrossNodes(t *testing.T) {
+	t.Parallel()
 	ns := startNodes(t, 2)
 	a, b := ns[0], ns[1]
 	var s vaultItem

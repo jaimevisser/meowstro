@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,8 @@ import (
 )
 
 func TestCatMessages(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -186,6 +190,8 @@ tool message_agent {"agent":"Kid","text":"bad","kind":"shout"}`, q.ID)}, nil)
 }
 
 func TestDirectMessaging(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	c := newCats(t, "Ann", "Bob", "Eve")
 	ann, bob, eve := c.kids["Ann"], c.kids["Bob"], c.kids["Eve"]
 
@@ -294,6 +300,8 @@ tool send_message {"to":"Nobody","text":"x"}`, eve.ID)}, nil)
 }
 
 func TestLoopGuard(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	c := newCats(t, "Cy", "Dot")
 	cy, dot := c.kids["Cy"], c.kids["Dot"]
 	pair := func() store.CatPair { p, _ := c.m.DB.GetCatPair(context.Background(), cy.ID, dot.ID); return p }
@@ -362,6 +370,8 @@ func TestLoopGuard(t *testing.T) {
 }
 
 func TestLoopGuardKeepPaused(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	c := newCats(t, "Cy", "Dot")
 	cy, dot := c.kids["Cy"], c.kids["Dot"]
 	steps := make([][2]string, core.CatLoopLimit)
@@ -379,6 +389,8 @@ func TestLoopGuardKeepPaused(t *testing.T) {
 
 // parent <-> child traffic is never paused or loop-counted
 func TestHierarchyNeverPaused(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	c := newCats(t, "Kit")
 	kit := c.kids["Kit"]
 	steps := make([][2]string, 14) // 7 messages each way: over the loop limit, under the rate cap
@@ -400,6 +412,7 @@ func TestHierarchyNeverPaused(t *testing.T) {
 // cat_idle fires only once the turn has ended and no task of the cat runs: not when a task exits while its exit
 // notification is about to start the next turn, and not between two queued turns.
 func TestCatIdleWaitsForTaskWakeTurn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	var acc store.Account
@@ -456,6 +469,7 @@ func TestCatIdleWaitsForTaskWakeTurn(t *testing.T) {
 // Meowstro tool call while its turn runs (other kinds, like a note, still wait for the turn to end), or as a new
 // turn when the kitten's turn already ended. The transcript row says which (delivery).
 func TestAnswerReachesKittenMidTurnOrAsTurn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	var acc store.Account
@@ -508,29 +522,24 @@ func TestAnswerReachesKittenMidTurnOrAsTurn(t *testing.T) {
 	}
 
 	// 1. mid-turn: the kitten asks and keeps working; Miso answers (and sends a note) while the turn runs
-	e.must("POST", "/agents/"+kit.ID+"/messages", map[string]string{"text": "tool ask_user {\"question\":\"Which default?\"}\nsleep 2500\ntool whoami {}\nsay carrying on"}, nil)
+	// the turn waits at gate until both rows are queued, then calls whoami: the answer is sure to arrive mid-turn
+	gate := filepath.Join(t.TempDir(), "gate")
+	e.must("POST", "/agents/"+kit.ID+"/messages", map[string]string{"text": "tool ask_user {\"question\":\"Which default?\"}\nawait " + gate + "\ntool whoami {}\nsay carrying on"}, nil)
 	eventually(t, "question sent", func() bool { return question(1) != "" })
 	miso(`message_agent {"agent":"Keyring","kind":"answer","reply_to":"` + question(1) + `","text":"Use on_demand for every secret."}`)
 	miso(`message_agent {"agent":"Keyring","kind":"note","text":"FYI the gate is slow today."}`)
 	eventually(t, "both rows written, queued", func() bool {
 		return delivery("Use on_demand").Delivery == "queued" && delivery("gate is slow").Delivery == "queued"
 	})
+	if err := os.WriteFile(gate, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	// the answer rides on the whoami result, fenced after it; the note does not
 	eventually(t, "answer delivered mid-turn", func() bool { return delivery("Use on_demand").Delivery == "mid_turn" })
 	// The row is marked mid_turn when the toy call claims it (TakeMidTurn), before the call returns; the tool_result
 	// that carries it lands in the transcript only after the provider got the result. Wait for that, not the flag.
-	var tr string
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		tr = e.transcript(kit.ID)
-		if strings.Contains(tr, "Answer from your supervisor Miso to your question (delivered mid-turn") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no fenced mid-turn block:\n%s", tr)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	e.waitTranscript(kit.ID, "Answer from your supervisor Miso to your question (delivered mid-turn")
+	tr := e.transcript(kit.ID)
 	var whoami string
 	for _, l := range strings.Split(tr, "\n") {
 		if strings.HasPrefix(l, "tool_result:") && strings.Contains(l, "Use on_demand") {
@@ -545,8 +554,8 @@ func TestAnswerReachesKittenMidTurnOrAsTurn(t *testing.T) {
 	}
 	// the note waits for the turn to end and then starts a turn of its own
 	eventually(t, "note as a turn", func() bool { return delivery("gate is slow").Delivery == "turn" && assistantLines("gate is slow") == 1 })
-	eventually(t, "kitten idle", func() bool { return e.status(kit.ID) == "idle" })
-	time.Sleep(500 * time.Millisecond)
+	// nothing more is queued: a second delivery would be in the transcript by now
+	e.waitSettled(kit.ID)
 	if n := assistantLines("Use on_demand"); n != 0 { // the fake echoes a turn's prompt: the answer never ran as one
 		t.Fatalf("mid-turn answer was delivered again as a turn (%d)", n)
 	}
@@ -554,16 +563,13 @@ func TestAnswerReachesKittenMidTurnOrAsTurn(t *testing.T) {
 	// 2. turn end: the kitten asks and ends its turn; the answer starts a turn that carries it, once
 	e.must("POST", "/agents/"+kit.ID+"/messages", map[string]string{"text": "tool ask_user {\"question\":\"Ship it?\"}\nsay waiting for Miso"}, nil)
 	eventually(t, "second question", func() bool { return question(2) != "" })
-	eventually(t, "kitten idle after asking", func() bool {
-		return e.status(kit.ID) == "idle" && strings.Contains(e.transcript(kit.ID), "waiting for Miso")
-	})
+	e.waitDelivered(kit.ID, "waiting for Miso")
 	miso(`message_agent {"agent":"Keyring","kind":"answer","reply_to":"` + question(2) + `","text":"Yes, ship it."}`)
 	eventually(t, "answer starts a turn", func() bool { return assistantLines("You said: Message from Miso: Yes, ship it.") == 1 })
 	if d := delivery("Yes, ship it."); d.Delivery != "turn" || d.DeliveredAt == 0 {
 		t.Fatalf("delivery %+v", d)
 	}
-	eventually(t, "kitten idle", func() bool { return e.status(kit.ID) == "idle" })
-	time.Sleep(500 * time.Millisecond)
+	e.waitSettled(kit.ID)
 	if n := assistantLines("Yes, ship it."); n != 1 || strings.Count(e.transcript(kit.ID), "delivered mid-turn") != 1 {
 		t.Fatalf("answer delivered %d times", n)
 	}

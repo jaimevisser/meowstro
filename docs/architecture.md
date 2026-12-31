@@ -38,6 +38,7 @@ A **node** is one backend instance. The UI connects to one or more nodes; nodes 
 | `internal/core/vault` | credential vault service: secrets, on-demand fetch and asks, secrets tokens, access log, the values the outbound sink masks |
 | `internal/core/issuesync` | issue sync service: tracker issues to backlog items, opt-in comment write-back |
 | `internal/core/coreerr` | error sentinels shared by core and its services (`core.ErrBadRequest` is `coreerr.ErrBadRequest`) |
+| `internal/core/clock` | the injectable timer clock (`Clock`, `Real()`, a test `Fake`), see [Clock](#clock) |
 
 ## Core services and lock order
 
@@ -63,6 +64,14 @@ A **node** is one backend instance. The UI connects to one or more nodes; nodes 
 3. `Manager.mu`: runners, MCP tokens, feed waiters, PTYs, logins, change caches, landings, `closed`. Short sections only; under it a `runner.mu` or a `PTY.mu` may be taken (`Close`), nothing else, and no store, bus or network call is made.
 4. Leaf locks, nothing else taken under them: `vault.Service.mu` (secrets tokens, ask timeout), `runner.mu` (may make store calls), the sink's `taskOut.mu` (masking state plus the append and `task.output` publish, then the task's pending-output lock), `slotQueue.mu`, `jobMu`, `placedMu`, `kmu`, `balMu`, model-list and login locks, and `events.Bus.mu` (taken only to fan an already stored event out; never blocks, slow subscribers drop).
 5. The store: one SQLite connection (`SetMaxOpenConns(1)`). Any lock above may be held across a store call (and `Bus.Publish` stores its event before it locks), but no lock may be taken inside a store transaction callback (e.g. `WorkTransition`'s `set`): its holder may be waiting for that one connection.
+
+## Clock
+
+Timers whose timing a test depends on go through `core.Config.Clock` (`internal/core/clock.Clock`: `Now`, `Since`, `After`, `NewTimer`, `NewTicker`, `AfterFunc`); nil is the wall clock, which is what the node runs on. `Manager` keeps it as `m.clk` (`Manager.Clock()` for api/mcp) and passes it to services in their `Deps` (`vault.Deps.Clock`).
+
+On the clock: the scheduler tick (2s) and the start-boop delay, boop due times (`DueBoops`, `NextBoop`, `create_boop` `in_secs`), task `idle_secs`/`timeout_secs` wake-ups, the vault ask timeout, the backlog gate retry, the memory commit delay and the worker job timeout. Not on it: timestamps written to the store (`store.Now()`), log times, output flush tickers, process grace periods and network polling (placement), which stay on package `time`. Move a timer onto the clock when a test needs to control it; do not convert `time.Now()` wholesale.
+
+Tests pass a `*clock.Fake` (`clock.NewFake(start)`): it only moves on `Advance`/`Set`, firing due timers in deadline order (an `AfterFunc` runs in its own goroutine, a missed tick is dropped as with `time.Ticker`). Sync with the code under test before advancing: `WaitTimer(d, timeout)` waits until a timer armed with duration `d` is pending, `WaitArmed(n, timeout)` until `n` are. In the api e2e tests `newEnvClock(t, clk)` starts a node on a fake clock and `e.tick()` runs one scheduler pass.
 
 ## Node mesh
 

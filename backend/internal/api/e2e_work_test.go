@@ -18,6 +18,8 @@ import (
 // Purrvisor work queues: explicit completion advances, nothing else does; queue_drained and project_idle boops;
 // pause; restart safety.
 func TestWorkQueue(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	var acc store.Account
@@ -279,6 +281,8 @@ func TestWorkQueue(t *testing.T) {
 // Work queue hardening: completion needs the active item, the assignment gate fails closed, a cancel hold is
 // durable, now/next never preempt, and a dispatch is acknowledged only when its turn starts.
 func TestWorkQueueHardening(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	var acc store.Account
@@ -451,6 +455,7 @@ func TestWorkQueueHardening(t *testing.T) {
 
 // project_idle counts its recipient like any cat, and a recurring boop does not loop on its own wake.
 func TestProjectIdleRecipient(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	var acc store.Account
@@ -504,6 +509,8 @@ func TestProjectIdleRecipient(t *testing.T) {
 // The dispatch message reaches the provider only through the atomic ack: cancelled, blocked or completed items
 // are dropped from the batch while chat is kept; the ack publishes work.updated; cancel + hold is one transaction.
 func TestWorkDispatchGuard(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	var acc store.Account
@@ -585,7 +592,7 @@ func TestWorkDispatchGuard(t *testing.T) {
 	busy(800)
 	p := add("PROVIDER-SEES-THIS")
 	got := false
-	deadline := time.After(10 * time.Second)
+	deadline := time.After(waitLimit)
 	for !got {
 		select {
 		case ev := <-ch:
@@ -673,6 +680,7 @@ func TestWorkDispatchGuard(t *testing.T) {
 // Blocking a dispatch-pending item and requeueing it (edited) while the previous turn still runs: the stale
 // generation is dropped, the new one is queued, and only the edited text reaches the provider, once.
 func TestWorkRequeueWhilePending(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -722,6 +730,7 @@ func TestWorkRequeueWhilePending(t *testing.T) {
 // A work item captured from a text selection keeps its extended source_ref (agent_id, quote, quote_truncated)
 // byte for byte, whitespace and unicode included; old {kind,id} refs and edits of the text leave it alone.
 func TestWorkSourceRefSelection(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -770,6 +779,7 @@ func TestWorkSourceRefSelection(t *testing.T) {
 
 // A queued selection (code, indentation, trailing newline) is stored and dispatched byte for byte.
 func TestWorkTextKeptExactlyAndDispatched(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -802,6 +812,8 @@ func mustJSONMap(t *testing.T, raw json.RawMessage) map[string]any {
 // A parked (waiting) item can be finished by its Purrvisor without disturbing the active item, and work_next
 // resumes a parked item once the active slot is free (named with item, or the oldest one when nothing is queued).
 func TestWorkParkedItemFinishAndResume(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	var acc store.Account

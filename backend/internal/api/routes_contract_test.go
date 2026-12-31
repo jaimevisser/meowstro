@@ -10,6 +10,7 @@ import (
 
 // Every route has a routeIO entry (docs/contract/api.json describes it) and every entry is a route.
 func TestRouteIOComplete(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	for _, r := range Routes() {
 		seen[r.Pattern] = true
@@ -30,6 +31,7 @@ func TestRouteIOComplete(t *testing.T) {
 // The response structs that replaced map literals keep their JSON keys sorted, so the wire bytes stay what the map
 // produced (contract.KeyOrderProblems).
 func TestResponseKeysSorted(t *testing.T) {
+	t.Parallel()
 	vs := []any{errorDetail{}, replicaError{}, core.SyncStatusView{}, core.TaskSlots{}, core.WorkerAdvert{}}
 	for _, io := range routeIO {
 		for _, v := range []any{io.Out, io.Alt} {

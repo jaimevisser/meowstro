@@ -14,10 +14,13 @@ import (
 
 // Two providers (claude, copilot) that both run the scripted Fake adapter: cross-provider balancing end to end.
 func TestBalancingSuggestionsAndCrossProviderSwitch(t *testing.T) {
+	t.Parallel()
 	// the Copilot account serves Claude Haiku 4.5 under its own id (list as the Copilot CLI reports it)
 	e := newEnvSeed(t, auth.Config{}, func(db *store.DB) {
 		db.SetSetting(context.Background(), "copilot_models", `[{"id":"claude-haiku-4.5","name":"Haiku 4.5"},{"id":"gpt-5","name":"GPT-5"}]`)
 	})
+	// the poller's refresh at start must not see the accounts below: it would give their (fake) meters an error
+	e.m.WaitFirstUsagePollForTest()
 	ctx := context.Background()
 	mk := func(provider, label string) store.Account {
 		a, err := e.m.DB.CreateAccount(ctx, store.Account{Provider: provider, Protocol: "fake", Label: label, Command: "true"})
@@ -151,9 +154,12 @@ func TestBalancingSuggestionsAndCrossProviderSwitch(t *testing.T) {
 }
 
 func TestBalancingMCPTools(t *testing.T) {
+	t.Parallel()
 	e := newEnvSeed(t, auth.Config{}, func(db *store.DB) {
 		db.SetSetting(context.Background(), "copilot_models", `[{"id":"claude-haiku-4.5","name":"Haiku 4.5"}]`)
 	})
+	// the poller's refresh at start must not see the accounts below: it would give their (fake) meters an error
+	e.m.WaitFirstUsagePollForTest()
 	ctx := context.Background()
 	mk := func(provider, label string) store.Account {
 		a, _ := e.m.DB.CreateAccount(ctx, store.Account{Provider: provider, Protocol: "fake", Label: label, Command: "true"})

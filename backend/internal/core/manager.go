@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"github.com/jaimevisser/meowstro/backend/internal/core/coreerr"
 	"github.com/jaimevisser/meowstro/backend/internal/core/issuesync"
 	"github.com/jaimevisser/meowstro/backend/internal/core/vault"
@@ -54,7 +55,13 @@ type Config struct {
 	// SecretHelper is a binary with the `secret` subcommand (the node binary; main sets it). The node puts a
 	// `meowstro` wrapper for it on every cat's PATH; empty = no wrapper.
 	SecretHelper string
+	// Clock schedules the timers tests control (task wake-ups, ask timeouts, boops, retries, grace periods;
+	// see internal/core/clock). Nil is the wall clock; tests pass a *clock.Fake.
+	Clock clock.Clock
 }
+
+// Clock is the node's timer clock (Config.Clock or the wall clock).
+func (m *Manager) Clock() clock.Clock { return m.clk }
 
 // AccountsRoot is where provider account homes live.
 func (c Config) AccountsRoot() string {
@@ -75,6 +82,7 @@ func (c Config) StateRoot() string {
 // Manager owns all runtime state of a node.
 type Manager struct {
 	watch  watchState
+	clk    clock.Clock // Cfg.Clock or the wall clock
 	Cfg    Config
 	DB     *store.DB
 	Bus    *events.Bus
@@ -166,7 +174,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{Cfg: cfg, DB: db, Bus: bus, runners: map[string]*runner{}, tokens: map[string]string{}, agentTok: map[string]string{},
-		waiters: map[string]chan string{}, ptys: map[string]*PTY{}, changes: map[string]changeCache{}, ctx: ctx, cancel: cancel}
+		waiters: map[string]chan string{}, ptys: map[string]*PTY{}, changes: map[string]changeCache{}, ctx: ctx, cancel: cancel, clk: clock.Or(cfg.Clock)}
 	var err error
 	if m.key, err = loadKey(filepath.Join(cfg.DataDir, "node.key")); err != nil {
 		return nil, err
@@ -213,6 +221,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	go m.ResumeQueues()
 	m.loadCopilotModels()
 	m.loadAgyModels()
+	m.firstPoll.Add(1)
 	go m.usagePoller()
 	go m.balanceLoop()
 	return m, nil

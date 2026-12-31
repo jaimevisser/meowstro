@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -19,6 +20,7 @@ import (
 //	bash <command>                 -> runs like the built-in shell tool (use `+"`bash <cmd>`"+`; output is the echoed command)
 //	compacted <n>                  -> report the context size after a compaction (Claude's compact_boundary)
 //	sleep <ms>                     -> wait
+//	await <path>                   -> wait until the file exists (tests release a turn at an exact point)
 //	usage <in> <out> <cr> <cw>     -> report one model call's token usage
 //	credits <cumulative nano AIU> [partial] -> report Copilot-style cumulative credits (partial = status not complete)
 //
@@ -76,6 +78,19 @@ func (Fake) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 			case <-time.After(time.Duration(ms) * time.Millisecond):
 			case <-ctx.Done():
 				return ctx.Err()
+			}
+		case strings.HasPrefix(line, "await "):
+			handled = true
+			path := strings.TrimSpace(strings.TrimPrefix(line, "await "))
+			for {
+				if _, err := os.Stat(path); err == nil {
+					break
+				}
+				select {
+				case <-time.After(10 * time.Millisecond):
+				case <-ctx.Done():
+					return ctx.Err()
+				}
 			}
 		case strings.HasPrefix(line, "bash "):
 			handled = true

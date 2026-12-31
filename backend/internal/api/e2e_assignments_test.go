@@ -20,6 +20,7 @@ import (
 // Verification is derived from bound runs: a pass counts only at the clean HEAD it ran on, for the assignment it was
 // started under. Edits, a moved HEAD, a reused cat's new assignment and acknowledgement are each checked here.
 func TestAssignmentVerificationBinding(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	var acc store.Account
@@ -122,6 +123,7 @@ func TestAssignmentVerificationBinding(t *testing.T) {
 
 // The supervisor's tools: spawn with an assignment, message a reused kitten with a new one, and acknowledge a review.
 func TestPurrvisorAssignmentTools(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -157,6 +159,7 @@ func TestPurrvisorAssignmentTools(t *testing.T) {
 // report_done records the cat's summary on its assignment (reported, never verification), and list_agents shows
 // each row's verification only when the cat has an active assignment.
 func TestAssignmentReportAndListSummary(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	var acc store.Account
@@ -257,6 +260,7 @@ func (e *env) transcriptHas(agentID string, parts ...string) bool {
 
 // provider.Fake echoes the prompt it was given ("You said: ..."), so these assert what the provider received.
 func TestStructuredBriefReachesProvider(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -277,6 +281,7 @@ func TestStructuredBriefReachesProvider(t *testing.T) {
 
 // A research assignment is never auto-verified, and the kitten is told so.
 func TestResearchBriefSaysAckOnly(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -292,6 +297,7 @@ func TestResearchBriefSaysAckOnly(t *testing.T) {
 
 // Plain work reaches the provider as its text alone: no brief, and the goal is not repeated.
 func TestPlainTaskIsSentAsText(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -308,6 +314,7 @@ func TestPlainTaskIsSentAsText(t *testing.T) {
 // A reused kitten gets the new brief; a fresh session (/new) gets the active brief again on its first turn; later
 // plain turns in the same session do not repeat it.
 func TestReusedKittenAndFreshSessionGetBrief(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -337,6 +344,7 @@ func TestReusedKittenAndFreshSessionGetBrief(t *testing.T) {
 
 // A bad assignment is a 400 before anything is created: no kitten, no worktree.
 func TestBadAssignmentCreatesNothing(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -360,6 +368,7 @@ func TestBadAssignmentCreatesNothing(t *testing.T) {
 // A superseded assignment keeps its own report and verdict over REST: GET /verification?assignment= and the
 // assignment list both show what A's report said, never B's state.
 func TestSupersededAssignmentVerificationOverREST(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -402,6 +411,8 @@ func TestSupersededAssignmentVerificationOverREST(t *testing.T) {
 // Three reports in a row that leave a code assignment unverified escalate it: the verification says so and the
 // supervising Purrvisor gets one flag message, not one per further report.
 func TestEscalationMessageOnce(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	var acc store.Account
@@ -464,6 +475,7 @@ func TestEscalationMessageOnce(t *testing.T) {
 
 // spawn_agent and message_agent assignments carry scope into the brief the provider receives.
 func TestMCPAssignmentScopeReachesProvider(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -489,6 +501,7 @@ func TestMCPAssignmentScopeReachesProvider(t *testing.T) {
 // General delegation (G1): a proposal with a supervisor_review requirement completes only on the Purrvisor's explicit,
 // current review; stale decisions and invalid specs are refused, and a refused spawn creates no agent.
 func TestGeneralDelegationReviewFlow(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -553,6 +566,8 @@ func TestGeneralDelegationReviewFlow(t *testing.T) {
 // G2: evidence is a claim on report_done; a peer review is decided over MCP only by its named reviewer (never the
 // assignee, never a Purrvisor); a human sign-off is the user's over REST and grants nothing the cat did not have.
 func TestGeneralDelegationG2Flow(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -667,6 +682,8 @@ func TestGeneralDelegationG2Flow(t *testing.T) {
 // Integration: evidence, a peer review and a human sign-off on one assignment. A return from one requirement closes the
 // whole submission; a resubmission makes earlier decisions stale; only the new submission's decisions complete it.
 func TestGeneralDelegationMixedRequirements(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)

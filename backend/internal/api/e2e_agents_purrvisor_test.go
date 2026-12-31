@@ -16,6 +16,7 @@ import (
 )
 
 func TestPurrvisorSpawnsAgents(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -56,6 +57,7 @@ func TestPurrvisorSpawnsAgents(t *testing.T) {
 }
 
 func TestEscalationPurrsAndShellMirror(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -139,6 +141,8 @@ tool post_purr {"markdown":"# Heading with *emphasis*\nmore text"}`}, nil)
 // A supervised kitten reports and asks for reviews through its Purrvisor, not the user's feed; an unsupervised one
 // still posts the purr and the diff Hairball.
 func TestSupervisedReportsGoToPurrvisor(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -205,6 +209,7 @@ func TestSupervisedReportsGoToPurrvisor(t *testing.T) {
 // A kitten that reports done right after its last edit must be reported with its real change count, not the
 // 3 s cached one (the Purrvisor decides on "no file changes" whether a review is due).
 func TestSupervisedReportUsesFreshChanges(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -237,6 +242,8 @@ func TestSupervisedReportUsesFreshChanges(t *testing.T) {
 
 // Purrvisors get compact tool output: get_diff with stat and a path filter, and a bounded transcript page.
 func TestPurrvisorCompactToolOutputs(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -344,6 +351,7 @@ func TestPurrvisorCompactToolOutputs(t *testing.T) {
 }
 
 func TestMergeApprovalReleasesMerge(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -448,6 +456,7 @@ func TestMergeApprovalReleasesMerge(t *testing.T) {
 // Presets are capped by the user's kitten policy and combine with enabled_toys by union; a missing preset keeps
 // the old behaviour.
 func TestKittenPresets(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -498,6 +507,8 @@ func TestKittenPresets(t *testing.T) {
 // report_done states what Meowstro observed (branch, HEAD, uncommitted files, changes, task exit codes) apart from
 // the agent's summary, and never says "no need to review" or "verified".
 func TestReportDoneEvidence(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -580,6 +591,7 @@ func TestReportDoneEvidence(t *testing.T) {
 // A task's command can carry a secret. Evidence must never republish it, on any route: the supervisor's delivery,
 // the feed, or the report_done reply.
 func TestReportEvidenceNeverRepublishesCommands(t *testing.T) {
+	t.Parallel()
 	const secret = "SENTINEL-7f3a9c"
 	e := newEnv(t)
 	ctx := context.Background()
@@ -651,6 +663,7 @@ func TestReportEvidenceNeverRepublishesCommands(t *testing.T) {
 
 // A Purrvisor has no project_id; push_branch/sync_upstream must use its primary project, not "".
 func TestPurrvisorPushBranchUsesPrimaryProject(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	var claude store.Account

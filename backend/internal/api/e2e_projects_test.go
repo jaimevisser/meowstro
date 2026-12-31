@@ -20,6 +20,7 @@ import (
 )
 
 func TestProjectBrowse(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var proj store.Project
 	e.must("POST", "/projects", map[string]any{"name": "browse"}, &proj)
@@ -265,6 +266,7 @@ func TestProjectBrowse(t *testing.T) {
 }
 
 func TestDeleteProject(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	var acc store.Account

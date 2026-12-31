@@ -152,6 +152,7 @@ func (le *landEnv) assertClean(originMain string) {
 // Green: two kittens land together; the check runs on the merged tree as a heavy task of the Purrvisor, main is
 // fast-forwarded to the reported merge commit (one --no-ff merge per kitten, with the trailer), nothing is pushed.
 func TestLandWorkGreenFastForwards(t *testing.T) {
+	t.Parallel()
 	le := newLandEnv(t, true, "Kid", "Kid2")
 	originMain := le.git(le.origin, "rev-parse", "refs/heads/main")
 	base := le.main()
@@ -196,6 +197,7 @@ func TestLandWorkGreenFastForwards(t *testing.T) {
 // Red: a failing check leaves main alone and reports the exit code and the output's tail; the default check is
 // scripts/gate.sh (absent here, so it fails too).
 func TestLandWorkRedLeavesMain(t *testing.T) {
+	t.Parallel()
 	le := newLandEnv(t, true, "Kid")
 	originMain := le.git(le.origin, "rev-parse", "refs/heads/main")
 	base := le.main()
@@ -227,6 +229,7 @@ func TestLandWorkRedLeavesMain(t *testing.T) {
 
 // Conflict: kittens that touch the same lines cannot land together; nothing runs and main stays.
 func TestLandWorkConflictLeavesMain(t *testing.T) {
+	t.Parallel()
 	le := newLandEnv(t, true, "Kid", "Kid2")
 	originMain := le.git(le.origin, "rev-parse", "refs/heads/main")
 	base := le.main()
@@ -250,6 +253,7 @@ func TestLandWorkConflictLeavesMain(t *testing.T) {
 
 // Moved main: when main moves while the check runs, the green check does not land and says re-run.
 func TestLandWorkRefusesWhenMainMoved(t *testing.T) {
+	t.Parallel()
 	le := newLandEnv(t, true, "Kid", "Kid2")
 	originMain := le.git(le.origin, "rev-parse", "refs/heads/main")
 	le.commit("Kid", "a.txt", "a\n")
@@ -277,6 +281,7 @@ func TestLandWorkRefusesWhenMainMoved(t *testing.T) {
 // Without can_merge the user approves first (a land hairball naming every agent and the check); approval runs
 // the gated landing.
 func TestLandWorkNeedsApprovalWithoutCanMerge(t *testing.T) {
+	t.Parallel()
 	le := newLandEnv(t, false, "Kid")
 	originMain := le.git(le.origin, "rev-parse", "refs/heads/main")
 	base := le.main()
@@ -315,6 +320,8 @@ func TestLandWorkNeedsApprovalWithoutCanMerge(t *testing.T) {
 // to a side when the scope names one; other kinds and declared checks are left alone. The brief says to run the
 // command exactly.
 func TestSpawnDefaultsCodeChecksToGate(t *testing.T) {
+	slowTest(t)
+	t.Parallel()
 	le := newLandEnv(t, true, "Kid")
 	os.MkdirAll(filepath.Join(le.kids["Kid"].WorktreePath, "scripts"), 0o755)
 	le.commit("Kid", "scripts/gate.sh", "#!/bin/sh\n# usage: gate.sh [all|backend|frontend]\n")
@@ -365,6 +372,7 @@ func TestSpawnDefaultsCodeChecksToGate(t *testing.T) {
 // A plain branch name (no agent) lands from the Purrvisor's primary project; a name that is neither a child nor a
 // branch is refused. Without can_merge a branch-only landing is asked as a question carrying the land request.
 func TestLandWorkPlainBranch(t *testing.T) {
+	t.Parallel()
 	le := newLandEnv(t, true, "Kid")
 	originMain := le.git(le.origin, "rev-parse", "refs/heads/main")
 	le.commit("Kid", "topic.txt", "t\n")
@@ -389,6 +397,7 @@ func TestLandWorkPlainBranch(t *testing.T) {
 }
 
 func TestLandWorkPlainBranchApproval(t *testing.T) {
+	t.Parallel()
 	le := newLandEnv(t, false, "Kid")
 	le.commit("Kid", "topic.txt", "t\n")
 	le.git(le.repo, "branch", "topic/y", le.kids["Kid"].Branch)

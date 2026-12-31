@@ -15,6 +15,7 @@ import (
 
 // Shared backlog: capture, eligibility, atomic claim into the personal work queue, dependencies, return rules, restart.
 func TestBacklogWork(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	var acc store.Account
@@ -170,8 +171,13 @@ func TestBacklogWork(t *testing.T) {
 	if winner == bob.ID {
 		winAg = bob
 	}
-	eventually(t, "dispatched", func() bool { return dispatches(winAg) >= 1 })
-	time.Sleep(300 * time.Millisecond)
+	// the winning claim queued the dispatch before it returned: once both turn loops are empty, every
+	// dispatch there will be is in a transcript
+	e.waitSettled(ann.ID)
+	e.waitSettled(bob.ID)
+	if dispatches(winAg) < 1 {
+		t.Fatal("the winner was not dispatched")
+	}
 	if dispatches(ann) != 0 && dispatches(bob) != 0 {
 		t.Fatal("both Purrvisors were dispatched")
 	}
@@ -188,7 +194,8 @@ func TestBacklogWork(t *testing.T) {
 	defer m2.Close()
 	m2.ResumeQueues()
 	m2.ResumeQueues()
-	time.Sleep(300 * time.Millisecond)
+	// ResumeQueues queues any dispatch before it returns: an empty turn loop on m2 means none was started
+	e.waitOn("restarted manager's turn loops empty", func() bool { return !m2.LoopBusyForTest(ann.ID) && !m2.LoopBusyForTest(bob.ID) })
 	if n := dispatches(ann) + dispatches(bob); n != n1 || get(anyone.ID).Status != "claimed" || get(child.ID).Blocked != true {
 		t.Fatalf("after restart: %d dispatches, %+v", n, get(anyone.ID))
 	}
@@ -210,14 +217,16 @@ func TestBacklogWork(t *testing.T) {
 	}
 	// idle means the turn loop is done too: a dispatched turn may not have started (status still idle) yet,
 	// and would flip the status to working under the direct status writes below
-	settled := func() bool { return e.status(loser.ID) == "idle" && !e.m.LoopBusyForTest(loser.ID) }
-	eventually(t, "loser idle", settled)
+	e.waitSettled(loser.ID)
 	c, r := claim(anyone.ID, loser.ID)
 	if c != 200 {
 		t.Fatalf("re-claim: %d", c)
 	}
 	// completing it marks the backlog item done and unblocks the dependent
-	eventually(t, "re-dispatched", func() bool { return dispatches(loser) >= 1 })
+	e.waitSettled(loser.ID) // the claim queued the dispatch; its turn is over
+	if dispatches(loser) < 1 {
+		t.Fatal("not re-dispatched")
+	}
 	complete(r.WorkItem.ID)
 	if b := get(anyone.ID); b.Status != "done" || b.DoneAt == 0 {
 		t.Fatalf("not done: %+v", b)
@@ -225,7 +234,7 @@ func TestBacklogWork(t *testing.T) {
 	if ch := get(child.ID); ch.Blocked || len(ch.DependsOn) != 1 {
 		t.Fatalf("child still blocked: %+v", ch)
 	}
-	eventually(t, "loser idle again", settled)
+	e.waitSettled(loser.ID)
 	if c, _ := claim(anyone.ID, loser.ID); c != 409 {
 		t.Fatalf("claim of a done item: %d", c)
 	}
@@ -271,6 +280,7 @@ func TestBacklogWork(t *testing.T) {
 
 // The MCP tools: add, list, claim, next.
 func TestBacklogMCPTools(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -308,6 +318,7 @@ func TestBacklogMCPTools(t *testing.T) {
 // Review fixes: live backlog.updated on cancel/complete of the claimed work item, no transfer of claimed work, no new
 // dependencies on a claimed item.
 func TestBacklogWorkCouplingEvents(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -336,7 +347,7 @@ func TestBacklogWorkCouplingEvents(t *testing.T) {
 	// waits for a backlog.updated of the project in which the item has the wanted status
 	expect := func(item, status string) {
 		t.Helper()
-		deadline := time.After(5 * time.Second)
+		deadline := time.After(waitLimit)
 		for {
 			select {
 			case ev := <-evs:
@@ -361,7 +372,7 @@ func TestBacklogWorkCouplingEvents(t *testing.T) {
 	e.must("PATCH", "/work/"+w1.ID, map[string]any{"state": "cancelled"}, nil)
 	expect(one.ID, "open") // the trigger cleared the link first; the event must still go out
 
-	eventually(t, "bob idle", func() bool { return e.status(bob.ID) == "idle" })
+	e.waitSettled(bob.ID)
 	w2 := claim(one.ID, bob)
 	eventually(t, "bob dispatched", func() bool { return !mustWork(t, e, w2.ID).DispatchPending })
 	two := add(map[string]any{"text": "two", "assignee_agent_id": bob.ID})
@@ -369,12 +380,12 @@ func TestBacklogWorkCouplingEvents(t *testing.T) {
 	if w3.State != "queued" {
 		t.Fatalf("named claim %+v", w3)
 	}
-	time.Sleep(500 * time.Millisecond) // let Ann's cancelled first dispatch settle
+	e.waitSettled(ann.ID) // Ann's cancelled first dispatch has run its turn
 	before := strings.Count(e.transcript(ann.ID), "(id "+w3.ID+",")
 	if c := e.do("POST", "/work/"+w3.ID+"/transfer", map[string]any{"agent_id": ann.ID}, nil); c != 409 {
 		t.Fatalf("transfer of claimed work: %d", c)
 	}
-	time.Sleep(300 * time.Millisecond)
+	e.waitSettled(ann.ID) // a (wrong) dispatch would have been queued before the 409
 	if x := mustWork(t, e, w3.ID); x.AgentID != bob.ID || x.State != "queued" || strings.Count(e.transcript(ann.ID), "(id "+w3.ID+",") != before {
 		t.Fatalf("rejected transfer mutated or dispatched: %+v", x)
 	}
@@ -399,6 +410,7 @@ func mustWork(t *testing.T, e *env, id string) store.WorkItem {
 // A backlog item of a secondary project carries that project in the work row and in the dispatched prompt, and
 // queued work is not dispatched once the Purrvisor lost access to the project.
 func TestBacklogCrossProject(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	var acc store.Account

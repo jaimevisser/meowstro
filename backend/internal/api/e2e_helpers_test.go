@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -18,10 +19,12 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/auth"
 	"github.com/jaimevisser/meowstro/backend/internal/contract"
 	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel/fakeollama"
 	"github.com/jaimevisser/meowstro/backend/internal/secretcli"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
+	"github.com/jaimevisser/meowstro/backend/internal/store/storetest"
 	"github.com/jaimevisser/meowstro/backend/internal/testenv"
 )
 
@@ -33,6 +36,20 @@ type env struct {
 	srv *httptest.Server
 	ln  net.Listener
 	h   http.Handler
+	clk *clock.Fake // set by newEnvClock
+}
+
+// schedulerTick is the period of the node's scheduler (due boops, start boops, peer polls).
+const schedulerTick = 2 * time.Second
+
+// tick runs one scheduler pass on a fake-clock node: it waits for the scheduler's ticker and advances the clock
+// by one period. What the pass does (fire due boops) happens right after; wait for it with waitOn.
+func (e *env) tick() {
+	e.t.Helper()
+	if err := e.clk.WaitTimer(schedulerTick, waitLimit); err != nil {
+		e.t.Fatal(err)
+	}
+	e.clk.Advance(schedulerTick)
 }
 
 // tag is the node suffix of the log files this node writes (last 6 characters of the node id, lowercased).
@@ -46,8 +63,26 @@ func newEnvAuth(t *testing.T, cfg auth.Config) *env { return newEnvSeed(t, cfg, 
 // newEnvSeed is newEnvAuth with a hook that fills the database before the node starts.
 func newEnvSeed(t *testing.T, cfg auth.Config, seed func(*store.DB)) *env {
 	t.Helper()
+	return newEnvOpts(t, envOpts{auth: cfg, seed: seed})
+}
+
+// newEnvClock starts a node whose timers run on clk (see e.tick).
+func newEnvClock(t *testing.T, clk *clock.Fake) *env {
+	t.Helper()
+	return newEnvOpts(t, envOpts{clock: clk})
+}
+
+type envOpts struct {
+	auth  auth.Config
+	seed  func(*store.DB) // fills the database before the node starts
+	clock *clock.Fake     // nil = the wall clock
+}
+
+func newEnvOpts(t *testing.T, o envOpts) *env {
+	t.Helper()
+	cfg, seed := o.auth, o.seed
 	dir := t.TempDir()
-	db, err := store.Open(filepath.Join(dir, "m.db"))
+	db, err := storetest.Open(filepath.Join(dir, "m.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +94,11 @@ func newEnvSeed(t *testing.T, cfg auth.Config, seed func(*store.DB)) *env {
 		t.Fatal(err)
 	}
 	url := "http://" + ln.Addr().String()
-	m, err := core.New(core.Config{DataDir: dir, NodeName: "test", MCPBase: url, Version: "test", LocalModelHost: freeLocalHost()}, db, events.New(db))
+	ccfg := core.Config{DataDir: dir, NodeName: "test", MCPBase: url, Version: "test", LocalModelHost: freeLocalHost()}
+	if o.clock != nil {
+		ccfg.Clock = o.clock
+	}
+	m, err := core.New(ccfg, db, events.New(db))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +109,7 @@ func newEnvSeed(t *testing.T, cfg auth.Config, seed func(*store.DB)) *env {
 	srv.Listener.Close()
 	srv.Listener = ln
 	srv.Start()
-	e := &env{t: t, url: url, tok: tok, m: m, srv: srv, ln: ln, h: h}
+	e := &env{t: t, url: url, tok: tok, m: m, srv: srv, ln: ln, h: h, clk: o.clock}
 	t.Cleanup(func() { e.srv.Close(); m.Close(); db.Close() })
 	return e
 }
@@ -115,9 +154,10 @@ func (e *env) must(method, path string, body any, out any) {
 	}
 }
 
+// eventually polls f every 50ms until it holds (waitLimit at most: the suite runs its tests in parallel, under -race).
 func eventually(t *testing.T, what string, f func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for time.Now().Before(deadline) {
 		if f() {
 			return
@@ -125,6 +165,117 @@ func eventually(t *testing.T, what string, f func() bool) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for: %s", what)
+}
+
+// slowTest skips one of the slowest e2e tests (about 13s or more with the suite running in parallel) under -short:
+// `scripts/gate.sh quick` leaves them out, the full gate runs them.
+func slowTest(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("slow e2e test: skipped by -short (scripts/gate.sh quick); the full gate runs it")
+	}
+}
+
+// ---------- event-driven waits ----------
+//
+// waitOn and the helpers built on it wait for a real condition instead of sleeping: they re-check it each time the
+// node publishes an event (an event is stored before it is broadcast, so the state it announces is readable), and
+// every waitRecheck for state that changes without one (a turn loop picking up its queue). Prefer them to
+// eventually() when the condition is a moment in a turn, a task or a delivery; eventually() stays fine for cheap
+// exact conditions.
+
+const (
+	waitLimit   = 30 * time.Second
+	waitRecheck = 100 * time.Millisecond
+)
+
+// waitOn waits until cond holds, or fails the test after waitLimit with what.
+func (e *env) waitOn(what string, cond func() bool) {
+	e.t.Helper()
+	ch, cancel := e.m.Bus.Subscribe()
+	defer cancel()
+	tick := time.NewTicker(waitRecheck)
+	defer tick.Stop()
+	deadline := time.NewTimer(waitLimit)
+	defer deadline.Stop()
+	for !cond() {
+		select {
+		case <-ch:
+			for drained := false; !drained; { // one re-check for a burst of events
+				select {
+				case <-ch:
+				default:
+					drained = true
+				}
+			}
+		case <-tick.C:
+		case <-deadline.C:
+			e.t.Fatalf("timed out after %s waiting for: %s", waitLimit, what)
+		}
+	}
+}
+
+// settled reports whether a cat is idle and its turn loop has nothing running or queued (a dispatched turn can
+// wait to start while the status still reads idle).
+func (e *env) settled(agentID string) bool {
+	a, err := e.m.DB.GetAgent(context.Background(), agentID)
+	return err == nil && a.Status == "idle" && !e.m.LoopBusyForTest(agentID)
+}
+
+// waitSettled waits until the cat is idle with an empty turn loop.
+func (e *env) waitSettled(agentID string) {
+	e.t.Helper()
+	e.waitOn("cat "+agentID+" idle with an empty turn loop", func() bool { return e.settled(agentID) })
+}
+
+// waitTranscript waits until one transcript row of the cat contains all parts.
+func (e *env) waitTranscript(agentID string, parts ...string) {
+	e.t.Helper()
+	e.waitOn(fmt.Sprintf("a transcript row of %s with %q", agentID, parts), func() bool { return e.transcriptHas(agentID, parts...) })
+}
+
+// waitDelivered waits until text is in the cat's transcript and the turn it started (if any) is over.
+func (e *env) waitDelivered(agentID, text string) {
+	e.t.Helper()
+	e.waitOn(fmt.Sprintf("%q delivered to %s and its turn over", text, agentID), func() bool {
+		return e.transcriptHas(agentID, text) && e.settled(agentID)
+	})
+}
+
+// waitTaskEnded waits for the task to leave running/queued and returns it.
+func (e *env) waitTaskEnded(taskID string) store.Task {
+	e.t.Helper()
+	var tk store.Task
+	e.waitOn("task "+taskID+" ends", func() bool {
+		var err error
+		tk, err = e.m.DB.GetTask(context.Background(), taskID)
+		return err == nil && tk.State != "running" && tk.State != "queued"
+	})
+	return tk
+}
+
+// waitTaskResult waits for the task to end and its exit notification to reach the cat's transcript, with the turn
+// that notification started over.
+func (e *env) waitTaskResult(taskID string) store.Task {
+	e.t.Helper()
+	tk := e.waitTaskEnded(taskID)
+	e.waitOn("exit of task "+taskID+" delivered", func() bool {
+		return e.transcriptHas(tk.AgentID, "Background task", taskID, "finished with exit code") && e.settled(tk.AgentID)
+	})
+	return tk
+}
+
+// waitVerification waits until the cat's current assignment verification satisfies ok (GET /agents/{id}/verification)
+// and returns it, e.g. a state of "verified" with every check passed.
+func (e *env) waitVerification(agentID, what string, ok func(core.Verification) bool) core.Verification {
+	e.t.Helper()
+	var v core.Verification
+	e.waitOn("verification of "+agentID+": "+what, func() bool {
+		v = core.Verification{}
+		e.must("GET", "/agents/"+agentID+"/verification", nil, &v)
+		return ok(v)
+	})
+	return v
 }
 
 func (e *env) transcript(agentID string) string {

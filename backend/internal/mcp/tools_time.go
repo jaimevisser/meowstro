@@ -31,7 +31,7 @@ func timeTools() []Tool {
 					return nil, errors.New("in_secs must be positive and cannot be combined with another source or config")
 				}
 				a.Source = "schedule"
-				a.Config = json.RawMessage(fmt.Sprintf(`{"kind":"once","at":%d}`, time.Now().Add(time.Duration(a.InSecs)*time.Second).UnixMilli()))
+				a.Config = json.RawMessage(fmt.Sprintf(`{"kind":"once","at":%d}`, c.M.Clock().Now().Add(time.Duration(a.InSecs)*time.Second).UnixMilli()))
 				if a.Name == "" {
 					a.Name = c.Agent.Name + " wake-up"
 				}

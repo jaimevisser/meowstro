@@ -438,7 +438,7 @@ func (m *Manager) execJob(ctx context.Context, j store.Job, dir, src string) (co
 			}
 		}
 	}()
-	timer := time.AfterFunc(time.Duration(j.TimeoutSecs)*time.Second, func() {
+	timer := m.clk.AfterFunc(time.Duration(j.TimeoutSecs)*time.Second, func() {
 		m.jobMu.Lock()
 		timedOut = true
 		m.jobMu.Unlock()
@@ -529,6 +529,9 @@ func (m *Manager) CancelJob(ctx context.Context, peer, id string) (store.Job, er
 				}
 			}
 			m.jobMu.Unlock()
+			if jr != nil {
+				m.hook("cancel", id) // test seam: the runner is marked cancelled
+			}
 			if jr == nil { // a running row without a runner: left by a node that restarted; its process may live on
 				m.DB.FinishJobLost(ctx, id, "worker restarted; the job may still be running", true)
 			}
@@ -555,7 +558,8 @@ func (m *Manager) hook(stage, id string) {
 }
 
 // SetJobHook installs a test seam called while a job is promoted ("promoted", runner registered, workspace not
-// built yet) and right before its process would start ("prepared").
+// built yet), right before its process would start ("prepared"), and when CancelJob has marked a running job's
+// runner cancelled ("cancel").
 func (m *Manager) SetJobHook(f func(stage, id string)) { m.jobHook = f }
 
 // reapJobs settles the jobs a previous run of this node left behind. A queued job never started: lost, confirmed.

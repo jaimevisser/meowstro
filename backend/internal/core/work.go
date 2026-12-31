@@ -572,7 +572,7 @@ const (
 	gateLost              // confirmed: the Purrvisor has no access to the backlog item's project any more
 )
 
-var backlogGateRetry = 3 * time.Second
+const backlogGateRetry = 3 * time.Second
 
 func (m *Manager) backlogOf(ctx context.Context, workID string) (store.BacklogItem, bool, error) {
 	if m.backlogLookup != nil {
@@ -618,7 +618,7 @@ func (m *Manager) loseBacklogWork(ctx context.Context, agentID, workID, projectI
 
 // retryDeliverLater re-delivers a pending item after a failed gate lookup.
 func (m *Manager) retryDeliverLater(agentID, workID string) {
-	time.AfterFunc(backlogGateRetry, func() {
+	m.clk.AfterFunc(backlogGateRetry, func() {
 		if m.ctx.Err() != nil {
 			return
 		}

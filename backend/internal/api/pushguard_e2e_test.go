@@ -15,6 +15,7 @@ import (
 // A kitten's worktree shares the replica's origin (the upstream). A plain `git push origin` from it must be
 // refused so nothing is published by accident; push_branch still publishes.
 func TestWorktreePushGuard(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	up := filepath.Join(t.TempDir(), "upstream.git")
