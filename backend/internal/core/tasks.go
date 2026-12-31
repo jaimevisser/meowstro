@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"os/exec"
 	"regexp"
@@ -112,7 +113,7 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 		}
 		return m.launchTask(context.Background(), a, t, spec, re, env)
 	}})
-	m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": "queued"})
+	m.Bus.Publish("task.updated", agentID, a.ProjectID, events.TaskUpdate{TaskID: t.ID, State: "queued"})
 	m.pumpHeavy()
 	cur, err := m.DB.GetTask(ctx, t.ID)
 	if err != nil {
@@ -224,7 +225,7 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 		if spec.WakeOn.Exit != nil && *spec.WakeOn.Exit && !killed {
 			poke(fmt.Sprintf("finished with exit code %d after %s", code, time.Since(started).Round(time.Second)))
 		}
-		m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": state, "exit_code": code})
+		m.Bus.Publish("task.updated", agentID, a.ProjectID, events.TaskUpdate{TaskID: t.ID, State: state, ExitCode: events.Ptr(code)})
 		m.publishAssignment(context.Background(), agentID, a.ProjectID, t.AssignmentID)
 		if t.AssignmentID != nil && state != "exited" {
 			m.maybeEscalate(context.Background(), a, *t.AssignmentID)
@@ -244,7 +245,7 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 		m.DB.FinishTask(ctx, t.ID, "failed", &code)
 		m.finishLand(t.ID, "failed", code)
 		m.publishAssignment(ctx, agentID, a.ProjectID, t.AssignmentID)
-		m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": "failed", "exit_code": code})
+		m.Bus.Publish("task.updated", agentID, a.ProjectID, events.TaskUpdate{TaskID: t.ID, State: "failed", ExitCode: events.Ptr(code)})
 		return fmt.Errorf("start task: %w", err)
 	}
 	m.mu.Lock()
@@ -273,7 +274,7 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 			}
 		}()
 	}
-	m.Bus.Publish("task.updated", agentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": "running"})
+	m.Bus.Publish("task.updated", agentID, a.ProjectID, events.TaskUpdate{TaskID: t.ID, State: "running"})
 	return nil
 }
 

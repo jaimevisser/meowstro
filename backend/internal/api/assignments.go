@@ -12,7 +12,7 @@ func (s *Server) assignmentRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]any{"assignments": list})
+		return writeJSON(w, assignmentsResponse{Assignments: list})
 	})
 	s.handle("GET "+p+"/agents/{id}/verification", func(w http.ResponseWriter, r *http.Request) error {
 		var v core.Verification
@@ -28,9 +28,7 @@ func (s *Server) assignmentRoutes(p string) {
 		return writeJSON(w, v)
 	})
 	s.handle("POST "+p+"/agents/{id}/assignments/{aid}/ack", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			Note string `json:"note"`
-		}
+		var in postAgentsAssignmentsAckRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -41,12 +39,7 @@ func (s *Server) assignmentRoutes(p string) {
 		return writeJSON(w, asg)
 	})
 	s.handle("POST "+p+"/agents/{id}/assignments/{aid}/review", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			Submission  int    `json:"submission"`
-			Requirement string `json:"requirement"`
-			Decision    string `json:"decision"`
-			Note        string `json:"note"`
-		}
+		var in postAgentsAssignmentsReviewRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -57,12 +50,7 @@ func (s *Server) assignmentRoutes(p string) {
 		return writeJSON(w, rv)
 	})
 	s.handle("POST "+p+"/agents/{id}/assignments/{aid}/signoff", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			Submission  int    `json:"submission"`
-			Requirement string `json:"requirement"`
-			Decision    string `json:"decision"`
-			Note        string `json:"note"`
-		}
+		var in postAgentsAssignmentsSignoffRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}

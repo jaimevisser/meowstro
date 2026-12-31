@@ -22,7 +22,7 @@ func (s *Server) meshRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]any{"node_id": s.M.NodeID, "memory_head": s.M.MemoryHead(), "origins": origins})
+		return writeJSON(w, meshCursorsResponse{NodeID: s.M.NodeID, MemoryHead: s.M.MemoryHead(), Origins: origins})
 	})
 	s.handle("GET "+p+"/mesh/ops", func(w http.ResponseWriter, r *http.Request) error {
 		q := r.URL.Query()
@@ -43,7 +43,7 @@ func (s *Server) meshRoutes(p string) {
 		if len(ops) > 0 {
 			next = ops[len(ops)-1].Seq
 		}
-		return writeJSON(w, map[string]any{"ops": ops, "next": next, "more": more})
+		return writeJSON(w, meshOpsPage{Ops: ops, Next: next, More: more})
 	})
 	s.handle("GET "+p+"/mesh/snapshot", func(w http.ResponseWriter, r *http.Request) error {
 		q := r.URL.Query()
@@ -58,7 +58,7 @@ func (s *Server) meshRoutes(p string) {
 		if rows == nil {
 			rows = []store.SnapRow{}
 		}
-		return writeJSON(w, map[string]any{"rows": rows, "next": next, "more": more})
+		return writeJSON(w, meshSnapshotPage{Rows: rows, Next: next, More: more})
 	})
 	s.handle("GET "+p+"/mesh/memory/bundle", func(w http.ResponseWriter, r *http.Request) error {
 		var have []string
@@ -152,10 +152,7 @@ func (s *Server) meshRoutes(p string) {
 	})
 	// A node introduces itself with the pairing key; its key is pinned on first use (docs/sync.md stage 4b).
 	s.handle("POST "+p+"/mesh/register", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			NodeID   string            `json:"node_id"`
-			Identity *core.IdentityDoc `json:"identity"`
-		}
+		var in postMeshRegisterRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -165,7 +162,7 @@ func (s *Server) meshRoutes(p string) {
 		if err := s.M.AcceptRegistration(r.Context(), in.NodeID, *in.Identity); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]any{"ok": true, "identity": s.M.IdentityDoc()})
+		return writeJSON(w, meshRegisterResponse{OK: true, Identity: s.M.IdentityDoc()})
 	})
 	// The envelopes this node sealed for the calling node, and nothing else. Only a registered node's signature opens it.
 	s.handle("GET "+p+"/mesh/secrets", func(w http.ResponseWriter, r *http.Request) error {
@@ -177,12 +174,10 @@ func (s *Server) meshRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]any{"node_id": s.M.NodeID, "envelopes": es})
+		return writeJSON(w, meshSecretsResponse{NodeID: s.M.NodeID, Envelopes: es})
 	})
 	s.handle("POST "+p+"/mesh/nudge", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			NodeID string `json:"node_id"`
-		}
+		var in postMeshNudgeRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}

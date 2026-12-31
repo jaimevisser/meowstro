@@ -17,7 +17,8 @@ A **node** is one backend instance. The UI connects to one or more nodes; nodes 
 | Package | Responsibility |
 |---|---|
 | `internal/store` | SQLite access (modernc.org/sqlite, WAL), migrations, FTS search |
-| `internal/api` | HTTP + WebSocket server for UI and peers; auth |
+| `internal/api` | HTTP + WebSocket server for UI and peers; auth; `routeIO` declares each route's bodies |
+| `internal/contract` | the generated API and event contract (`docs/contract/api.json`): JSON schemas by reflection from the Go types, the event catalog, payload checks ([api.md](api.md#contract)) |
 | `internal/mesh` | peer registry, pairing, capability exchange, remote calls, event relay |
 | `internal/git` | clone/fetch/push, worktrees, diffs; upstream drivers |
 | `internal/upstream` | `github` (via `gh`), `mesh` (peer node), later gitlab/gitea |

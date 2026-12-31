@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"io"
 	"log/slog"
 	"net/http"
@@ -136,11 +137,29 @@ type SyncPeerStatus struct {
 	Secrets SecretsStatus `json:"secrets"`
 }
 
+// SyncRepoStatus is a project whose repo sync failed or diverged.
+type SyncRepoStatus struct {
+	ProjectID string   `json:"project_id"`
+	Name      string   `json:"name"`
+	Error     string   `json:"error,omitempty"`
+	Diverged  []string `json:"diverged,omitempty"`
+}
+
+// SyncStatusView is GET /sync/status. Its keys are in sorted order (it replaced a map).
+type SyncStatusView struct {
+	BlobsPending   int              `json:"blobs_pending"`
+	NodeID         string           `json:"node_id"`
+	Parked         []store.ParkedOp `json:"parked"`
+	Peers          []SyncPeerStatus `json:"peers"`
+	Repos          []SyncRepoStatus `json:"repos"`
+	SecretsMissing int              `json:"secrets_missing"`
+}
+
 // SyncStatus is GET /sync/status.
-func (m *Manager) SyncStatus(ctx context.Context) (map[string]any, error) {
+func (m *Manager) SyncStatus(ctx context.Context) (SyncStatusView, error) {
 	ns, err := m.DB.ListNodes(ctx)
 	if err != nil {
-		return nil, err
+		return SyncStatusView{}, err
 	}
 	peers := []SyncPeerStatus{}
 	for _, n := range ns {
@@ -149,7 +168,7 @@ func (m *Manager) SyncStatus(ctx context.Context) (map[string]any, error) {
 		}
 		sp, err := m.DB.GetSyncPeer(ctx, n.ID)
 		if err != nil {
-			return nil, err
+			return SyncStatusView{}, err
 		}
 		var ps SyncPeerStatus
 		ps.NodeID, ps.Name, ps.Status = n.ID, n.Name, n.Status
@@ -169,15 +188,9 @@ func (m *Manager) SyncStatus(ctx context.Context) (map[string]any, error) {
 	}
 	parked, err := m.DB.ListParked(ctx)
 	if err != nil {
-		return nil, err
+		return SyncStatusView{}, err
 	}
-	type repoStatus struct {
-		ProjectID string   `json:"project_id"`
-		Name      string   `json:"name"`
-		Error     string   `json:"error,omitempty"`
-		Diverged  []string `json:"diverged,omitempty"`
-	}
-	repos := []repoStatus{}
+	repos := []SyncRepoStatus{}
 	m.sy.mu.Lock()
 	ids := map[string]bool{}
 	for id := range m.sy.repoErr {
@@ -187,7 +200,7 @@ func (m *Manager) SyncStatus(ctx context.Context) (map[string]any, error) {
 		ids[id] = true
 	}
 	for id := range ids {
-		rs := repoStatus{ProjectID: id, Error: m.sy.repoErr[id], Diverged: m.sy.diverged[id]}
+		rs := SyncRepoStatus{ProjectID: id, Error: m.sy.repoErr[id], Diverged: m.sy.diverged[id]}
 		if p, err := m.DB.GetProject(ctx, id); err == nil {
 			rs.Name = p.Name
 		}
@@ -200,7 +213,7 @@ func (m *Manager) SyncStatus(ctx context.Context) (map[string]any, error) {
 	var missing int
 	m.DB.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM git_credential c WHERE NOT EXISTS (SELECT 1 FROM git_credential_secret s WHERE s.credential_id=c.id AND s.node_id=?))
 		+ (SELECT COUNT(*) FROM provider_account a WHERE a.credential_kind='token' AND NOT EXISTS (SELECT 1 FROM account_secret s WHERE s.account_id=a.id AND s.node_id=?))`, m.NodeID, m.NodeID).Scan(&missing)
-	return map[string]any{"node_id": m.NodeID, "peers": peers, "parked": parked, "repos": repos, "blobs_pending": pending, "secrets_missing": missing}, nil
+	return SyncStatusView{NodeID: m.NodeID, Peers: peers, Parked: parked, Repos: repos, BlobsPending: pending, SecretsMissing: missing}, nil
 }
 
 // SyncAllMemory pulls from every paired peer and waits (POST /sync/run).
@@ -258,7 +271,7 @@ func (m *Manager) syncPeer(ctx context.Context, n store.Node, wait bool) {
 		m.sy.last[n.ID] = time.Now()
 		m.sy.again[n.ID] = false
 		m.sy.mu.Unlock()
-		m.Bus.Publish("sync.updated", "", "", map[string]string{"node_id": n.ID})
+		m.Bus.Publish("sync.updated", "", "", events.SyncUpdated{NodeID: n.ID})
 		pctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		changed, tip, err := m.pullMemory(pctx, n)
 		m.saveMemoryResult(n, changed, tip, err) // visible before the (longer) ops, repo and blob work below
@@ -291,7 +304,7 @@ func (m *Manager) syncPeer(ctx context.Context, n store.Node, wait bool) {
 			m.sy.running[n.ID] = false
 		}
 		m.sy.mu.Unlock()
-		m.Bus.Publish("sync.updated", "", "", map[string]string{"node_id": n.ID})
+		m.Bus.Publish("sync.updated", "", "", events.SyncUpdated{NodeID: n.ID})
 		if !again {
 			break
 		}
@@ -585,6 +598,6 @@ func (m *Manager) saveMemoryResult(n store.Node, changed bool, tip string, err e
 	}
 	m.DB.SaveSyncPeer(m.ctx, sp)
 	if changed {
-		m.Bus.Publish("knowledge.updated", "", "", map[string]string{"kind": "sync", "project": ""})
+		m.Bus.Publish("knowledge.updated", "", "", events.KnowledgeUpdated{Kind: "sync", Project: ""})
 	}
 }

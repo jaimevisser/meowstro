@@ -7,9 +7,9 @@ Where things live in `frontend/lib`, and the conventions for adding to it. Keep 
 | Folder | What lives there |
 |---|---|
 | `api/` | `api_client.dart`: the typed REST client (docs/api.md). `local_token*.dart`: the macOS local token. |
-| `models/` | Hand-written JSON models, one file per domain. `models.dart` is a barrel. |
+| `models/` | Hand-written JSON models, one file per domain, checked against the generated contract `docs/contract/api.json` by `test/contract_test.dart`. `models.dart` is a barrel. |
 | `state/` | Riverpod providers and notifiers. `providers.dart` is a barrel. |
-| `ui/` | App shell: `home.dart` (layout, WS event refresh), `connect_screen.dart`, `theme.dart`. |
+| `ui/` | App shell: `home.dart` (layout; WS event refresh through `liveSyncHandlers`), `connect_screen.dart`, `theme.dart`. |
 | `ui/left/` | Left pane: project and cat lists, rows, usage widget, node chips. |
 | `ui/center/` | `agent_shell.dart` (cat page tabs), `project_shell.dart` (project page). |
 | `ui/center/chat/` | Cat chat: `chat_view`, bubbles, tool chips, `composer`, cat bubble, account switch. |
@@ -48,14 +48,15 @@ Where things live in `frontend/lib`, and the conventions for adding to it. Keep 
 - The right pane's changes (groups, Commit and Merge enable rules, the "Nothing to commit" and empty-state texts): `state/changes_logic.dart`; the model `ChangeSet` in `models/git.dart`; the diff layer is part of `DiffQuery` and `Selection.diffLayer`.
 - A write to the backend followed by a refresh: `state/actions.dart` (`patchCatSettings`), otherwise `ref.read(apiProvider)` plus `ref.invalidate`.
 - Login wizard: pure step logic `state/login_wizard_logic.dart`, UI `ui/settings/login_wizard.dart`.
-- Which providers a WS event refreshes: `ui/home.dart`.
+- Which providers a WS event refreshes: `liveSyncHandlers` in `ui/home.dart`, a map from every contract event type to its handler (a no-op entry names the notifier that handles it instead); an unknown type is logged once. `test/contract_test.dart` checks its keys against `docs/contract/api.json`.
+- Whether a model matches the backend: `test/contract_test.dart` (`models` maps each `lib/models` class to its contract schema; `untyped` lists the ones with no Go type; `knownDrift` the accepted helper mismatches) with the contract reader and the key-recording map in `test/contract/contract.dart`.
 - Balancing suggestions (docs/api.md "Balancing suggestions"): the typed calls `usageSuggestions`, `usageSuggestionsExplain`, `balanceSettings`, `setBalanceSettings` in `api/api_client.dart`; models `models/balance.dart`; providers `balanceExplainProvider` (refetched on `usage.suggestions`) and `balanceSettingsProvider` in `state/api_providers.dart`; pure rules (threshold check, "N suggested moves", who can move, the confirm note) in `state/balance_logic.dart`. The litter-box line: `ui/left/balance_chip.dart`; the list `ui/left/balance_dialog.dart`, one move `ui/left/balance_row.dart` (Move calls `switchAccount` with `keepModel` and a `note`, in `ui/center/chat/account_switch.dart`); the thresholds form `ui/settings/balance_section.dart` (in the Accounts tab).
 - A model's fields: `models/<domain>.dart`.
 - Left pane's collapsible header is `ui/left/left_section_header.dart` (not the shared `ui/common/section_header.dart`).
 
 ## How it fits
 
-`ApiClient` (`api/`) is read by the providers in `state/`. Widgets read them with `ref.watch`, and call mutations through `ref.read(apiProvider)`. Live updates arrive on `/ws/events`: `ui/home.dart` invalidates the matching providers, and `MessagesNotifier` applies message events directly.
+`ApiClient` (`api/`) is read by the providers in `state/`. Widgets read them with `ref.watch`, and call mutations through `ref.read(apiProvider)`. Live updates arrive on `/ws/events`: `ui/home.dart` dispatches each event through `liveSyncHandlers` (keyed by type) to invalidate the matching providers, and `MessagesNotifier` applies message events directly. Shapes come from `docs/contract/api.json`; a new model gets a line in `test/contract_test.dart`, a new event type a `liveSyncHandlers` entry.
 
 ## Conventions
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"net/http"
 	"time"
@@ -37,7 +38,7 @@ func (m *Manager) pollPeers() {
 		}
 		if err != nil {
 			if was == "online" {
-				m.Bus.Publish("node.status", "", "", map[string]string{"node_id": n.ID, "status": "offline"})
+				m.Bus.Publish("node.status", "", "", events.NodeStatus{NodeID: n.ID, Status: "offline"})
 			}
 			continue
 		}
@@ -59,7 +60,7 @@ func (m *Manager) pollPeers() {
 		n.Capabilities, n.LastSeenAt = info.Node.Capabilities, store.Now()
 		m.DB.UpsertNode(ctx, n)
 		if was != "online" {
-			m.Bus.Publish("node.status", "", "", map[string]string{"node_id": n.ID, "status": "online"})
+			m.Bus.Publish("node.status", "", "", events.NodeStatus{NodeID: n.ID, Status: "online"})
 		}
 		m.maybePull(n, was != "online")
 	}

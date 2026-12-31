@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"net/http"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel"
-	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
 func (s *Server) accountRoutes(p string) {
@@ -21,10 +21,7 @@ func (s *Server) accountRoutes(p string) {
 		return writeJSON(w, as)
 	})
 	s.handle("POST "+p+"/accounts", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			store.Account
-			Token string `json:"token"`
-		}
+		var in postAccountsRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -35,10 +32,7 @@ func (s *Server) accountRoutes(p string) {
 		return writeJSON(w, a)
 	})
 	s.handle("PATCH "+p+"/accounts/{id}", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			Label, Command *string
-			Settings       json.RawMessage
-		}
+		var in patchAccountsRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -60,7 +54,7 @@ func (s *Server) accountRoutes(p string) {
 		if err := s.M.DeleteAccount(r.Context(), r.PathValue("id")); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]bool{"ok": true})
+		return writeJSON(w, okResponse{OK: true})
 	})
 	// the on-demand local model (Ollama): status and manual start/stop
 	s.handle("GET "+p+"/local-model", func(w http.ResponseWriter, r *http.Request) error {
@@ -70,7 +64,7 @@ func (s *Server) accountRoutes(p string) {
 		return writeJSON(w, s.M.Local.Setup(r.Context()))
 	})
 	s.handle("POST "+p+"/local-model/pull", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct{ Model string }
+		var in postLocalModelPullRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -122,10 +116,10 @@ func (s *Server) accountRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]string{"ws": "/ws/pty/" + id, "id": id})
+		return writeJSON(w, terminalResponse{WS: "/ws/pty/" + id, ID: id})
 	})
 	s.handle("POST "+p+"/accounts/{id}/status", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct{ Status string }
+		var in postAccountsStatusRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -140,7 +134,7 @@ func (s *Server) accountRoutes(p string) {
 			return err
 		}
 		a, _ := s.M.DB.GetAccount(r.Context(), r.PathValue("id"))
-		s.M.Bus.Publish("account.updated", "", "", nil)
+		s.M.Bus.Publish("account.updated", "", "", events.AccountUpdated{})
 		return writeJSON(w, a)
 	})
 	s.handle("GET "+p+"/providers", func(w http.ResponseWriter, r *http.Request) error {
@@ -148,12 +142,7 @@ func (s *Server) accountRoutes(p string) {
 		return writeJSON(w, s.M.Providers())
 	})
 	s.handle("PUT "+p+"/providers/{id}/defaults", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			Kind        string `json:"kind"`
-			Model       string `json:"model"`
-			Effort      string `json:"effort"`
-			ContextSize string `json:"context_size"`
-		}
+		var in putProvidersDefaultsRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -163,12 +152,7 @@ func (s *Server) accountRoutes(p string) {
 		return writeJSON(w, s.M.DefaultsFor(r.Context(), r.PathValue("id")))
 	})
 	s.handle("POST "+p+"/logins", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			Provider  string `json:"provider"`
-			Label     string `json:"label"`
-			Method    string `json:"method"`
-			AccountID string `json:"account_id"`
-		}
+		var in postLoginsRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -186,20 +170,20 @@ func (s *Server) accountRoutes(p string) {
 		return writeJSON(w, l)
 	})
 	s.handle("POST "+p+"/logins/{id}/input", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct{ Text string }
+		var in postLoginsInputRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
 		if err := s.M.InputLogin(r.PathValue("id"), in.Text); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]bool{"ok": true})
+		return writeJSON(w, okResponse{OK: true})
 	})
 	s.handle("DELETE "+p+"/logins/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		if err := s.M.CancelLogin(r.Context(), r.PathValue("id")); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]bool{"ok": true})
+		return writeJSON(w, okResponse{OK: true})
 	})
 	s.handle("GET "+p+"/usage", func(w http.ResponseWriter, r *http.Request) error {
 		u, err := s.M.DB.ListUsage(r.Context())
@@ -225,7 +209,7 @@ func (s *Server) accountRoutes(p string) {
 		if sk == nil {
 			sk = []core.Skipped{}
 		}
-		return writeJSON(w, map[string]any{"suggestions": sg, "skipped": sk})
+		return writeJSON(w, suggestionsExplainResponse{Suggestions: sg, Skipped: sk})
 	})
 	s.handle("GET "+p+"/settings/balance", func(w http.ResponseWriter, r *http.Request) error {
 		return writeJSON(w, s.M.BalanceConfig(r.Context()))

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -48,7 +49,7 @@ func (m *Manager) DeleteProject(ctx context.Context, id string) error {
 		}
 	}
 	m.removeProjectFolders(ctx, p, working, worktrees)
-	m.Bus.Publish("project.deleted", "", id, map[string]string{"id": id})
+	m.Bus.Publish("project.deleted", "", id, events.Ref{ID: id})
 	return nil
 }
 

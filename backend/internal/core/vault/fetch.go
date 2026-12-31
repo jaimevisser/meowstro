@@ -3,6 +3,7 @@ package vault
 import (
 	"context"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"strings"
 	"time"
@@ -124,7 +125,7 @@ func (s *Service) logAccess(ctx context.Context, e store.VaultAccess, secrets []
 		if v.ProjectID != nil {
 			pid = *v.ProjectID
 		}
-		s.d.Bus.Publish("secrets.accessed", "", pid, map[string]any{"id": v.ID, "project_id": v.ProjectID, "outcome": e.Outcome})
+		s.d.Bus.Publish("secrets.accessed", "", pid, events.SecretsAccessed{ID: v.ID, ProjectID: v.ProjectID, Outcome: e.Outcome})
 	}
 }
 

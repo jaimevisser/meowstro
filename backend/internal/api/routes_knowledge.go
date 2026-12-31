@@ -23,14 +23,14 @@ func (s *Server) knowledgeRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		var nx any
+		var nx *string
 		if next != "" {
-			nx = next
+			nx = &next
 		}
-		return writeJSON(w, map[string]any{"entries": es, "next": nx})
+		return writeJSON(w, knowledgeLogsPage{Entries: es, Next: nx})
 	})
 	s.handle("POST "+p+"/knowledge/logs", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct{ Text, Scope, Project string }
+		var in postKnowledgeLogsRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -38,7 +38,7 @@ func (s *Server) knowledgeRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeStatusJSON(w, http.StatusCreated, map[string]any{"entry": e, "truncated": trunc})
+		return writeStatusJSON(w, http.StatusCreated, knowledgeLogCreated{Entry: e, Truncated: trunc})
 	})
 	s.handle("GET "+p+"/knowledge/manuals", func(w http.ResponseWriter, r *http.Request) error {
 		return writeJSON(w, s.M.ListManuals())
@@ -51,7 +51,7 @@ func (s *Server) knowledgeRoutes(p string) {
 		return writeJSON(w, mi)
 	})
 	s.handle("PUT "+p+"/knowledge/manuals/{name}", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct{ Body string }
+		var in putKnowledgeManualsRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}

@@ -39,12 +39,10 @@ func (s *Server) agentRoutes(p string) {
 		return writeJSON(w, s.M.AgentView(r.Context(), a))
 	})
 	s.handle("GET "+p+"/agents/suggest-name", func(w http.ResponseWriter, r *http.Request) error {
-		return writeJSON(w, map[string]string{"name": s.M.SuggestName(r.Context())})
+		return writeJSON(w, nameResponse{Name: s.M.SuggestName(r.Context())})
 	})
 	s.handle("POST "+p+"/agents/{id}/project", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			ProjectID string `json:"project_id"`
-		}
+		var in postAgentsProjectRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -67,15 +65,7 @@ func (s *Server) agentRoutes(p string) {
 		return writeJSON(w, v)
 	})
 	s.handle("PATCH "+p+"/agents/{id}", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			Name       *string         `json:"name"`
-			Context    *string         `json:"context"`
-			AvatarSeed *string         `json:"avatar_seed"`
-			Settings   json.RawMessage `json:"settings"`
-			ProjectIDs *[]string       `json:"project_ids"`
-			AccountID  *string         `json:"account_id"`
-			KeepModel  bool            `json:"keep_model"`
-		}
+		var in patchAgentsRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -127,7 +117,7 @@ func (s *Server) agentRoutes(p string) {
 		if err := s.M.ArchiveAgent(r.Context(), r.PathValue("id")); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]bool{"ok": true})
+		return writeJSON(w, okResponse{OK: true})
 	})
 	s.handle("GET "+p+"/agents/{id}/messages", func(w http.ResponseWriter, r *http.Request) error {
 		q := r.URL.Query()
@@ -198,28 +188,24 @@ func (s *Server) agentRoutes(p string) {
 		if more {
 			items = items[:limit]
 		}
-		return writeJSON(w, map[string]any{"items": items, "has_more": more})
+		return writeJSON(w, catMessagesPage{Items: items, HasMore: more})
 	})
 	s.handle("POST "+p+"/agents/{id}/messages", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			Text        string
-			Attachments []string
-			Assignment  *core.AssignmentSpec `json:"assignment"`
-		}
+		var in postAgentsMessagesRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
 		if err := s.M.SendAssigned(r.Context(), r.PathValue("id"), in.Text, in.Attachments, in.Assignment); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]bool{"ok": true})
+		return writeJSON(w, okResponse{OK: true})
 	})
 	s.handle("POST "+p+"/agents/{id}/cancel", func(w http.ResponseWriter, r *http.Request) error {
 		if _, err := s.M.DB.GetAgent(r.Context(), r.PathValue("id")); err != nil {
 			return err
 		}
 		s.M.Cancel(r.PathValue("id"))
-		return writeJSON(w, map[string]bool{"ok": true})
+		return writeJSON(w, okResponse{OK: true})
 	})
 	s.handle("GET "+p+"/agents/{id}/changes", func(w http.ResponseWriter, r *http.Request) error {
 		l, err := s.M.AgentChangeLayers(r.Context(), r.PathValue("id"))
@@ -235,32 +221,32 @@ func (s *Server) agentRoutes(p string) {
 			return err
 		}
 		u, trunc, total := gitx.CapDiff(d, gitx.MaxDiffBytes)
-		return writeJSON(w, map[string]any{"path": path, "unified": u, "truncated": trunc, "total_bytes": total})
+		return writeJSON(w, diffResponse{Path: path, Unified: u, Truncated: trunc, TotalBytes: total})
 	})
 	s.handle("POST "+p+"/agents/{id}/commit", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct{ Message string }
+		var in postAgentsCommitRequest
 		bind(r, &in)
 		ok, err := s.M.CommitAgent(r.Context(), r.PathValue("id"), in.Message)
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]bool{"committed": ok})
+		return writeJSON(w, commitResponse{Committed: ok})
 	})
 	s.handle("POST "+p+"/agents/{id}/merge", func(w http.ResponseWriter, r *http.Request) error {
 		merged, err := s.M.MergeAgent(r.Context(), r.PathValue("id"))
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]bool{"merged": merged, "nothing_to_merge": !merged})
+		return writeJSON(w, mergeResponse{Merged: merged, NothingToMerge: !merged})
 	})
 	s.handle("POST "+p+"/agents/{id}/pr", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct{ Title, Body string }
+		var in postAgentsPrRequest
 		bind(r, &in)
 		url, err := s.M.OpenPR(r.Context(), r.PathValue("id"), in.Title, in.Body)
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]string{"url": url})
+		return writeJSON(w, urlResponse{URL: url})
 	})
 	s.handle("POST "+p+"/agents/{id}/terminal", func(w http.ResponseWriter, r *http.Request) error {
 		a, err := s.M.DB.GetAgent(r.Context(), r.PathValue("id"))
@@ -278,7 +264,7 @@ func (s *Server) agentRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]string{"ws": "/ws/pty/" + id, "id": id})
+		return writeJSON(w, terminalResponse{WS: "/ws/pty/" + id, ID: id})
 	})
 
 	// tasks
@@ -311,19 +297,17 @@ func (s *Server) agentRoutes(p string) {
 		return writeJSON(w, s.M.TaskSlots())
 	})
 	s.handle("GET "+p+"/settings/task-limits", func(w http.ResponseWriter, r *http.Request) error {
-		return writeJSON(w, map[string]int{"heavy_slots": s.M.HeavySlots()})
+		return writeJSON(w, taskLimitsResponse{HeavySlots: s.M.HeavySlots()})
 	})
 	s.handle("PUT "+p+"/settings/task-limits", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			HeavySlots int `json:"heavy_slots"`
-		}
+		var in putSettingsTaskLimitsRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
 		if err := s.M.SetHeavySlots(r.Context(), in.HeavySlots); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]int{"heavy_slots": s.M.HeavySlots()})
+		return writeJSON(w, taskLimitsResponse{HeavySlots: s.M.HeavySlots()})
 	})
 	s.handle("GET "+p+"/settings/worker", func(w http.ResponseWriter, r *http.Request) error {
 		return writeJSON(w, s.M.WorkerConfig())
@@ -344,19 +328,17 @@ func (s *Server) agentRoutes(p string) {
 		if l == nil {
 			l = []string{}
 		}
-		return writeJSON(w, map[string]any{"exclude": l})
+		return writeJSON(w, snapshotExcludeResponse{Exclude: l})
 	})
 	s.handle("PUT "+p+"/projects/{id}/snapshot-exclude", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			Exclude []string `json:"exclude"`
-		}
+		var in putProjectsSnapshotExcludeRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
 		if err := s.M.SetSnapshotExclude(r.Context(), r.PathValue("id"), in.Exclude); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]any{"exclude": in.Exclude})
+		return writeJSON(w, snapshotExcludeResponse{Exclude: in.Exclude})
 	})
 	s.handle("POST "+p+"/tasks/{id}/retry", func(w http.ResponseWriter, r *http.Request) error {
 		t, err := s.M.RetryTask(r.Context(), r.PathValue("id"))
@@ -382,23 +364,23 @@ func (s *Server) agentRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]any{"output": string(out), "next": cur, "cursor": cur, "state": t.State, "exit_code": t.ExitCode})
+		return writeJSON(w, taskOutputResponse{Output: string(out), Next: cur, Cursor: cur, State: t.State, ExitCode: t.ExitCode})
 	})
 	s.handle("POST "+p+"/tasks/{id}/input", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct{ Text string }
+		var in postTasksInputRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
 		if err := s.M.TaskInput(r.PathValue("id"), in.Text); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]bool{"ok": true})
+		return writeJSON(w, okResponse{OK: true})
 	})
 	s.handle("POST "+p+"/tasks/{id}/stop", func(w http.ResponseWriter, r *http.Request) error {
 		if err := s.M.StopTask(r.PathValue("id")); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]bool{"ok": true})
+		return writeJSON(w, okResponse{OK: true})
 	})
 }
 

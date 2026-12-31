@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"slices"
 	"strings"
@@ -659,7 +660,7 @@ func (m *Manager) decide(ctx context.Context, asg store.Assignment, submission i
 	}
 	res := ReviewResult{AssignmentReview: rv, Changed: changed}
 	a, _ := m.DB.GetAgent(ctx, asg.AgentID)
-	m.Bus.Publish("assignment.updated", asg.AgentID, a.ProjectID, map[string]any{"id": asg.ID, "agent_id": asg.AgentID, "state": asg.State})
+	m.Bus.Publish("assignment.updated", asg.AgentID, a.ProjectID, events.AssignmentUpdated{ID: asg.ID, AgentID: asg.AgentID, State: asg.State})
 	if decision == reviewReturn {
 		if changed {
 			m.notifyReturn(ctx, asg, a, from, note, &res)

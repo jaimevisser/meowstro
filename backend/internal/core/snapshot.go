@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"net/url"
 
 	"github.com/jaimevisser/meowstro/backend/internal/store"
@@ -56,7 +57,7 @@ func (m *Manager) snapshotFrom(ctx context.Context, n store.Node, heads map[stri
 			st.Origins[o] = heads[o].Max
 		}
 	}
-	m.Bus.Publish("sync.updated", "", "", map[string]string{"node_id": n.ID, "kind": "snapshot"})
+	m.Bus.Publish("sync.updated", "", "", events.SyncUpdated{NodeID: n.ID, Kind: "snapshot"})
 	tables := store.SnapshotTables()
 	start := 0
 	for i, t := range tables {
@@ -84,7 +85,7 @@ func (m *Manager) snapshotFrom(ctx context.Context, n store.Node, heads map[stri
 			return err
 		}
 	}
-	m.Bus.Publish("sync.updated", "", "", map[string]string{"node_id": n.ID, "kind": "snapshot"})
+	m.Bus.Publish("sync.updated", "", "", events.SyncUpdated{NodeID: n.ID, Kind: "snapshot"})
 	return m.DB.DropSnapshot(ctx, n.ID)
 }
 

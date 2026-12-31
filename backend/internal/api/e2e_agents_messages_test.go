@@ -517,9 +517,19 @@ func TestAnswerReachesKittenMidTurnOrAsTurn(t *testing.T) {
 	})
 	// the answer rides on the whoami result, fenced after it; the note does not
 	eventually(t, "answer delivered mid-turn", func() bool { return delivery("Use on_demand").Delivery == "mid_turn" })
-	tr := e.transcript(kit.ID)
-	if !strings.Contains(tr, "Answer from your supervisor Miso to your question (delivered mid-turn") {
-		t.Fatalf("no fenced mid-turn block:\n%s", tr)
+	// The row is marked mid_turn when the toy call claims it (TakeMidTurn), before the call returns; the tool_result
+	// that carries it lands in the transcript only after the provider got the result. Wait for that, not the flag.
+	var tr string
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		tr = e.transcript(kit.ID)
+		if strings.Contains(tr, "Answer from your supervisor Miso to your question (delivered mid-turn") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no fenced mid-turn block:\n%s", tr)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	var whoami string
 	for _, l := range strings.Split(tr, "\n") {

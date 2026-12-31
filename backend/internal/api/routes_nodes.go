@@ -31,50 +31,46 @@ func (s *Server) nodeRoutes(p string) {
 			return core.ErrForbidden
 		}
 		k := s.Auth.PairingKey()
-		return writeJSON(w, map[string]any{"enabled": k != "", "key": k})
+		return writeJSON(w, pairingResponse{Enabled: k != "", Key: k})
 	})
 	s.handle("GET "+p+"/attribution", func(w http.ResponseWriter, r *http.Request) error {
-		return writeJSON(w, map[string]any{"email": s.M.AttributionEmail(r.Context()), "default": gitx.DefaultAttributionEmail})
+		return writeJSON(w, attributionResponse{Email: s.M.AttributionEmail(r.Context()), Default: gitx.DefaultAttributionEmail})
 	})
 	s.handle("PUT "+p+"/attribution", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct{ Email string }
+		var in putAttributionRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
 		if err := s.M.SetAttributionEmail(r.Context(), in.Email); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]any{"email": s.M.AttributionEmail(r.Context()), "default": gitx.DefaultAttributionEmail})
+		return writeJSON(w, attributionResponse{Email: s.M.AttributionEmail(r.Context()), Default: gitx.DefaultAttributionEmail})
 	})
 	s.handle("GET "+p+"/settings/general-context", func(w http.ResponseWriter, r *http.Request) error {
-		return writeJSON(w, map[string]string{"text": s.M.GeneralContext(r.Context())})
+		return writeJSON(w, textResponse{Text: s.M.GeneralContext(r.Context())})
 	})
 	s.handle("PUT "+p+"/settings/general-context", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			Text string `json:"text"`
-		}
+		var in putSettingsGeneralContextRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
 		if err := s.M.SetGeneralContext(r.Context(), in.Text); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]string{"text": s.M.GeneralContext(r.Context())})
+		return writeJSON(w, textResponse{Text: s.M.GeneralContext(r.Context())})
 	})
 	s.handle("GET "+p+"/settings/sync", func(w http.ResponseWriter, r *http.Request) error {
-		return writeJSON(w, map[string]int{"history_days": s.M.SyncHistoryDays(r.Context())})
+		return writeJSON(w, syncSettingsResponse{HistoryDays: s.M.SyncHistoryDays(r.Context())})
 	})
 	s.handle("PUT "+p+"/settings/sync", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct {
-			HistoryDays int `json:"history_days"`
-		}
+		var in putSettingsSyncRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
 		if err := s.M.SetSyncHistoryDays(r.Context(), in.HistoryDays); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]int{"history_days": s.M.SyncHistoryDays(r.Context())})
+		return writeJSON(w, syncSettingsResponse{HistoryDays: s.M.SyncHistoryDays(r.Context())})
 	})
 	s.handle("POST "+p+"/pairing/rotate", func(w http.ResponseWriter, r *http.Request) error {
 		if auth.KindOf(r.Context()) == auth.KindPairing {
@@ -87,10 +83,10 @@ func (s *Server) nodeRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]any{"enabled": true, "key": k})
+		return writeJSON(w, pairingResponse{Enabled: true, Key: k})
 	})
 	s.handle("PATCH "+p+"/nodes/{id}", func(w http.ResponseWriter, r *http.Request) error {
-		var in struct{ Name string }
+		var in patchNodesRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
@@ -122,6 +118,6 @@ func (s *Server) nodeRoutes(p string) {
 		if err := s.M.RevokeNodeSecrets(r.Context(), id); err != nil {
 			return err
 		}
-		return writeJSON(w, map[string]bool{"ok": true})
+		return writeJSON(w, okResponse{OK: true})
 	})
 }

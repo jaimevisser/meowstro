@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -78,7 +79,7 @@ func (m *Manager) EnsureCanvasTerminal(ctx context.Context, itemID string) (stri
 	data["pty_id"] = id
 	nd, _ := json.Marshal(data)
 	m.DB.UpdateCanvasItem(ctx, it.ID, nil, nil, nil, nil, nil, nd)
-	m.Bus.Publish("canvas.changed", "", it.ProjectID, map[string]string{"item_id": it.ID})
+	m.Bus.Publish("canvas.changed", "", it.ProjectID, events.CanvasChanged{ItemID: it.ID})
 	return id, nil
 }
 
@@ -122,7 +123,7 @@ func (m *Manager) AgentTerminal(ctx context.Context, a store.Agent, itemID strin
 				return "", nil, err
 			}
 			itemID = it.ID
-			m.Bus.Publish("canvas.changed", a.ID, a.ProjectID, map[string]string{"item_id": it.ID})
+			m.Bus.Publish("canvas.changed", a.ID, a.ProjectID, events.CanvasChanged{ItemID: it.ID})
 		}
 	}
 	it, err := m.DB.GetCanvasItem(ctx, itemID)

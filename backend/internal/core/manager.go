@@ -269,13 +269,16 @@ func (m *Manager) upsertSelf() error {
 	return m.DB.UpsertNode(m.ctx, store.Node{ID: m.NodeID, Name: name, IsSelf: true, Capabilities: caps, LastSeenAt: store.Now()})
 }
 
+// NodeCaps is a node's advertised capabilities (store.Node.capabilities): the probed environment plus the live
+// worker advertisement, present while the node works for others.
+type NodeCaps struct {
+	store.Capabilities
+	Worker *WorkerAdvert `json:"worker,omitempty"`
+}
+
 // CapsNow is Caps plus the live worker advertisement.
-func (m *Manager) CapsNow() any {
-	c := struct {
-		store.Capabilities
-		Worker map[string]any `json:"worker,omitempty"`
-	}{m.Caps, m.WorkerCaps()}
-	return c
+func (m *Manager) CapsNow() NodeCaps {
+	return NodeCaps{m.Caps, m.WorkerCaps()}
 }
 
 // RefreshCapabilities probes the environment (docker mode, git, gh, browser).
@@ -450,7 +453,7 @@ func (m *Manager) NewAccount(ctx context.Context, a store.Account, token string)
 			return a, err
 		}
 	}
-	m.Bus.Publish("account.updated", "", "", map[string]string{"account_id": a.ID})
+	m.Bus.Publish("account.updated", "", "", events.AccountUpdated{AccountID: a.ID})
 	return m.DB.GetAccount(ctx, a.ID)
 }
 
@@ -562,7 +565,7 @@ func (m *Manager) RecordUsage(ctx context.Context, accountID string, cost float6
 		}
 		m.DB.PutUsage(ctx, accountID, w, used+cost, quota, resets)
 	}
-	m.Bus.Publish("usage.updated", "", "", map[string]string{"account_id": accountID})
+	m.Bus.Publish("usage.updated", "", "", events.UsageUpdated{AccountID: accountID})
 }
 
 // configuredQuota reads quota_5h / quota_week (in USD) from the account env JSON, if set.

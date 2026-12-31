@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"runtime"
 	"strings"
 	"sync"
@@ -144,10 +145,18 @@ func (m *Manager) SetHeavySlots(ctx context.Context, n int) error {
 	return nil
 }
 
+// TaskSlots is GET /node/task-slots: the heavy slots and how many heavy tasks run and wait. Its keys are in sorted
+// order (it replaced a map).
+type TaskSlots struct {
+	HeavySlots int `json:"heavy_slots"`
+	Queued     int `json:"queued"`
+	Running    int `json:"running"`
+}
+
 // TaskSlots is GET /node/task-slots.
-func (m *Manager) TaskSlots() map[string]int {
+func (m *Manager) TaskSlots() TaskSlots {
 	_, running, queued := m.hq.positions()
-	return map[string]int{"heavy_slots": m.HeavySlots(), "running": running, "queued": queued}
+	return TaskSlots{HeavySlots: m.HeavySlots(), Running: running, Queued: queued}
 }
 
 // pumpHeavy starts queued heavy tasks until the slots are full or the queue is empty. A task that cannot start
@@ -213,7 +222,7 @@ func (m *Manager) publishFailedStart(ctx context.Context, taskID string, code in
 		return
 	}
 	pid := m.projectOfAgent(t.AgentID)
-	m.Bus.Publish("task.updated", t.AgentID, pid, map[string]any{"task_id": t.ID, "state": t.State, "exit_code": code})
+	m.Bus.Publish("task.updated", t.AgentID, pid, events.TaskUpdate{TaskID: t.ID, State: t.State, ExitCode: events.Ptr(code)})
 	m.publishAssignment(ctx, t.AgentID, pid, t.AssignmentID)
 }
 
@@ -231,7 +240,7 @@ func (m *Manager) publishQueuePositions() {
 	pos, _, _ := m.hq.positions()
 	for id, p := range pos {
 		if t, err := m.DB.GetTask(context.Background(), id); err == nil && t.State == "queued" {
-			m.Bus.Publish("task.updated", t.AgentID, m.projectOfAgent(t.AgentID), map[string]any{"task_id": id, "state": "queued", "queue_position": p})
+			m.Bus.Publish("task.updated", t.AgentID, m.projectOfAgent(t.AgentID), events.TaskUpdate{TaskID: id, State: "queued", QueuePosition: events.Ptr(p)})
 		}
 	}
 }
@@ -272,7 +281,7 @@ func (m *Manager) cancelQueued(ctx context.Context, t store.Task, poke bool) boo
 		return false
 	}
 	m.finishLand(t.ID, "killed", -1)
-	m.Bus.Publish("task.updated", t.AgentID, m.projectOfAgent(t.AgentID), map[string]any{"task_id": t.ID, "state": "killed"})
+	m.Bus.Publish("task.updated", t.AgentID, m.projectOfAgent(t.AgentID), events.TaskUpdate{TaskID: t.ID, State: "killed"})
 	m.publishAssignment(ctx, t.AgentID, m.projectOfAgent(t.AgentID), t.AssignmentID)
 	if poke {
 		m.Poke(t.AgentID, fmt.Sprintf("Background task %q (%s) cancelled while queued.", t.Name, t.ID))

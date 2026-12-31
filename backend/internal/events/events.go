@@ -8,6 +8,10 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
+// OnPublish, when set, sees every published event before it is stored. Tests set it (before any event) to check
+// payloads against the contract; it is nil in the node.
+var OnPublish func(typ string, payload any)
+
 // Bus persists events and broadcasts them to subscribers.
 type Bus struct {
 	db   *store.DB
@@ -17,10 +21,18 @@ type Bus struct {
 
 func New(db *store.DB) *Bus { return &Bus{db: db, subs: map[chan store.Event]struct{}{}} }
 
-// Publish stores and broadcasts an event. Transient events (high-volume, e.g. deltas) are not stored.
+// Transient says whether events of type typ are high-volume (deltas, output ticks): broadcast but not stored, so a
+// client resuming with ?after= does not replay them.
+func Transient(typ string) bool { return typ == "message.delta" || typ == "task.output" }
+
+// Publish stores and broadcasts an event. Transient events are not stored. The payload is one of the types the
+// contract lists for typ (internal/contract, docs/contract/api.json).
 func (b *Bus) Publish(typ, agentID, projectID string, payload any) store.Event {
+	if OnPublish != nil {
+		OnPublish(typ, payload)
+	}
 	var e store.Event
-	if typ == "message.delta" || typ == "task.output" {
+	if Transient(typ) {
 		e = store.Event{At: store.Now(), Type: typ, AgentID: agentID, ProjectID: projectID}
 		e.Payload = mustJSON(payload)
 	} else {

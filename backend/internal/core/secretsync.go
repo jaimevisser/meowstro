@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"net/http"
 	"os"
@@ -248,7 +249,7 @@ func (m *Manager) applyEnvelope(ctx context.Context, from store.Node, senderKey 
 		if err := m.DB.PutVaultValue(ctx, e.OwnerID, m.NodeID, ct); err != nil {
 			return false, err
 		}
-		m.Bus.Publish("secrets.changed", "", "", map[string]string{"id": e.OwnerID})
+		m.Bus.Publish("secrets.changed", "", "", events.Ref{ID: e.OwnerID})
 	case kindMcp:
 		if done, err = m.DB.SetMcpSecret(ctx, e.OwnerID, e.EnvName, string(plain)); err != nil || !done {
 			return false, err

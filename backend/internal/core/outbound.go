@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"sync"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core/vault"
@@ -95,7 +96,7 @@ func (m *Manager) delta(ctx context.Context, a store.Agent) *deltaOut {
 // push publishes a chunk (an empty one too when nothing is masked, as before the sink).
 func (d *deltaOut) push(text string) {
 	if txt := d.stream.Push([]byte(text)); len(txt) > 0 || d.stream == nil {
-		d.m.Bus.Publish("message.delta", d.a.ID, d.a.ProjectID, map[string]string{"text": string(txt)})
+		d.m.Bus.Publish("message.delta", d.a.ID, d.a.ProjectID, events.MessageDelta{Text: string(txt)})
 	}
 }
 
@@ -109,7 +110,7 @@ func (d *deltaOut) close() {
 	}
 	d.stream.Final()
 	if tail := d.stream.Push(nil); len(tail) > 0 {
-		d.m.Bus.Publish("message.delta", d.a.ID, d.a.ProjectID, map[string]string{"text": string(tail)})
+		d.m.Bus.Publish("message.delta", d.a.ID, d.a.ProjectID, events.MessageDelta{Text: string(tail)})
 	}
 }
 
@@ -137,7 +138,7 @@ func (t *taskOut) flush(take func() []byte) {
 		return
 	}
 	if seq, err := t.m.DB.AppendTaskOutput(context.Background(), t.taskID, data); err == nil {
-		t.m.Bus.Publish("task.output", t.a.ID, t.a.ProjectID, map[string]any{"task_id": t.taskID, "seq": seq})
+		t.m.Bus.Publish("task.output", t.a.ID, t.a.ProjectID, events.TaskOutput{TaskID: t.taskID, Seq: seq})
 	}
 }
 
@@ -151,7 +152,7 @@ func (t *taskOut) final() {
 // taskChunk stores one self-contained chunk of a placed task's output (relayed from the worker), masked.
 func (m *Manager) taskChunk(ctx context.Context, a store.Agent, t store.Task, data []byte) {
 	if s, err := m.DB.AppendTaskOutput(ctx, t.ID, m.catMask(ctx, a).Bytes(data)); err == nil {
-		m.Bus.Publish("task.output", t.AgentID, a.ProjectID, map[string]any{"task_id": t.ID, "seq": s})
+		m.Bus.Publish("task.output", t.AgentID, a.ProjectID, events.TaskOutput{TaskID: t.ID, Seq: s})
 	}
 }
 

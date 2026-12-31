@@ -14,9 +14,7 @@ func (s *Server) adminRoutes(p string) {
 		if auth.KindOf(r.Context()) == auth.KindPairing {
 			return core.ErrForbidden
 		}
-		var in struct {
-			Restart bool `json:"restart"`
-		}
+		var in postAdminShutdownRequest
 		if r.ContentLength != 0 {
 			if err := bind(r, &in); err != nil {
 				return err
@@ -25,6 +23,6 @@ func (s *Server) adminRoutes(p string) {
 		s.M.ScheduleShutdown(in.Restart)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusAccepted)
-		return json.NewEncoder(w).Encode(map[string]any{"shutting_down": true, "restart": in.Restart})
+		return json.NewEncoder(w).Encode(shutdownResponse{ShuttingDown: true, Restart: in.Restart})
 	})
 }

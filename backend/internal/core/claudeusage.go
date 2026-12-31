@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"io"
 	"net/http"
 	"os"
@@ -124,7 +125,7 @@ func (m *Manager) RefreshClaudeUsage(ctx context.Context, accountID string) erro
 	}
 	if got {
 		m.liveUsage.Store(accountID, true)
-		m.Bus.Publish("usage.updated", "", "", map[string]string{"account_id": accountID})
+		m.Bus.Publish("usage.updated", "", "", events.UsageUpdated{AccountID: accountID})
 	}
 	return nil
 }

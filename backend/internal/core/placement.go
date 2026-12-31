@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"net"
 	"net/http"
 	"os"
@@ -114,7 +115,7 @@ func (m *Manager) startPlaced(ctx context.Context, a store.Agent, spec TaskSpec,
 	if err != nil {
 		return t, err
 	}
-	m.Bus.Publish("task.updated", a.ID, a.ProjectID, map[string]any{"task_id": t.ID, "state": "running", "node_id": n.ID})
+	m.Bus.Publish("task.updated", a.ID, a.ProjectID, events.TaskUpdate{TaskID: t.ID, State: "running", NodeID: n.ID})
 	m.startDriver(t, a, project, rel, n, true)
 	t.NodeName = n.Name
 	return t, nil
@@ -332,7 +333,7 @@ func (m *Manager) drivePlaced(run *placedRun, t store.Task, a store.Agent, proje
 			if accepted && !flagged {
 				flagged = true
 				m.DB.SetTaskReason(ctx, t.ID, fmt.Sprintf("worker %s unreachable since %s", n.Name, firstErr.Format("15:04:05")))
-				m.Bus.Publish("task.updated", t.AgentID, a.ProjectID, map[string]any{"task_id": t.ID, "state": "running", "reason": "worker unreachable"})
+				m.Bus.Publish("task.updated", t.AgentID, a.ProjectID, events.TaskUpdate{TaskID: t.ID, State: "running", Reason: "worker unreachable"})
 			}
 			wait = 500 * time.Millisecond
 		} else if !firstErr.IsZero() {
@@ -373,13 +374,7 @@ func (m *Manager) endPlaced(taskID string, n store.Node, state string, code *int
 	if t, err = m.DB.GetTask(ctx, taskID); err != nil {
 		return
 	}
-	payload := map[string]any{"task_id": t.ID, "state": state, "node_id": n.ID}
-	if code != nil {
-		payload["exit_code"] = *code
-	}
-	if reason != "" {
-		payload["reason"] = reason
-	}
+	payload := events.TaskUpdate{TaskID: t.ID, State: state, NodeID: n.ID, ExitCode: code, Reason: reason}
 	m.Bus.Publish("task.updated", t.AgentID, a.ProjectID, payload)
 	m.publishAssignment(ctx, t.AgentID, a.ProjectID, t.AssignmentID)
 	if t.AssignmentID != nil && state != "exited" {

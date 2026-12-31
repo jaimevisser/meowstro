@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jaimevisser/meowstro/backend/internal/contract"
 	"github.com/jaimevisser/meowstro/backend/internal/docgen"
 )
 
@@ -49,3 +50,20 @@ func RoutesDoc() string {
 	}
 	return docgen.Table([]string{"Method", "Path", "File"}, cells)
 }
+
+// ContractRoutes is every route with the JSON bodies routeIO declares for it, for docs/contract/api.json.
+func ContractRoutes() []contract.Route {
+	var out []contract.Route
+	for _, r := range Routes() {
+		method, path, ok := strings.Cut(r.Pattern, " ")
+		if !ok {
+			method, path = "any", r.Pattern
+		}
+		io := routeIO[r.Pattern]
+		out = append(out, contract.Route{Method: method, Path: path, File: r.File, In: io.In, Out: io.Out, Alt: io.Alt, Note: io.Note})
+	}
+	return out
+}
+
+// ContractDoc renders docs/contract/api.json.
+func ContractDoc() []byte { return contract.Document(ContractRoutes(), errorResponse{}) }

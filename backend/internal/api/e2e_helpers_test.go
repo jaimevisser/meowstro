@@ -10,11 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/api"
 	"github.com/jaimevisser/meowstro/backend/internal/auth"
+	"github.com/jaimevisser/meowstro/backend/internal/contract"
 	"github.com/jaimevisser/meowstro/backend/internal/core"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel/fakeollama"
@@ -247,7 +249,35 @@ func TestMain(m *testing.M) {
 	}
 	testenv.Clean() // a cat's git env would otherwise override the worktrees' hooksPath and trailer
 	http.DefaultClient.Transport = meshTap{http.DefaultTransport}
-	os.Exit(m.Run())
+	// the contract (docs/contract/api.json): every body a handler binds or writes, and every event payload, must
+	// have the Go type the contract declares for it
+	api.CheckIO()
+	var evMu sync.Mutex
+	evProblems := map[string]bool{}
+	events.OnPublish = func(typ string, payload any) {
+		if err := contract.CheckPayload(typ, payload); err != nil {
+			evMu.Lock()
+			evProblems[err.Error()] = true
+			evMu.Unlock()
+		}
+	}
+	code := m.Run()
+	problems := api.IOProblems()
+	evMu.Lock()
+	for p := range evProblems {
+		problems = append(problems, p)
+	}
+	evMu.Unlock()
+	if len(problems) > 0 {
+		fmt.Fprintln(os.Stderr, "contract: bodies or event payloads that docs/contract/api.json does not declare (internal/api/routes_contract.go, internal/contract/events.go):")
+		for _, p := range problems {
+			fmt.Fprintln(os.Stderr, "  "+p)
+		}
+		if code == 0 {
+			code = 1
+		}
+	}
+	os.Exit(code)
 }
 
 func freeLocalHost() string {
