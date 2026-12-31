@@ -437,6 +437,16 @@ func (m *Manager) VerificationSummary(ctx context.Context, a store.Agent) (state
 // ActiveVerification is the verification of the cat's active assignment (ok false without one), reading git state
 // and tasks only when a check requirement needs them: manual-only requirements need no git.
 func (m *Manager) ActiveVerification(ctx context.Context, a store.Agent) (Verification, bool, error) {
+	return m.activeVerification(ctx, a, func() Revision { return m.observeRevision(ctx, a) })
+}
+
+// ActiveVerificationFrom is ActiveVerification on a git-info snapshot (no git of its own): for list views, where a
+// stale snapshot has no revision and so reads as "git state unavailable".
+func (m *Manager) ActiveVerificationFrom(ctx context.Context, a store.Agent, gi GitInfo) (Verification, bool, error) {
+	return m.activeVerification(ctx, a, func() Revision { return gi.Rev })
+}
+
+func (m *Manager) activeVerification(ctx context.Context, a store.Agent, rev func() Revision) (Verification, bool, error) {
 	asg, err := m.DB.ActiveAssignment(ctx, a.ID)
 	if err == store.ErrNotFound {
 		return Verification{}, false, nil
@@ -451,7 +461,7 @@ func (m *Manager) ActiveVerification(ctx context.Context, a store.Agent) (Verifi
 	if err != nil {
 		return Verification{}, false, err
 	}
-	return assessAssignment(asg, m.observeRevision(ctx, a), tasks, m.agentCwdPath(a)), true, nil
+	return assessAssignment(asg, rev(), tasks, m.agentCwdPath(a)), true, nil
 }
 
 // RecordReport stores a report_done on the assignment that was active when the cat's current turn started (the

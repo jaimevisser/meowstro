@@ -8,9 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -679,4 +682,111 @@ func TestSelfCommands(t *testing.T) {
 	before := strings.Count(e.transcript(pv.ID), "/compact")
 	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "tool compact_self {}"}, nil)
 	eventually(t, "compact ran", func() bool { return strings.Count(e.transcript(pv.ID), "/compact") > before+1 })
+}
+
+// list_agents answers within core.ListGitWait while one cat's git is blocked: that cat's row carries its last known
+// files with git_stale, the others are fresh, and the blocked git is still running when the answer arrives. The
+// 2026-12-31 899s hang was the Mac sleeping mid-call; this pins down that git alone can never hold the call.
+func TestListAgentsAnswersWhileOneCatsGitIsBlocked(t *testing.T) {
+	t.Parallel()
+	var slowID sync.Map // "id" -> agent id whose git blocks
+	release := make(chan struct{})
+	blocked := make(chan struct{}, 16)
+	clk := clock.NewFake(time.Now())
+	e := newEnvOpts(t, envOpts{clock: clk, gitHook: func(ctx context.Context, agentID string) {
+		if id, ok := slowID.Load("id"); !ok || id != agentID {
+			return
+		}
+		blocked <- struct{}{}
+		select { // like a hung git: only the refresh's own deadline (or the test) ends it
+		case <-release:
+		case <-ctx.Done():
+		}
+	}})
+	t.Cleanup(func() { close(release) })
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "p1"}, &proj)
+	var caller, slow, fast store.Agent
+	for _, x := range []struct {
+		name string
+		a    *store.Agent
+	}{{"Caller", &caller}, {"Slow", &slow}, {"Fast", &fast}} {
+		e.must("POST", "/agents", map[string]any{"kind": "agent", "name": x.name, "project_id": proj.ID, "account_id": acc.ID}, x.a)
+	}
+	for _, a := range []*store.Agent{&caller, &slow, &fast} {
+		id := a.ID
+		e.waitOn(a.Name+" idle with a worktree", func() bool {
+			e.must("GET", "/agents/"+id, nil, a)
+			return a.Status == "idle" && a.WorktreePath != ""
+		})
+	}
+	ctx := context.Background()
+	if err := os.WriteFile(filepath.Join(slow.WorktreePath, "wip.txt"), []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.m.InvalidateGit(slow.ID)
+	if gi := e.m.GitInfo(ctx, slow); gi.Stale || gi.Changes.Files != 1 {
+		t.Fatalf("slow cat's git info before blocking: %+v", gi)
+	}
+
+	slowID.Store("id", slow.ID)
+	e.m.InvalidateGit(slow.ID)
+	e.m.InvalidateGit(fast.ID)
+	type answer struct {
+		text string
+		ok   bool
+	}
+	got := make(chan answer, 1)
+	go func() { text, ok := e.mcpTool(caller.ID, "list_agents", map[string]any{}); got <- answer{text, ok} }()
+	select {
+	case <-blocked:
+	case <-time.After(waitLimit):
+		t.Fatal("the slow cat's git refresh never started")
+	}
+	if err := clk.WaitTimer(core.ListGitWait, waitLimit); err != nil {
+		t.Fatal(err)
+	}
+	// join the fast cat's refresh (single flight: the one list_agents started) so its row is fresh in real time
+	if gi := e.m.GitInfo(ctx, fast); gi.Stale {
+		t.Fatalf("fast cat's git info: %+v", gi)
+	}
+	select {
+	case a := <-got:
+		t.Fatalf("list_agents answered before its git wait ended, so it did not wait for the slow cat: %s", a.text)
+	default:
+	}
+	clk.Advance(core.ListGitWait)
+	var a answer
+	select {
+	case a = <-got:
+	case <-time.After(waitLimit):
+		t.Fatal("list_agents still blocked after its git wait ended")
+	}
+	select {
+	case <-release:
+		t.Fatal("released too early")
+	default: // the slow git is still blocked: the answer did not wait for it
+	}
+	if !a.ok {
+		t.Fatalf("list_agents failed: %s", a.text)
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(a.text), &rows); err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]map[string]any{}
+	for _, r := range rows {
+		byName[r["Name"].(string)] = r
+	}
+	if r := byName["Slow"]; r == nil || r["git_stale"] != true || r["Files"] != float64(1) {
+		t.Fatalf("slow row should be stale with its last known files: %v", r)
+	}
+	if r := byName["Fast"]; r == nil || r["git_stale"] != nil {
+		t.Fatalf("fast row should be fresh: %v", r)
+	}
+	if byName["Caller"] != nil {
+		t.Fatalf("the caller is not listed: %s", a.text)
+	}
 }

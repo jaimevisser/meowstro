@@ -277,6 +277,10 @@ type agentRow struct {
 	// Reuse guidance (fresh | reuse | compact | new | busy) and why. Omitted when unknown.
 	Reuse       string `json:"reuse,omitempty"`
 	ReuseReason string `json:"reuse_reason,omitempty"`
+	// GitStale: the cat's git info was not ready within the list's wait (or its git timed out). Files is then the
+	// last known count (omitted when none), check-bound verification is unverified (no revision) and reuse gives no reset
+	// guidance. Omitted when fresh.
+	GitStale bool `json:"git_stale,omitempty"`
 }
 
 type pendingReq struct {
@@ -285,12 +289,15 @@ type pendingReq struct {
 	State string `json:"state"`
 }
 
+// toolListAgents answers within about ListGitWait whatever git does: the git-derived fields of every row come from
+// the git-info cache, refreshed in parallel, and a row whose refresh is not done by then is built from the last
+// known values with git_stale set (see core/gitinfo.go).
 func toolListAgents(ctx context.Context, c *Call) (any, error) {
 	all, err := c.M.DB.ListAgents(ctx, "", "", false)
 	if err != nil {
 		return nil, err
 	}
-	out := []agentRow{}
+	var shown []store.Agent
 	for _, x := range all {
 		share := false
 		for _, id := range append([]string{x.ProjectID}, x.ProjectIDs...) {
@@ -298,11 +305,21 @@ func toolListAgents(ctx context.Context, c *Call) (any, error) {
 				share = true
 			}
 		}
-		if !share || x.ID == c.Agent.ID {
-			continue
+		if share && x.ID != c.Agent.ID {
+			shown = append(shown, x)
 		}
-		v := c.M.AgentView(ctx, x)
-		ver, hasAsg, err := c.M.ActiveVerification(ctx, x)
+	}
+	c.M.WarmGit(shown)
+	gctx, done := c.M.GitWait(ctx)
+	defer done()
+	out := []agentRow{}
+	for _, x := range shown {
+		gi := c.M.GitInfo(gctx, x)
+		files := 0
+		if x.WorktreePath != "" {
+			files = gi.Changes.Files
+		}
+		ver, hasAsg, err := c.M.ActiveVerificationFrom(ctx, x, gi)
 		if err != nil {
 			return nil, err
 		}
@@ -311,8 +328,8 @@ func toolListAgents(ctx context.Context, c *Call) (any, error) {
 			reason = ver.Reasons[0]
 		}
 		row := agentRow{ID: x.ID, Name: x.Name, Kind: x.Kind, Status: x.Status, StatusText: clip(x.StatusText, 120), Project: x.ProjectID,
-			Branch: v.Branch, Files: v.Changes.Files, ContextTokens: x.ContextTokens, ContextWindow: x.ContextWindow,
-			Verification: state, VerificationReason: reason}
+			Branch: x.Branch, Files: files, ContextTokens: x.ContextTokens, ContextWindow: x.ContextWindow,
+			Verification: state, VerificationReason: reason, GitStale: gi.Stale}
 		if hasAsg {
 			row.Completion, row.AssignmentID, row.Submission = ver.Completion.State, ver.AssignmentID, ver.Completion.Submission
 			for _, r := range ver.Completion.Requirements {
@@ -321,7 +338,7 @@ func toolListAgents(ctx context.Context, c *Call) (any, error) {
 				}
 			}
 		}
-		if adv := c.M.ReuseAdvice(ctx, x); adv.Advice != "unknown" && x.EndedAt == 0 {
+		if adv := c.M.ReuseAdviceFrom(ctx, x, gi); adv.Advice != "unknown" && x.EndedAt == 0 {
 			row.Reuse = adv.Advice
 			if adv.Advice != "fresh" && adv.Advice != "reuse" {
 				row.ReuseReason = adv.Reason

@@ -144,6 +144,9 @@ func toolFindCats(ctx context.Context, c *Call) (any, error) {
 		CanMessage   bool      `json:"can_message"`
 	}
 	out := []row{}
+	c.M.WarmGit(all)
+	gctx, done := c.M.GitWait(ctx) // files_changed never waits longer for git (last known count after that)
+	defer done()
 	for _, x := range all {
 		if x.ID == c.Agent.ID || (a.Name != "" && !strings.Contains(strings.ToLower(x.Name), strings.ToLower(a.Name))) {
 			continue
@@ -167,7 +170,7 @@ func toolFindCats(ctx context.Context, c *Call) (any, error) {
 				r.Projects = append(r.Projects, n)
 			}
 		}
-		v := c.M.AgentView(ctx, x)
+		v := c.M.AgentView(gctx, x)
 		r.Branch, r.FilesChanged = v.Branch, v.Changes.Files
 		r.CanMessage, _ = c.M.CanMessage(ctx, c.Agent, x)
 		out = append(out, r)

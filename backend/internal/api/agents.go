@@ -19,8 +19,11 @@ func (s *Server) agentRoutes(p string) {
 		if err != nil {
 			return err
 		}
+		s.M.WarmGit(as) // change summaries refresh in parallel; none waits longer than core.ListGitWait
+		gctx, done := s.M.GitWait(r.Context())
+		defer done()
 		for i := range as {
-			as[i] = s.M.AgentView(r.Context(), as[i])
+			as[i] = s.M.AgentView(gctx, as[i])
 		}
 		return writeJSON(w, as)
 	})

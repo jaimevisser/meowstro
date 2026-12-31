@@ -58,6 +58,9 @@ type Config struct {
 	// Clock schedules the timers tests control (task wake-ups, ask timeouts, boops, retries, grace periods;
 	// see internal/core/clock). Nil is the wall clock; tests pass a *clock.Fake.
 	Clock clock.Clock
+	// GitInfoHook is a test seam: it runs at the start of every git-info refresh (gitinfo.go) with the refresh's
+	// context, so a test can make one cat's git slow or blocked.
+	GitInfoHook func(ctx context.Context, agentID string)
 }
 
 // Clock is the node's timer clock (Config.Clock or the wall clock).
@@ -121,7 +124,7 @@ type Manager struct {
 	waiters  map[string]chan string
 	ptys     map[string]*PTY
 	logins   map[string]*Login
-	changes  map[string]changeCache
+	git      gitState            // cached git-derived fields per cat (gitinfo.go)
 	lands    map[string]*landRun // task id -> gated landing waiting on that check task (land.go)
 	key      []byte
 	ident    *seal.Identity // Ed25519 + X25519 node identity (docs/sync.md stage 4b)
@@ -174,7 +177,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{Cfg: cfg, DB: db, Bus: bus, runners: map[string]*runner{}, tokens: map[string]string{}, agentTok: map[string]string{},
-		waiters: map[string]chan string{}, ptys: map[string]*PTY{}, changes: map[string]changeCache{}, ctx: ctx, cancel: cancel, clk: clock.Or(cfg.Clock)}
+		waiters: map[string]chan string{}, ptys: map[string]*PTY{}, ctx: ctx, cancel: cancel, clk: clock.Or(cfg.Clock)}
 	var err error
 	if m.key, err = loadKey(filepath.Join(cfg.DataDir, "node.key")); err != nil {
 		return nil, err
@@ -249,6 +252,7 @@ func (m *Manager) Close() {
 		r.mu.Unlock()
 	}
 	m.mu.Unlock()
+	m.closeGit()
 	done := make(chan struct{})
 	go func() { m.turns.Wait(); close(done) }()
 	select {
