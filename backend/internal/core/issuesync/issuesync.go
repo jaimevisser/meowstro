@@ -1,4 +1,7 @@
-package core
+// Package issuesync is the issue sync service (docs/api.md "Issue sync"): tracker issues that carry a label, set by
+// someone with triage rights, become backlog items, and opt-in comments go back to the issue. It owns its run lock;
+// core.Manager only constructs and wires it.
+package issuesync
 
 import (
 	"context"
@@ -13,24 +16,58 @@ import (
 	"sync"
 	"time"
 
+	"net/http"
+
+	"github.com/jaimevisser/meowstro/backend/internal/core/coreerr"
+	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
 // Issue sync (docs/api.md "Issue sync"): tracker issues that carry a label, set by someone with triage rights, become
 // backlog items. Nothing is claimed or dispatched here; the usual backlog rules apply from then on.
 
-// issueSyncEvery is the poll interval per project; tests drive RunIssueSync directly.
-var issueSyncEvery = 5 * time.Minute
+// Every is the poll interval per project; tests drive Run directly.
+var Every = 5 * time.Minute
 
 const (
 	issuePages   = 10 // at most 10 pages of 100 issues per run
 	issueBodyMax = 8000
 )
 
-var issueMu sync.Mutex // one run at a time on this node
+var badf = coreerr.Badf
 
-// IssueSyncPatch edits the configuration (nil = unchanged).
-type IssueSyncPatch struct {
+// Deps are what the service needs from the node.
+type Deps struct {
+	DB     *store.DB
+	Bus    *events.Bus
+	NodeID string
+	// Credential resolves the project's git credential (core's credential resolution) and its token.
+	Credential func(ctx context.Context, p store.Project) (kind, host, token string, ok bool)
+	// RepoPath is "owner/name" (or the GitLab group path) of an upstream URL.
+	RepoPath func(upstreamURL string) string
+	// APIBase is the REST API root of a host (core.GitAPIBase, the test seam), Client the HTTP client for GETs.
+	APIBase func(kind, host string) string
+	Client  *http.Client
+	// Post sends one authenticated JSON POST to the host (core's git host client); used for comments.
+	Post func(ctx context.Context, kind, host, token, path string, body any) error
+	// PublishBacklog announces a changed backlog of the project.
+	PublishBacklog func(ctx context.Context, projectID string)
+	// Mask is the node's outbound sink for the project: text posted to a tracker may land on a public issue.
+	Mask func(ctx context.Context, projectID, text string) string
+}
+
+// Service is the issue sync. runMu is held for a whole run (network calls included) and while a comment's result
+// is written; it is taken before any store call and never while another lock is held.
+type Service struct {
+	d     Deps
+	runMu sync.Mutex // one run (or write-back status update) at a time on this node
+}
+
+// New builds the service.
+func New(d Deps) *Service { return &Service{d: d} }
+
+// Patch edits the configuration (nil = unchanged).
+type Patch struct {
 	Enabled     *bool   `json:"enabled"`
 	Label       *string `json:"label"`
 	State       *string `json:"state"`
@@ -40,8 +77,8 @@ type IssueSyncPatch struct {
 	AllowLabelOnly *bool `json:"allow_label_only"`
 }
 
-// IssueSyncStatus is the configuration plus the last run, as the API shows it. It never carries a token.
-type IssueSyncStatus struct {
+// Status is the configuration plus the last run, as the API shows it. It never carries a token.
+type Status struct {
 	ProjectID      string `json:"project_id"`
 	Enabled        bool   `json:"enabled"`
 	Label          string `json:"label"`
@@ -64,8 +101,8 @@ type IssueSyncStatus struct {
 	WritebackError string `json:"writeback_error"`
 }
 
-func (m *Manager) issueStatus(ctx context.Context, p store.Project, s store.IssueSync) IssueSyncStatus {
-	st := IssueSyncStatus{ProjectID: p.ID, Enabled: s.Enabled, Label: s.Label, State: s.State, Assignee: s.Assignee, CommentBack: s.CommentBack,
+func (m *Service) status(ctx context.Context, p store.Project, s store.IssueSync) Status {
+	st := Status{ProjectID: p.ID, Enabled: s.Enabled, Label: s.Label, State: s.State, Assignee: s.Assignee, CommentBack: s.CommentBack,
 		LastRun: s.LastRun, LastOK: s.LastOK, LastError: s.LastError, GateMode: s.GateMode, AllowLabelOnly: s.AllowLabelOnly, Truncated: s.Truncated, WritebackError: s.WritebackError}
 	switch s.GateMode {
 	case "unverified":
@@ -73,51 +110,53 @@ func (m *Manager) issueStatus(ctx context.Context, p store.Project, s store.Issu
 	case "label_only":
 		st.GateNote = "The token can't see who set the label; issues are imported on the label alone (allow_label_only)."
 	}
-	if c, _, ok := m.projectCredential(ctx, p); ok {
-		st.Provider, st.Host, st.Repo = c.Kind, c.Host, repoPath(p.UpstreamURL)
+	if kind, host, _, ok := m.d.Credential(ctx, p); ok {
+		st.Provider, st.Host, st.Repo = kind, host, m.d.RepoPath(p.UpstreamURL)
 	}
-	st.Imported, st.Skipped, st.Closed, _ = m.DB.IssueLinkCounts(ctx, p.ID)
+	st.Imported, st.Skipped, st.Closed, _ = m.d.DB.IssueLinkCounts(ctx, p.ID)
 	return st
 }
 
-func (m *Manager) IssueSync(ctx context.Context, projectID string) (IssueSyncStatus, error) {
-	p, err := m.DB.GetProject(ctx, projectID)
+// Get returns the project's configuration and last run.
+func (m *Service) Get(ctx context.Context, projectID string) (Status, error) {
+	p, err := m.d.DB.GetProject(ctx, projectID)
 	if err != nil {
-		return IssueSyncStatus{}, err
+		return Status{}, err
 	}
-	s, err := m.DB.GetIssueSync(ctx, projectID)
+	s, err := m.d.DB.GetIssueSync(ctx, projectID)
 	if err != nil {
-		return IssueSyncStatus{}, err
+		return Status{}, err
 	}
-	return m.issueStatus(ctx, p, s), nil
+	return m.status(ctx, p, s), nil
 }
 
-func (m *Manager) PutIssueSync(ctx context.Context, projectID string, in IssueSyncPatch) (IssueSyncStatus, error) {
-	p, err := m.DB.GetProject(ctx, projectID)
+// Put edits the configuration.
+func (m *Service) Put(ctx context.Context, projectID string, in Patch) (Status, error) {
+	p, err := m.d.DB.GetProject(ctx, projectID)
 	if err != nil {
-		return IssueSyncStatus{}, err
+		return Status{}, err
 	}
-	s, err := m.DB.GetIssueSync(ctx, projectID)
+	s, err := m.d.DB.GetIssueSync(ctx, projectID)
 	if err != nil {
-		return IssueSyncStatus{}, err
+		return Status{}, err
 	}
 	if in.Label != nil {
 		l := strings.TrimSpace(*in.Label)
 		if l == "" || len(l) > 100 || strings.ContainsAny(l, ",\n\r") {
-			return IssueSyncStatus{}, badf("label must be 1-100 characters without commas or line breaks")
+			return Status{}, badf("label must be 1-100 characters without commas or line breaks")
 		}
 		s.Label = l
 	}
 	if in.State != nil {
 		if *in.State != "open" {
-			return IssueSyncStatus{}, badf("state must be open")
+			return Status{}, badf("state must be open")
 		}
 		s.State = "open"
 	}
 	if in.Assignee != nil {
 		a := strings.TrimSpace(*in.Assignee)
 		if len(a) > 100 || strings.ContainsAny(a, " ,\n\r&?/") {
-			return IssueSyncStatus{}, badf("assignee must be a tracker login")
+			return Status{}, badf("assignee must be a tracker login")
 		}
 		s.Assignee = a
 	}
@@ -131,7 +170,7 @@ func (m *Manager) PutIssueSync(ctx context.Context, projectID string, in IssueSy
 	if in.Enabled != nil {
 		if *in.Enabled && !s.Enabled {
 			if _, _, _, _, err := m.issueTarget(ctx, p); err != nil {
-				return IssueSyncStatus{}, err
+				return Status{}, err
 			}
 			s.LastRun, s.LastError, s.ETag = 0, "", "" // a fresh start polls at once
 		}
@@ -140,37 +179,37 @@ func (m *Manager) PutIssueSync(ctx context.Context, projectID string, in IssueSy
 	if in.Label != nil || in.Assignee != nil {
 		s.ETag = "" // the list changes
 	}
-	if err := m.DB.PutIssueSync(ctx, s); err != nil {
-		return IssueSyncStatus{}, err
+	if err := m.d.DB.PutIssueSync(ctx, s); err != nil {
+		return Status{}, err
 	}
-	st := m.issueStatus(ctx, p, s)
-	m.Bus.Publish("issue_sync.updated", "", projectID, st)
+	st := m.status(ctx, p, s)
+	m.d.Bus.Publish("issue_sync.updated", "", projectID, st)
 	return st, nil
 }
 
 // issueTarget resolves provider, host, repo and token of the project (existing credential resolution).
-func (m *Manager) issueTarget(ctx context.Context, p store.Project) (kind, host, repo, token string, err error) {
-	c, tok, ok := m.projectCredential(ctx, p)
+func (m *Service) issueTarget(ctx context.Context, p store.Project) (kind, host, repo, token string, err error) {
+	ckind, chost, tok, ok := m.d.Credential(ctx, p)
 	if !ok {
 		return "", "", "", "", badf("the project has no usable git credential (see git-credentials)")
 	}
-	repo = repoPath(p.UpstreamURL)
+	repo = m.d.RepoPath(p.UpstreamURL)
 	if repo == "" || strings.Count(repo, "/") < 1 {
 		return "", "", "", "", badf("the project has no GitHub/GitLab upstream URL")
 	}
-	if c.Kind != "github" && c.Kind != "gitlab" {
+	if ckind != "github" && ckind != "gitlab" {
 		return "", "", "", "", badf("issue sync supports GitHub and GitLab")
 	}
-	return c.Kind, c.Host, repo, tok, nil
+	return ckind, chost, repo, tok, nil
 }
 
 // ownsProject: the poller runs on the node that has the project's replica (a project without replicas is local).
-func (m *Manager) ownsProject(p store.Project) bool {
+func (m *Service) ownsProject(p store.Project) bool {
 	if len(p.Replicas) == 0 {
 		return true
 	}
 	for _, r := range p.Replicas {
-		if r.NodeID == m.NodeID {
+		if r.NodeID == m.d.NodeID {
 			return true
 		}
 	}
@@ -214,30 +253,30 @@ func issueText(repo string, r remoteIssue) string {
 		repo, r.Number, cleanLine(r.Title, 200), r.URL, fence, strings.TrimSpace(body), fence, trunc)
 }
 
-// RunIssueSync polls the project's tracker once. Upstream failures (offline, 401) are reported in the status, not as
+// Run polls the project's tracker once. Upstream failures (offline, 401) are reported in the status, not as
 // an error; bad configuration is a 400.
-func (m *Manager) RunIssueSync(ctx context.Context, projectID string) (IssueSyncStatus, error) {
-	p, err := m.DB.GetProject(ctx, projectID)
+func (m *Service) Run(ctx context.Context, projectID string) (Status, error) {
+	p, err := m.d.DB.GetProject(ctx, projectID)
 	if err != nil {
-		return IssueSyncStatus{}, err
+		return Status{}, err
 	}
-	s, err := m.DB.GetIssueSync(ctx, projectID)
+	s, err := m.d.DB.GetIssueSync(ctx, projectID)
 	if err != nil {
-		return IssueSyncStatus{}, err
+		return Status{}, err
 	}
 	if !s.Enabled {
-		return IssueSyncStatus{}, fmt.Errorf("%w: issue sync is switched off for this project", ErrConflict)
+		return Status{}, fmt.Errorf("%w: issue sync is switched off for this project", coreerr.ErrConflict)
 	}
 	if !m.ownsProject(p) {
-		return IssueSyncStatus{}, fmt.Errorf("%w: another node owns this project's backlog", ErrConflict)
+		return Status{}, fmt.Errorf("%w: another node owns this project's backlog", coreerr.ErrConflict)
 	}
 	kind, host, repo, token, err := m.issueTarget(ctx, p)
 	if err != nil {
-		return IssueSyncStatus{}, err
+		return Status{}, err
 	}
-	issueMu.Lock()
-	defer issueMu.Unlock()
-	s, _ = m.DB.GetIssueSync(ctx, projectID) // a concurrent edit while waiting
+	m.runMu.Lock()
+	defer m.runMu.Unlock()
+	s, _ = m.d.DB.GetIssueSync(ctx, projectID) // a concurrent edit while waiting
 	rc, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	run := &issueRun{m: m, p: p, s: s, kind: kind, host: host, repo: repo, token: token, perms: map[string]bool{}}
@@ -257,21 +296,21 @@ func (m *Manager) RunIssueSync(ctx context.Context, projectID string) (IssueSync
 		s.GateMode = "triage"
 	}
 	// keep a concurrent config edit (enabled, label...) made while the run was in flight
-	cur, _ := m.DB.GetIssueSync(ctx, projectID)
+	cur, _ := m.d.DB.GetIssueSync(ctx, projectID)
 	cur.ETag, cur.LastRun, cur.LastOK, cur.LastError, cur.GateMode, cur.Truncated = s.ETag, s.LastRun, s.LastOK, s.LastError, s.GateMode, run.truncated
-	if err := m.DB.PutIssueSync(ctx, cur); err != nil {
-		return IssueSyncStatus{}, err
+	if err := m.d.DB.PutIssueSync(ctx, cur); err != nil {
+		return Status{}, err
 	}
 	if run.changed {
-		m.publishBacklog(ctx, projectID)
+		m.d.PublishBacklog(ctx, projectID)
 	}
-	st := m.issueStatus(ctx, p, cur)
-	m.Bus.Publish("issue_sync.updated", "", projectID, st)
+	st := m.status(ctx, p, cur)
+	m.d.Bus.Publish("issue_sync.updated", "", projectID, st)
 	return st, nil
 }
 
 type issueRun struct {
-	m                   *Manager
+	m                   *Service
 	p                   store.Project
 	s                   store.IssueSync
 	kind, host, repo    string
@@ -307,7 +346,7 @@ func (r *issueRun) do(ctx context.Context) error {
 		return nil
 	}
 	// links whose issue is no longer in the open+labelled list: closed or unlabelled upstream
-	links, err := r.m.DB.ListIssueLinks(ctx, r.p.ID)
+	links, err := r.m.d.DB.ListIssueLinks(ctx, r.p.ID)
 	if err != nil {
 		return err
 	}
@@ -325,22 +364,22 @@ func (r *issueRun) closeLink(ctx context.Context, l store.IssueLink) {
 	prev := l.State
 	l.State = "closed"
 	if l.BacklogItemID != "" && prev == "imported" {
-		if ok, _ := r.m.DB.SetBacklogStatusIf(ctx, l.BacklogItemID, "open", "cancelled"); ok {
+		if ok, _ := r.m.d.DB.SetBacklogStatusIf(ctx, l.BacklogItemID, "open", "cancelled"); ok {
 			l.Note = "closed or unlabelled upstream; the backlog item was cancelled"
 			r.changed = true
-		} else if b, err := r.m.DB.GetBacklog(ctx, l.BacklogItemID); err == nil && b.Status == "claimed" {
+		} else if b, err := r.m.d.DB.GetBacklog(ctx, l.BacklogItemID); err == nil && b.Status == "claimed" {
 			l.Note = "closed or unlabelled upstream while claimed; the work continues"
 			r.changed = true
 		}
 	}
-	if err := r.m.DB.SaveIssueLink(ctx, l); err != nil {
+	if err := r.m.d.DB.SaveIssueLink(ctx, l); err != nil {
 		slog.Warn("issue sync: save link", "project", r.p.ID, "err", err)
 	}
 }
 
 // one handles an issue of the current open+labelled list.
 func (r *issueRun) one(ctx context.Context, is remoteIssue) error {
-	l, found, err := r.m.DB.GetIssueLink(ctx, r.p.ID, r.kind, r.host, r.repo, is.Number)
+	l, found, err := r.m.d.DB.GetIssueLink(ctx, r.p.ID, r.kind, r.host, r.repo, is.Number)
 	if err != nil {
 		return err
 	}
@@ -362,16 +401,16 @@ func (r *issueRun) one(ctx context.Context, is remoteIssue) error {
 				r.changed = true
 			} else {
 				l.Title = cleanLine(is.Title, 200)
-				if ok, _ := r.m.DB.EditOpenBacklogText(ctx, l.BacklogItemID, issueText(r.repo, is)); ok {
+				if ok, _ := r.m.d.DB.EditOpenBacklogText(ctx, l.BacklogItemID, issueText(r.repo, is)); ok {
 					r.changed = true
-				} else if b, err := r.m.DB.GetBacklog(ctx, l.BacklogItemID); err == nil && b.Status == "claimed" {
+				} else if b, err := r.m.d.DB.GetBacklog(ctx, l.BacklogItemID); err == nil && b.Status == "claimed" {
 					l.Note = "edited upstream after it was claimed; the work keeps the text it was given"
 					r.changed = true
 				}
 			}
 		}
 		l.ContentHash = h
-		return r.m.DB.SaveIssueLink(ctx, l)
+		return r.m.d.DB.SaveIssueLink(ctx, l)
 	case found && l.State == "skipped" && l.RemoteUpdated == is.UpdatedAt:
 		return nil // unchanged since the label was refused
 	case found && l.State == "closed":
@@ -388,17 +427,17 @@ func (r *issueRun) one(ctx context.Context, is remoteIssue) error {
 		Title: cleanLine(is.Title, 200), RemoteUpdated: is.UpdatedAt, ContentHash: h, GateActor: actor, State: "imported"}
 	if !ok {
 		nl.Note = "the label was not set by someone with triage rights"
-		return r.m.DB.RecordSkippedIssue(ctx, nl)
+		return r.m.d.DB.RecordSkippedIssue(ctx, nl)
 	}
 	if found { // skipped or closed before, now allowed: reuse the row
 		l.Title, l.URL, l.RemoteUpdated, l.ContentHash, l.GateActor, l.Note, l.State = nl.Title, nl.URL, is.UpdatedAt, h, actor, "", "imported"
 		if l.BacklogItemID != "" {
 			// a cancelled item of an issue that came back is reopened; a claimed or finished one is left alone
-			if reopened, _ := r.m.DB.SetBacklogStatusIf(ctx, l.BacklogItemID, "cancelled", "open"); reopened {
-				r.m.DB.EditOpenBacklogText(ctx, l.BacklogItemID, issueText(r.repo, is))
+			if reopened, _ := r.m.d.DB.SetBacklogStatusIf(ctx, l.BacklogItemID, "cancelled", "open"); reopened {
+				r.m.d.DB.EditOpenBacklogText(ctx, l.BacklogItemID, issueText(r.repo, is))
 				r.changed = true
 			}
-			return r.m.DB.SaveIssueLink(ctx, l)
+			return r.m.d.DB.SaveIssueLink(ctx, l)
 		}
 	}
 	item := store.BacklogItem{ProjectID: r.p.ID, Text: issueText(r.repo, is), Intent: "do", Labels: []string{"issue"}, CreatedBy: "user"}
@@ -409,7 +448,7 @@ func (r *issueRun) one(ctx context.Context, is remoteIssue) error {
 		r.changed = true
 		return nil
 	}
-	_, _, err = r.m.DB.ImportIssue(ctx, nl, item)
+	_, _, err = r.m.d.DB.ImportIssue(ctx, nl, item)
 	if err == store.ErrIssueLinked {
 		return nil // a concurrent run was first
 	}
@@ -421,11 +460,11 @@ func (r *issueRun) one(ctx context.Context, is remoteIssue) error {
 
 // importExisting creates the item for a link row that has none (a skipped issue that became allowed).
 func (r *issueRun) importExisting(ctx context.Context, l store.IssueLink, item store.BacklogItem) (store.IssueLink, store.BacklogItem, error) {
-	if _, err := r.m.DB.ExecContext(ctx, `DELETE FROM issue_link WHERE id=? AND backlog_item_id IS NULL`, l.ID); err != nil {
+	if _, err := r.m.d.DB.ExecContext(ctx, `DELETE FROM issue_link WHERE id=? AND backlog_item_id IS NULL`, l.ID); err != nil {
 		return l, item, err
 	}
 	l.BacklogItemID, l.State = "", "imported"
-	nl, it, err := r.m.DB.ImportIssue(ctx, l, item)
+	nl, it, err := r.m.d.DB.ImportIssue(ctx, l, item)
 	if err == store.ErrIssueLinked {
 		return nl, it, nil
 	}
@@ -453,7 +492,7 @@ func (r *issueRun) list(ctx context.Context) (issues []remoteIssue, notModified,
 		if page == 1 {
 			inm = r.s.ETag
 		}
-		status, hdr, data, gerr := gitGet(ctx, r.kind, r.host, r.token, path, inm)
+		status, hdr, data, gerr := r.m.get(ctx, r.kind, r.host, r.token, path, inm)
 		if gerr != nil {
 			return nil, false, false, "", issueListErr(gerr, r.host)
 		}
@@ -606,7 +645,7 @@ func (r *issueRun) labelActor(ctx context.Context, number int64) (actor string, 
 		} else {
 			path = fmt.Sprintf("/repos/%s/issues/%d/events?per_page=100&page=%d", r.repo, number, page)
 		}
-		_, _, data, gerr := gitGet(ctx, r.kind, r.host, r.token, path, "")
+		_, _, data, gerr := r.m.get(ctx, r.kind, r.host, r.token, path, "")
 		if gerr != nil {
 			return "", false, gerr
 		}
@@ -659,7 +698,7 @@ func (r *issueRun) labelActor(ctx context.Context, number int64) (actor string, 
 
 func (r *issueRun) mayTriage(ctx context.Context, actor string) (bool, error) {
 	if r.kind == "gitlab" {
-		_, _, data, err := gitGet(ctx, r.kind, r.host, r.token, fmt.Sprintf("/projects/%s/members/all/%s", r.enc(), url.PathEscape(actor)), "")
+		_, _, data, err := r.m.get(ctx, r.kind, r.host, r.token, fmt.Sprintf("/projects/%s/members/all/%s", r.enc(), url.PathEscape(actor)), "")
 		if statusOf(err) == 404 {
 			return false, nil // not a member
 		}
@@ -674,7 +713,7 @@ func (r *issueRun) mayTriage(ctx context.Context, actor string) (bool, error) {
 		}
 		return mem.AccessLevel >= 20, nil
 	}
-	_, _, data, err := gitGet(ctx, r.kind, r.host, r.token, fmt.Sprintf("/repos/%s/collaborators/%s/permission", r.repo, url.PathEscape(actor)), "")
+	_, _, data, err := r.m.get(ctx, r.kind, r.host, r.token, fmt.Sprintf("/repos/%s/collaborators/%s/permission", r.repo, url.PathEscape(actor)), "")
 	if statusOf(err) == 404 {
 		return false, nil
 	}
@@ -695,39 +734,38 @@ func (r *issueRun) mayTriage(ctx context.Context, actor string) (bool, error) {
 	return perm.RoleName == "" && (perm.Permission == "admin" || perm.Permission == "write"), nil
 }
 
-// issueDue runs the sync of every enabled project whose interval elapsed. Called by the scheduler.
-func (m *Manager) issueSyncDue() {
-	ctx := m.ctx
-	syncs, err := m.DB.EnabledIssueSyncs(ctx)
+// RunDue runs the sync of every enabled project whose interval elapsed. Called by the scheduler.
+func (m *Service) RunDue(ctx context.Context) {
+	syncs, err := m.d.DB.EnabledIssueSyncs(ctx)
 	if err != nil {
 		return
 	}
 	for _, s := range syncs {
-		if time.Since(time.UnixMilli(s.LastRun)) < issueSyncEvery {
+		if time.Since(time.UnixMilli(s.LastRun)) < Every {
 			continue
 		}
-		if _, err := m.RunIssueSync(ctx, s.ProjectID); err != nil {
+		if _, err := m.Run(ctx, s.ProjectID); err != nil {
 			slog.Debug("issue sync skipped", "project", s.ProjectID, "err", err)
 		}
 	}
 }
 
-// issueComment posts a comment on the issue behind a backlog item (opt-in comment_back). It never closes anything.
+// Comment posts a comment on the issue behind a backlog item (opt-in comment_back). It never closes anything.
 // Failures are recorded in the status and logged without the token.
-func (m *Manager) issueComment(projectID, itemID, text string) {
+func (m *Service) Comment(projectID, itemID, text string) {
 	go func() {
 		defer func() { recover() }()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		s, err := m.DB.GetIssueSync(ctx, projectID)
+		s, err := m.d.DB.GetIssueSync(ctx, projectID)
 		if err != nil || !s.Enabled || !s.CommentBack {
 			return
 		}
-		l, ok, err := m.DB.IssueLinkOfItem(ctx, itemID)
+		l, ok, err := m.d.DB.IssueLinkOfItem(ctx, itemID)
 		if err != nil || !ok {
 			return
 		}
-		p, err := m.DB.GetProject(ctx, projectID)
+		p, err := m.d.DB.GetProject(ctx, projectID)
 		if err != nil {
 			return
 		}
@@ -736,23 +774,23 @@ func (m *Manager) issueComment(projectID, itemID, text string) {
 			return
 		}
 		// the text may land on a public issue: vault values are replaced before anything is posted
-		text := m.Vault.Masker(ctx, projectID).String(text)
+		text := m.d.Mask(ctx, projectID, text)
 		var perr error
 		if kind == "gitlab" {
-			perr = gitAPI(ctx, kind, host, token, "POST", fmt.Sprintf("/projects/%s/issues/%d/notes", url.PathEscape(repo), l.Number), map[string]string{"body": text}, nil)
+			perr = m.d.Post(ctx, kind, host, token, fmt.Sprintf("/projects/%s/issues/%d/notes", url.PathEscape(repo), l.Number), map[string]string{"body": text})
 		} else {
-			perr = gitAPI(ctx, kind, host, token, "POST", fmt.Sprintf("/repos/%s/issues/%d/comments", repo, l.Number), map[string]string{"body": text}, nil)
+			perr = m.d.Post(ctx, kind, host, token, fmt.Sprintf("/repos/%s/issues/%d/comments", repo, l.Number), map[string]string{"body": text})
 		}
-		issueMu.Lock()
-		defer issueMu.Unlock()
-		cur, _ := m.DB.GetIssueSync(ctx, projectID)
+		m.runMu.Lock()
+		defer m.runMu.Unlock()
+		cur, _ := m.d.DB.GetIssueSync(ctx, projectID)
 		if perr != nil {
 			cur.WritebackError = perr.Error()
 			slog.Warn("issue sync: comment failed", "project", projectID, "err", perr)
 		} else {
 			cur.WritebackError = ""
 		}
-		m.DB.PutIssueSync(ctx, cur)
-		m.Bus.Publish("issue_sync.updated", "", projectID, m.issueStatus(ctx, p, cur))
+		m.d.DB.PutIssueSync(ctx, cur)
+		m.d.Bus.Publish("issue_sync.updated", "", projectID, m.status(ctx, p, cur))
 	}()
 }

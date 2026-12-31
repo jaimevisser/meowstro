@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/core/issuesync"
 )
 
 // backlogRoutes: the shared project backlog (docs/api.md "Shared backlog").
@@ -105,25 +106,25 @@ func (s *Server) backlogRoutes(p string) {
 // issueSyncRoutes: tracker issues -> backlog items (docs/api.md "Issue sync").
 func (s *Server) issueSyncRoutes(p string) {
 	s.handle("GET "+p+"/projects/{id}/issue-sync", func(w http.ResponseWriter, r *http.Request) error {
-		st, err := s.M.IssueSync(r.Context(), r.PathValue("id"))
+		st, err := s.M.Issues.Get(r.Context(), r.PathValue("id"))
 		if err != nil {
 			return err
 		}
 		return writeJSON(w, st)
 	})
 	s.handle("PUT "+p+"/projects/{id}/issue-sync", func(w http.ResponseWriter, r *http.Request) error {
-		var in core.IssueSyncPatch
+		var in issuesync.Patch
 		if err := bind(r, &in); err != nil {
 			return err
 		}
-		st, err := s.M.PutIssueSync(r.Context(), r.PathValue("id"), in)
+		st, err := s.M.Issues.Put(r.Context(), r.PathValue("id"), in)
 		if err != nil {
 			return err
 		}
 		return writeJSON(w, st)
 	})
 	s.handle("POST "+p+"/projects/{id}/issue-sync/run", func(w http.ResponseWriter, r *http.Request) error {
-		st, err := s.M.RunIssueSync(r.Context(), r.PathValue("id"))
+		st, err := s.M.Issues.Run(r.Context(), r.PathValue("id"))
 		if err != nil {
 			return err
 		}

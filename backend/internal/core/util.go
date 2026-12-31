@@ -47,3 +47,12 @@ var catNames = []string{"Biscuit", "Pixel", "Tofu", "Mochi", "Whiskers", "Pickle
 
 // DirName is the folder name for a project or cat name (see dirname.Safe).
 func DirName(name string) string { return dirname.Safe(name, "") }
+
+// cleanLine collapses whitespace and caps s at max runes.
+func cleanLine(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > max {
+		s = string(r[:max]) + "…"
+	}
+	return s
+}

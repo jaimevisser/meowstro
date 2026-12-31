@@ -30,7 +30,7 @@ func (m *Manager) scheduler() {
 				m.compactOps()
 			}
 			if n%15 == 0 {
-				go m.issueSyncDue()
+				go m.Issues.RunDue(m.ctx)
 				m.upsertSelf()
 				go m.pollPeers()
 			}

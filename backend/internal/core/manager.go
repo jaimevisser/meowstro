@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core/coreerr"
+	"github.com/jaimevisser/meowstro/backend/internal/core/issuesync"
 	"github.com/jaimevisser/meowstro/backend/internal/core/vault"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel"
@@ -90,6 +91,8 @@ type Manager struct {
 
 	// Vault is the credential vault service (secrets, secrets tokens, access log, mask values).
 	Vault *vault.Service
+	// Issues is the issue sync service (tracker issues -> backlog items, comment write-back).
+	Issues *issuesync.Service
 
 	// ToolsOn returns the names of the toys (Meowstro tools and built-ins) an agent can use right now; the MCP
 	// server sets it so instructions are built from the same list it offers.
@@ -182,6 +185,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	}
 	m.NodeID = id
 	m.Vault = m.newVault()
+	m.Issues = m.newIssueSync()
 	if err := db.SyncInstall(ctx, id); err != nil {
 		return nil, fmt.Errorf("sync install: %w", err)
 	}
