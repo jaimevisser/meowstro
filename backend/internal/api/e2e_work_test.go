@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -708,8 +710,10 @@ func TestWorkRequeueWhilePending(t *testing.T) {
 		}
 		return sb.String()
 	}
-	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "sleep 1500\nsay busy"}, nil)
-	eventually(t, "busy", func() bool { return e.status(pv.ID) == "working" })
+	// the busy turn holds until released: a timed sleep can end under load before the edits below are made
+	release := filepath.Join(t.TempDir(), "release")
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "await " + release + "\nsay busy"}, nil)
+	e.waitOn("busy", func() bool { return e.status(pv.ID) == "working" })
 	var b store.WorkItem
 	e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": "OLD-B-TEXT"}, &b)
 	if !get(b.ID).DispatchPending {
@@ -721,10 +725,12 @@ func TestWorkRequeueWhilePending(t *testing.T) {
 	if w := get(b.ID); w.State != "active" || !w.DispatchPending || w.StartedAt <= startedBefore {
 		t.Fatalf("requeued item %+v (started before %d)", w, startedBefore)
 	}
-	eventually(t, "consumed without manual redelivery", func() bool { return !get(b.ID).DispatchPending })
-	eventually(t, "edited text reached the provider", func() bool { return strings.Contains(assistant(), "NEW-B-TEXT") })
-	eventually(t, "idle", func() bool { return e.status(pv.ID) == "idle" })
-	time.Sleep(300 * time.Millisecond)
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.waitOn("consumed without manual redelivery", func() bool { return !get(b.ID).DispatchPending })
+	e.waitOn("edited text reached the provider", func() bool { return strings.Contains(assistant(), "NEW-B-TEXT") })
+	e.waitSettled(pv.ID)
 	if strings.Contains(assistant(), "OLD-B-TEXT") || strings.Count(assistant(), "NEW-B-TEXT") != 1 {
 		t.Fatalf("provider input wrong:\n%s", assistant())
 	}
