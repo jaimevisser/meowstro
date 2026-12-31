@@ -164,8 +164,8 @@ func (db *DB) ImportIssue(ctx context.Context, l IssueLink, it BacklogItem) (Iss
 	}
 	it.ID, it.CreatedAt = NewID(), now
 	labels, _ := jsonLabels(it.Labels)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO backlog_item(id,project_id,text,intent,priority,labels,status,created_by,created_at) VALUES(?,?,?,?,?,?,'open',?,?)`,
-		it.ID, it.ProjectID, it.Text, it.Intent, it.Priority, labels, it.CreatedBy, now); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO backlog_item(id,project_id,title,text,intent,priority,labels,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,'open',?,?)`,
+		it.ID, it.ProjectID, it.Title, it.Text, it.Intent, it.Priority, labels, it.CreatedBy, now); err != nil {
 		return l, it, err
 	}
 	l.ID, l.BacklogItemID = NewID(), it.ID
@@ -196,9 +196,9 @@ func (db *DB) SaveIssueLink(ctx context.Context, l IssueLink) error {
 	return err
 }
 
-// EditOpenBacklogText sets the text of an item that is still open (an edit upstream); false when it is claimed or finished.
-func (db *DB) EditOpenBacklogText(ctx context.Context, id, text string) (bool, error) {
-	res, err := db.ExecContext(ctx, `UPDATE backlog_item SET text=? WHERE id=? AND status='open'`, text, id)
+// EditOpenBacklogText sets the title and text of an item that is still open (an edit upstream); false when it is claimed or finished.
+func (db *DB) EditOpenBacklogText(ctx context.Context, id, title, text string) (bool, error) {
+	res, err := db.ExecContext(ctx, `UPDATE backlog_item SET title=?,text=? WHERE id=? AND status='open'`, title, text, id)
 	if err != nil {
 		return false, err
 	}

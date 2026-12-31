@@ -41,20 +41,20 @@ func TestBacklogClaimRulesAndTriggers(t *testing.T) {
 		return b
 	}
 	named, anyone := add("named", ann.ID), add("anyone", "")
-	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, named.ID, bob.ID, false); return err }()); c != "forbidden" {
+	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, named.ID, bob.ID); return err }()); c != "forbidden" {
 		t.Fatalf("named item claimed by another: %q", c)
 	}
-	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, anyone.ID, out.ID, false); return err }()); c != "forbidden" {
+	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, anyone.ID, out.ID); return err }()); c != "forbidden" {
 		t.Fatalf("no project access: %q", c)
 	}
 	// pause and hold stop a claim
 	db.SetWorkPaused(ctx, bob.ID, true)
-	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, anyone.ID, bob.ID, false); return err }()); c != "conflict" {
+	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, anyone.ID, bob.ID); return err }()); c != "conflict" {
 		t.Fatalf("paused claimer: %q", c)
 	}
 	db.SetWorkPaused(ctx, bob.ID, false)
 	db.SetWorkHold(ctx, bob.ID, true)
-	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, anyone.ID, bob.ID, false); return err }()); c != "conflict" {
+	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, anyone.ID, bob.ID); return err }()); c != "conflict" {
 		t.Fatalf("held claimer: %q", c)
 	}
 	db.SetWorkHold(ctx, bob.ID, false)
@@ -67,17 +67,17 @@ func TestBacklogClaimRulesAndTriggers(t *testing.T) {
 	if !dep.Blocked || len(dep.BlockedBy) != 1 {
 		t.Fatalf("not blocked: %+v", dep)
 	}
-	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, dep.ID, bob.ID, false); return err }()); c != "conflict" {
+	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, dep.ID, bob.ID); return err }()); c != "conflict" {
 		t.Fatalf("blocked claim: %q", c)
 	}
-	if nx, ok, _ := db.NextBacklog(ctx, bob.ID, true); !ok || nx.ID != anyone.ID {
+	if nx, ok, _ := db.NextBacklog(ctx, bob.ID); !ok || nx.ID != anyone.ID {
 		t.Fatalf("next %+v %v", nx, ok)
 	}
-	got, w, err := db.ClaimBacklog(ctx, anyone.ID, bob.ID, false)
+	got, w, err := db.ClaimBacklog(ctx, anyone.ID, bob.ID)
 	if err != nil || got.Status != "claimed" || got.WorkItemID != w.ID || w.AgentID != bob.ID || w.State != "queued" {
 		t.Fatalf("claim: %v %+v %+v", err, got, w)
 	}
-	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, anyone.ID, ann.ID, false); return err }()); c != "conflict" {
+	if c := claimCode(func() error { _, _, err := db.ClaimBacklog(ctx, anyone.ID, ann.ID); return err }()); c != "conflict" {
 		t.Fatalf("second claim: %q", c)
 	}
 	if d, _ := db.GetBacklog(ctx, dep.ID); !d.Blocked {
@@ -91,7 +91,7 @@ func TestBacklogClaimRulesAndTriggers(t *testing.T) {
 		t.Fatalf("not reopened: %+v", b)
 	}
 	// deleting returns it too; completion marks done and unblocks
-	_, w2, err := db.ClaimBacklog(ctx, anyone.ID, ann.ID, false)
+	_, w2, err := db.ClaimBacklog(ctx, anyone.ID, ann.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestBacklogClaimRulesAndTriggers(t *testing.T) {
 	if b, _ := db.GetBacklog(ctx, anyone.ID); b.Status != "open" {
 		t.Fatalf("delete did not reopen: %+v", b)
 	}
-	_, w3, _ := db.ClaimBacklog(ctx, anyone.ID, bob.ID, false)
+	_, w3, _ := db.ClaimBacklog(ctx, anyone.ID, bob.ID)
 	// a claimed item cannot be transferred (it would bypass the claim's eligibility); nothing changes
 	if _, err := db.TransferWork(ctx, w3.ID, ann.ID); !errors.Is(err, ErrWorkFromBacklog) {
 		t.Fatalf("transfer of a claimed item: %v", err)
@@ -124,7 +124,7 @@ func TestBacklogClaimRulesAndTriggers(t *testing.T) {
 	if d, _ := db.GetBacklog(ctx, dep.ID); d.Blocked {
 		t.Fatalf("still blocked: %+v", d)
 	}
-	if _, _, err := db.ClaimBacklog(ctx, dep.ID, ann.ID, false); err != nil {
+	if _, _, err := db.ClaimBacklog(ctx, dep.ID, ann.ID); err != nil {
 		t.Fatalf("unblocked claim: %v", err)
 	}
 }
@@ -183,7 +183,7 @@ func TestBacklogParallelClaims(t *testing.T) {
 		wg.Add(1)
 		go func(id string) {
 			defer wg.Done()
-			_, _, err := db.ClaimBacklog(ctx, it.ID, id, false)
+			_, _, err := db.ClaimBacklog(ctx, it.ID, id)
 			mu.Lock()
 			defer mu.Unlock()
 			switch c := claimCode(err); c {
@@ -218,7 +218,7 @@ func TestBacklogSurvivesReopen(t *testing.T) {
 	ann := pv(t, db, n, acc, "Ann", p.ID)
 	first, _ := db.AddBacklog(ctx, BacklogItem{ProjectID: p.ID, Text: "one", Intent: "do", CreatedBy: "user"})
 	second, _ := db.AddBacklog(ctx, BacklogItem{ProjectID: p.ID, Text: "two", Intent: "do", CreatedBy: "user", DependsOn: []string{first.ID}})
-	_, w, err := db.ClaimBacklog(ctx, first.ID, ann.ID, false)
+	_, w, err := db.ClaimBacklog(ctx, first.ID, ann.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,80 +234,13 @@ func TestBacklogSurvivesReopen(t *testing.T) {
 	if s, _ := db.GetBacklog(ctx, second.ID); !s.Blocked || len(s.DependsOn) != 1 {
 		t.Fatalf("deps lost: %+v", s)
 	}
-	if _, _, err := db.ClaimBacklog(ctx, first.ID, ann.ID, false); claimCode(err) != "conflict" {
+	if _, _, err := db.ClaimBacklog(ctx, first.ID, ann.ID); claimCode(err) != "conflict" {
 		t.Fatalf("re-claim after reopen: %v", err)
 	}
 	var nw int
 	db.QueryRowContext(ctx, `SELECT COUNT(*) FROM work_item`).Scan(&nw)
 	if nw != 1 {
 		t.Fatalf("work items %d", nw)
-	}
-}
-
-// "Anyone" work needs an available Purrvisor: busy outside the queue, queued personal work or running tasks hold it
-// back; an item named for the claimer is still allowed.
-func TestBacklogAvailabilityForAnyone(t *testing.T) {
-	db, n, a, p := setup(t)
-	ctx := context.Background()
-	add := func(assignee string) BacklogItem {
-		b, err := db.AddBacklog(ctx, BacklogItem{ProjectID: p.ID, Text: "t", Intent: "do", AssigneeAgentID: assignee, CreatedBy: "user"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return b
-	}
-	claim := func(it BacklogItem, ag Agent, self bool) string {
-		_, _, err := db.ClaimBacklog(ctx, it.ID, ag.ID, self)
-		return claimCode(err)
-	}
-
-	// 1. busy outside its queue (status working, empty queue): refused for Anyone, allowed when named; the
-	// Purrvisor asking for itself (MCP) is not judged by the status its own turn causes
-	busy := pv(t, db, n, a, "Busy", p.ID)
-	db.SetAgentStatus(ctx, busy.ID, "working", "chatting")
-	if c := claim(add(""), busy, false); c != "conflict" {
-		t.Fatalf("working Purrvisor claimed Anyone: %q", c)
-	}
-	if nx, ok, _ := db.NextBacklog(ctx, busy.ID, false); ok {
-		t.Fatalf("next offered Anyone work to a busy Purrvisor: %+v", nx)
-	}
-	if c := claim(add(busy.ID), busy, false); c != "" {
-		t.Fatalf("named claim while busy: %q", c)
-	}
-	if c := claim(add(""), busy, true); c != "conflict" { // the named item now sits in its queue and goes first
-		t.Fatalf("self ask with queued personal work: %q", c)
-	}
-	db.SetAgentStatus(ctx, busy.ID, "waiting", "")
-	if why, _ := db.AgentOccupied(ctx, busy.ID, false); why == "" {
-		t.Fatal("waiting Purrvisor counts as available")
-	}
-
-	// 2. a queued personal item goes first
-	q := pv(t, db, n, a, "Queued", p.ID)
-	if _, err := db.AddWork(ctx, WorkItem{AgentID: q.ID, Text: "mine", Intent: "do", State: "queued"}, "back"); err != nil {
-		t.Fatal(err)
-	}
-	if c := claim(add(""), q, true); c != "conflict" {
-		t.Fatalf("queued personal item was jumped: %q", c)
-	}
-	if _, ok, _ := db.NextBacklog(ctx, q.ID, false); ok {
-		t.Fatal("next offered Anyone work ahead of queued personal work")
-	}
-
-	// 3. a running background task occupies it (TODO: heavy/queued tasks once the task queue lands)
-	tk := pv(t, db, n, a, "Tasky", p.ID)
-	if c := claim(add(""), tk, true); c != "" {
-		t.Fatalf("free Purrvisor refused: %q", c)
-	}
-	tk2 := pv(t, db, n, a, "Tasky2", p.ID)
-	if _, err := db.CreateTask(ctx, Task{AgentID: tk2.ID, Name: "srv", Command: "sleep 1"}); err != nil {
-		t.Fatal(err)
-	}
-	if open, _ := db.AgentHasOpenTasks(ctx, tk2.ID); !open {
-		t.Fatal("running task not counted")
-	}
-	if c := claim(add(""), tk2, true); c != "conflict" {
-		t.Fatalf("Purrvisor with a running task claimed Anyone: %q", c)
 	}
 }
 
@@ -323,7 +256,7 @@ func TestBacklogNoNewDepsOnClaimedOrDone(t *testing.T) {
 		return b
 	}
 	blocker, claimed, done := mk(), mk(), mk()
-	if _, _, err := db.ClaimBacklog(ctx, claimed.ID, ann.ID, true); err != nil {
+	if _, _, err := db.ClaimBacklog(ctx, claimed.ID, ann.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.UpdateBacklog(ctx, done.ID, func(b *BacklogItem) error { b.Status = "done"; return nil }); err != nil {
@@ -339,81 +272,50 @@ func TestBacklogNoNewDepsOnClaimedOrDone(t *testing.T) {
 	}
 }
 
-// A self-asking Purrvisor (MCP) skips only "working", never "waiting".
-func TestBacklogSelfAskStatus(t *testing.T) {
+// A busy Purrvisor may still claim Anyone items (no occupancy rule): working or waiting status, queued or active
+// personal work, running or queued heavy tasks. The claimed item queues behind the active one; next offers Anyone items.
+func TestBacklogClaimWhileBusy(t *testing.T) {
 	db, n, a, p := setup(t)
 	ctx := context.Background()
-	ag := pv(t, db, n, a, "Ann", p.ID)
-	mk := func() BacklogItem {
-		b, _ := db.AddBacklog(ctx, BacklogItem{ProjectID: p.ID, Text: "x", Intent: "do", CreatedBy: "user"})
-		return b
-	}
-	db.SetAgentStatus(ctx, ag.ID, "waiting", "")
-	if _, _, err := db.ClaimBacklog(ctx, mk().ID, ag.ID, true); claimCode(err) != "conflict" {
-		t.Fatalf("waiting self-claim: %v", err)
-	}
-	if _, ok, _ := db.NextBacklog(ctx, ag.ID, false); ok {
-		t.Fatal("next offered Anyone to a waiting Purrvisor")
-	}
-	db.SetAgentStatus(ctx, ag.ID, "working", "")
-	if _, _, err := db.ClaimBacklog(ctx, mk().ID, ag.ID, true); err != nil {
-		t.Fatalf("working self-claim: %v", err)
-	}
-}
-
-// Task occupancy: a running-only task and a queued-only heavy task each occupy a Purrvisor for Anyone work (claim
-// refused, next offers none); a queued light task does not; several tasks count once; a named item is still claimable.
-func TestBacklogTaskOccupancy(t *testing.T) {
-	db, n, a, p := setup(t)
-	ctx := context.Background()
-	add := func(assignee string) BacklogItem {
-		b, err := db.AddBacklog(ctx, BacklogItem{ProjectID: p.ID, Text: "t", Intent: "do", AssigneeAgentID: assignee, CreatedBy: "user"})
+	add := func() BacklogItem {
+		b, err := db.AddBacklog(ctx, BacklogItem{ProjectID: p.ID, Title: "t", Intent: "do", CreatedBy: "user"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return b
 	}
 	for _, tc := range []struct {
-		name     string
-		task     *Task
-		occupied bool
+		name string
+		prep func(Agent)
 	}{
-		{"running only", &Task{Name: "srv", Command: "x"}, true},
-		{"queued heavy only", &Task{Name: "build", Command: "x", Heavy: true, State: "queued"}, true},
-		{"running heavy", &Task{Name: "build", Command: "x", Heavy: true}, true},
-		{"queued light", &Task{Name: "light", Command: "x", State: "queued"}, false},
-		{"no task", nil, false},
+		{"working", func(ag Agent) { db.SetAgentStatus(ctx, ag.ID, "working", "chatting") }},
+		{"waiting", func(ag Agent) { db.SetAgentStatus(ctx, ag.ID, "waiting", "") }},
+		{"queued personal work", func(ag Agent) {
+			db.AddWork(ctx, WorkItem{AgentID: ag.ID, Text: "mine", Intent: "do", State: "queued"}, "back")
+		}},
+		{"active personal work", func(ag Agent) {
+			db.AddWork(ctx, WorkItem{AgentID: ag.ID, Text: "mine", Intent: "do", State: "queued"}, "back")
+			db.ClaimNextWork(ctx, ag.ID, false, false)
+		}},
+		{"running task", func(ag Agent) { db.CreateTask(ctx, Task{AgentID: ag.ID, Name: "srv", Command: "x"}) }},
+		{"queued heavy task", func(ag Agent) {
+			db.CreateTask(ctx, Task{AgentID: ag.ID, Name: "b", Command: "x", Heavy: true, State: "queued"})
+		}},
 	} {
 		ag := pv(t, db, n, a, tc.name, p.ID)
-		if tc.task != nil {
-			tc.task.AgentID = ag.ID
-			if _, err := db.CreateTask(ctx, *tc.task); err != nil {
-				t.Fatal(err)
-			}
-			if tc.name == "running only" { // a second matching task is not double counted
-				db.CreateTask(ctx, Task{AgentID: ag.ID, Name: "b", Command: "x", Heavy: true, State: "queued"})
-			}
+		tc.prep(ag)
+		it := add()
+		if nx, ok, err := db.NextBacklog(ctx, ag.ID); err != nil || !ok || nx.ID != it.ID {
+			t.Fatalf("%s: next %v %v %+v", tc.name, ok, err, nx)
 		}
-		why, _ := db.AgentOccupied(ctx, ag.ID, true)
-		if (why != "") != tc.occupied {
-			t.Fatalf("%s: occupied=%q", tc.name, why)
+		_, w1, err := db.ClaimBacklog(ctx, it.ID, ag.ID)
+		if err != nil {
+			t.Fatalf("%s: claim: %v", tc.name, err)
 		}
-		it := add("")
-		_, _, err := db.ClaimBacklog(ctx, it.ID, ag.ID, true)
-		if tc.occupied {
-			if claimCode(err) != "conflict" {
-				t.Fatalf("%s: Anyone claim: %v", tc.name, err)
-			}
-			if nx, got, _ := db.NextBacklog(ctx, ag.ID, false); got {
-				t.Fatalf("%s: next offered %+v", tc.name, nx)
-			}
-			if _, _, err := db.ClaimBacklog(ctx, add(ag.ID).ID, ag.ID, true); err != nil {
-				t.Fatalf("%s: named claim: %v", tc.name, err)
-			}
-		} else if err != nil {
-			t.Fatalf("%s: free claim: %v", tc.name, err)
+		_, w2, err := db.ClaimBacklog(ctx, add().ID, ag.ID) // several claims at once
+		if err != nil || w1.State != "queued" || w2.State != "queued" || w2.Seq <= w1.Seq {
+			t.Fatalf("%s: second claim: %v %+v %+v", tc.name, err, w1, w2)
 		}
-		db.DeleteBacklog(ctx, it.ID)
 	}
 }
 
@@ -444,7 +346,7 @@ func TestBacklogMove(t *testing.T) {
 		t.Fatal(order())
 	}
 	mv := func(id, before, after string, intent *string) error {
-		_, err := db.MoveBacklog(ctx, id, before, after, intent)
+		_, _, err := db.MoveBacklog(ctx, id, before, after, intent, false)
 		return err
 	}
 	if err := mv(d.ID, a.ID, "", nil); err != nil || order() != "dabc" {
@@ -458,13 +360,13 @@ func TestBacklogMove(t *testing.T) {
 	}
 	// a move across the board column changes the intent in the same step
 	inv := "investigate"
-	got, err := db.MoveBacklog(ctx, c.ID, b.ID, "", &inv)
+	got, _, err := db.MoveBacklog(ctx, c.ID, b.ID, "", &inv, false)
 	if err != nil || got.Intent != "investigate" || order() != "cbad" {
 		t.Fatalf("intent move: %v %+v %s", err, got, order())
 	}
 	// only the intent changes without an anchor
 	disc := "discuss"
-	if got, err = db.MoveBacklog(ctx, b.ID, "", "", &disc); err != nil || got.Intent != "discuss" || order() != "cbad" {
+	if got, _, err = db.MoveBacklog(ctx, b.ID, "", "", &disc, false); err != nil || got.Intent != "discuss" || order() != "cbad" {
 		t.Fatalf("intent only: %v %+v %s", err, got, order())
 	}
 	// the item adopts the anchor's priority (order is priority first)
@@ -472,7 +374,7 @@ func TestBacklogMove(t *testing.T) {
 	if order() != "hicbad" {
 		t.Fatal(order())
 	}
-	if got, err = db.MoveBacklog(ctx, hi.ID, "", d.ID, nil); err != nil || got.Priority != 0 || order() != "cbadhi" {
+	if got, _, err = db.MoveBacklog(ctx, hi.ID, "", d.ID, nil, false); err != nil || got.Priority != 0 || order() != "cbadhi" {
 		t.Fatalf("adopt priority: %v %+v %s", err, got, order())
 	}
 	// refusals: itself, another project, a claimed or done anchor/item

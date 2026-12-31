@@ -81,7 +81,7 @@ func (g *gateEnv) claimNamed(project, text string) (store.BacklogItem, store.Wor
 	if err != nil {
 		g.t.Fatal(err)
 	}
-	it, w, err := g.m.ClaimBacklog(ctx, it.ID, g.ann.ID, false)
+	it, w, err := g.m.ClaimBacklog(ctx, it.ID, g.ann.ID)
 	if err != nil {
 		g.t.Fatal(err)
 	}

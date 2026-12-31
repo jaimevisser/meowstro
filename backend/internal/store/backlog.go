@@ -13,7 +13,8 @@ import (
 type BacklogItem struct {
 	ID              string   `json:"id"`
 	ProjectID       string   `json:"project_id"`
-	Text            string   `json:"text"`
+	Title           string   `json:"title"`             // one line (migration 202612311200); the card heading
+	Text            string   `json:"text"`              // the details; may be empty when there is a title
 	Intent          string   `json:"intent"`            // do | investigate | discuss | review
 	AssigneeAgentID string   `json:"assignee_agent_id"` // "" = Anyone
 	Priority        int      `json:"priority"`          // higher first
@@ -46,7 +47,7 @@ type ClaimError struct{ Code, Msg string }
 
 func (e *ClaimError) Error() string { return e.Msg }
 
-const backlogCols = `id,project_id,text,intent,COALESCE(assignee_agent_id,''),priority,rank,labels,status,COALESCE(claimed_by,''),COALESCE(work_item_id,''),created_by,created_at,claimed_at,done_at`
+const backlogCols = `id,project_id,title,text,intent,COALESCE(assignee_agent_id,''),priority,rank,labels,status,COALESCE(claimed_by,''),COALESCE(work_item_id,''),created_by,created_at,claimed_at,done_at`
 
 type queryer interface {
 	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
@@ -57,7 +58,7 @@ type queryer interface {
 func scanBacklog(r interface{ Scan(...any) error }) (BacklogItem, error) {
 	var b BacklogItem
 	var labels string
-	err := r.Scan(&b.ID, &b.ProjectID, &b.Text, &b.Intent, &b.AssigneeAgentID, &b.Priority, &b.Rank, &labels, &b.Status, &b.ClaimedBy, &b.WorkItemID, &b.CreatedBy, &b.CreatedAt, &b.ClaimedAt, &b.DoneAt)
+	err := r.Scan(&b.ID, &b.ProjectID, &b.Title, &b.Text, &b.Intent, &b.AssigneeAgentID, &b.Priority, &b.Rank, &labels, &b.Status, &b.ClaimedBy, &b.WorkItemID, &b.CreatedBy, &b.CreatedAt, &b.ClaimedAt, &b.DoneAt)
 	if json.Unmarshal([]byte(labels), &b.Labels) != nil || b.Labels == nil {
 		b.Labels = []string{}
 	}
@@ -220,8 +221,8 @@ func (db *DB) AddBacklog(ctx context.Context, b BacklogItem) (BacklogItem, error
 	defer tx.Rollback()
 	b.ID, b.CreatedAt, b.Status = NewID(), Now(), "open"
 	labels, _ := json.Marshal(nonNil(b.Labels))
-	if _, err := tx.ExecContext(ctx, `INSERT INTO backlog_item(id,project_id,text,intent,assignee_agent_id,priority,labels,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,'open',?,?)`,
-		b.ID, b.ProjectID, b.Text, b.Intent, nullStr(b.AssigneeAgentID), b.Priority, string(labels), b.CreatedBy, b.CreatedAt); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO backlog_item(id,project_id,title,text,intent,assignee_agent_id,priority,labels,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,'open',?,?)`,
+		b.ID, b.ProjectID, b.Title, b.Text, b.Intent, nullStr(b.AssigneeAgentID), b.Priority, string(labels), b.CreatedBy, b.CreatedAt); err != nil {
 		return b, err
 	}
 	for _, d := range b.DependsOn {
@@ -262,8 +263,8 @@ func (db *DB) UpdateBacklog(ctx context.Context, id string, fn func(*BacklogItem
 		b.DoneAt = Now()
 	}
 	labels, _ := json.Marshal(nonNil(b.Labels))
-	res, err := tx.ExecContext(ctx, `UPDATE backlog_item SET text=?,intent=?,assignee_agent_id=?,priority=?,labels=?,status=?,done_at=? WHERE id=? AND status=?`,
-		b.Text, b.Intent, nullStr(b.AssigneeAgentID), b.Priority, string(labels), b.Status, b.DoneAt, id, prev)
+	res, err := tx.ExecContext(ctx, `UPDATE backlog_item SET title=?,text=?,intent=?,assignee_agent_id=?,priority=?,labels=?,status=?,done_at=? WHERE id=? AND status=?`,
+		b.Title, b.Text, b.Intent, nullStr(b.AssigneeAgentID), b.Priority, string(labels), b.Status, b.DoneAt, id, prev)
 	if err != nil {
 		return b, err
 	}
@@ -276,22 +277,88 @@ func (db *DB) UpdateBacklog(ctx context.Context, id string, fn func(*BacklogItem
 	return b, tx.Commit()
 }
 
+// BacklogReleaseReason is the blocked_reason of a work item whose backlog item was released.
+const BacklogReleaseReason = "released: the backlog item went back to the backlog"
+
+// releaseTx cancels the work item of a claimed backlog item inside tx, WITHOUT the queue hold; the backlog_work_cancelled
+// trigger returns the item to open (same priority, deps, addressee). Returns the work item as it was before.
+func releaseTx(ctx context.Context, tx *sql.Tx, it BacklogItem) (WorkItem, error) {
+	if it.Status != "claimed" || it.WorkItemID == "" {
+		return WorkItem{}, ErrBacklogState
+	}
+	w, err := getWork(ctx, tx, it.WorkItemID)
+	if err != nil {
+		return w, err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE work_item SET state='cancelled', blocked_reason=?, completed_at=? WHERE id=? AND state IN ('queued','active','waiting','saved')`,
+		BacklogReleaseReason, Now(), w.ID)
+	if err != nil {
+		return w, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return w, ErrBacklogState
+	}
+	var st string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM backlog_item WHERE id=?`, it.ID).Scan(&st); err != nil {
+		return w, err
+	}
+	if st != "open" { // the trigger keeps the two in step; anything else is a bug, not a state to commit
+		return w, fmt.Errorf("backlog item %s is %s after its work item was cancelled", it.ID, st)
+	}
+	return w, nil
+}
+
+// ReleaseBacklog returns a claimed item to open in ONE transaction: its work item is cancelled without the queue hold
+// (the trigger reopens the item) and intent, when set, moves it to another column in the same step. ErrBacklogState
+// for an item that is not claimed. prev is the work item as it was before the release (its state tells whether it
+// was active).
+func (db *DB) ReleaseBacklog(ctx context.Context, id string, intent *string) (it BacklogItem, prev WorkItem, err error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return it, prev, err
+	}
+	defer tx.Rollback()
+	if it, err = getBacklog(ctx, tx, id); err != nil {
+		return it, prev, err
+	}
+	if prev, err = releaseTx(ctx, tx, it); err != nil {
+		return it, prev, err
+	}
+	if intent != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE backlog_item SET intent=? WHERE id=? AND status='open'`, *intent, id); err != nil {
+			return it, prev, err
+		}
+	}
+	if it, err = getBacklog(ctx, tx, id); err != nil {
+		return it, prev, err
+	}
+	return it, prev, tx.Commit()
+}
+
 // MoveBacklog places an open item immediately before or after another open item of the same project, in ONE
 // transaction: it adopts the anchor's priority (order is priority, then rank) and the ranks of that priority tier are
 // renumbered, so the result is exact however many items tie. intent, when set, is changed in the same step (a move to
-// another board column). With no anchor only the intent changes. Neither item may be claimed or done.
-func (db *DB) MoveBacklog(ctx context.Context, id, before, after string, intent *string) (BacklogItem, error) {
+// another board column). With no anchor only the intent changes. The anchor may not be claimed or done; the item
+// itself may be claimed only with release set (a drag back into an open column): its work item is then cancelled
+// without the queue hold in the same transaction (see ReleaseBacklog) and prev is that work item as it was.
+func (db *DB) MoveBacklog(ctx context.Context, id, before, after string, intent *string, release bool) (it BacklogItem, prev WorkItem, err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return BacklogItem{}, err
+		return BacklogItem{}, prev, err
 	}
 	defer tx.Rollback()
-	it, err := getBacklog(ctx, tx, id)
+	it, err = getBacklog(ctx, tx, id)
 	if err != nil {
-		return it, err
+		return it, prev, err
+	}
+	if it.Status == "claimed" && release {
+		if prev, err = releaseTx(ctx, tx, it); err != nil {
+			return it, prev, err
+		}
+		it.Status = "open"
 	}
 	if it.Status != "open" {
-		return it, ErrBacklogState
+		return it, prev, ErrBacklogState
 	}
 	anchor, below := before, false
 	if after != "" {
@@ -301,25 +368,25 @@ func (db *DB) MoveBacklog(ctx context.Context, id, before, after string, intent 
 	if anchor != "" {
 		a, err := getBacklog(ctx, tx, anchor)
 		if err != nil {
-			return it, err
+			return it, prev, err
 		}
 		if a.ProjectID != it.ProjectID {
-			return it, ErrBacklogProject
+			return it, prev, ErrBacklogProject
 		}
 		if a.Status != "open" || a.ID == it.ID {
-			return it, ErrBacklogState
+			return it, prev, ErrBacklogState
 		}
 		prio = a.Priority
 		rows, err := tx.QueryContext(ctx, `SELECT id FROM backlog_item WHERE project_id=? AND status='open' AND priority=? AND id<>? ORDER BY rank, created_at, id`, it.ProjectID, prio, id)
 		if err != nil {
-			return it, err
+			return it, prev, err
 		}
 		var ids []string
 		for rows.Next() {
 			var x string
 			if err := rows.Scan(&x); err != nil {
 				rows.Close()
-				return it, err
+				return it, prev, err
 			}
 			ids = append(ids, x)
 		}
@@ -336,7 +403,7 @@ func (db *DB) MoveBacklog(ctx context.Context, id, before, after string, intent 
 		ids = append(ids[:at], append([]string{id}, ids[at:]...)...)
 		for i, x := range ids {
 			if _, err := tx.ExecContext(ctx, `UPDATE backlog_item SET rank=? WHERE id=?`, i+1, x); err != nil {
-				return it, err
+				return it, prev, err
 			}
 		}
 	}
@@ -346,15 +413,15 @@ func (db *DB) MoveBacklog(ctx context.Context, id, before, after string, intent 
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE backlog_item SET intent=?, priority=? WHERE id=? AND status='open'`, in, prio, id)
 	if err != nil {
-		return it, err
+		return it, prev, err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return it, ErrBacklogState
+		return it, prev, ErrBacklogState
 	}
 	if it, err = getBacklog(ctx, tx, id); err != nil {
-		return it, err
+		return it, prev, err
 	}
-	return it, tx.Commit()
+	return it, prev, tx.Commit()
 }
 
 // DeleteBacklog removes a non-claimed item (its dependency edges go with it, which frees its dependents).
@@ -436,9 +503,10 @@ func (db *DB) AgentHasProject(ctx context.Context, agentID, projectID string) (b
 const unmetDep = `EXISTS (SELECT 1 FROM backlog_dep d JOIN backlog_item x ON x.id=d.depends_on_id WHERE d.item_id=i.id AND x.status<>'done')`
 
 // ClaimBacklog atomically moves an open item into the claimer's work queue, in ONE transaction: eligibility is judged
-// in it (access, addressee, pause/hold, unmet dependencies) and the conditional UPDATE ... WHERE status='open' is the
+// in it (access, addressee, pause/hold, unmet dependencies; NOT whether the Purrvisor is busy: a Purrvisor may hold
+// many claims, which queue behind its one active item) and the conditional UPDATE ... WHERE status='open' is the
 // compare-and-set, so competing claims leave exactly one winner and the losers create nothing.
-func (db *DB) ClaimBacklog(ctx context.Context, itemID, agentID string, selfAsk bool) (BacklogItem, WorkItem, error) {
+func (db *DB) ClaimBacklog(ctx context.Context, itemID, agentID string) (BacklogItem, WorkItem, error) {
 	var zw WorkItem
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -480,13 +548,6 @@ func (db *DB) ClaimBacklog(ctx context.Context, itemID, agentID string, selfAsk 
 	if len(it.BlockedBy) > 0 {
 		return it, zw, &ClaimError{"conflict", "blocked by unfinished dependencies: " + strings.Join(it.BlockedBy, ", ")}
 	}
-	if it.AssigneeAgentID == "" { // an item named for the claimer may be taken while busy; "Anyone" work needs a free Purrvisor
-		if why, err := agentOccupied(ctx, tx, agentID, selfAsk); err != nil {
-			return it, zw, err
-		} else if why != "" {
-			return it, zw, &ClaimError{"conflict", name + " " + why + ": not available for Anyone items"}
-		}
-	}
 	var paused, hold int
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT paused FROM work_queue WHERE agent_id=?1),0), COALESCE((SELECT hold FROM work_queue WHERE agent_id=?1),0)`, agentID).Scan(&paused, &hold); err != nil {
 		return it, zw, err
@@ -504,7 +565,7 @@ func (db *DB) ClaimBacklog(ctx context.Context, itemID, agentID string, selfAsk 
 		refMap["issue"] = map[string]any{"provider": l.Provider, "host": l.Host, "repo": l.Repo, "number": l.Number, "url": l.URL}
 	}
 	ref, _ := json.Marshal(refMap)
-	w := WorkItem{ID: NewID(), AgentID: agentID, Text: it.Text, Intent: it.Intent, State: "queued", SourceRef: ref}
+	w := WorkItem{ID: NewID(), AgentID: agentID, Text: BacklogWorkText(it.Title, it.Text), Intent: it.Intent, State: "queued", SourceRef: ref}
 	now := Now()
 	res, err := tx.ExecContext(ctx, `UPDATE backlog_item AS i SET status='claimed', claimed_by=?, work_item_id=?, claimed_at=? WHERE i.id=? AND i.status='open' AND (i.assignee_agent_id IS NULL OR i.assignee_agent_id=?) AND NOT `+unmetDep,
 		agentID, w.ID, now, itemID, agentID)
@@ -523,6 +584,20 @@ func (db *DB) ClaimBacklog(ctx context.Context, itemID, agentID string, selfAsk 
 	return it, w, tx.Commit()
 }
 
+// BacklogWorkText is the text of the work item a claim creates: the title, a blank line, then the text. The title
+// alone when the text is empty; the text alone when it already starts with the title (a title derived from the
+// text's first line is not repeated).
+func BacklogWorkText(title, text string) string {
+	t := strings.TrimSpace(text)
+	switch {
+	case t == "":
+		return title
+	case title == "" || strings.HasPrefix(t, title):
+		return text
+	}
+	return title + "\n\n" + text
+}
+
 func firstNonEmpty(a, b string) string {
 	if a != "" {
 		return a
@@ -531,11 +606,11 @@ func firstNonEmpty(a, b string) string {
 }
 
 // NextBacklog suggests the highest-priority open, unblocked item the agent may claim in the projects it can access.
-func (db *DB) NextBacklog(ctx context.Context, agentID string, anyoneOK bool) (BacklogItem, bool, error) {
+func (db *DB) NextBacklog(ctx context.Context, agentID string) (BacklogItem, bool, error) {
 	var id string
-	err := db.QueryRowContext(ctx, `SELECT i.id FROM backlog_item i WHERE i.status='open' AND ((i.assignee_agent_id IS NULL AND ?2) OR i.assignee_agent_id=?1)
+	err := db.QueryRowContext(ctx, `SELECT i.id FROM backlog_item i WHERE i.status='open' AND (i.assignee_agent_id IS NULL OR i.assignee_agent_id=?1)
 		AND (i.project_id IN (SELECT project_id FROM agent_project WHERE agent_id=?1) OR i.project_id IN (SELECT project_id FROM agent WHERE id=?1 AND project_id IS NOT NULL))
-		AND NOT `+unmetDep+` ORDER BY i.priority DESC, i.rank, i.created_at, i.id LIMIT 1`, agentID, anyoneOK).Scan(&id)
+		AND NOT `+unmetDep+` ORDER BY i.priority DESC, i.rank, i.created_at, i.id LIMIT 1`, agentID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return BacklogItem{}, false, nil
 	}
@@ -544,49 +619,4 @@ func (db *DB) NextBacklog(ctx context.Context, agentID string, anyoneOK bool) (B
 	}
 	b, err := db.GetBacklog(ctx, id)
 	return b, err == nil, err
-}
-
-// agentHasOpenTasks: the agent is occupied by background tasks: any running task, or a heavy task that is queued
-// (waiting for a heavy slot, migration 0030). One EXISTS, so it is counted once per agent however many tasks match.
-func agentHasOpenTasks(ctx context.Context, q queryer, agentID string) (bool, error) {
-	var n int
-	err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM task WHERE agent_id=? AND (state='running' OR (heavy=1 AND state IN ('queued','running'))))`, agentID).Scan(&n)
-	return n > 0, err
-}
-
-func (db *DB) AgentHasOpenTasks(ctx context.Context, agentID string) (bool, error) {
-	return agentHasOpenTasks(ctx, db, agentID)
-}
-
-// agentOccupied says why a Purrvisor does not count as available for "Anyone" work ("" = available): its status is
-// working or waiting (busy outside the work queue, e.g. chatting). ignoreStatus, set when the Purrvisor itself asks
-// (MCP), skips ONLY "working" (the asking turn is what makes it so), never "waiting". It also counts as occupied with an active or queued personal work item (explicitly
-// queued personal work always goes first), or it has open background tasks. Access and pause/hold are separate checks.
-func agentOccupied(ctx context.Context, q queryer, agentID string, ignoreStatus bool) (string, error) {
-	var status string
-	if err := q.QueryRowContext(ctx, `SELECT status FROM agent WHERE id=?`, agentID).Scan(&status); err != nil {
-		return "", notFound(err)
-	}
-	// a self-asking Purrvisor (MCP) is "working" because of the asking turn itself; waiting is never skipped
-	if status == "waiting" || status == "working" && !ignoreStatus {
-		return "is busy outside its work queue (status " + status + ")", nil
-	}
-	var n int
-	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM work_item WHERE agent_id=? AND intent<>'note' AND state IN ('active','queued')`, agentID).Scan(&n); err != nil {
-		return "", err
-	}
-	if n > 0 {
-		return "has active or queued personal work, which goes first", nil
-	}
-	if open, err := agentHasOpenTasks(ctx, q, agentID); err != nil {
-		return "", err
-	} else if open {
-		return "has running or queued heavy background tasks", nil
-	}
-	return "", nil
-}
-
-// AgentOccupied is the exported form of agentOccupied.
-func (db *DB) AgentOccupied(ctx context.Context, agentID string, ignoreStatus bool) (string, error) {
-	return agentOccupied(ctx, db, agentID, ignoreStatus)
 }

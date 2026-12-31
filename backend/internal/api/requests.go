@@ -108,6 +108,11 @@ type postBacklogMoveRequest struct {
 	Intent *string `json:"intent"`
 }
 
+// postBacklogReleaseRequest: intent, when set, moves the released item to that column in the same step.
+type postBacklogReleaseRequest struct {
+	Intent *string `json:"intent"`
+}
+
 type postBacklogClaimRequest struct {
 	AgentID string `json:"agent_id"`
 }

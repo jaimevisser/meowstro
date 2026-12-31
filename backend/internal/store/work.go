@@ -9,13 +9,16 @@ import (
 
 // WorkItem is one entry of a Purrvisor's work queue (migration 0028).
 type WorkItem struct {
-	ID            string          `json:"id"`
-	AgentID       string          `json:"agent_id"`
-	Seq           int64           `json:"seq"`
-	Text          string          `json:"text"`
-	Intent        string          `json:"intent"` // do | investigate | discuss | review | note
-	State         string          `json:"state"`  // queued | active | waiting | saved | done | cancelled
-	SourceRef     json.RawMessage `json:"source_ref"`
+	ID        string          `json:"id"`
+	AgentID   string          `json:"agent_id"`
+	Seq       int64           `json:"seq"`
+	Text      string          `json:"text"`
+	Intent    string          `json:"intent"` // do | investigate | discuss | review | note
+	State     string          `json:"state"`  // queued | active | waiting | saved | done | cancelled
+	SourceRef json.RawMessage `json:"source_ref"`
+	// BacklogID is the backlog item this work item was claimed from ("" for personal work, and once a cancel
+	// returned the item to the backlog). Derived from the authoritative link backlog_item.work_item_id, never from source_ref.
+	BacklogID     string          `json:"backlog_id"`
 	BlockedReason string          `json:"blocked_reason"`
 	AssignmentID  string          `json:"assignment_id,omitempty"`
 	Receipt       json.RawMessage `json:"receipt,omitempty"`
@@ -36,7 +39,7 @@ var ErrWorkState = errors.New("work item is not in a state that allows this")
 // ErrWorkFromBacklog: the item was claimed from the shared backlog and cannot be transferred.
 var ErrWorkFromBacklog = errors.New("work item was claimed from the backlog")
 
-const workCols = `id,agent_id,seq,text,intent,state,source_ref,blocked_reason,COALESCE(assignment_id,''),receipt,created_at,started_at,dispatched_at,completed_at`
+const workCols = `id,agent_id,seq,text,intent,state,source_ref,COALESCE((SELECT b.id FROM backlog_item b WHERE b.work_item_id=work_item.id),''),blocked_reason,COALESCE(assignment_id,''),receipt,created_at,started_at,dispatched_at,completed_at`
 
 type rowQuerier interface {
 	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
@@ -46,7 +49,7 @@ func scanWork(r interface{ Scan(...any) error }) (WorkItem, error) {
 	var w WorkItem
 	var src string
 	var rec sql.NullString
-	err := r.Scan(&w.ID, &w.AgentID, &w.Seq, &w.Text, &w.Intent, &w.State, &src, &w.BlockedReason, &w.AssignmentID, &rec, &w.CreatedAt, &w.StartedAt, &w.DispatchedAt, &w.CompletedAt)
+	err := r.Scan(&w.ID, &w.AgentID, &w.Seq, &w.Text, &w.Intent, &w.State, &src, &w.BacklogID, &w.BlockedReason, &w.AssignmentID, &rec, &w.CreatedAt, &w.StartedAt, &w.DispatchedAt, &w.CompletedAt)
 	w.SourceRef = json.RawMessage(src)
 	w.DispatchPending = w.State == "active" && w.DispatchedAt == 0
 	if rec.Valid && rec.String != "" {
