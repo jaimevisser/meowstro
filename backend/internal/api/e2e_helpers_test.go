@@ -83,6 +83,8 @@ type envOpts struct {
 	keepAwake keepawake.Starter
 	// installRunner is core.Config.InstallRunner: stands in for running brew.
 	installRunner core.InstallRunner
+	// catLoopLimit is core.Config.CatLoopLimit (0 = the default of 12): a small one keeps loop-guard chains short.
+	catLoopLimit int
 }
 
 func newEnvOpts(t *testing.T, o envOpts) *env {
@@ -108,6 +110,7 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 	ccfg.GitInfoHook = o.gitHook
 	ccfg.KeepAwake = o.keepAwake
 	ccfg.InstallRunner = o.installRunner
+	ccfg.CatLoopLimit = o.catLoopLimit
 	m, err := core.New(ccfg, db, events.New(db))
 	if err != nil {
 		t.Fatal(err)
@@ -364,8 +367,11 @@ type catsEnv struct {
 }
 
 // newCats starts a Purrvisor (Whiskers, project p1) that spawns the given kittens with send_message/find_cats.
-func newCats(t *testing.T, names ...string) *catsEnv {
-	e := newEnv(t)
+func newCats(t *testing.T, names ...string) *catsEnv { return newCatsLoop(t, 0, names...) }
+
+// newCatsLoop is newCats on a node whose loop guard pauses a pair after loopLimit messages (0 = the default).
+func newCatsLoop(t *testing.T, loopLimit int, names ...string) *catsEnv {
+	e := newEnvOpts(t, envOpts{catLoopLimit: loopLimit})
 	c := &catsEnv{env: e, kids: map[string]store.Agent{}}
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)

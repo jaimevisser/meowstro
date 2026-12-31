@@ -132,7 +132,7 @@ func (m *Manager) sendCatMessage(ctx context.Context, s CatSpec, asgID string) (
 		m.DB.ResetCatPairs(ctx, to.ID, s.From.ID)
 	}
 	if peers {
-		if n, err := m.DB.BumpCatPair(ctx, s.From.ID, to.ID); err == nil && n >= CatLoopLimit {
+		if n, err := m.DB.BumpCatPair(ctx, s.From.ID, to.ID); err == nil && n >= m.catLoopLimit() {
 			m.pauseLoop(ctx, s.From, to)
 		}
 	}
@@ -214,7 +214,7 @@ func (m *Manager) supervisorCopies(ctx context.Context, from, to store.Agent) []
 func (m *Manager) pauseLoop(ctx context.Context, a, b store.Agent) {
 	last, _ := m.DB.ListCatMessages(ctx, a.ID, b.ID, "", "", 6)
 	var body strings.Builder
-	body.WriteString(fmt.Sprintf("%s and %s exchanged %d messages without any outside input, so their conversation is paused. Last messages:\n", a.Name, b.Name, CatLoopLimit))
+	body.WriteString(fmt.Sprintf("%s and %s exchanged %d messages without any outside input, so their conversation is paused. Last messages:\n", a.Name, b.Name, m.catLoopLimit()))
 	for i := len(last) - 1; i >= 0; i-- {
 		if last[i].From.ID == a.ID || last[i].From.ID == b.ID {
 			body.WriteString(fmt.Sprintf("\n**%s → %s** (%s): %s\n", last[i].From.Name, last[i].To.Name, last[i].Kind, truncate(last[i].Text, 400)))
@@ -228,7 +228,7 @@ func (m *Manager) pauseLoop(ctx context.Context, a, b store.Agent) {
 	}
 	m.DB.PauseCatPair(ctx, a.ID, b.ID, feedID)
 	for _, sup := range m.supervisorCopies(ctx, a, b) {
-		m.Poke(sup.ID, fmt.Sprintf("%s and %s look stuck in a loop (%d messages without outside input). Their conversation is paused and the user has been asked.", a.Name, b.Name, CatLoopLimit))
+		m.Poke(sup.ID, fmt.Sprintf("%s and %s look stuck in a loop (%d messages without outside input). Their conversation is paused and the user has been asked.", a.Name, b.Name, m.catLoopLimit()))
 	}
 }
 

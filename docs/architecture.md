@@ -76,6 +76,10 @@ On the clock: the scheduler tick (2s) and the start-boop delay, boop due times (
 
 Tests pass a `*clock.Fake` (`clock.NewFake(start)`): it only moves on `Advance`/`Set`, firing due timers in deadline order (an `AfterFunc` runs in its own goroutine, a missed tick is dropped as with `time.Ticker`). Sync with the code under test before advancing: `WaitTimer(d, timeout)` waits until a timer armed with duration `d` is pending, `WaitArmed(n, timeout)` until `n` are. In the api e2e tests `newEnvClock(t, clk)` starts a node on a fake clock and `e.tick()` runs one scheduler pass.
 
+## Other test seams in `core.Config`
+
+`Config.CatLoopLimit` (0 = the default of 12, the `CatLoopLimit` constant) is how many messages two cats may exchange without outside input before the pair is paused. Only tests set it (the loop-guard e2e tests use a small one to keep their chains short); there is no setting or API for it.
+
 ## Keep awake
 
 macOS idle-sleeps a node that is only waiting on its cats: on 2026-12-31 the Mac slept 5 s after the last `caffeinate` of a gate run ended and an MCP call froze for 899 s. While work runs, the node therefore holds one child, `caffeinate -i -w <node pid>` (`internal/core/keepawake`): `-i` stops idle sleep only (the display may still sleep), and `-w` ends the child with the node, so a crash never leaves the Mac pinned. It is a no-op on other platforms and when `/usr/bin/caffeinate` is missing (`Config.KeepAwake`, set by `cmd/meowstro`, is nil in tests unless they inject a fake starter).

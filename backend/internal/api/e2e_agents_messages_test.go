@@ -299,13 +299,16 @@ tool send_message {"to":"Nobody","text":"x"}`, eve.ID)}, nil)
 	}
 }
 
+// testLoopLimit is the loop limit of the nodes of the loop-guard tests: a short chain is quick under a loaded suite.
+const testLoopLimit = 4
+
 func TestLoopGuard(t *testing.T) {
 	slowTest(t)
 	t.Parallel()
-	c := newCats(t, "Cy", "Dot")
+	c := newCatsLoop(t, testLoopLimit, "Cy", "Dot")
 	cy, dot := c.kids["Cy"], c.kids["Dot"]
 	pair := func() store.CatPair { p, _ := c.m.DB.GetCatPair(context.Background(), cy.ID, dot.ID); return p }
-	steps := make([][2]string, core.CatLoopLimit)
+	steps := make([][2]string, testLoopLimit)
 	for i := range steps {
 		if i%2 == 0 {
 			steps[i] = [2]string{"Cy", "Dot"}
@@ -316,7 +319,7 @@ func TestLoopGuard(t *testing.T) {
 	c.must("POST", "/agents/"+cy.ID+"/messages", map[string]string{"text": chainTool(steps)}, nil)
 	eventually(t, "pair paused", func() bool { return pair().Paused })
 	p := pair()
-	if p.Count != core.CatLoopLimit || p.FeedID == "" {
+	if p.Count != testLoopLimit || p.FeedID == "" {
 		t.Fatalf("pair %+v", p)
 	}
 	var open []store.FeedItem
@@ -372,9 +375,9 @@ func TestLoopGuard(t *testing.T) {
 func TestLoopGuardKeepPaused(t *testing.T) {
 	slowTest(t)
 	t.Parallel()
-	c := newCats(t, "Cy", "Dot")
+	c := newCatsLoop(t, testLoopLimit, "Cy", "Dot")
 	cy, dot := c.kids["Cy"], c.kids["Dot"]
-	steps := make([][2]string, core.CatLoopLimit)
+	steps := make([][2]string, testLoopLimit)
 	for i := range steps {
 		steps[i] = [2]string{[]string{"Cy", "Dot"}[i%2], []string{"Dot", "Cy"}[i%2]}
 	}
@@ -391,9 +394,9 @@ func TestLoopGuardKeepPaused(t *testing.T) {
 func TestHierarchyNeverPaused(t *testing.T) {
 	slowTest(t)
 	t.Parallel()
-	c := newCats(t, "Kit")
+	c := newCatsLoop(t, testLoopLimit, "Kit")
 	kit := c.kids["Kit"]
-	steps := make([][2]string, core.CatLoopLimit+1) // one over the loop limit: every hop is a turn, slow under a loaded suite
+	steps := make([][2]string, testLoopLimit+2) // over the loop limit
 	for i := range steps {
 		steps[i] = [2]string{[]string{"Whiskers", "Kit"}[i%2], []string{"Kit", "Whiskers"}[i%2]}
 	}
@@ -442,8 +445,14 @@ func TestCatIdleWaitsForTaskWakeTurn(t *testing.T) {
 	eventually(t, "fires at creation", func() bool { return fires() == 1 })
 
 	// the kitten starts a task and ends its turn: not idle while the task runs
-	e.must("POST", "/agents/"+kit.ID+"/messages", map[string]string{"text": `tool task_start {"command":"sleep 1","name":"nap"}`}, nil)
+	// (held until released: a timed sleep can end under load before "task started" is seen)
+	release := filepath.Join(t.TempDir(), "release")
+	e.must("POST", "/agents/"+kit.ID+"/messages", map[string]string{"text": `tool task_start {"command":"while [ ! -e ` + release + ` ]; do sleep 0.05; done","name":"nap"}`}, nil)
 	eventually(t, "task started", func() bool { a, _ := e.m.DB.GetAgent(ctx, kit.ID); return a.TasksRunning == 1 })
+	e.waitSettled(kit.ID) // the turn that started the task is over: the exit then wakes the kitten with a new turn
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// the task exits; its exit notification starts a turn. The boop must wait for that turn, then fire once.
 	woke := func() bool {
 		return strings.Contains(e.transcript(kit.ID), `You said: [meowstro notification] Background task \"nap\"`)
