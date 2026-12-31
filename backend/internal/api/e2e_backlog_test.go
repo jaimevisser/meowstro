@@ -837,4 +837,32 @@ func TestBacklogManyClaimsInFlight(t *testing.T) {
 	if b.item(three.ID).Status != "done" || b.item(one.ID).Status != "claimed" {
 		t.Fatal("backlog states after complete/resume")
 	}
+
+	// completing the active item refills from the queued claims; releasing the active one refills too (no hold)
+	four, five, six := b.add(map[string]any{"title": "four"}), b.add(map[string]any{"title": "five"}), b.add(map[string]any{"title": "six"})
+	w4, w5, w6 := b.claim(four.ID, ann), b.claim(five.ID, ann), b.claim(six.ID, ann)
+	if w4.State != "queued" || w5.State != "queued" || w6.State != "queued" {
+		t.Fatalf("claims behind one: %+v %+v %+v", w4, w5, w6)
+	}
+	b.must("POST", "/work/"+w1.ID+"/complete", map[string]any{"receipt": map[string]any{"outcome": "ok"}}, nil)
+	b.waitOn("four started after the completion", func() bool { return state(w4.ID) == "active" })
+	b.must("POST", "/backlog/"+four.ID+"/release", nil, nil)
+	b.waitOn("five started after the release", func() bool { return state(w5.ID) == "active" })
+	if got := b.item(four.ID); got.Status != "open" {
+		t.Fatalf("released four %+v", got)
+	}
+
+	// cancelling the active claimed item returns it to open; the user's cancel sets the hold, so six waits
+	b.must("PATCH", "/work/"+w5.ID, map[string]any{"state": "cancelled"}, nil)
+	if got := b.item(five.ID); got.Status != "open" || got.WorkItemID != "" || got.ClaimedBy != "" {
+		t.Fatalf("cancelled five %+v", got)
+	}
+	var q core.WorkQueue
+	b.must("GET", "/agents/"+ann.ID+"/work", nil, &q)
+	if !q.Hold || state(w6.ID) != "queued" || b.item(six.ID).Status != "claimed" {
+		t.Fatalf("after cancel: hold=%v six=%s", q.Hold, state(w6.ID))
+	}
+	if state(w2.ID) != "waiting" || b.item(two.ID).Status != "claimed" { // the parked item is untouched throughout
+		t.Fatal("waiting item changed")
+	}
 }
