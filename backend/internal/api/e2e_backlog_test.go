@@ -467,3 +467,81 @@ func TestBacklogCrossProject(t *testing.T) {
 		t.Fatal("a system cancel must not hold the queue")
 	}
 }
+
+// Board: move/reorder in one request, assign and clear the Purrvisor, refusals.
+func TestBacklogBoardMoveAndAssign(t *testing.T) {
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj, other store.Project
+	e.must("POST", "/projects", map[string]any{"name": "board"}, &proj)
+	e.must("POST", "/projects", map[string]any{"name": "elsewhere"}, &other)
+	var ann, out store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{proj.ID}, "name": "Ann", "account_id": acc.ID}, &ann)
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{other.ID}, "name": "Out", "account_id": acc.ID}, &out)
+	base := "/projects/" + proj.ID + "/backlog"
+	add := func(text string) store.BacklogItem {
+		var b store.BacklogItem
+		e.must("POST", base, map[string]any{"text": text}, &b)
+		return b
+	}
+	order := func() string {
+		var bl core.Backlog
+		e.must("GET", base, nil, &bl)
+		s := ""
+		for _, b := range bl.Items {
+			s += b.Text
+		}
+		return s
+	}
+	a, b, c := add("a"), add("b"), add("c")
+	var got store.BacklogItem
+	e.must("POST", "/backlog/"+c.ID+"/move", map[string]any{"before": a.ID, "intent": "investigate"}, &got)
+	if got.Intent != "investigate" || order() != "cab" {
+		t.Fatalf("move %+v %s", got, order())
+	}
+	e.must("POST", "/backlog/"+c.ID+"/move", map[string]any{"after": b.ID}, &got)
+	if got.Intent != "investigate" || order() != "abc" {
+		t.Fatalf("reorder %+v %s", got, order())
+	}
+	if code := e.do("POST", "/backlog/"+a.ID+"/move", map[string]any{"before": b.ID, "after": c.ID}, nil); code != 400 {
+		t.Fatalf("both anchors: %d", code)
+	}
+	if code := e.do("POST", "/backlog/"+a.ID+"/move", map[string]any{"intent": "note"}, nil); code != 400 {
+		t.Fatalf("bad intent: %d", code)
+	}
+	if code := e.do("POST", "/backlog/"+a.ID+"/move", map[string]any{"before": "nope"}, nil); code != 404 {
+		t.Fatalf("unknown anchor: %d", code)
+	}
+	if code := e.do("POST", "/backlog/nope/move", map[string]any{"before": a.ID}, nil); code != 404 {
+		t.Fatalf("unknown item: %d", code)
+	}
+	var x store.BacklogItem
+	e.must("POST", "/projects/"+other.ID+"/backlog", map[string]any{"text": "x"}, &x)
+	if code := e.do("POST", "/backlog/"+a.ID+"/move", map[string]any{"before": x.ID}, nil); code != 400 {
+		t.Fatalf("other project anchor: %d", code)
+	}
+	// assign, wrong cat refused, clear
+	e.must("PATCH", "/backlog/"+a.ID, map[string]any{"assignee_agent_id": ann.ID}, &got)
+	if got.AssigneeAgentID != ann.ID {
+		t.Fatalf("assign %+v", got)
+	}
+	if code := e.do("PATCH", "/backlog/"+a.ID, map[string]any{"assignee_agent_id": out.ID}, nil); code != 400 {
+		t.Fatalf("assign outsider: %d", code)
+	}
+	e.must("PATCH", "/backlog/"+a.ID, map[string]any{"assignee_agent_id": ""}, &got)
+	if got.AssigneeAgentID != "" {
+		t.Fatalf("clear %+v", got)
+	}
+	// a claimed item cannot be moved
+	var cl struct {
+		Item store.BacklogItem `json:"item"`
+	}
+	e.must("POST", "/backlog/"+a.ID+"/claim", map[string]any{"agent_id": ann.ID}, &cl)
+	if code := e.do("POST", "/backlog/"+a.ID+"/move", map[string]any{"after": b.ID}, nil); code != 409 {
+		t.Fatalf("move claimed: %d", code)
+	}
+	if code := e.do("POST", "/backlog/"+b.ID+"/move", map[string]any{"after": a.ID}, nil); code != 409 {
+		t.Fatalf("claimed anchor: %d", code)
+	}
+}

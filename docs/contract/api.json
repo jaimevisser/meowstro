@@ -788,6 +788,17 @@
       }
     },
     {
+      "method": "POST",
+      "path": "/api/v1/backlog/{id}/move",
+      "file": "routes_backlog.go",
+      "request": {
+        "$ref": "#/$defs/api.postBacklogMoveRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.BacklogItem"
+      }
+    },
+    {
       "method": "GET",
       "path": "/api/v1/boops",
       "file": "routes_boops.go",
@@ -2731,6 +2742,25 @@
       },
       "required": [
         "depends_on"
+      ]
+    },
+    "api.postBacklogMoveRequest": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "type": "string"
+        },
+        "after": {
+          "type": "string"
+        },
+        "intent": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "before",
+        "after",
+        "intent"
       ]
     },
     "api.postFeedAnswerRequest": {

@@ -193,6 +193,29 @@ func (m *Manager) PatchBacklog(ctx context.Context, id string, p BacklogPatch) (
 	return b, nil
 }
 
+// BacklogMove drags an open item: before or after another open item (at most one), optionally into another intent
+// column, in one step (see store.MoveBacklog).
+type BacklogMove struct {
+	Before string  `json:"before"`
+	After  string  `json:"after"`
+	Intent *string `json:"intent"`
+}
+
+func (m *Manager) MoveBacklog(ctx context.Context, id string, mv BacklogMove) (store.BacklogItem, error) {
+	if mv.Before != "" && mv.After != "" {
+		return store.BacklogItem{}, badf("give before or after, not both")
+	}
+	if mv.Intent != nil && !backlogIntents[*mv.Intent] {
+		return store.BacklogItem{}, badf("intent must be do, investigate, discuss or review")
+	}
+	b, err := m.DB.MoveBacklog(ctx, id, mv.Before, mv.After, mv.Intent)
+	if err != nil {
+		return b, backlogErr(err)
+	}
+	m.publishBacklog(ctx, b.ProjectID)
+	return b, nil
+}
+
 // RemoveBacklog deletes a non-claimed item and its dependency edges.
 func (m *Manager) RemoveBacklog(ctx context.Context, id string) error {
 	b, err := m.DB.GetBacklog(ctx, id)

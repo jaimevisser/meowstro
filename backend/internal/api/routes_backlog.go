@@ -79,6 +79,17 @@ func (s *Server) backlogRoutes(p string) {
 		}
 		return writeJSON(w, it)
 	})
+	s.handle("POST "+p+"/backlog/{id}/move", func(w http.ResponseWriter, r *http.Request) error {
+		var in postBacklogMoveRequest
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		it, err := s.M.MoveBacklog(r.Context(), r.PathValue("id"), core.BacklogMove(in))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, it)
+	})
 	s.handle("POST "+p+"/backlog/{id}/claim", func(w http.ResponseWriter, r *http.Request) error {
 		var in postBacklogClaimRequest
 		if err := bind(r, &in); err != nil {

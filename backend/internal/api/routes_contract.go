@@ -165,6 +165,7 @@ var routeIO = map[string]IO{
 	"DELETE /api/v1/backlog/{id}":                        {Out: okResponse{}},
 	"POST /api/v1/backlog/{id}/deps":                     {In: postBacklogDepsRequest{}, Out: store.BacklogItem{}},
 	"DELETE /api/v1/backlog/{id}/deps/{dep}":             {Out: store.BacklogItem{}},
+	"POST /api/v1/backlog/{id}/move":                     {In: postBacklogMoveRequest{}, Out: store.BacklogItem{}},
 	"POST /api/v1/backlog/{id}/claim":                    {In: postBacklogClaimRequest{}, Out: backlogClaimResponse{}},
 	"GET /api/v1/agents/{id}/backlog/next":               {Out: backlogNextResponse{}},
 	"GET /api/v1/projects/{id}/issue-sync":               {Out: issuesync.Status{}},
