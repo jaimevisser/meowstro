@@ -20,6 +20,7 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/contract"
 	"github.com/jaimevisser/meowstro/backend/internal/core"
 	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
+	"github.com/jaimevisser/meowstro/backend/internal/core/keepawake"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel/fakeollama"
 	"github.com/jaimevisser/meowstro/backend/internal/secretcli"
@@ -78,6 +79,8 @@ type envOpts struct {
 	clock *clock.Fake     // nil = the wall clock
 	// gitHook runs at the start of every git-info refresh (core.Config.GitInfoHook): makes a cat's git slow.
 	gitHook func(ctx context.Context, agentID string)
+	// keepAwake is core.Config.KeepAwake: the starter of the idle-sleep assertion (nil = none, as in every other test).
+	keepAwake keepawake.Starter
 }
 
 func newEnvOpts(t *testing.T, o envOpts) *env {
@@ -101,6 +104,7 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 		ccfg.Clock = o.clock
 	}
 	ccfg.GitInfoHook = o.gitHook
+	ccfg.KeepAwake = o.keepAwake
 	m, err := core.New(ccfg, db, events.New(db))
 	if err != nil {
 		t.Fatal(err)

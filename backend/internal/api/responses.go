@@ -40,8 +40,10 @@ type replicaError struct {
 
 type infoResponse struct {
 	Identity core.IdentityDoc `json:"identity"`
-	Node     store.Node       `json:"node"`
-	Version  string           `json:"version"`
+	// KeepingAwake: the node holds a macOS idle-sleep assertion (caffeinate) because a cat or task is working.
+	KeepingAwake bool       `json:"keeping_awake"`
+	Node         store.Node `json:"node"`
+	Version      string     `json:"version"`
 }
 
 type nameResponse struct {
@@ -191,6 +193,12 @@ type attributionResponse struct {
 
 type syncSettingsResponse struct {
 	HistoryDays int `json:"history_days"`
+}
+
+// keepAwakeResponse is the keep_awake setting and whether the node holds the idle-sleep assertion right now.
+type keepAwakeResponse struct {
+	KeepAwake    bool `json:"keep_awake"`
+	KeepingAwake bool `json:"keeping_awake"`
 }
 
 type toysResponse struct {

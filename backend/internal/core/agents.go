@@ -628,6 +628,7 @@ func (m *Manager) enqueuePrompt(agentID string, q queuedPrompt) bool {
 	r.mu.Unlock()
 	if start && m.startTurnLoop() {
 		go m.loop(agentID, r)
+		m.Awake.Poke()
 	}
 	return true
 }
@@ -681,6 +682,7 @@ func (m *Manager) markDelivered(ctx context.Context, ids []string, delivery stri
 
 func (m *Manager) loop(agentID string, r *runner) {
 	defer m.turns.Done()
+	defer m.Awake.Poke() // the loop is no longer busy (keepawake.go)
 	for {
 		r.mu.Lock()
 		if len(r.queue) == 0 {

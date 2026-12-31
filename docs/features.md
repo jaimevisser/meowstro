@@ -66,6 +66,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [ ] Heavy-task limits and queue across cats; run a task on a chosen headless worker with an exact snapshot; automatic placement by capability: [work-nodes.md](work-nodes.md)
 - [ ] Task terminals visible/attachable in UI and on the canvas; user can type or kill (M5)
 - [x] System-prompt guidance to avoid sleeping/polling on long commands (M2)
+- [x] Keep awake: a macOS node holds `caffeinate -i -w <pid>` while any cat turn or local task runs, releases it 30 s after idle; `keep_awake` setting (default on, Settings → Cat Trees), `keeping_awake` in `GET /info` ([architecture.md](architecture.md#keep-awake))
 
 ### Purrvisors
 - [x] Work queue: a Purrvisor has an ordered queue of captured thoughts (Send now / Do next / Queue / Save for later, intent, source link), advanced only by explicit completion with a receipt; Work tab with drag reorder, edit, transfer, pause after current; "Queue this" on messages, Purrs and Hairballs; boop sources `project_idle` and `queue_drained`

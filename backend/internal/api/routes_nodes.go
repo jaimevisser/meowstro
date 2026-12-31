@@ -72,6 +72,19 @@ func (s *Server) nodeRoutes(p string) {
 		}
 		return writeJSON(w, syncSettingsResponse{HistoryDays: s.M.SyncHistoryDays(r.Context())})
 	})
+	s.handle("GET "+p+"/settings/keep-awake", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, keepAwakeResponse{KeepAwake: s.M.KeepAwake(r.Context()), KeepingAwake: s.M.KeepingAwake()})
+	})
+	s.handle("PUT "+p+"/settings/keep-awake", func(w http.ResponseWriter, r *http.Request) error {
+		var in putSettingsKeepAwakeRequest
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		if err := s.M.SetKeepAwake(r.Context(), in.KeepAwake); err != nil {
+			return err
+		}
+		return writeJSON(w, keepAwakeResponse{KeepAwake: s.M.KeepAwake(r.Context()), KeepingAwake: s.M.KeepingAwake()})
+	})
 	s.handle("POST "+p+"/pairing/rotate", func(w http.ResponseWriter, r *http.Request) error {
 		if auth.KindOf(r.Context()) == auth.KindPairing {
 			return core.ErrForbidden

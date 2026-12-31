@@ -39,6 +39,8 @@ final providerInfosProvider = FutureProvider<List<ProviderInfo>>((ref) => ref.wa
 final pairingProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) => ref.watch(apiProvider).pairing());
 /// The node's general instructions text (saved value; reloads when the settings are opened again).
 final generalContextProvider = FutureProvider.autoDispose<String>((ref) => ref.watch(apiProvider).generalContext());
+/// The node's keep-awake switch; read when the Cat Trees tab opens, saved by its switch.
+final keepAwakeProvider = FutureProvider.autoDispose<KeepAwakeSettings>((ref) => ref.watch(apiProvider).keepAwakeSettings());
 final nodesProvider = FutureProvider<List<MNode>>((ref) => ref.watch(apiProvider).nodes());
 /// Memory sync state per paired peer; refetched on `sync.updated` and by "Sync now".
 final syncStatusProvider = FutureProvider.autoDispose<SyncStatus>((ref) => ref.watch(apiProvider).syncStatus());

@@ -182,6 +182,8 @@ class ApiClient {
   Future<BalanceSettings> balanceSettings() async => BalanceSettings.fromJson(_m(await _req('GET', '/settings/balance')));
   /// Saves the thresholds; the node answers 400 with a sentence when they are out of range.
   Future<BalanceSettings> setBalanceSettings(BalanceSettings s) async => BalanceSettings.fromJson(_m(await _req('PUT', '/settings/balance', body: s.toJson())));
+  Future<KeepAwakeSettings> keepAwakeSettings() async => KeepAwakeSettings.fromJson(_m(await _req('GET', '/settings/keep-awake')));
+  Future<KeepAwakeSettings> setKeepAwake(bool on) async => KeepAwakeSettings.fromJson(_m(await _req('PUT', '/settings/keep-awake', body: KeepAwakeSettings(keepAwake: on).toJson())));
   /// [sort] is `calls`, `result_bytes` or `input_bytes` (empty = the server's default, by calls).
   Future<ToolStats> toolStats({int days = 30, String? agentId, String? kind, String sort = ''}) async =>
       ToolStats.fromJson(_m(await _req('GET', '/stats/tools', query: {'days': days, 'agent': ?agentId, 'kind': ?kind, if (sort.isNotEmpty) 'sort': sort})));

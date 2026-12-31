@@ -45,6 +45,8 @@ var routeIO = map[string]IO{
 	"PUT /api/v1/settings/general-context":               {In: putSettingsGeneralContextRequest{}, Out: textResponse{}},
 	"GET /api/v1/settings/sync":                          {Out: syncSettingsResponse{}},
 	"PUT /api/v1/settings/sync":                          {In: putSettingsSyncRequest{}, Out: syncSettingsResponse{}},
+	"GET /api/v1/settings/keep-awake":                    {Out: keepAwakeResponse{}},
+	"PUT /api/v1/settings/keep-awake":                    {In: putSettingsKeepAwakeRequest{}, Out: keepAwakeResponse{}},
 	"POST /api/v1/pairing/rotate":                        {Out: pairingResponse{}},
 	"PATCH /api/v1/nodes/{id}":                           {In: patchNodesRequest{}, Out: store.Node{}},
 	"DELETE /api/v1/nodes/{id}":                          {Out: okResponse{}},

@@ -689,6 +689,7 @@ func (m *Manager) deliverWork(ctx context.Context, a store.Agent, w store.WorkIt
 	m.addMessage(ctx, a, "system", []map[string]any{{"type": "text", "text": text}})
 	if start && m.startTurnLoop() {
 		go m.loop(a.ID, r)
+		m.Awake.Poke()
 	}
 	return true
 }
