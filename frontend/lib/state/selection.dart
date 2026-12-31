@@ -25,16 +25,55 @@ class Selection {
 const _restorable = {AppView.hairballs, AppView.purrs, AppView.boops, AppView.knowledge, AppView.project, AppView.projectFiles, AppView.projectGit, AppView.projectLogs, AppView.projectBacklog, AppView.agent, AppView.settings, AppView.projectSettings};
 const _lastViewKey = 'last_view', _lastIdKey = 'last_id';
 
+/// The tabs of a project page; each project remembers the last one open in it.
+const projectTabViews = {AppView.project, AppView.projectFiles, AppView.projectGit, AppView.projectLogs, AppView.projectBacklog, AppView.projectSettings};
+String _tabKey(String projectId) => 'project_tab_$projectId';
+
 class SelectionNotifier extends Notifier<Selection> {
   bool _navigated = false;
+  final Map<String, AppView> _projectTabs = {}; // project id -> last open tab, for this session
 
   @override
   Selection build() {
     listenSelf((_, next) {
+      if (projectTabViews.contains(next.view) && next.id.isNotEmpty) {
+        _projectTabs[next.id] = next.view;
+        _saveTab(next.id, next.view);
+      }
       if (_restorable.contains(next.view)) _save(next);
     });
     _restore();
     return const Selection(AppView.empty);
+  }
+
+  Future<void> _saveTab(String projectId, AppView v) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_tabKey(projectId), v.name);
+    } catch (_) {}
+  }
+
+  /// The tab last open in [projectId]: this session's, else the saved one, else the Canvas (also when the saved name is unknown).
+  Future<AppView> _lastTab(String projectId) async {
+    final mem = _projectTabs[projectId];
+    if (mem != null) return mem;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_tabKey(projectId));
+      return projectTabViews.where((v) => v.name == saved).firstOrNull ?? AppView.project;
+    } catch (_) {
+      return AppView.project;
+    }
+  }
+
+  /// Opens a project on the tab that was last open in it (Canvas the first time).
+  Future<void> openProject(String id) async {
+    final mem = _projectTabs[id];
+    if (mem != null) return go(mem, id: id);
+    _navigated = true;
+    final v = await _lastTab(id);
+    if (!ref.mounted) return;
+    go(v, id: id);
   }
 
   Future<void> _save(Selection s) async {

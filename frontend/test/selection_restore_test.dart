@@ -66,4 +66,33 @@ void main() {
     await _settle();
     expect(c.read(selectionProvider).view, AppView.purrs);
   });
+
+  test('each project reopens on the tab last open in it', () async {
+    SharedPreferences.setMockInitialValues({});
+    final c = _container();
+    final nav = c.read(selectionProvider.notifier);
+    await nav.openProject('p1');
+    expect(c.read(selectionProvider).view, AppView.project); // first time: Canvas
+    nav.go(AppView.projectBacklog, id: 'p1');
+    await nav.openProject('p2');
+    expect(c.read(selectionProvider).view, AppView.project);
+    nav.go(AppView.projectGit, id: 'p2');
+    await nav.openProject('p1');
+    expect(c.read(selectionProvider).view, AppView.projectBacklog);
+    expect(c.read(selectionProvider).id, 'p1');
+    await nav.openProject('p2');
+    expect(c.read(selectionProvider).view, AppView.projectGit);
+  });
+
+  test('a saved tab is used after a restart; an unknown one falls back to Canvas', () async {
+    SharedPreferences.setMockInitialValues({'project_tab_p1': 'projectLogs', 'project_tab_p2': 'gone'});
+    final c = _container();
+    final nav = c.read(selectionProvider.notifier);
+    await nav.openProject('p1');
+    expect(c.read(selectionProvider).view, AppView.projectLogs);
+    await nav.openProject('p2');
+    expect(c.read(selectionProvider).view, AppView.project);
+    await _settle();
+    expect((await SharedPreferences.getInstance()).getString('project_tab_p1'), 'projectLogs');
+  });
 }
