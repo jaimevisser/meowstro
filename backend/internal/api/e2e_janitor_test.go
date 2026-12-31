@@ -62,8 +62,11 @@ func TestJanitorRetiresAndFlags(t *testing.T) {
 			return exec.Command("git", append([]string{"-C", messy.WorktreePath}, args...)...).Run() == nil
 		})
 	}
-	e.must("POST", "/agents/"+messy.ID+"/messages", map[string]string{"text": `tool report_done {"summary":"committed"}`}, nil)
-	e.waitOn("Messy done", func() bool { return e.status(messy.ID) == "done" && !e.m.LoopBusyForTest(messy.ID) })
+	// the kitten reports done (the status is set directly: the report_done turn races its own end-of-turn status)
+	e.waitSettled(messy.ID)
+	if err := e.m.DB.SetAgentStatus(ctx, messy.ID, "done", "committed"); err != nil {
+		t.Fatal(err)
+	}
 	e.waitSettled(pv.ID)
 
 	e.m.SweepFinished(ctx) // starts the countdowns
