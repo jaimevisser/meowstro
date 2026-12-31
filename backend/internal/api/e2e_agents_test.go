@@ -513,7 +513,7 @@ func TestContextTokens(t *testing.T) {
 	// /compact: the provider reports the post-compact size; the ring follows without a new turn (a compact that reports
 	// none keeps the old value, see store tests)
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "/compact"}, nil)
-	eventually(t, "compact turn", func() bool { return e.status(ag.ID) == "idle" && strings.Contains(e.transcript(ag.ID), "/compact") })
+	e.waitOn("compact turn", func() bool { return strings.Contains(e.transcript(ag.ID), "/compact") && e.settled(ag.ID) })
 	if a := get(); a.ContextTokens != 2004 {
 		t.Fatalf("compact without a reported size must keep the context: %d", a.ContextTokens)
 	}

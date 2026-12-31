@@ -324,8 +324,7 @@ func TestWatchBoops(t *testing.T) {
 		t.Fatalf("boop %+v cfg %+v", b, cfg)
 	}
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say a\nusage 0 0 4000 0"}, nil)
-	eventually(t, "turn", func() bool { return e.status(ag.ID) == "idle" && strings.Contains(e.transcript(ag.ID), "say a") })
-	time.Sleep(300 * time.Millisecond)
+	e.waitOn("turn", func() bool { return strings.Contains(e.transcript(ag.ID), "say a") && e.settled(ag.ID) })
 	if count("Boop!") != 0 || len(boops()) != 1 {
 		t.Fatalf("fired below the limit: %s", e.transcript(pv.ID))
 	}
@@ -340,8 +339,7 @@ func TestWatchBoops(t *testing.T) {
 	b = create("cat_context", map[string]any{"agent": ag.ID, "tokens": 5000, "once": false})
 	eventually(t, "fires at once", func() bool { return count("reached 6,000") == 2 })
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say c\nusage 0 0 7000 0"}, nil)
-	eventually(t, "turn", func() bool { return e.status(ag.ID) == "idle" && strings.Contains(e.transcript(ag.ID), "say c") })
-	time.Sleep(300 * time.Millisecond)
+	e.waitOn("turn", func() bool { return strings.Contains(e.transcript(ag.ID), "say c") && e.settled(ag.ID) })
 	if count("Boop!") != 2 {
 		t.Fatalf("fired again while above the limit: %d", count("Boop!"))
 	}
@@ -369,7 +367,7 @@ func TestWatchBoops(t *testing.T) {
 	}
 	// a running background task holds it back until the task ends
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool task_start {"command":"sleep 2","name":"nap"}`}, nil)
-	eventually(t, "turn with task", func() bool { return e.status(ag.ID) == "idle" && strings.Contains(e.transcript(ag.ID), "nap") })
+	e.waitOn("turn with task", func() bool { return strings.Contains(e.transcript(ag.ID), "nap") && e.settled(ag.ID) })
 	if count("no tasks running") != 2 {
 		t.Fatalf("fired with a task running: %d", count("no tasks running"))
 	}
