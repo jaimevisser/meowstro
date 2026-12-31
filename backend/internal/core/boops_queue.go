@@ -162,7 +162,9 @@ func (m *Manager) armQueueDrained(ctx context.Context, agentID string) {
 	for _, b := range bs {
 		if b.Source == "queue_drained" {
 			if w, err := ParseWatch(b.Source, b.Config); err == nil && w.Agent == agentID {
-				m.setTrip(b.ID, false)
+				m.watch.mu.Lock()
+				m.armTripLocked(b.ID)
+				m.watch.mu.Unlock()
 			}
 		}
 	}

@@ -67,3 +67,43 @@ func TestStaleWatchSnapshotNeverRearms(t *testing.T) {
 		t.Fatal("a deleted boop was re-armed from a stale snapshot")
 	}
 }
+
+// A standing watch boop created while its condition already holds fires once, even when another evaluation (the
+// watched cat's own updates) judges it between the insert and the arming of its trip flag.
+func TestWatchBoopCreatedUnderEvaluationFiresOnce(t *testing.T) {
+	m, _, kid, parent := newAssignmentFixture(t)
+	ctx := context.Background()
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() { // the watched cat's agent.updated stream, as fast as it goes
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				m.evalWatchBoops(kid.ID)
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	once := false
+	cfg, _ := json.Marshal(map[string]any{"agent": kid.ID, "once": once})
+	for i := 0; i < 30; i++ {
+		b, err := m.CreateBoop(ctx, BoopSpec{Name: "watch", AgentID: parent.ID, Source: "cat_idle", Config: cfg})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.evalWatchBoops(kid.ID) // after CreateBoop returned: the boop is armed, this only fires it if nobody has
+		g, err := m.DB.GetBoop(ctx, b.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g.FireCount != 1 {
+			t.Fatalf("iteration %d: a standing boop whose condition held all along fired %d times", i, g.FireCount)
+		}
+		if err := m.DeleteBoop(ctx, b.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

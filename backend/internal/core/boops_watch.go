@@ -71,13 +71,13 @@ func (m *Manager) ResolveWatch(ctx context.Context, source string, raw json.RawM
 	return w, a, nil
 }
 
-func (m *Manager) setTrip(id string, v bool) {
-	m.watch.mu.Lock()
-	defer m.watch.mu.Unlock()
+// armTripLocked marks a level-triggered boop as not fired, so it fires the next time its condition holds; the caller
+// holds m.watch.mu, together with the write that created or changed the boop.
+func (m *Manager) armTripLocked(id string) {
 	if m.watch.trip == nil {
 		m.watch.trip = map[string]bool{}
 	}
-	m.watch.trip[id] = v
+	m.watch.trip[id] = false
 }
 
 func commas(n int64) string {
