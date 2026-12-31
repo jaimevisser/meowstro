@@ -799,6 +799,17 @@
       }
     },
     {
+      "method": "POST",
+      "path": "/api/v1/backlog/{id}/release",
+      "file": "routes_backlog.go",
+      "request": {
+        "$ref": "#/$defs/api.postBacklogReleaseRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/store.BacklogItem"
+      }
+    },
+    {
       "method": "GET",
       "path": "/api/v1/boops",
       "file": "routes_boops.go",
@@ -2809,6 +2820,17 @@
         "intent"
       ]
     },
+    "api.postBacklogReleaseRequest": {
+      "type": "object",
+      "properties": {
+        "intent": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "intent"
+      ]
+    },
     "api.postFeedAnswerRequest": {
       "type": "object",
       "properties": {
@@ -3646,6 +3668,9 @@
     "core.BacklogPatch": {
       "type": "object",
       "properties": {
+        "title": {
+          "type": "string"
+        },
         "text": {
           "type": "string"
         },
@@ -3669,6 +3694,7 @@
         }
       },
       "required": [
+        "title",
         "text",
         "intent",
         "assignee_agent_id",
@@ -3680,6 +3706,9 @@
     "core.BacklogSpec": {
       "type": "object",
       "properties": {
+        "title": {
+          "type": "string"
+        },
         "text": {
           "type": "string"
         },
@@ -3706,6 +3735,7 @@
         }
       },
       "required": [
+        "title",
         "text",
         "intent",
         "assignee_agent_id",
@@ -6489,6 +6519,9 @@
         "project_id": {
           "type": "string"
         },
+        "title": {
+          "type": "string"
+        },
         "text": {
           "type": "string"
         },
@@ -6553,6 +6586,7 @@
       "required": [
         "id",
         "project_id",
+        "title",
         "text",
         "intent",
         "assignee_agent_id",
@@ -7728,6 +7762,9 @@
           "type": "string"
         },
         "source_ref": {},
+        "backlog_id": {
+          "type": "string"
+        },
         "blocked_reason": {
           "type": "string"
         },
@@ -7759,6 +7796,7 @@
         "intent",
         "state",
         "source_ref",
+        "backlog_id",
         "blocked_reason",
         "created_at",
         "started_at",

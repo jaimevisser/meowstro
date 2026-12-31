@@ -90,19 +90,30 @@ func (s *Server) backlogRoutes(p string) {
 		}
 		return writeJSON(w, it)
 	})
+	s.handle("POST "+p+"/backlog/{id}/release", func(w http.ResponseWriter, r *http.Request) error {
+		var in postBacklogReleaseRequest
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		it, err := s.M.ReleaseBacklog(r.Context(), r.PathValue("id"), in.Intent, "")
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, it)
+	})
 	s.handle("POST "+p+"/backlog/{id}/claim", func(w http.ResponseWriter, r *http.Request) error {
 		var in postBacklogClaimRequest
 		if err := bind(r, &in); err != nil {
 			return err
 		}
-		it, wk, err := s.M.ClaimBacklog(r.Context(), r.PathValue("id"), in.AgentID, false)
+		it, wk, err := s.M.ClaimBacklog(r.Context(), r.PathValue("id"), in.AgentID)
 		if err != nil {
 			return err
 		}
 		return writeJSON(w, backlogClaimResponse{Item: it, WorkItem: wk})
 	})
 	s.handle("GET "+p+"/agents/{id}/backlog/next", func(w http.ResponseWriter, r *http.Request) error {
-		it, reason, err := s.M.NextBacklog(r.Context(), r.PathValue("id"), false)
+		it, reason, err := s.M.NextBacklog(r.Context(), r.PathValue("id"))
 		if err != nil {
 			return err
 		}

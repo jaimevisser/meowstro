@@ -131,6 +131,10 @@ See [providers.md](providers.md). Summary: a `provider_account` = provider + pro
 
 A Purrvisor is an agent of kind `purrvisor` with access to several projects (`agent_project`, ordered: the first is the primary project it works in, see Worktrees) and, by default, hosted on the always-on node ([sync.md](sync.md#agent-ownership-leases-and-failover)). On start the node injects the `meowstro` MCP server; Purrvisors additionally get the orchestration tools (spawn, message, merge, list nodes/accounts). The full tool catalog, scopes and security rules are in [mcp-tools.md](mcp-tools.md). Spawn depth and concurrency are capped by policy (`max_children`, `max_depth`) to avoid runaway trees.
 
+### Many claims, one active item
+
+A Purrvisor's work queue (`work_item`, [api.md](api.md#work-queue-purrvisors)) has **one active item** at a time (partial unique index `work_item_active`; the dispatch compare-and-set, `work_next`, the "your next item" notification and `work_complete` all assume one focus). The shared backlog sits on top of that queue without changing it: a claim adds a queued work item linked to the backlog item, and a Purrvisor may **hold many claims**. Claims are not refused because the Purrvisor is busy (no occupancy rule; only access, pause/hold, blocked dependencies and the addressee count). Parallel work comes from blocking, not from several active rows: the Purrvisor hands an item to kittens and parks it with `work_block` (`waiting`), which dispatches the next queued item; when the kittens are done it resumes the parked one with `work_next(item)` (once nothing is active) and completes it. Automatic dispatch never resumes a waiting item. Each backlog item stays `claimed` while its work item is queued, active or waiting; `POST /backlog/{id}/release` (or `backlog_release`) gives one back without the cancel hold, so the queue moves on at once.
+
 ### Agent context
 
 (The `base` layer ends with a short "Reaching the user" rule: ask through `ask_user`, post purrs at start, milestones, merges and completion, check both before ending a turn.)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
@@ -19,6 +20,7 @@ const backlogHistory = 20
 
 // BacklogSpec captures an item.
 type BacklogSpec struct {
+	Title           string   `json:"title"`
 	Text            string   `json:"text"`
 	Intent          string   `json:"intent"`
 	AssigneeAgentID string   `json:"assignee_agent_id"`
@@ -29,6 +31,7 @@ type BacklogSpec struct {
 
 // BacklogPatch edits an item (see PatchBacklog).
 type BacklogPatch struct {
+	Title           *string   `json:"title"`
 	Text            *string   `json:"text"`
 	Intent          *string   `json:"intent"`
 	AssigneeAgentID *string   `json:"assignee_agent_id"`
@@ -103,8 +106,9 @@ func (m *Manager) AddBacklog(ctx context.Context, projectID, createdBy string, s
 			return store.BacklogItem{}, fmt.Errorf("%w: no access to this project", ErrForbidden)
 		}
 	}
-	if strings.TrimSpace(s.Text) == "" { // stored exactly as given, only blank is refused
-		return store.BacklogItem{}, badf("write what the item is about")
+	title, err := backlogTitle(s.Title, s.Text) // text is stored exactly as given
+	if err != nil {
+		return store.BacklogItem{}, err
 	}
 	if s.Intent == "" {
 		s.Intent = "do"
@@ -115,13 +119,47 @@ func (m *Manager) AddBacklog(ctx context.Context, projectID, createdBy string, s
 	if err := m.checkAssignee(ctx, projectID, s.AssigneeAgentID); err != nil {
 		return store.BacklogItem{}, err
 	}
-	b, err := m.DB.AddBacklog(ctx, store.BacklogItem{ProjectID: projectID, Text: s.Text, Intent: s.Intent, AssigneeAgentID: s.AssigneeAgentID,
+	b, err := m.DB.AddBacklog(ctx, store.BacklogItem{ProjectID: projectID, Title: title, Text: s.Text, Intent: s.Intent, AssigneeAgentID: s.AssigneeAgentID,
 		Priority: s.Priority, Labels: normLabels(s.Labels), CreatedBy: createdBy, DependsOn: s.DependsOn})
 	if err != nil {
 		return b, backlogErr(err)
 	}
 	m.publishBacklog(ctx, projectID)
 	return b, nil
+}
+
+// backlogTitleMax is the longest title in characters.
+const backlogTitleMax = 200
+
+// derivedTitleMax: a title taken from the text's first line is cut to this many characters (as the migration did).
+const derivedTitleMax = 80
+
+// normTitle puts a title on one line: whitespace runs (newlines too) become one space, ends trimmed.
+func normTitle(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// backlogTitle validates a create: a non-blank title, or a text whose first non-blank line becomes the title.
+func backlogTitle(title, text string) (string, error) {
+	if t := normTitle(title); t != "" {
+		if utf8.RuneCountInString(t) > backlogTitleMax {
+			return "", badf("the title is longer than %d characters", backlogTitleMax)
+		}
+		return t, nil
+	}
+	if strings.TrimSpace(text) == "" {
+		return "", badf("give the item a title (or a text whose first line becomes the title)")
+	}
+	return DeriveBacklogTitle(text), nil
+}
+
+// DeriveBacklogTitle is the title of an item created with text only: its first non-blank line, trimmed, at most 80
+// characters (the same rule the migration used for existing items).
+func DeriveBacklogTitle(text string) string {
+	line, _, _ := strings.Cut(strings.TrimLeft(text, " \t\r\n"), "\n")
+	line = normTitle(line)
+	if r := []rune(line); len(r) > derivedTitleMax {
+		line = strings.TrimSpace(string(r[:derivedTitleMax]))
+	}
+	return line
 }
 
 func backlogErr(err error) error {
@@ -152,14 +190,27 @@ func (m *Manager) PatchBacklog(ctx context.Context, id string, p BacklogPatch) (
 	projectID := cur.ProjectID
 	b, err := m.DB.UpdateBacklog(ctx, id, func(b *store.BacklogItem) error {
 		editable := b.Status == "open" || b.Status == "cancelled"
-		if (p.Text != nil || p.Intent != nil || p.AssigneeAgentID != nil || p.Status != nil) && !editable {
+		if (p.Title != nil || p.Text != nil || p.Intent != nil || p.AssigneeAgentID != nil || p.Status != nil) && !editable {
 			return fmt.Errorf("%w: the item is %s (cancel its work item to return it to the backlog)", ErrConflict, b.Status)
 		}
-		if p.Text != nil {
-			if strings.TrimSpace(*p.Text) == "" {
-				return badf("write what the item is about")
+		if p.Title != nil {
+			t := normTitle(*p.Title)
+			if t == "" {
+				return badf("the title must not be blank")
 			}
-			b.Text = *p.Text
+			if utf8.RuneCountInString(t) > backlogTitleMax {
+				return badf("the title is longer than %d characters", backlogTitleMax)
+			}
+			b.Title = t
+		}
+		if p.Text != nil {
+			b.Text = *p.Text // may be empty: the title says what the item is
+		}
+		if strings.TrimSpace(b.Title) == "" { // an old item without a title: never left with neither
+			if strings.TrimSpace(b.Text) == "" {
+				return badf("give the item a title")
+			}
+			b.Title = DeriveBacklogTitle(b.Text)
 		}
 		if p.Intent != nil {
 			if !backlogIntents[*p.Intent] {
@@ -208,12 +259,67 @@ func (m *Manager) MoveBacklog(ctx context.Context, id string, mv BacklogMove) (s
 	if mv.Intent != nil && !backlogIntents[*mv.Intent] {
 		return store.BacklogItem{}, badf("intent must be do, investigate, discuss or review")
 	}
-	b, err := m.DB.MoveBacklog(ctx, id, mv.Before, mv.After, mv.Intent)
+	// a claimed item dragged into an open column (do, investigate, discuss) is released and placed in one step
+	release := mv.Intent != nil && releaseColumns[*mv.Intent]
+	b, prev, err := m.DB.MoveBacklog(ctx, id, mv.Before, mv.After, mv.Intent, release)
 	if err != nil {
+		if errors.Is(err, store.ErrBacklogState) {
+			return b, fmt.Errorf("%w: only an open item can be moved, or a claimed one into the do, investigate or discuss column (which releases it)", ErrConflict)
+		}
 		return b, backlogErr(err)
+	}
+	if prev.ID != "" {
+		m.afterRelease(ctx, b, prev, "")
 	}
 	m.publishBacklog(ctx, b.ProjectID)
 	return b, nil
+}
+
+// releaseColumns are the board columns a claimed item may be dragged back into (POST /backlog/{id}/move).
+var releaseColumns = map[string]bool{"do": true, "investigate": true, "discuss": true}
+
+// ReleaseBacklog returns a claimed item to open: its work item is cancelled (one transaction, store.ReleaseBacklog)
+// WITHOUT the queue hold, since the release comes from the board (byAgent "") or from the claimer's own tool call
+// (byAgent = the claimer; any other agent is refused). intent, when set, moves it to another column in the same step.
+// The item keeps its priority, dependencies and addressee. 409 for an item that is open, done or cancelled.
+func (m *Manager) ReleaseBacklog(ctx context.Context, id string, intent *string, byAgent string) (store.BacklogItem, error) {
+	if intent != nil && !backlogIntents[*intent] {
+		return store.BacklogItem{}, badf("intent must be do, investigate, discuss or review")
+	}
+	cur, err := m.DB.GetBacklog(ctx, id)
+	if err != nil {
+		return cur, err
+	}
+	if cur.Status != "claimed" {
+		return cur, fmt.Errorf("%w: the item is %s; only a claimed item can be released", ErrConflict, cur.Status)
+	}
+	if byAgent != "" && byAgent != cur.ClaimedBy {
+		return cur, fmt.Errorf("%w: only the Purrvisor that claimed the item (or the user) can release it", ErrForbidden)
+	}
+	if err := m.RequireOwner(ctx, "agent", cur.ClaimedBy); err != nil {
+		return cur, err
+	}
+	b, prev, err := m.DB.ReleaseBacklog(ctx, id, intent)
+	if err != nil {
+		if errors.Is(err, store.ErrBacklogState) {
+			return b, fmt.Errorf("%w: the item is no longer claimed", ErrConflict)
+		}
+		return b, err
+	}
+	m.afterRelease(ctx, b, prev, byAgent)
+	m.publishBacklog(ctx, b.ProjectID)
+	return b, nil
+}
+
+// afterRelease runs after a claimed item's work item was cancelled by a release (no hold): the claimer's queue is
+// published and its free slots refilled. A release by someone other than the claimer tells the claimer to stop when
+// a turn had already started on the item.
+func (m *Manager) afterRelease(ctx context.Context, b store.BacklogItem, prev store.WorkItem, byAgent string) {
+	if prev.State == "active" && prev.DispatchedAt != 0 && byAgent != prev.AgentID {
+		m.Poke(prev.AgentID, fmt.Sprintf("Backlog item %s was released back to the backlog by the user: work item %s is cancelled. Stop working on it (it is no longer yours) and do not call work_complete for it.", b.ID, prev.ID))
+	}
+	m.advanceWork(ctx, prev.AgentID, false)
+	m.publishWork(ctx, prev.AgentID)
 }
 
 // RemoveBacklog deletes a non-claimed item and its dependency edges.
@@ -250,12 +356,12 @@ func (m *Manager) RemoveBacklogDep(ctx context.Context, id, dep string) (store.B
 // ClaimBacklog takes an item into the Purrvisor's own work queue (explicit; never automatic). The claim itself is one
 // database transaction (store.ClaimBacklog); afterwards the new work item is dispatched when the queue is idle, exactly
 // like EnqueueWork.
-func (m *Manager) ClaimBacklog(ctx context.Context, id, agentID string, selfAsk bool) (store.BacklogItem, store.WorkItem, error) {
+func (m *Manager) ClaimBacklog(ctx context.Context, id, agentID string) (store.BacklogItem, store.WorkItem, error) {
 	a, err := m.workAgent(ctx, agentID)
 	if err != nil {
 		return store.BacklogItem{}, store.WorkItem{}, err
 	}
-	b, w, err := m.DB.ClaimBacklog(ctx, id, a.ID, selfAsk)
+	b, w, err := m.DB.ClaimBacklog(ctx, id, a.ID)
 	if err != nil {
 		var ce *store.ClaimError
 		if errors.As(err, &ce) {
@@ -281,7 +387,7 @@ func (m *Manager) ClaimBacklog(ctx context.Context, id, agentID string, selfAsk 
 }
 
 // NextBacklog suggests (never claims) the best item the Purrvisor may claim now. reason explains a nil item.
-func (m *Manager) NextBacklog(ctx context.Context, agentID string, selfAsk bool) (*store.BacklogItem, string, error) {
+func (m *Manager) NextBacklog(ctx context.Context, agentID string) (*store.BacklogItem, string, error) {
 	if _, err := m.workAgent(ctx, agentID); err != nil {
 		return nil, "", err
 	}
@@ -295,17 +401,9 @@ func (m *Manager) NextBacklog(ctx context.Context, agentID string, selfAsk bool)
 	if hold {
 		return nil, "your work queue is on hold (an item was cancelled): start the next item or resume first", nil
 	}
-	why, err := m.DB.AgentOccupied(ctx, agentID, selfAsk)
-	if err != nil {
-		return nil, "", err
-	}
-	b, ok, err := m.DB.NextBacklog(ctx, agentID, why == "")
+	b, ok, err := m.DB.NextBacklog(ctx, agentID)
 	if err != nil || !ok {
-		reason := "nothing open, unblocked and addressed to you or to Anyone"
-		if why != "" {
-			reason = "nothing open, unblocked and named for you; Anyone items are held back because you " + why
-		}
-		return nil, reason, err
+		return nil, "nothing open, unblocked and addressed to you or to Anyone", err
 	}
 	return &b, "", nil
 }

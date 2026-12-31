@@ -2379,10 +2379,13 @@
       "name": "work_next"
     },
     {
-      "description": "Capture an item in the shared project backlog. assignee: a Purrvisor name/id, omit = Anyone.",
+      "description": "Capture a shared backlog item: title (one line) and/or text (no title = text's first line). assignee: Purrvisor name/id, omit = Anyone.",
       "inputSchema": {
         "type": "object",
         "properties": {
+          "title": {
+            "type": "string"
+          },
           "text": {
             "type": "string"
           },
@@ -2418,10 +2421,7 @@
           "project": {
             "type": "string"
           }
-        },
-        "required": [
-          "text"
-        ]
+        }
       },
       "name": "backlog_add"
     },
@@ -2441,7 +2441,7 @@
       "name": "backlog_list"
     },
     {
-      "description": "Take a backlog item into your own work queue (explicit; then dispatched like any queue item). Errors if someone else got it, it is blocked, addressed to another Purrvisor, or your queue is paused/held.",
+      "description": "Take a backlog item into your own work queue (explicit; queued behind your active item, you may hold many). Errors if someone else got it, it is blocked, addressed to another Purrvisor, or your queue is paused/held.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2454,6 +2454,30 @@
         ]
       },
       "name": "backlog_claim"
+    },
+    {
+      "description": "Give back a backlog item you claimed (its work item is cancelled, no hold; the item is open again). intent: move it to that column too.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "intent": {
+            "type": "string",
+            "enum": [
+              "do",
+              "investigate",
+              "discuss",
+              "review"
+            ]
+          }
+        },
+        "required": [
+          "item"
+        ]
+      },
+      "name": "backlog_release"
     },
     {
       "description": "Suggest the highest-priority unblocked backlog item you may claim (never claims).",
@@ -2533,7 +2557,8 @@ work_list true false {"type":"object","properties":{}}
 work_complete true false {"type":"object","properties":{"item":{"type":"string"},"receipt":{"type":"object","properties":{"outcome":{"type":"string"},"commits":{"type":"array","items":{"type":"string"}},"verification":{"type":"string"},"decisions":{"type":"array","items":{"type":"string"}},"conversation":{"type":"string"}}}},"required":["item"]}
 work_block true false {"type":"object","properties":{"item":{"type":"string"},"reason":{"type":"string"}},"required":["item","reason"]}
 work_next true false {"type":"object","properties":{"item":{"type":"string"}}}
-backlog_add true false {"type":"object","properties":{"text":{"type":"string"},"intent":{"type":"string","enum":["do","investigate","discuss","review"]},"assignee":{"type":"string"},"priority":{"type":"integer","description":"higher first"},"labels":{"type":"array","items":{"type":"string"}},"depends_on":{"type":"array","items":{"type":"string"},"description":"backlog item ids"},"project":{"type":"string"}},"required":["text"]}
+backlog_add true false {"type":"object","properties":{"title":{"type":"string"},"text":{"type":"string"},"intent":{"type":"string","enum":["do","investigate","discuss","review"]},"assignee":{"type":"string"},"priority":{"type":"integer","description":"higher first"},"labels":{"type":"array","items":{"type":"string"}},"depends_on":{"type":"array","items":{"type":"string"},"description":"backlog item ids"},"project":{"type":"string"}}}
 backlog_list true false {"type":"object","properties":{"project":{"type":"string"},"status":{"type":"string"}}}
 backlog_claim true false {"type":"object","properties":{"item":{"type":"string"}},"required":["item"]}
+backlog_release true false {"type":"object","properties":{"item":{"type":"string"},"intent":{"type":"string","enum":["do","investigate","discuss","review"]}},"required":["item"]}
 backlog_next true false {"type":"object","properties":{}}
