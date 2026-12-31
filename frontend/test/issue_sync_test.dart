@@ -27,7 +27,7 @@ J status({bool enabled = false, String gate = '', String gateNote = '', String l
       'host': 'github.com',
       'repo': 'acme/app',
       'last_run': lastRun,
-      'last_ok': lastError.isEmpty && lastRun > 0,
+      'last_ok': lastError.isEmpty && lastRun > 0 ? lastRun : 0, // unix ms of the last good run, as the node sends it
       'last_error': lastError,
       'gate_mode': gate,
       'gate_note': gateNote,
@@ -90,6 +90,15 @@ void main() {
     expect(s.gateMode, 'unverified');
     expect(IssueSync.fromJson(s.toJson()).toJson(), s.toJson());
     expect(IssueSync.fromJson({}).label, 'meowstro'); // defaults
+  });
+
+  test('last_ok is the time of the last good run: the run failed when it is older than last_run', () {
+    final ok = IssueSync.fromJson({'last_run': 2000, 'last_ok': 2000});
+    expect(ok.lastOkAt, 2000);
+    expect(ok.lastOk, isTrue);
+    expect(IssueSync.fromJson({'last_run': 3000, 'last_ok': 2000}).lastOk, isFalse);
+    expect(IssueSync.fromJson({'last_run': 0, 'last_ok': 0}).lastOk, isFalse); // never run
+    expect(ok.toJson()['last_ok'], 2000);
     final i = BacklogItem.fromJson({'id': 'a', 'issue': {'provider': 'github', 'repo': 'acme/app', 'number': 12, 'url': 'https://github.com/acme/app/issues/12', 'note': 'closed upstream while claimed'}});
     expect(i.issue!.label, 'acme/app#12');
     expect(BacklogItem.fromJson(i.toJson()).issue!.note, 'closed upstream while claimed');

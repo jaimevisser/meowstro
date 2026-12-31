@@ -3,8 +3,10 @@ import 'package:meowstro/models/json.dart';
 /// A project's issue sync status (docs/api.md "Issue sync"): GET/PUT /projects/{id}/issue-sync, POST .../run and `issue_sync.updated`.
 class IssueSync {
   final String projectId, label, state, assignee, provider, host, repo, lastError, gateMode, gateNote, writebackError;
-  final bool enabled, commentBack, lastOk, allowLabelOnly, truncated;
-  final int lastRun, imported, skipped, closed;
+  final bool enabled, commentBack, allowLabelOnly, truncated;
+
+  /// Unix ms of the last run and of the last successful one (`last_ok`).
+  final int lastRun, lastOkAt, imported, skipped, closed;
   const IssueSync({
     this.projectId = '',
     this.enabled = false,
@@ -16,7 +18,7 @@ class IssueSync {
     this.host = '',
     this.repo = '',
     this.lastRun = 0,
-    this.lastOk = false,
+    this.lastOkAt = 0,
     this.lastError = '',
     this.gateMode = '',
     this.gateNote = '',
@@ -38,7 +40,7 @@ class IssueSync {
     host: jStr(j['host']),
     repo: jStr(j['repo']),
     lastRun: jInt(j['last_run']),
-    lastOk: j['last_ok'] == true,
+    lastOkAt: jInt(j['last_ok']),
     lastError: jStr(j['last_error']),
     gateMode: jStr(j['gate_mode']),
     gateNote: jStr(j['gate_note']),
@@ -60,7 +62,7 @@ class IssueSync {
     'host': host,
     'repo': repo,
     'last_run': lastRun,
-    'last_ok': lastOk,
+    'last_ok': lastOkAt,
     'last_error': lastError,
     'gate_mode': gateMode,
     'gate_note': gateNote,
@@ -71,4 +73,7 @@ class IssueSync {
     'closed': closed,
     'writeback_error': writebackError,
   };
+
+  /// The last run succeeded: the node sets last_ok to last_run when a run succeeds.
+  bool get lastOk => lastRun > 0 && lastOkAt >= lastRun;
 }
