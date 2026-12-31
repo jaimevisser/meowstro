@@ -32,7 +32,7 @@ class AgentHeader extends ConsumerWidget {
         const SizedBox(width: 10),
         Text(a.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
         const SizedBox(width: 8),
-        StatusDot(a.status, tasksRunning: a.tasksRunning, contextTokens: a.contextTokens, contextWindow: a.contextWindow, activeKittens: a.isPurrvisor ? activeKittens(a.id, all) : const []),
+        StatusDot(a.status, tasksRunning: a.tasksRunning, contextTokens: a.contextTokens, contextWindow: a.contextWindow, compacting: a.statusText == 'compacting', activeKittens: a.isPurrvisor ? activeKittens(a.id, all) : const []),
         const SizedBox(width: 4),
         // Status text is laid out first at its natural width (capped); chips get the rest.
         ConstrainedBox(

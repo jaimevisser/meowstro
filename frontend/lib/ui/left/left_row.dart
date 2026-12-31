@@ -8,6 +8,7 @@ class LeftRow extends StatefulWidget {
   final String title, sub;
   final String? status;
   final int tasksRunning, contextTokens, contextWindow;
+  final bool compacting;
   /// A Purrvisor's busy kittens (pink dot when nothing else applies).
   final List<String> activeKittens;
   final bool selected;
@@ -19,7 +20,7 @@ class LeftRow extends StatefulWidget {
   final String tooltip;
   /// Greyed out (a cat whose owner node is offline).
   final bool dim;
-  const LeftRow({super.key, required this.leading, required this.title, required this.sub, this.status, this.tasksRunning = 0, this.contextTokens = 0, this.contextWindow = 0, this.activeKittens = const [], required this.selected, required this.onTap, this.onMenu, this.trailing, this.indent = false, this.tooltip = '', this.dim = false});
+  const LeftRow({super.key, required this.leading, required this.title, required this.sub, this.status, this.tasksRunning = 0, this.contextTokens = 0, this.contextWindow = 0, this.activeKittens = const [], this.compacting = false, required this.selected, required this.onTap, this.onMenu, this.trailing, this.indent = false, this.tooltip = '', this.dim = false});
   @override
   State<LeftRow> createState() => _RowState();
 }
@@ -56,7 +57,7 @@ class _RowState extends State<LeftRow> {
                   if (widget.sub.isNotEmpty) Text(widget.sub, style: const TextStyle(color: C.dim, fontSize: 11), overflow: TextOverflow.ellipsis),
                 ])),
                 if (widget.trailing != null) Padding(padding: const EdgeInsets.only(left: 4), child: widget.trailing),
-                if (widget.status != null) Padding(padding: const EdgeInsets.only(left: 4), child: StatusDot(widget.status!, tasksRunning: widget.tasksRunning, contextTokens: widget.contextTokens, contextWindow: widget.contextWindow, activeKittens: widget.activeKittens)),
+                if (widget.status != null) Padding(padding: const EdgeInsets.only(left: 4), child: StatusDot(widget.status!, tasksRunning: widget.tasksRunning, contextTokens: widget.contextTokens, contextWindow: widget.contextWindow, activeKittens: widget.activeKittens, compacting: widget.compacting)),
               ]),
             ),
           ),
