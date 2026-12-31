@@ -64,4 +64,16 @@ void main() {
     expect(await _color(t, const StatusDot('working', activeKittens: ['Pixel'])), C.ok);
     expect(await _color(t, const StatusDot('idle', tasksRunning: 1, activeKittens: ['Pixel'])), C.blue);
   });
+
+  group('compacting ring', () {
+    testWidgets('spins only while a working cat compacts', (t) async {
+      Future<void> pump(bool compacting, String status) => t.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: StatusDot(status, contextTokens: 50000, compacting: compacting)))));
+      await pump(false, 'working');
+      expect(find.byKey(const ValueKey('ring-spin')), findsNothing);
+      await pump(true, 'working');
+      expect(find.byKey(const ValueKey('ring-spin')), findsOneWidget);
+      await pump(true, 'idle');
+      expect(find.byKey(const ValueKey('ring-spin')), findsNothing);
+    });
+  });
 }

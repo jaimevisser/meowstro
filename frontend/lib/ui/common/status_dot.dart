@@ -34,16 +34,41 @@ class StatusDot extends StatefulWidget {
   final int contextWindow;
   /// Names of this Purrvisor's kittens that are not idle (`activeKittens`); pink when nothing else applies, and named in the tooltip.
   final List<String> activeKittens;
-  const StatusDot(this.status, {super.key, this.tasksRunning = 0, this.contextTokens = 0, this.contextWindow = 0, this.activeKittens = const []});
+  /// The cat is running `/compact`: the context ring spins until the turn ends.
+  final bool compacting;
+  const StatusDot(this.status, {super.key, this.tasksRunning = 0, this.contextTokens = 0, this.contextWindow = 0, this.activeKittens = const [], this.compacting = false});
   @override
   State<StatusDot> createState() => _StatusDotState();
 }
 
-class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMixin {
+class _StatusDotState extends State<StatusDot> with TickerProviderStateMixin {
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat(reverse: true);
+  late final AnimationController _spin = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+  @override
+  void initState() {
+    super.initState();
+    _syncSpin();
+  }
+
+  @override
+  void didUpdateWidget(StatusDot old) {
+    super.didUpdateWidget(old);
+    _syncSpin();
+  }
+
+  void _syncSpin() {
+    final on = widget.compacting && widget.status == 'working';
+    if (on && !_spin.isAnimating) {
+      _spin.repeat();
+    } else if (!on && _spin.isAnimating) {
+      _spin.stop();
+    }
+  }
+
   @override
   void dispose() {
     _c.dispose();
+    _spin.dispose();
     super.dispose();
   }
 
@@ -56,21 +81,23 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
     final pulsing = widget.status == 'working' || tasks;
     final animated = pulsing ? FadeTransition(opacity: Tween(begin: .4, end: 1.0).animate(_c), child: dot) : dot;
     final tokens = widget.contextTokens;
-    final child = tokens > 0
+    final spinning = widget.compacting && widget.status == 'working';
+    final ring = CustomPaint(
+      key: const ValueKey('context-ring'),
+      size: const Size.square(14),
+      painter: ContextRingPainter(spinning ? .3 : contextFraction(tokens, widget.contextWindow), tokens > contextWarnTokens(widget.contextWindow) ? C.accent : C.dim),
+    );
+    final child = tokens > 0 || spinning
         ? SizedBox(
             width: 14,
             height: 14,
             child: Stack(alignment: Alignment.center, children: [
-              CustomPaint(
-                key: const ValueKey('context-ring'),
-                size: const Size.square(14),
-                painter: ContextRingPainter(contextFraction(tokens, widget.contextWindow), tokens > contextWarnTokens(widget.contextWindow) ? C.accent : C.dim),
-              ),
+              spinning ? RotationTransition(key: const ValueKey('ring-spin'), turns: _spin, child: ring) : ring,
               animated,
             ]),
           )
         : animated;
-    final tip = statusDotTooltip(status: widget.status, contextTokens: tokens, contextWindow: widget.contextWindow, tasksRunning: widget.tasksRunning, activeKittens: widget.activeKittens);
+    final tip = statusDotTooltip(status: spinning ? 'compacting' : widget.status, contextTokens: tokens, contextWindow: widget.contextWindow, tasksRunning: widget.tasksRunning, activeKittens: widget.activeKittens);
     return tip.isEmpty ? child : Tooltip(message: tip, waitDuration: const Duration(milliseconds: 600), child: child);
   }
 }

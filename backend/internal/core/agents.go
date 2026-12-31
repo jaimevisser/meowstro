@@ -925,7 +925,11 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 	if a.WorktreePath != "" && agentSetting(a, "cwd") == "scratch" {
 		spec.AddDirs = []string{a.WorktreePath}
 	}
-	m.setStatus(a, "working", "")
+	if strings.HasPrefix(strings.TrimSpace(prompt), "/compact") {
+		m.setStatus(a, "working", "compacting") // clients spin the context ring
+	} else {
+		m.setStatus(a, "working", "")
+	}
 	var final string
 	var isErr bool
 	tu := newTurnTokens()
