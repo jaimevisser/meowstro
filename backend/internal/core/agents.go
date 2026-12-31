@@ -47,8 +47,11 @@ type runner struct {
 	mu      sync.Mutex
 	queue   []queuedPrompt
 	running bool
-	cancel  context.CancelFunc
-	after   string // slash command to run once the turn loop is idle (QueueSelfCommand)
+	// finishing counts the cat's local tasks between their row going final (TasksRunning drops) and their exit
+	// notification being queued: the cat has a wake turn coming, so loopBusy holds for that window.
+	finishing int
+	cancel    context.CancelFunc
+	after     string // slash command to run once the turn loop is idle (QueueSelfCommand)
 }
 
 // SpawnAgent creates an agent (with a worktree for project agents) and optionally starts its first task.
