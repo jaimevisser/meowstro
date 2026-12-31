@@ -76,6 +76,14 @@ On the clock: the scheduler tick (2s) and the start-boop delay, boop due times (
 
 Tests pass a `*clock.Fake` (`clock.NewFake(start)`): it only moves on `Advance`/`Set`, firing due timers in deadline order (an `AfterFunc` runs in its own goroutine, a missed tick is dropped as with `time.Ticker`). Sync with the code under test before advancing: `WaitTimer(d, timeout)` waits until a timer armed with duration `d` is pending, `WaitArmed(n, timeout)` until `n` are. In the api e2e tests `newEnvClock(t, clk)` starts a node on a fake clock and `e.tick()` runs one scheduler pass.
 
+## Janitor
+
+`Manager.SweepFinished` (`internal/core/janitor.go`) runs every 30 s from the scheduler and closes out finished kittens. It only looks at local `kind=agent` kittens with a worktree (never Purrvisors, never scratch cats) that are `done` or `idle`, have no running/queued tasks and no queued prompts. The countdown starts at the first sweep that sees the kitten in that state (node clock, in memory: a restart restarts it; any other state resets it).
+
+- **Retire**: after `janitor.retire_idle_minutes` (default 30, `0` = off) with a clean worktree and nothing committed that the default branch lacks (`gitx.UncommittedChanges`/`CommittedChanges`, tree based so squash merges count as landed), `ArchiveAgent`, then a poke to the parent.
+- **Ready to land**: a `done` kitten with unlanded commits after `janitor.ready_to_land_hours` (default 6, `0` = off) gets `ready_to_land` (in memory, set on `AgentView`, `agent.updated` patch field `ready_to_land`), and the parent is poked once; the poke is remembered in the node setting `janitor.notified.<agent id>` so a restart does not repeat it. The flag clears when the kitten leaves `done` or lands.
+- **Settings** are node-local `setting` rows (integers, no API route yet).
+
 ## Keep awake
 
 macOS idle-sleeps a node that is only waiting on its cats: on 2026-12-31 the Mac slept 5 s after the last `caffeinate` of a gate run ended and an MCP call froze for 899 s. While work runs, the node therefore holds one child, `caffeinate -i -w <node pid>` (`internal/core/keepawake`): `-i` stops idle sleep only (the display may still sleep), and `-w` ends the child with the node, so a crash never leaves the Mac pinned. It is a no-op on other platforms and when `/usr/bin/caffeinate` is missing (`Config.KeepAwake`, set by `cmd/meowstro`, is nil in tests unless they inject a fake starter).

@@ -91,6 +91,7 @@ func (c Config) StateRoot() string {
 // Manager owns all runtime state of a node.
 type Manager struct {
 	watch  watchState
+	jan    janitorState
 	clk    clock.Clock // Cfg.Clock or the wall clock
 	Cfg    Config
 	DB     *store.DB
