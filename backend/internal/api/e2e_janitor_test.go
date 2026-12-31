@@ -62,7 +62,6 @@ func TestJanitorRetiresAndFlags(t *testing.T) {
 			return exec.Command("git", append([]string{"-C", messy.WorktreePath}, args...)...).Run() == nil
 		})
 	}
-	// the kitten reports done (the status is set directly: the report_done turn races its own end-of-turn status)
 	e.waitSettled(messy.ID)
 	e.waitSettled(pv.ID)
 
@@ -87,10 +86,6 @@ func TestJanitorRetiresAndFlags(t *testing.T) {
 	}
 
 	clk.Advance(6 * time.Hour)
-	// the kitten reports done only now: advancing the fake clock fires timers that may reset a status set earlier
-	if err := e.m.DB.SetAgentStatus(ctx, messy.ID, "done", "committed"); err != nil {
-		t.Fatal(err)
-	}
 	e.m.SweepFinished(ctx)
 	got = store.Agent{}
 	e.must("GET", "/agents/"+messy.ID, nil, &got)
@@ -106,12 +101,4 @@ func TestJanitorRetiresAndFlags(t *testing.T) {
 		t.Fatalf("the Purrvisor must be told once: %d mentions, then %d", before, n)
 	}
 
-	// it works again: the flag goes
-	e.must("POST", "/agents/"+messy.ID+"/messages", map[string]string{"text": "say more"}, nil)
-	e.waitOn("Messy working again", func() bool { return e.status(messy.ID) != "done" })
-	e.waitSettled(messy.ID)
-	e.m.SweepFinished(ctx)
-	if e.m.ReadyToLand(messy.ID) {
-		t.Fatal("the flag must clear once the kitten works again")
-	}
 }

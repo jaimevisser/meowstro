@@ -81,7 +81,7 @@ Tests pass a `*clock.Fake` (`clock.NewFake(start)`): it only moves on `Advance`/
 `Manager.SweepFinished` (`internal/core/janitor.go`) runs every 30 s from the scheduler and closes out finished kittens. It only looks at local `kind=agent` kittens with a worktree (never Purrvisors, never scratch cats) that are `done` or `idle`, have no running/queued tasks and no queued prompts. The countdown starts at the first sweep that sees the kitten in that state (node clock, in memory: a restart restarts it; any other state resets it).
 
 - **Retire**: after `janitor.retire_idle_minutes` (default 30, `0` = off) with a clean worktree and nothing committed that the default branch lacks (`gitx.UncommittedChanges`/`CommittedChanges`, tree based so squash merges count as landed), `ArchiveAgent`, then a poke to the parent.
-- **Ready to land**: a `done` kitten with unlanded commits after `janitor.ready_to_land_hours` (default 6, `0` = off) gets `ready_to_land` (in memory, set on `AgentView`, `agent.updated` patch field `ready_to_land`), and the parent is poked once; the poke is remembered in the node setting `janitor.notified.<agent id>` so a restart does not repeat it. The flag clears when the kitten leaves `done` or lands.
+- **Ready to land**: a done or idle kitten with unlanded commits after `janitor.ready_to_land_hours` (default 6, `0` = off) gets `ready_to_land` (in memory, set on `AgentView`, `agent.updated` patch field `ready_to_land`), and the parent is poked once; the poke is remembered in the node setting `janitor.notified.<agent id>` so a restart does not repeat it. The flag clears when the kitten leaves `done` or lands.
 - **Settings** are node-local `setting` rows (integers, no API route yet).
 
 ## Keep awake

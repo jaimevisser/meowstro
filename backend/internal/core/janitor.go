@@ -19,7 +19,7 @@ import (
 //   - a kitten (kind "agent", never a Purrvisor) that has been done/idle for RetireIdleKey minutes (default 30; 0 =
 //     off) and whose work is entirely in the default branch (nothing uncommitted, nothing unlanded) is archived,
 //     and its Purrvisor gets a poke;
-//   - a kitten that has been done for ReadyHoursKey hours (default 6; 0 = off) with unlanded commits is flagged
+//   - a kitten that has been done/idle for ReadyHoursKey hours (default 6; 0 = off) with unlanded commits is flagged
 //     ready_to_land and its Purrvisor poked once (the poke is remembered in a node setting, so a restart does not
 //     repeat it). The flag clears when the kitten works again or lands.
 //
@@ -40,7 +40,7 @@ type janitorState struct {
 	ready map[string]bool      // agent id -> flagged ready to land
 }
 
-// ReadyToLand is whether the janitor flagged the kitten (done with unlanded commits for long enough).
+// ReadyToLand is whether the janitor flagged the kitten (done or idle with unlanded commits for long enough).
 func (m *Manager) ReadyToLand(agentID string) bool {
 	m.jan.mu.Lock()
 	defer m.jan.mu.Unlock()
@@ -106,7 +106,7 @@ func (m *Manager) SweepFinished(ctx context.Context) {
 		live[a.ID] = true
 		if a.Kind != "agent" || a.NodeID != m.NodeID || a.WorktreePath == "" || agentSetting(a, "cwd") == "scratch" ||
 			(a.Status != "done" && a.Status != "idle") || m.busy(a) {
-			m.forget(a, a.Status != "done")
+			m.forget(a, true)
 			continue
 		}
 		m.jan.mu.Lock()
@@ -120,11 +120,8 @@ func (m *Manager) SweepFinished(ctx context.Context) {
 		}
 		m.jan.mu.Unlock()
 		waited := now.Sub(t0)
-		if a.Status != "done" {
-			m.setReady(a, false)
-		}
 		retire := retireAfter > 0 && waited >= retireAfter
-		flag := a.Status == "done" && readyAfter > 0 && waited >= readyAfter
+		flag := readyAfter > 0 && waited >= readyAfter
 		if !retire && !flag {
 			continue
 		}
