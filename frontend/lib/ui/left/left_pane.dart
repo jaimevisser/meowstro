@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/cat_filter.dart';
+import 'package:meowstro/state/kitten_activity.dart';
 import 'package:meowstro/state/project_activity.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/replica_logic.dart';
@@ -167,6 +168,7 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       tasksRunning: a.tasksRunning,
                       contextTokens: a.contextTokens,
                       contextWindow: a.contextWindow,
+                      activeKittens: activeKittens(a.id, agents),
                       selected: sel.view == AppView.agent && sel.id == a.id,
                       onTap: () => nav.go(AppView.agent, id: a.id),
                       onMenu: (at) => showCatMenu(context, ref, a, at),

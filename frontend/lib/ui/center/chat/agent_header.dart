@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/kitten_activity.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/state/replica_logic.dart';
 import 'package:meowstro/ui/center/agent/agent_toys.dart';
@@ -31,7 +32,7 @@ class AgentHeader extends ConsumerWidget {
         const SizedBox(width: 10),
         Text(a.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
         const SizedBox(width: 8),
-        StatusDot(a.status, tasksRunning: a.tasksRunning, contextTokens: a.contextTokens, contextWindow: a.contextWindow),
+        StatusDot(a.status, tasksRunning: a.tasksRunning, contextTokens: a.contextTokens, contextWindow: a.contextWindow, activeKittens: a.isPurrvisor ? activeKittens(a.id, all) : const []),
         const SizedBox(width: 4),
         // Status text is laid out first at its natural width (capped); chips get the rest.
         ConstrainedBox(
