@@ -177,7 +177,7 @@ Installed for the investigation with the vendor script (`curl -fsSL https://x.ai
 
 **Models**: `grok models` is parsed (one id per line, optional bullet; `default` skipped) and cached in `setting` (`grok_models`), refreshed every 30 minutes. The signed-in format is unverified. Efforts offered: low, medium, high (the CLI help names no values).
 
-**Usage meter / Litter box**: `grok usage --json` every 2 minutes with the other meters (account env, 30 s timeout). `status: ok` stores one window, `week` or `month` by `period`, used = `usedPercent`, resets = `resetsAt`. Any other status, a signed-out CLI, a missing binary or unparseable output makes the meter unavailable with that reason (Litter box: "meter unavailable · hover for why"); no figures are made up. Whether the figure is on the same scale as the TUI `/usage` is unknown.
+**Usage meter / Litter box**: `grok usage --json` every 2 minutes with the other meters (and once right after a login completes, which also refreshes the model list) (account env, 30 s timeout). `status: ok` stores one window, `week` or `month` by `period`, used = `usedPercent`, resets = `resetsAt`. Any other status, a signed-out CLI, a missing binary or unparseable output makes the meter unavailable with that reason (Litter box: "meter unavailable · hover for why"); no figures are made up. Whether the figure is on the same scale as the TUI `/usage` is unknown.
 
 **Context tab**: shows `AGENTS.md` from the git root down to the worktree; grok's own rule folders (`$GROK_HOME/rules`, `.grok/rules`, `.cursor/rules`) and memory are not listed ("not available for Grok accounts").
 
