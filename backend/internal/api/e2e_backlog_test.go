@@ -482,6 +482,7 @@ func TestBacklogCrossProject(t *testing.T) {
 
 // Board: move/reorder in one request, assign and clear the Purrvisor, refusals.
 func TestBacklogBoardMoveAndAssign(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
