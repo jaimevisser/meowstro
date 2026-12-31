@@ -322,6 +322,7 @@ func (m *Manager) finishLogin(l *Login) {
 	m.Bus.Publish("account.updated", "", "", events.AccountUpdated{AccountID: l.AccountID})
 	l.set(func() { l.State, l.Action, l.Step, l.Message = "done", nil, "Signed in", "Signed in as "+l.Label })
 	m.cleanupLogin(m.ctx, l, false)
+	go m.refreshAfterLogin(l.AccountID)
 }
 
 func (m *Manager) cleanupLogin(ctx context.Context, l *Login, failed bool) {

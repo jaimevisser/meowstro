@@ -44,21 +44,54 @@ func (m *Manager) refreshAllUsage() {
 	}
 	m.maybeRefreshGrokModels(groks)
 	for _, a := range accs {
-		var err error
-		switch a.Provider {
-		case "claude":
-			err = m.RefreshClaudeUsage(m.ctx, a.ID)
-		case "copilot":
-			err = m.RefreshCopilotUsage(m.ctx, a.ID)
-		case "agy":
-			err = m.RefreshAgyUsage(m.ctx, a.ID)
-		case "grok":
-			err = m.RefreshGrokUsage(m.ctx, a.ID)
-		default:
-			continue
-		}
-		m.noteUsage(a, err)
+		m.pollAccountUsage(a)
 	}
+}
+
+// pollAccountUsage refreshes the live meter of one account and records the outcome.
+func (m *Manager) pollAccountUsage(a store.Account) {
+	var err error
+	switch a.Provider {
+	case "claude":
+		err = m.RefreshClaudeUsage(m.ctx, a.ID)
+	case "copilot":
+		err = m.RefreshCopilotUsage(m.ctx, a.ID)
+	case "agy":
+		err = m.RefreshAgyUsage(m.ctx, a.ID)
+	case "grok":
+		err = m.RefreshGrokUsage(m.ctx, a.ID)
+	default:
+		return
+	}
+	m.noteUsage(a, err)
+}
+
+// refreshAfterLogin probes a just-signed-in account at once instead of waiting for the next 2-minute tick: the
+// first probe, made while it was still signed out, left "meter unavailable" and an empty model list. It lifts the
+// model-list throttle for the account's provider, then refreshes the list and the meter.
+func (m *Manager) refreshAfterLogin(accountID string) {
+	a, err := m.DB.GetAccount(m.ctx, accountID)
+	if err != nil {
+		return
+	}
+	switch a.Provider {
+	case "copilot":
+		copilotMu.Lock()
+		copilotModelsAt = time.Time{}
+		copilotMu.Unlock()
+		m.maybeRefreshCopilotModels([]string{a.ID})
+	case "agy":
+		agyMu.Lock()
+		agyModelsAt = time.Time{}
+		agyMu.Unlock()
+		m.maybeRefreshAgyModels([]string{a.ID})
+	case "grok":
+		grokMu.Lock()
+		grokModelsAt = time.Time{}
+		grokMu.Unlock()
+		m.maybeRefreshGrokModels([]string{a.ID})
+	}
+	m.pollAccountUsage(a)
 }
 
 // UsageError is why the live meter of an account is unavailable ("" when it works).
