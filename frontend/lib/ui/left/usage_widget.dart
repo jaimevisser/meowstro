@@ -53,7 +53,6 @@ class UsageWidget extends ConsumerWidget {
           padding: const EdgeInsets.only(bottom: 6, right: 8),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             AccountTag(u.accountId, fallback: u.label, style: const TextStyle(fontSize: 11.5), iconSize: 13),
-            if (u.error.isNotEmpty && u.windows.isEmpty) Tooltip(message: u.error, child: const Text('meter unavailable · hover for why', style: TextStyle(fontSize: 9.5, color: C.warn))),
           ]),
         ),
         key: ValueKey('litter-account-${u.accountId}'),
@@ -71,6 +70,12 @@ class UsageWidget extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            // the reason sits in the bars column (the flexible one), so a long message cannot squeeze the bars of the other rows
+            if (u.error.isNotEmpty && u.windows.isEmpty)
+              Tooltip(
+                message: u.error,
+                child: const SizedBox(height: rowHeight, child: Align(alignment: Alignment.centerLeft, child: Text('meter unavailable · hover for why', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 9.5, color: C.warn)))),
+              ),
             for (final w in u.windows)
               Tooltip(
                 message: w.quota > 0
