@@ -111,8 +111,8 @@ func TestOwnedCatHistoryReplicatesAndIsReadOnly(t *testing.T) {
 	}
 	// the owner can still be talked to, and the new turn replicates
 	a.must("POST", "/agents/"+cat.ID+"/messages", map[string]any{"text": "say second turn"}, nil)
-	eventually(t, "second turn", func() bool {
-		return strings.Contains(a.transcript(cat.ID), "second turn") && a.status(cat.ID) == "idle"
+	a.waitOn("second turn", func() bool {
+		return strings.Contains(a.transcript(cat.ID), "second turn") && a.settled(cat.ID)
 	})
 	b.syncRun()
 	if strings.Join(a.messageIDs(cat.ID), ",") != strings.Join(b.messageIDs(cat.ID), ",") {

@@ -140,8 +140,6 @@ func TestEditAgentProjects(t *testing.T) {
 	}
 }
 
-// chainScript builds the prompt that makes a ping-pong between cats happen on its own: the fake provider runs every
-// line that starts with "tool ", so each message carries the tool call the recipient makes next.
 // message_agent runs a known slash command in the child (/new starts a new session); an unknown "/x" stays a message.
 func TestMessageAgentRunsSlashCommands(t *testing.T) {
 	t.Parallel()
@@ -469,6 +467,48 @@ func TestTranscriptPaging(t *testing.T) {
 	}
 }
 
+// The compacting ring (status_text "compacting") stops when the provider reports the compaction done, even while the
+// turn goes on, and a queued /compact is never merged with the plain prompts around it.
+func TestCompactingStatusEndsWithCompaction(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "cmp"}, &proj)
+	dir := t.TempDir()
+	g1, g2, g3 := filepath.Join(dir, "g1"), filepath.Join(dir, "g2"), filepath.Join(dir, "g3")
+	open := func(p string) {
+		if err := os.WriteFile(p, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID, "task": "await " + g1}, &ag)
+	text := func() (string, string) {
+		var a struct {
+			Status     string `json:"status"`
+			StatusText string `json:"status_text"`
+		}
+		e.must("GET", "/agents/"+ag.ID, nil, &a)
+		return a.Status, a.StatusText
+	}
+	e.waitOn("first turn running", func() bool { s, _ := text(); return s == "working" })
+	// queued behind the busy turn: the compaction, then plain work
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "/compact\nawait " + g2 + "\ncompacted 5000\nawait " + g3}, nil)
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "bash echo follow-up"}, nil)
+	open(g1)
+	e.waitOn("compacting", func() bool { _, st := text(); return st == "compacting" })
+	open(g2) // the provider reports the compaction done; the turn is still running (g3)
+	e.waitOn("ring stops", func() bool { s, st := text(); return s == "working" && st == "" })
+	if strings.Contains(e.transcript(ag.ID), "ran: echo follow-up") {
+		t.Fatal("the queued message must not run inside the /compact turn")
+	}
+	open(g3)
+	e.waitTranscript(ag.ID, "ran: echo follow-up")
+	e.waitSettled(ag.ID)
+}
+
 func TestContextTokens(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -513,7 +553,7 @@ func TestContextTokens(t *testing.T) {
 	// /compact: the provider reports the post-compact size; the ring follows without a new turn (a compact that reports
 	// none keeps the old value, see store tests)
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "/compact"}, nil)
-	eventually(t, "compact turn", func() bool { return e.status(ag.ID) == "idle" && strings.Contains(e.transcript(ag.ID), "/compact") })
+	e.waitOn("compact turn", func() bool { return strings.Contains(e.transcript(ag.ID), "/compact") && e.settled(ag.ID) })
 	if a := get(); a.ContextTokens != 2004 {
 		t.Fatalf("compact without a reported size must keep the context: %d", a.ContextTokens)
 	}
