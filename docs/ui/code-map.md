@@ -21,7 +21,7 @@ Where things live in `frontend/lib`, and the conventions for adding to it. Keep 
 | `ui/center/context/` | Cat context tab. |
 | `ui/center/feed/` | Hairballs and Purrs feed. |
 | `ui/center/boops/` | Boops page (sources: schedule, node_start, cat_context, cat_idle, project_idle, queue_drained). |
-| `ui/center/backlog/` | Project Backlog tab: `backlog_tab` (capture, `AddresseePicker`), `backlog_board` (the five columns, drag between/within, drop on In progress claims), `backlog_row` (badges, Claim menu), `backlog_edit_dialog` (edit + dependencies). |
+| `ui/center/backlog/` | Project Backlog tab: `backlog_tab` (status line, board, `AddresseePicker`), `backlog_board` (the five columns, header +, drag between/within with drop marker, drop on In progress claims, a claimed card dropped on an open column releases), `backlog_row` (the card: title, `CatChip`, pills, work link; `claimBacklog`), `backlog_detail` (the large detail view: view, edit, new item, delete, Claim). `backlogFocusProvider`/`workFocusProvider` in `state/backlog.dart` carry the cross links (work row ↔ card). |
 | `ui/center/work/` | Purrvisor Work tab (work queue), row, edit/transfer, receipt and the Queue this dialog. |
 | `ui/center/knowledge/` | Knowledge page (`knowledge_page.dart`: Logs | Manuals). `logs_view` (filters + composer + list), `log_list` (paged, day headers), `log_row` (row, cat colours), `log_composer`, `scope_picker`; `manuals_view` (master-detail, `ManualPane`), `manual_dialog` (New manual). |
 | `ui/right/` | Right pane: the changes list (`changes_list.dart`: All, Uncommitted and Committed groups), diff, Commit and Merge (`diff_pane.dart`). |

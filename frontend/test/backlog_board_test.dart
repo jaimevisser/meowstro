@@ -14,7 +14,7 @@ import 'package:meowstro/ui/center/backlog/backlog_tab.dart';
 
 typedef J = Map<String, dynamic>;
 
-J item(String id, String text, {String intent = 'do', String status = 'open', String assignee = '', int rank = 0, int priority = 0, int createdAt = 1, String claimedBy = '', bool blocked = false}) => {
+J item(String id, String text, {String intent = 'do', String status = 'open', String assignee = '', int rank = 0, int priority = 0, int createdAt = 1, String claimedBy = '', bool blocked = false, int doneAt = 0}) => {
       'id': id,
       'project_id': 'p1',
       'text': text,
@@ -27,6 +27,7 @@ J item(String id, String text, {String intent = 'do', String status = 'open', St
       'claimed_by': claimedBy,
       'created_by': 'user',
       'created_at': createdAt,
+      'done_at': doneAt,
       'depends_on': <String>[],
       'blocked': blocked,
       'blocked_by': blocked ? ['x'] : <String>[],
@@ -135,7 +136,7 @@ void main() {
     expect(within('inProgress', 'Running'), isTrue);
     expect(within('done', 'Finished'), isTrue);
     expect(find.text('Withdrawn · 1'), findsOneWidget);
-    expect(find.byKey(const ValueKey('drag-c')), findsNothing); // claimed and done cards have no handle
+    expect(find.byKey(const ValueKey('drag-c')), findsOneWidget); // a claimed card can be dragged back (released)
     expect(find.byKey(const ValueKey('drag-x')), findsNothing);
     expect(find.byKey(const ValueKey('drag-i')), findsOneWidget);
     expect(node.mutations, isEmpty);
@@ -203,29 +204,77 @@ void main() {
     expect(find.byKey(const ValueKey('column-no-drop')), findsNothing);
   });
 
-  testWidgets('assignee dropdown assigns a cat, and "Anyone" clears it', (t) async {
+  testWidgets('the cat of an open card is a chip; it is changed in the detail form (Anyone clears it)', (t) async {
     final node = Node()..items = [item('a', 'Pick me'), item('n', 'Named', assignee: 'pv')];
     await pumpBoard(t, node);
-    await t.tap(find.byKey(const ValueKey('assignee-a')));
+    expect(find.byKey(const ValueKey('assignee-a')), findsNothing);
+    expect(find.descendant(of: find.byKey(const ValueKey('cat-a')), matching: find.text('Anyone')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('cat-n')), matching: find.text('Taco')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('open-n')));
     await t.pumpAndSettle();
-    await t.tap(find.text('For: Mochi').last);
+    await t.tap(find.byKey(const ValueKey('detail-edit')));
     await t.pumpAndSettle();
-    expect(node.mutations.single.method, 'PATCH');
-    expect(node.mutations.single.path, '/backlog/a');
-    expect(node.mutations.single.body, {'assignee_agent_id': 'pv2'});
-    await t.tap(find.byKey(const ValueKey('assignee-n')));
+    await t.tap(find.byKey(const ValueKey('edit-assignee')));
     await t.pumpAndSettle();
     await t.tap(find.text('For: Anyone').last);
     await t.pumpAndSettle();
-    expect(node.mutations.last.path, '/backlog/n');
-    expect(node.mutations.last.body, {'assignee_agent_id': ''});
+    await t.tap(find.byKey(const ValueKey('detail-save')));
+    await t.pumpAndSettle();
+    expect(node.mutations.single.method, 'PATCH');
+    expect(node.mutations.single.path, '/backlog/n');
+    expect((node.mutations.single.body as Map)['assignee_agent_id'], '');
+  });
+
+  testWidgets('dragging a claimed card into an open column releases it with one move request', (t) async {
+    final node = Node()..items = [item('c', 'Running', status: 'claimed', claimedBy: 'pv'), item('d', 'Build it', rank: 1)];
+    await pumpBoard(t, node);
+    await dragTo(t, 'c', upperOf(t, 'd'));
+    expect(node.mutations.length, 1);
+    expect(node.mutations.single.path, '/backlog/c/move');
+    expect(node.mutations.single.body, {'before': 'd', 'intent': 'do'});
+    await dragTo(t, 'c', columnOf_(t, 'investigate'));
+    expect(node.mutations.last.body, {'intent': 'investigate'});
+    // but not onto Done
+    final before = node.mutations.length;
+    await dragTo(t, 'c', columnOf_(t, 'done'));
+    expect(node.mutations.length, before);
+  });
+
+  testWidgets('a drop marker line and a column highlight show while dragging', (t) async {
+    final node = Node()..items = [item('a', 'First', rank: 1), item('b', 'Second', rank: 2)];
+    await pumpBoard(t, node);
+    final g = await t.startGesture(t.getCenter(find.byKey(const ValueKey('drag-b'))));
+    await g.moveBy(const Offset(0, 24));
+    await t.pump();
+    await g.moveTo(upperOf(t, 'a'));
+    await t.pump();
+    expect(find.byKey(const ValueKey('drop-marker-before-a')), findsOneWidget);
+    expect(t.widget<Container>(find.byKey(const ValueKey('column-box-doIt'))).decoration.toString(), contains('width: 2.0'));
+    await g.moveTo(lowerOf(t, 'a'));
+    await t.pump();
+    expect(find.byKey(const ValueKey('drop-marker-after-a')), findsOneWidget);
+    await g.moveTo(columnOf_(t, 'discuss'));
+    await t.pump();
+    expect(find.byKey(const ValueKey('drop-marker')), findsOneWidget);
+    await g.up();
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('drop-marker')), findsNothing);
+  });
+
+  testWidgets('Done lists the newest first and shows the cat and a work link', (t) async {
+    final node = Node()..items = [item('x1', 'Older', status: 'done', claimedBy: 'pv', doneAt: 10), item('x2', 'Newer', status: 'done', claimedBy: 'pv2', doneAt: 20)];
+    await pumpBoard(t, node);
+    expect(t.getTopLeft(find.text('Newer')).dy, lessThan(t.getTopLeft(find.text('Older')).dy));
+    expect(find.byKey(const ValueKey('open-work')), findsNWidgets(2));
+    expect(find.descendant(of: find.byKey(const ValueKey('cat-x2')), matching: find.text('Mochi')), findsOneWidget);
   });
 
   testWidgets('claimed and done cards show their cat read-only (no dropdown)', (t) async {
     final node = Node()..items = [item('c', 'Running', status: 'claimed', claimedBy: 'pv', assignee: 'pv'), item('x', 'Finished', status: 'done')];
     await pumpBoard(t, node);
     expect(find.byKey(const ValueKey('assignee-c')), findsNothing);
-    expect(find.text('Claimed by Taco'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('cat-c')), matching: find.text('Taco')), findsOneWidget);
+    expect(find.byKey(const ValueKey('open-work')), findsOneWidget);
   });
 
   testWidgets('narrow layout: no overflow, the board scrolls sideways and reaches Done', (t) async {

@@ -41,7 +41,7 @@ class WorkReceipt {
 
 /// One captured thought in a Purrvisor's queue (docs/api.md "Work queue").
 class WorkItem {
-  final String id, agentId, text, intent, state, blockedReason, assignmentId;
+  final String id, agentId, text, intent, state, blockedReason, assignmentId, backlogId;
   /// An active item whose dispatch message never started a turn: it can be redelivered.
   final bool dispatchPending;
   final SourceRef source;
@@ -57,6 +57,7 @@ class WorkItem {
     this.source = const SourceRef(),
     this.blockedReason = '',
     this.assignmentId = '',
+    this.backlogId = '',
     this.dispatchPending = false,
     this.receipt,
     this.createdAt = 0,
@@ -76,6 +77,7 @@ class WorkItem {
       source: SourceRef.fromJson(src),
       blockedReason: jStr(j['blocked_reason']),
       assignmentId: jStr(j['assignment_id']),
+      backlogId: jStr(j['backlog_id']),
       dispatchPending: j['dispatch_pending'] == true,
       receipt: r is Map ? WorkReceipt.fromJson(jMap(r)) : null,
       createdAt: jInt(j['created_at']),

@@ -72,9 +72,9 @@ Map<BoardColumn, List<BacklogItem>> boardColumns(Backlog b) {
   for (final i in [...s.open, ...s.claimed]) {
     m[columnOf(i)]!.add(i);
   }
-  for (final i in s.finished) {
-    if (i.status == 'done') m[BoardColumn.done]!.add(i);
-  }
+  // Done: newest first
+  final done = [for (final i in s.finished) if (i.status == 'done') i]..sort((a, b) => b.doneAt.compareTo(a.doneAt));
+  m[BoardColumn.done]!.addAll(done);
   return m;
 }
 
@@ -84,10 +84,10 @@ int readyCount(Backlog b) =>
 
 const _maxName = 40;
 
-/// A short name for an item in a sentence (the first line, cut).
-String itemTitle(BacklogItem i) {
-  final t = i.text.trim().split('\n').first;
-  return t.length <= _maxName ? t : '${t.substring(0, _maxName - 1)}…';
+/// A short name for an item in a sentence: its title (an old node without one: the first line of the text), cut.
+String itemTitle(BacklogItem i, {int max = _maxName}) {
+  final t = i.title.trim().isNotEmpty ? i.title.trim() : i.text.trim().split('\n').first;
+  return t.length <= max ? t : '${t.substring(0, max - 1)}…';
 }
 
 /// "Blocked by “A”, “B”": the items still in the way, named. An id the list does not know (an old, trimmed one) is shown short.
@@ -138,9 +138,6 @@ String claimErrorText(
       }
       if (low.contains('paused') || low.contains('held')) {
         return "$claimer's work queue is paused or held. Resume it in its Work tab, then claim again.";
-      }
-      if (low.contains('not available')) {
-        return '$claimer is busy right now (working, waiting for kittens, or has queued work). Try again when it is free, or pick another Purrvisor.';
       }
       if (low.contains('done') ||
           low.contains('cancelled') ||

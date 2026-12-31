@@ -16,6 +16,7 @@ class IssueRef {
 class BacklogItem {
   final String id,
       projectId,
+      title,
       text,
       intent,
       assigneeAgentId,
@@ -32,6 +33,7 @@ class BacklogItem {
   const BacklogItem({
     required this.id,
     this.projectId = '',
+    this.title = '',
     this.text = '',
     this.intent = 'do',
     this.assigneeAgentId = '',
@@ -53,6 +55,7 @@ class BacklogItem {
   factory BacklogItem.fromJson(Json j) => BacklogItem(
     id: jStr(j['id']),
     projectId: jStr(j['project_id']),
+    title: jStr(j['title']),
     text: jStr(j['text']),
     intent: jStr(j['intent'], 'do'),
     assigneeAgentId: jStr(j['assignee_agent_id']),
@@ -74,6 +77,7 @@ class BacklogItem {
   Json toJson() => {
     'id': id,
     'project_id': projectId,
+    'title': title,
     'text': text,
     'intent': intent,
     'assignee_agent_id': assigneeAgentId,
