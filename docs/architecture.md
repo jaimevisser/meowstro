@@ -76,6 +76,10 @@ On the clock: the scheduler tick (2s) and the start-boop delay, boop due times (
 
 Tests pass a `*clock.Fake` (`clock.NewFake(start)`): it only moves on `Advance`/`Set`, firing due timers in deadline order (an `AfterFunc` runs in its own goroutine, a missed tick is dropped as with `time.Ticker`). Sync with the code under test before advancing: `WaitTimer(d, timeout)` waits until a timer armed with duration `d` is pending, `WaitArmed(n, timeout)` until `n` are. In the api e2e tests `newEnvClock(t, clk)` starts a node on a fake clock and `e.tick()` runs one scheduler pass.
 
+## Other test seams in `core.Config`
+
+`Config.CatLoopLimit` (0 = the default of 12, the `CatLoopLimit` constant) is how many messages two cats may exchange without outside input before the pair is paused. Only tests set it (the loop-guard e2e tests use a small one to keep their chains short); there is no setting or API for it.
+
 ## Janitor
 
 `Manager.SweepFinished` (`internal/core/janitor.go`) runs every 30 s from the scheduler and closes out finished kittens. It only looks at local `kind=agent` kittens with a worktree (never Purrvisors, never scratch cats) that are `done` or `idle`, have no running/queued tasks and no queued prompts. The countdown starts at the first sweep that sees the kitten in that state (node clock, in memory: a restart restarts it; any other state resets it).

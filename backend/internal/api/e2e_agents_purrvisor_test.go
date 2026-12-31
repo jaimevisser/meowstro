@@ -375,7 +375,7 @@ func TestMergeApprovalReleasesMerge(t *testing.T) {
 		e.must("GET", "/agents/"+kid.ID, nil, &kid)
 		return kid.WorktreePath != ""
 	})
-	eventually(t, "kid idle", func() bool { return e.status(kid.ID) == "idle" && e.status(pv.ID) == "idle" })
+	e.waitOn("kid idle", func() bool { return e.settled(kid.ID) && e.settled(pv.ID) })
 	merge := func() {
 		e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool merge_agent_work {"agent":"Kid"}`}, nil)
 	}

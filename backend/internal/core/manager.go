@@ -59,6 +59,9 @@ type Config struct {
 	// Clock schedules the timers tests control (task wake-ups, ask timeouts, boops, retries, grace periods;
 	// see internal/core/clock). Nil is the wall clock; tests pass a *clock.Fake.
 	Clock clock.Clock
+	// CatLoopLimit is a test seam: the messages between two cats, without outside input, before the pair is paused.
+	// 0 is the default (the CatLoopLimit constant); no setting or API sets it.
+	CatLoopLimit int
 	// KeepAwake starts the idle-sleep assertion while the node is busy (main sets keepawake.Caffeinate(); nil, which
 	// tests leave, never asserts). The timing is on Clock.
 	KeepAwake keepawake.Starter
@@ -67,6 +70,14 @@ type Config struct {
 	GitInfoHook func(ctx context.Context, agentID string)
 	// InstallRunner replaces running the fixed provider install command (tests; nil runs brew for real).
 	InstallRunner InstallRunner
+}
+
+// catLoopLimit is Config.CatLoopLimit, or the CatLoopLimit default when it is 0.
+func (m *Manager) catLoopLimit() int {
+	if m.Cfg.CatLoopLimit > 0 {
+		return m.Cfg.CatLoopLimit
+	}
+	return CatLoopLimit
 }
 
 // Clock is the node's timer clock (Config.Clock or the wall clock).

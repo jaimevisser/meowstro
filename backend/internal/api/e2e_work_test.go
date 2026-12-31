@@ -547,28 +547,26 @@ func TestWorkDispatchGuard(t *testing.T) {
 		}
 		return sb.String()
 	}
-	// busy starts a turn that runs until release is called: what the test does meanwhile happens behind a running
-	// turn however slow the machine is (a timed turn could end first, and a dispatch to an idle cat rightly runs)
-	busy := func(name string) (release func()) {
-		gate := filepath.Join(t.TempDir(), name)
-		e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "await " + gate + "\nsay busy-" + name}, nil)
-		eventually(t, "busy turn running", func() bool { return e.status(pv.ID) == "working" })
+	// busy starts a turn that holds until the returned release is called: a timed sleep can end under load before
+	// the test has queued its work behind it
+	nbusy := 0
+	busy := func() (release func()) {
+		nbusy++
+		file := filepath.Join(t.TempDir(), "release")
+		e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": fmt.Sprintf("await %s\nsay busy-%d", file, nbusy)}, nil)
+		e.waitOn("busy turn running", func() bool { return e.status(pv.ID) == "working" })
 		return func() {
-			if err := os.WriteFile(gate, nil, 0o644); err != nil {
+			if err := os.WriteFile(file, nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
-	}
-	// settled: the turn loop has nothing running or queued, so no later turn can start on what was queued
-	settled := func(what string) {
-		eventually(t, what, func() bool { return e.status(pv.ID) == "idle" && !e.m.LoopBusyForTest(pv.ID) })
 	}
 	resume := func() { e.must("POST", "/agents/"+pv.ID+"/work/resume", nil, nil) }
 
 	for i, how := range []string{"cancel", "block", "complete"} {
 		secret := "SECRET-" + how
 		chat := "plain-chat-" + how
-		release := busy(how)
+		release := busy()
 		w := add(secret)
 		if !get(w.ID).DispatchPending {
 			t.Fatalf("%s: not dispatch_pending behind a running turn", how)
@@ -583,8 +581,8 @@ func TestWorkDispatchGuard(t *testing.T) {
 			e.must("POST", "/work/"+w.ID+"/complete", map[string]any{}, nil)
 		}
 		release()
-		eventually(t, how+": chat reached the provider", func() bool { return strings.Contains(assistant(), "You said: "+chat) })
-		settled(how + ": idle")
+		e.waitOn(how+": chat reached the provider", func() bool { return strings.Contains(assistant(), "You said: "+chat) })
+		e.waitSettled(pv.ID)
 		if strings.Contains(assistant(), secret) {
 			t.Fatalf("%s: the dropped item's text reached the provider:\n%s", how, assistant())
 		}
@@ -596,14 +594,11 @@ func TestWorkDispatchGuard(t *testing.T) {
 	}
 	// a batch of only dropped prompts runs no turn at all
 	before := strings.Count(assistant(), "You said:")
-	release := busy("alone")
+	release := busy()
 	w := add("SECRET-alone")
-	if !get(w.ID).DispatchPending {
-		t.Fatal("alone: not dispatch_pending behind a running turn")
-	}
 	e.must("PATCH", "/work/"+w.ID, map[string]any{"state": "cancelled"}, nil)
 	release()
-	settled("idle again")
+	e.waitSettled(pv.ID)
 	if strings.Count(assistant(), "You said:") != before || strings.Contains(assistant(), "SECRET-alone") {
 		t.Fatal("an empty batch ran a provider turn")
 	}
@@ -612,7 +607,7 @@ func TestWorkDispatchGuard(t *testing.T) {
 	// the ack reaches the provider and publishes work.updated with dispatch_pending cleared
 	ch, cancel := e.m.Bus.Subscribe()
 	defer cancel()
-	release = busy("ack")
+	release = busy()
 	p := add("PROVIDER-SEES-THIS")
 	release()
 	got := false
@@ -726,8 +721,10 @@ func TestWorkRequeueWhilePending(t *testing.T) {
 		}
 		return sb.String()
 	}
-	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "sleep 1500\nsay busy"}, nil)
-	eventually(t, "busy", func() bool { return e.status(pv.ID) == "working" })
+	// the busy turn holds until released: a timed sleep can end under load before the edits below are made
+	release := filepath.Join(t.TempDir(), "release")
+	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": "await " + release + "\nsay busy"}, nil)
+	e.waitOn("busy", func() bool { return e.status(pv.ID) == "working" })
 	var b store.WorkItem
 	e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": "OLD-B-TEXT"}, &b)
 	if !get(b.ID).DispatchPending {
@@ -739,10 +736,12 @@ func TestWorkRequeueWhilePending(t *testing.T) {
 	if w := get(b.ID); w.State != "active" || !w.DispatchPending || w.StartedAt <= startedBefore {
 		t.Fatalf("requeued item %+v (started before %d)", w, startedBefore)
 	}
-	eventually(t, "consumed without manual redelivery", func() bool { return !get(b.ID).DispatchPending })
-	eventually(t, "edited text reached the provider", func() bool { return strings.Contains(assistant(), "NEW-B-TEXT") })
-	eventually(t, "idle", func() bool { return e.status(pv.ID) == "idle" })
-	time.Sleep(300 * time.Millisecond)
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.waitOn("consumed without manual redelivery", func() bool { return !get(b.ID).DispatchPending })
+	e.waitOn("edited text reached the provider", func() bool { return strings.Contains(assistant(), "NEW-B-TEXT") })
+	e.waitSettled(pv.ID)
 	if strings.Contains(assistant(), "OLD-B-TEXT") || strings.Count(assistant(), "NEW-B-TEXT") != 1 {
 		t.Fatalf("provider input wrong:\n%s", assistant())
 	}

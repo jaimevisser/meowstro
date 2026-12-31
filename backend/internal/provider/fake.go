@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -29,6 +30,8 @@ type Fake struct{}
 
 // SupportsImages: the fake records attachments so tests can assert delivery.
 func (Fake) SupportsImages() bool { return true }
+
+var chainRe = regexp.MustCompile(`^Message from (.+?): hop (\d+)/(\d+)$`)
 
 func (Fake) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 	sid := spec.ProviderSessionID
@@ -99,6 +102,23 @@ func (Fake) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 			id := fmt.Sprint("toolu_", time.Now().UnixNano())
 			emit(Event{Kind: EvToolUse, Name: "Bash", ToolID: id, Input: in})
 			emit(Event{Kind: EvToolResult, ToolID: id, Text: "ran: " + cmd})
+		case strings.HasPrefix(line, "Message from ") && chainRe.MatchString(line):
+			// ping-pong: "Message from X: hop n/m" answers X with "hop n+1/m" until n reaches m (a stateless
+			// relay, so a long chain's messages stay as small as the first one)
+			handled = true
+			g := chainRe.FindStringSubmatch(line)
+			var n, total int
+			fmt.Sscan(g[2], &n)
+			fmt.Sscan(g[3], &total)
+			if n < total {
+				args, _ := json.Marshal(map[string]string{"to": g[1], "text": fmt.Sprintf("hop %d/%d", n+1, total)})
+				emit(Event{Kind: EvToolUse, Name: "mcp__meowstro__send_message", Input: args})
+				res, err := callMCP(ctx, spec.MCPURL, "send_message", args)
+				if err != nil {
+					res = "error: " + err.Error()
+				}
+				emit(Event{Kind: EvToolResult, Text: res})
+			}
 		case strings.HasPrefix(line, "tool "):
 			handled = true
 			rest := strings.TrimPrefix(line, "tool ")
