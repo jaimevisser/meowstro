@@ -95,7 +95,8 @@ func fakeOllamaBinary(t *testing.T) string {
 
 func TestLocalModel(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
+	clk := clock.NewFake(time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC))
+	e := newEnvClock(t, clk)
 	var fakeAcc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &fakeAcc)
 	var pv store.Agent
@@ -147,6 +148,14 @@ func TestLocalModel(t *testing.T) {
 	if s := get(); s.State != "ready" || !s.StartedByUs {
 		t.Fatalf("status after a call: %+v", s)
 	}
+	// the idle stop runs on the node clock: it fires when the clock passes the account's idle_stop_secs
+	if err := clk.WaitTimer(time.Second, waitLimit); err != nil {
+		t.Fatal(err)
+	}
+	if s := get(); s.State != "ready" || s.IdleStopInSec != 1 {
+		t.Fatalf("before the idle stop: %+v", s)
+	}
+	clk.Advance(time.Second)
 	eventually(t, "idle stop", func() bool { return get().State == "stopped" })
 
 	// manual start and stop
@@ -553,6 +562,13 @@ func TestAutoSwitchOnAccountLimit(t *testing.T) {
 	}
 
 	// opt-out: the turn fails with the account_limit reason, nothing moves
+	// a PUT that leaves auto_switch out keeps it on, and only changes what it sends
+	var bc core.BalanceConfig
+	x.must("PUT", "/settings/balance", map[string]any{"near_pct": 80}, &bc)
+	if !bc.AutoSwitch || bc.NearPct != 80 || bc.ExhaustedPct != 95 {
+		t.Fatalf("partial PUT: %+v", bc)
+	}
+	x.must("PUT", "/settings/balance", map[string]any{"near_pct": 90}, nil)
 	x.must("PUT", "/settings/balance", map[string]any{"auto_switch": false}, nil)
 	x.limit("claude-b", x.resetsIn(time.Hour))
 	x.must("POST", "/agents/"+k2.ID+"/messages", map[string]string{"text": "say nope"}, nil)

@@ -34,6 +34,7 @@ func (m *Manager) localAccount(ctx context.Context) (store.Account, bool) {
 
 func (m *Manager) initLocalModel() {
 	m.Local = localmodel.New(localmodel.Options{
+		Clock:   m.clk,
 		Host:    m.Cfg.LocalModelHost,
 		PidFile: filepath.Join(m.Cfg.DataDir, "local-model.pid"),
 		OnState: func(st localmodel.Status) { m.Bus.Publish("local_model.state", "", "", st) },

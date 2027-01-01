@@ -18,6 +18,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 )
 
 // Fixed limits. The memory-related server settings are not configurable by users, tools or API callers.
@@ -74,11 +76,13 @@ type Options struct {
 	StartWait time.Duration    // default 20 s
 	BusyWait  time.Duration    // default 60 s
 	OnPull    func(PullStatus) // progress of a model download
+	Clock     clock.Clock      // the idle-stop timer (nil: the wall clock)
 }
 
 // Service is the node's local model server.
 type Service struct {
 	o    Options
+	clk  clock.Clock
 	host string
 
 	mu       sync.Mutex
@@ -88,8 +92,8 @@ type Service struct {
 	cmd      *exec.Cmd
 	exited   chan struct{}
 	ours     bool
-	idle     *time.Timer
-	idleAt   time.Time
+	idle     clock.Timer
+	idleAt   time.Time     // on o.Clock
 	starting chan struct{} // closed when the start attempt finished
 	closed   bool
 
@@ -102,7 +106,7 @@ type Service struct {
 
 // New creates the service. It does nothing until a lease is acquired.
 func New(o Options) *Service {
-	s := &Service{o: o, host: o.Host, state: "stopped", busy: make(chan struct{}, 1), http: &http.Client{}}
+	s := &Service{o: o, clk: clock.Or(o.Clock), host: o.Host, state: "stopped", busy: make(chan struct{}, 1), http: &http.Client{}}
 	if s.host == "" {
 		s.host = DefaultHost
 	}
@@ -143,7 +147,7 @@ func (s *Service) Status(ctx context.Context) Status {
 		st.AccountID = &id
 	}
 	if !s.idleAt.IsZero() && s.idle != nil {
-		if d := time.Until(s.idleAt); d > 0 {
+		if d := s.idleAt.Sub(s.clk.Now()); d > 0 {
 			st.IdleStopInSec = int(d.Seconds() + 0.5)
 		}
 	}
@@ -267,8 +271,8 @@ func (s *Service) acquireWith(ctx context.Context, cfg Config) (func(), error) {
 }
 
 func (s *Service) startIdleTimer(d time.Duration) { // s.mu held
-	s.idleAt = time.Now().Add(d)
-	s.idle = time.AfterFunc(d, func() {
+	s.idleAt = s.clk.Now().Add(d)
+	s.idle = s.clk.AfterFunc(d, func() {
 		s.mu.Lock()
 		if s.leases > 0 || s.closed {
 			s.mu.Unlock()
