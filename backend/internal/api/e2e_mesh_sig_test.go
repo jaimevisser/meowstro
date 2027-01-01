@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/auth"
+	"github.com/jaimevisser/meowstro/backend/internal/core"
 )
 
 // pairAll pairs every node with every other one (what startNodes does for fresh nodes).
@@ -95,7 +96,7 @@ func TestMeshSigV1NodeStillSyncs(t *testing.T) {
 		}
 	}
 	a.must("GET", "/info", nil, &info)
-	if info.Node.Capabilities.Mesh != 2 {
+	if info.Node.Capabilities.Mesh != core.MeshVersion {
 		t.Fatalf("a v2 node advertises mesh %d", info.Node.Capabilities.Mesh)
 	}
 	info.Node.Capabilities.Mesh = 0 // an absent field leaves the old value

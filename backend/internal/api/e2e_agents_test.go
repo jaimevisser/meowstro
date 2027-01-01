@@ -582,7 +582,6 @@ func TestCopilotCredits(t *testing.T) {
 		e.must("GET", "/agents/"+ag.ID, nil, &a)
 		return a
 	}
-	eventually(t, "first credits", func() bool { c := get().CreditsTotal; return c != nil && *c == 2.5 })
 	usage := func() []string {
 		var ms []store.Message
 		e.must("GET", "/agents/"+ag.ID+"/messages", nil, &ms)
@@ -594,12 +593,14 @@ func TestCopilotCredits(t *testing.T) {
 		}
 		return out
 	}
+	// the total is stored before the turn's usage message is added: wait for both
+	eventually(t, "first credits", func() bool { c := get().CreditsTotal; return c != nil && *c == 2.5 && len(usage()) == 1 })
 	if u := usage(); len(u) != 1 || !strings.Contains(u[0], `"credits":2.5`) {
 		t.Fatalf("usage %v", u)
 	}
 	// a later turn reports the cumulative 3.0: this turn used 0.5
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say two\ncredits 3000000000"}, nil)
-	eventually(t, "delta", func() bool { c := get().CreditsTotal; return c != nil && *c == 3.0 })
+	eventually(t, "delta", func() bool { c := get().CreditsTotal; return c != nil && *c == 3.0 && len(usage()) == 2 })
 	if u := usage(); len(u) != 2 || !strings.Contains(u[1], `"credits":0.5`) {
 		t.Fatalf("usage %v", u)
 	}

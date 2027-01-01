@@ -10,8 +10,13 @@ import (
 )
 
 // MeshVersion is the mesh protocol version this node advertises in capabilities.mesh (design/mesh-one-workspace.md
-// §3): 2 = it signs v2 towards peers that advertise 2 and verifies target, nonce and replay.
-const MeshVersion = 2
+// §3): 2 = it signs v2 towards peers that advertise 2 and verifies target, nonce and replay (slice R1); 3 = it also
+// takes forwarded writes on POST /mesh/forward (slice F2). Each version includes the ones below.
+const MeshVersion = 3
+
+// MeshForwardVersion is the capabilities.mesh a peer needs before writes are forwarded to it (older ones have no
+// POST /mesh/forward: the write is refused with 409 replica, reason "unsupported").
+const MeshForwardVersion = 3
 
 // MeshAcceptV1Key is the node-local setting mesh.accept_v1 (default on): whether signature v1 is still accepted from
 // peers that do not advertise capabilities.mesh = 2. Turn it off once every node runs R1.

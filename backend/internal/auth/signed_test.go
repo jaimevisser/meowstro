@@ -171,7 +171,7 @@ func TestReplayAtSkewBoundary(t *testing.T) {
 	verify := func(at time.Time) *sigError {
 		r := httptest.NewRequest("GET", p, nil)
 		r.Header.Set("Authorization", hdr)
-		_, e := a.verifySigned(r, at.UnixMilli())
+		_, _, e := a.verifySigned(r, at.UnixMilli())
 		return e
 	}
 	if e := verify(t0); e != nil {

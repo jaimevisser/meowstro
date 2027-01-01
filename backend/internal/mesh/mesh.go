@@ -51,6 +51,11 @@ type Deps struct {
 // ErrNoRoute is returned when a peer has no address to try (a stub node row, or an unknown id).
 var ErrNoRoute = errors.New("mesh: no route to peer")
 
+// ErrAfterWrite is joined to the error of a call that failed after its request was written (the connection broke
+// or the deadline passed while waiting for the answer): the peer may have applied it. A forwarded write reports that
+// as the ambiguous "timeout" (design/mesh-one-workspace.md §4).
+var ErrAfterWrite = errors.New("mesh: the request was written before the failure")
+
 // Client sends calls to peers. Safe for concurrent use.
 type Client struct {
 	d  Deps
@@ -177,6 +182,9 @@ func (c *Client) send(ctx context.Context, rs []route, req *http.Request, body [
 			return resp, nil
 		}
 		errs = append(errs, fmt.Errorf("%s %s: %w", r.kind, r.base.Host, err))
+		if wrote.Load() {
+			errs = append(errs, ErrAfterWrite)
+		}
 		if ctx.Err() != nil || !canRetry(req, wrote.Load()) {
 			break
 		}

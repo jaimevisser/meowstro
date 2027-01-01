@@ -176,6 +176,8 @@ func (s *Server) meshRoutes(p string) {
 		}
 		return writeJSON(w, meshSecretsResponse{NodeID: s.M.NodeID, Envelopes: es})
 	})
+	// a write another node forwarded (mesh slice F2; forward.go)
+	s.handle("POST "+p+"/mesh/forward", s.meshForward)
 	s.handle("POST "+p+"/mesh/nudge", func(w http.ResponseWriter, r *http.Request) error {
 		var in postMeshNudgeRequest
 		if err := bind(r, &in); err != nil {

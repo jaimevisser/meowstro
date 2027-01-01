@@ -8,10 +8,12 @@ import (
 )
 
 // Slice F1 of docs/design/mesh-one-workspace.md: Server.handle resolves a request's owner from its route's ownership
-// class and refuses what another node owns with 409 replica (nothing is forwarded yet).
+// class. Since F2 agent-class writes are forwarded to the owner (forward_e2e_test.go); these tests cover the owner
+// resolution with the owner out of reach, and the classes that are still refused.
 
 // Writes to an assignment resolve its owner from the assignment itself (owner kind "assignment", the {aid} of
-// /agents/{id}/assignments/{aid}/...), so a path that pairs a local cat with a replica's assignment is refused too.
+// /agents/{id}/assignments/{aid}/...), so a path that pairs a local cat with a replica's assignment goes to the
+// assignment's owner too: with A blocked, 409 replica, owner offline.
 func TestAssignmentWritesOnAReplicaAnswer409(t *testing.T) {
 	t.Parallel()
 	ns := startNodes(t, 2)
@@ -37,6 +39,7 @@ func TestAssignmentWritesOnAReplicaAnswer409(t *testing.T) {
 	b.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake on B"}, &accB)
 	local := b.spawnCat(proj.ID, accB.ID, "Local", "say hello from B")
 
+	b.block(a)
 	body := map[string]any{"note": "x", "submission": 1, "requirement": "r1", "decision": "approve"}
 	for _, agentID := range []string{kid.ID, local.ID} {
 		for _, verb := range []string{"ack", "review", "signoff"} {
@@ -45,8 +48,8 @@ func TestAssignmentWritesOnAReplicaAnswer409(t *testing.T) {
 			if code != 409 || er.Error.Code != "replica" || er.Error.OwnerNode != a.m.NodeID || er.Error.OwnerName == "" {
 				t.Fatalf("POST %s on a replica: %d %+v", path, code, er)
 			}
-			if er.Error.OwnerOffline || er.Error.Reason != "" { // set once writes are forwarded (F2)
-				t.Fatalf("POST %s: owner_offline/reason without a forward: %+v", path, er)
+			if !er.Error.OwnerOffline || er.Error.Reason != "no_route" {
+				t.Fatalf("POST %s: the forward to a blocked owner: %+v", path, er)
 			}
 		}
 	}
@@ -63,8 +66,8 @@ func TestAssignmentWritesOnAReplicaAnswer409(t *testing.T) {
 	}
 }
 
-// node-class routes take ?node=: another paired node is refused (not forwarded yet), this node is served, an
-// unknown node is 404. A spawn's node_id resolves the same way.
+// node-class routes take ?node=: another paired node is refused (not forwarded before slice F3), this node is
+// served, an unknown node is 404. A spawn's node_id resolves the same way.
 func TestNodeClassRefusesAnotherNode(t *testing.T) {
 	t.Parallel()
 	ns := startNodes(t, 2)

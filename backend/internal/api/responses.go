@@ -21,7 +21,10 @@ type errorResponse struct {
 }
 
 type errorDetail struct {
-	Code    string `json:"code"`
+	Code string `json:"code"`
+	// Epoch is the owning agent's epoch on the answering node, in a not_owner answer of POST /mesh/forward (which
+	// uses this same body with code "not_owner").
+	Epoch   int    `json:"epoch,omitempty"`
 	Message string `json:"message"`
 	Name    string `json:"name,omitempty"` // the secret a cat was refused (/cat/secrets)
 }
@@ -32,16 +35,22 @@ type replicaErrorResponse struct {
 }
 
 type replicaError struct {
-	Code    string `json:"code"`
+	Code string `json:"code"`
+	// Epoch is the owning agent's epoch on the answering node, in a not_owner answer of POST /mesh/forward (which
+	// uses this same body with code "not_owner").
+	Epoch   int    `json:"epoch,omitempty"`
 	Message string `json:"message"`
 	// OwnerName and OwnerNode name the node the request belongs to.
 	OwnerName string `json:"owner_name"`
 	OwnerNode string `json:"owner_node"`
-	// OwnerOffline: the owner could not be reached, so nothing was sent or applied (set once writes are forwarded).
+	// OwnerOffline: a forward to the owner failed, so nothing was applied (except after reason timeout).
 	OwnerOffline bool `json:"owner_offline,omitempty"`
 	// Reason says why, with OwnerOffline: no_route, timeout (the one ambiguous case: it may have been applied, and
-	// a retry with the same Idempotency-Key is safe), key_changed or revoked.
+	// a retry with the same Idempotency-Key is safe), key_changed or revoked. Without OwnerOffline: unsupported (the
+	// owner's version does not take forwarded writes).
 	Reason string `json:"reason,omitempty"`
+	// Since is when the owner last answered this node (unix ms), with OwnerOffline.
+	Since int64 `json:"since,omitempty"`
 }
 
 type infoResponse struct {

@@ -69,7 +69,8 @@ func (s *Server) rootRoutes() []rootRoute {
 func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key")
+		w.Header().Set("Access-Control-Expose-Headers", replayedHeader)
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
@@ -82,7 +83,9 @@ func cors(next http.Handler) http.Handler {
 type handler func(w http.ResponseWriter, r *http.Request) error
 
 // handle registers a route. Before the handler runs, the request's owner is resolved from the route's ownership
-// class (routeIO Owner): a request another node owns is refused with 409 replica (requireOwner).
+// class (routeIO Owner, requireOwner). An agent-class write another node owns is forwarded to it (forward.go, mesh
+// slice F2); anything else another node owns is refused with 409 replica, and so is a forward whose owner cannot be
+// reached (owner_offline). A request that arrived through /mesh/forward runs only when this node owns it.
 func (s *Server) handle(pattern string, h handler) {
 	_, file, _, _ := runtime.Caller(1)
 	s.routeLog = append(s.routeLog, Route{Pattern: pattern, File: filepath.Base(file)})
@@ -92,8 +95,18 @@ func (s *Server) handle(pattern string, h handler) {
 			observedWriters.Store(w, pattern)
 			defer observedWriters.Delete(w)
 		}
-		if err := s.requireOwner(r, owner); err != nil {
-			writeErr(w, err)
+		if _, fwd := auth.ForwardedOf(r.Context()); fwd {
+			if !s.forwardedCheck(r, pattern, owner) {
+				return // the /mesh/forward handler that runs this request answers
+			}
+		} else if err := s.requireOwner(r, owner); err != nil {
+			var rep *core.ReplicaError
+			if errors.As(err, &rep) && forwardable(r, pattern, owner) {
+				err = s.forward(w, r, rep)
+			}
+			if err != nil {
+				writeErr(w, err)
+			}
 			return
 		}
 		if err := h(w, r); err != nil {
@@ -109,7 +122,7 @@ func writeErr(w http.ResponseWriter, err error) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
 		json.NewEncoder(w).Encode(replicaErrorResponse{Error: replicaError{Code: "replica", Message: rep.Error(), OwnerNode: rep.OwnerID, OwnerName: rep.OwnerName,
-			OwnerOffline: rep.Offline, Reason: rep.Reason}})
+			OwnerOffline: rep.Offline, Reason: rep.Reason, Since: rep.Since}})
 		return
 	}
 	switch {

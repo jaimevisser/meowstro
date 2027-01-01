@@ -124,6 +124,7 @@ func (m *Manager) usagePoller() {
 	m.refreshAllUsage()
 	m.firstPoll.Done()
 	m.pruneTurnUsage()
+	m.pruneForwards()
 	prune := time.NewTicker(24 * time.Hour)
 	defer prune.Stop()
 	for {
@@ -132,6 +133,7 @@ func (m *Manager) usagePoller() {
 			return
 		case <-prune.C:
 			m.pruneTurnUsage()
+			m.pruneForwards()
 		case <-t.C:
 			m.refreshAllUsage()
 		}
