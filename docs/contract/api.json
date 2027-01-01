@@ -1800,6 +1800,14 @@
       }
     },
     {
+      "method": "GET",
+      "path": "/api/v1/storage/worktrees",
+      "file": "storage.go",
+      "response": {
+        "$ref": "#/$defs/core.WorktreeReport"
+      }
+    },
+    {
       "method": "POST",
       "path": "/api/v1/sync/run",
       "file": "routes_mesh.go",
@@ -4624,6 +4632,33 @@
         "defaults"
       ]
     },
+    "core.RemovedWorktree": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "agent_name": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "agent_id",
+        "agent_name",
+        "branch",
+        "bytes"
+      ]
+    },
     "core.ReportedView": {
       "type": "object",
       "properties": {
@@ -5295,6 +5330,99 @@
       "required": [
         "enabled",
         "projects"
+      ]
+    },
+    "core.WorktreeReport": {
+      "type": "object",
+      "properties": {
+        "grace_hours": {
+          "type": "integer"
+        },
+        "checked_at": {
+          "type": "integer"
+        },
+        "worktrees": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.WorktreeStatus"
+          }
+        },
+        "last_sweep": {
+          "$ref": "#/$defs/core.WorktreeSweep"
+        }
+      },
+      "required": [
+        "grace_hours",
+        "checked_at",
+        "worktrees"
+      ]
+    },
+    "core.WorktreeStatus": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "worktree_id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "agent_name": {
+          "type": "string"
+        },
+        "agent_kind": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer"
+        },
+        "last_activity": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "reason",
+        "bytes"
+      ]
+    },
+    "core.WorktreeSweep": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer"
+        },
+        "removed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.RemovedWorktree"
+          }
+        },
+        "bytes_freed": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "at",
+        "removed",
+        "bytes_freed"
       ]
     },
     "events.AccountUpdated": {

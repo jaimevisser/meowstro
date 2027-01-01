@@ -30,6 +30,8 @@ agent ─< session ─< message ;  agent ─< feed_item ─< feed_attachment >�
 `agent_project.pos` (migration 0016): the order of a cat's projects; the first of a Purrvisor is its primary project. Backfilled in project id order. A Purrvisor's worktree is a normal `worktree` row (`agent_id` = the Purrvisor, `project_id` = the primary project, branch `purrvisor/...`); after a primary change the old row is set `abandoned` (directory and branch stay) and is made `active` again if that project becomes primary again.
 
 agent ─< cat_message >─ agent   (cat-to-cat messages: from_agent_id, to_agent_id; message.from_agent_id attributes a transcript row to the sending cat)
+worktree.state: `active` (the cat's cwd), `abandoned` (a Purrvisor's old primary, folder kept), `removed` (the worktree sweeper deleted the folder, or found it gone; the row stays as history and is skipped afterwards). The sweeper's grace period is the node-local `setting` key `storage.worktree_grace_hours` (default 24, `0` = remove nothing; never synced), see [architecture.md](architecture.md#worktree-lifecycle).
+
 worktree.base_ref is the spawn-time commit; it is only the fallback base. "Changes to review" are diffed from the merge-base with the project's default branch (see api.md `GET /agents/{id}/changes`), computed on the fly.
 provider_account.settings (JSON): provider specific, e.g. the local model account {model, idle_stop_secs}. The local model server's pid file (`<data>/local-model.pid`) is a file, not DB state: it only lets a restarted node kill a server it left behind.
 agent ─< cat_message_cc   (supervisor copies: message_id, agent_id; API-only, never delivered)

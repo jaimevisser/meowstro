@@ -18,6 +18,11 @@ func (s *Server) storageRoutes(p string) {
 			Moves: []string{"meowstro.db", "node.key", "repos", "work", "scratch"},
 		})
 	})
+	// A dry run of the worktree sweeper: every worktree and orphan folder under <data>/work with why it stays
+	// (reason "eligible": the next sweep removes it), plus what the last sweep removed. Nothing is deleted here.
+	s.handle("GET "+p+"/storage/worktrees", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, s.M.WorktreeReport(r.Context()))
+	})
 	// Schedules the move and restarts the node; the files move before anything is opened.
 	s.handle("POST "+p+"/storage", func(w http.ResponseWriter, r *http.Request) error {
 		c := s.M.Cfg
