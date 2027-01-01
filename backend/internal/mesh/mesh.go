@@ -18,6 +18,7 @@ import (
 	"net/http/httptrace"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/store"
@@ -163,16 +164,16 @@ func (c *Client) send(ctx context.Context, rs []route, req *http.Request, body [
 		if err := sign(out); err != nil {
 			return nil, err
 		}
-		wrote := false
+		var wrote atomic.Bool // set on the transport's write goroutine, read here after Do returns
 		out = out.WithContext(httptrace.WithClientTrace(out.Context(), &httptrace.ClientTrace{
-			WroteRequest: func(httptrace.WroteRequestInfo) { wrote = true },
+			WroteRequest: func(httptrace.WroteRequestInfo) { wrote.Store(true) },
 		}))
 		resp, err := c.hc.Do(out)
 		if err == nil {
 			return resp, nil
 		}
 		errs = append(errs, fmt.Errorf("%s %s: %w", r.kind, r.base.Host, err))
-		if ctx.Err() != nil || !canRetry(req, wrote) {
+		if ctx.Err() != nil || !canRetry(req, wrote.Load()) {
 			break
 		}
 	}
