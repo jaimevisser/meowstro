@@ -228,6 +228,7 @@ void main() {
           ...item('a', 'Taken', status: 'claimed', claimedBy: 'pv'),
           'lost_claims': [
             {'agent_id': 'x', 'agent_name': 'Mochi', 'node_id': 'n2', 'at': 5},
+            {'agent_id': '', 'agent_name': '', 'node_id': 'n3', 'kind': 'cancel', 'at': 6},
           ],
           'dep_conflict': true,
         },
@@ -235,6 +236,7 @@ void main() {
     await pumpTab(t, node);
     await openCard(t, 'a');
     expect(find.text('Also claimed by Mochi (lost)'), findsOneWidget);
+    expect(find.text("A cancel on n3 didn't take effect: the item was already claimed"), findsOneWidget);
     expect(find.byKey(const ValueKey('detail-dep-conflict')), findsOneWidget);
   });
 

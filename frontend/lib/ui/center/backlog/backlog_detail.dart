@@ -355,7 +355,9 @@ class _DetailState extends ConsumerState<_Detail> {
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              'Also claimed by ${c.agentName.isEmpty ? 'another cat' : c.agentName} (lost)',
+              c.isCancel
+                  ? "A cancel${c.nodeId.isEmpty ? '' : ' on ${c.nodeId}'} didn't take effect: the item was already claimed"
+                  : 'Also claimed by ${c.agentName.isEmpty ? 'another cat' : c.agentName} (lost)',
               key: const ValueKey('detail-lost-claim'),
               style: const TextStyle(color: C.dim, fontSize: 12.5),
             ),

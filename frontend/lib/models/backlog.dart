@@ -15,10 +15,15 @@ class IssueRef {
 /// A claim made on another node while the nodes could not reach each other, that lost to the claim the item shows.
 class LostClaim {
   final String agentId, agentName, nodeId;
+
+  /// `claim` (another cat's claim lost) or `cancel` (a user's cancel that came too late).
+  final String kind;
   final int at;
-  const LostClaim({this.agentId = '', this.agentName = '', this.nodeId = '', this.at = 0});
-  factory LostClaim.fromJson(Json j) => LostClaim(agentId: jStr(j['agent_id']), agentName: jStr(j['agent_name']), nodeId: jStr(j['node_id']), at: jInt(j['at']));
-  Json toJson() => {'agent_id': agentId, 'agent_name': agentName, 'node_id': nodeId, 'at': at};
+  const LostClaim({this.agentId = '', this.agentName = '', this.nodeId = '', this.kind = 'claim', this.at = 0});
+  bool get isCancel => kind == 'cancel';
+  factory LostClaim.fromJson(Json j) => LostClaim(
+      agentId: jStr(j['agent_id']), agentName: jStr(j['agent_name']), nodeId: jStr(j['node_id']), kind: jStr(j['kind']).isEmpty ? 'claim' : jStr(j['kind']), at: jInt(j['at']));
+  Json toJson() => {'agent_id': agentId, 'agent_name': agentName, 'node_id': nodeId, 'kind': kind, 'at': at};
 }
 
 /// One item of a project's shared backlog (docs/api.md "Shared backlog").
