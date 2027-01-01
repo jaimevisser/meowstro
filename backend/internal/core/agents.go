@@ -648,6 +648,13 @@ func (m *Manager) TakeMidTurn(ctx context.Context, agentID string) []string {
 	if r == nil {
 		return nil
 	}
+	// fail closed: without the cat its values cannot be masked, so nothing rides along (the turn loop delivers the
+	// prompt, masked like its stored row)
+	a, err := m.DB.GetAgent(ctx, agentID)
+	if err != nil {
+		return nil
+	}
+	k := m.catMask(ctx, a)
 	var texts, ids []string
 	r.mu.Lock()
 	if r.running && !r.compact { // an MCP call only comes from a running turn; an idle loop has nothing queued anyway
@@ -657,7 +664,7 @@ func (m *Manager) TakeMidTurn(ctx context.Context, agentID string) []string {
 				keep = append(keep, q)
 				continue
 			}
-			texts = append(texts, q.midTurn)
+			texts = append(texts, k.String(q.midTurn)) // outbound: the provider gets the masked text, as the stored row
 			ids = append(ids, q.msgID)
 		}
 		clear(r.queue[len(keep):])
@@ -989,7 +996,7 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 		case provider.EvToolUse:
 			m.addMessage(bg, a, "tool_call", []map[string]any{{"type": "tool_use", "name": ev.Name, "input": json.RawMessage(orObj(ev.Input))}})
 		case provider.EvToolResult:
-			m.addMessage(bg, a, "tool_result", []map[string]any{{"type": "tool_result", "text": truncate(ev.Text, 8000)}})
+			m.addToolResult(bg, a, ev.Text)
 		case provider.EvUsage:
 			m.RecordUsage(bg, a.AccountID, ev.CostUSD)
 		case provider.EvTokens:

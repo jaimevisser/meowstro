@@ -336,6 +336,8 @@ func (s *Server) wsPTY(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	backlog, out, unsub := p.Subscribe()
 	defer unsub()
+	mask := s.M.PTYOut(ctx, r.PathValue("id")) // the live output is masked with the vault values of its cat
+	backlog = mask.Push(backlog)
 	// Lifecycle and byte counts only: what is typed or printed (passwords!) is never logged.
 	var inBytes, outBytes int64
 	ptyID := r.PathValue("id")
@@ -378,6 +380,9 @@ func (s *Server) wsPTY(w http.ResponseWriter, r *http.Request) error {
 				slog.Info("pty ws: shell ended, closing", "pty", ptyID)
 				c.Close(websocket.StatusNormalClosure, "exited")
 				return nil
+			}
+			if b = mask.Push(b); len(b) == 0 {
+				continue // all of it is held back until it is decided
 			}
 			atomic.AddInt64(&outBytes, int64(len(b)))
 			if c.Write(ctx, websocket.MessageBinary, b) != nil {

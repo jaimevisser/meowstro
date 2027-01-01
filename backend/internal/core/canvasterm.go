@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"github.com/jaimevisser/meowstro/backend/internal/core/vault"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"os"
@@ -38,6 +39,7 @@ func (m *Manager) EnsureCanvasTerminal(ctx context.Context, itemID string) (stri
 	pd := m.projectDir(ctx, it.ProjectID)
 	cwd := filepath.Join(m.Cfg.DataDir, "work", pd)
 	var env []string
+	mask := ShellMask{Project: it.ProjectID} // a card with no cat: the project's vault
 	aid, _ := data["agent_id"].(string)
 	if tid, _ := data["task_id"].(string); aid == "" && tid != "" {
 		// a card that shows a task: its shell runs where that task ran
@@ -48,6 +50,7 @@ func (m *Manager) EnsureCanvasTerminal(ctx context.Context, itemID string) (stri
 	if aid != "" {
 		if a, err := m.DB.GetAgent(ctx, aid); err == nil {
 			cwd = m.agentCwd(a)
+			mask = ShellMask{Project: vault.Project(a)}
 			env, _ = m.AccountEnv(ctx, a.AccountID, false)
 			env = m.withProjectCredential(ctx, a, m.withAttribution(ctx, a, env))
 		} else {
@@ -70,7 +73,7 @@ func (m *Manager) EnsureCanvasTerminal(ctx context.Context, itemID string) (stri
 			shell = "/bin/zsh"
 		}
 	}
-	id, err := m.StartShell(env, cwd, shell)
+	id, err := m.StartShell(mask, env, cwd, shell)
 	if err != nil {
 		slog.Error("canvas terminal: shell failed to start", "item", it.ID, "shell", shell, "cwd", cwd, "err", err)
 		return "", err

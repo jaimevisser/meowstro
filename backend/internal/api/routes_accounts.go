@@ -112,7 +112,7 @@ func (s *Server) accountRoutes(p string) {
 		if acc.Command != "" {
 			argv = []string{acc.Command}
 		}
-		id, err := s.M.StartShell(env, home, argv...)
+		id, err := s.M.StartShell(core.ShellMask{None: true}, env, home, argv...) // a provider login: no cat, no vault
 		if err != nil {
 			return err
 		}
