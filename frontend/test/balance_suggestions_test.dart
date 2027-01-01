@@ -188,7 +188,7 @@ void main() {
 
     test('settings round-trip to the snake_case keys of docs/api.md', () {
       final s = BalanceSettings.fromJson({'exhausted_pct': 95, 'near_pct': 90, 'horizon_hours': 6, 'min_headroom_pct': 50, 'spawn_min_free_pct': 25});
-      expect(s.toJson(), {'exhausted_pct': 95, 'near_pct': 90, 'horizon_hours': 6, 'min_headroom_pct': 50});
+      expect(s.toJson(), {'exhausted_pct': 95, 'near_pct': 90, 'horizon_hours': 6, 'min_headroom_pct': 50, 'spawn_min_free_pct': 25});
     });
   });
 
