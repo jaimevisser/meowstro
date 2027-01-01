@@ -136,6 +136,7 @@ type Agent struct {
 	ContextTokens  int64           `json:"context_tokens"`          // last call's total input of the current session; 0 unknown
 	ContextWindow  int64           `json:"context_window"`          // model context window of the current session when the provider reports it (Copilot); 0 unknown
 	TokensTotal    int64           `json:"tokens_total"`            // in+out+cache of the recorded turns (90 days)
+	WeightedTokens int64           `json:"weighted_tokens"`         // cost-weighted tokens of the recorded turns (90 days): input 1, output 5, cache read 0.1, cache write 1.25
 	CreditsTotal   *float64        `json:"credits_total,omitempty"` // AI credits of the recorded turns (90 days); omitted when no turn reported credits
 	Reuse          *ReuseAdvice    `json:"reuse,omitempty"`         // set by GET /agents/{id} only
 }
