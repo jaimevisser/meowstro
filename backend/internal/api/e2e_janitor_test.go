@@ -39,6 +39,7 @@ func TestJanitorRetiresAndFlags(t *testing.T) {
 		}
 		return false
 	})
+	e.waitFirstTurn(tidy.ID)
 	e.waitSettled(pv.ID)
 	e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": `tool spawn_agent {"project":"p1","task":"say hi","name":"Messy","enabled_toys":[]}`}, nil)
 	var messy store.Agent
@@ -53,6 +54,7 @@ func TestJanitorRetiresAndFlags(t *testing.T) {
 		}
 		return false
 	})
+	e.waitFirstTurn(messy.ID)
 	// Messy has a commit that is not in main, and reports done.
 	if err := os.WriteFile(filepath.Join(messy.WorktreePath, "work.txt"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -101,4 +103,14 @@ func TestJanitorRetiresAndFlags(t *testing.T) {
 		t.Fatalf("the Purrvisor must be told once: %d mentions, then %d", before, n)
 	}
 
+}
+
+// waitFirstTurn waits until a spawned kitten has answered its task and its loop is empty. "Idle with a worktree"
+// alone is not enough: the kitten exists (idle, worktree made) before spawn_agent queues its task, and a turn that
+// runs during a sweep resets the janitor's countdown.
+func (e *env) waitFirstTurn(agentID string) {
+	e.t.Helper()
+	e.waitOn("cat "+agentID+" answered its task", func() bool {
+		return strings.Contains(e.transcript(agentID), "assistant: ") && e.settled(agentID)
+	})
 }
