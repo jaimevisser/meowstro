@@ -38,7 +38,8 @@ type limitHit struct {
 	lim provider.Limit
 }
 
-// limitedUntil is when the account's recorded limit resets (unix ms); 0 when it is not limited now.
+// limitedUntil is when the account's recorded limit resets (unix ms); 0 when it is not limited now. An expired
+// record is deleted on read.
 func (m *Manager) limitedUntil(ctx context.Context, accountID string) int64 {
 	v, err := m.DB.GetSetting(ctx, limitKeyPrefix+accountID)
 	if err != nil {
@@ -46,6 +47,10 @@ func (m *Manager) limitedUntil(ctx context.Context, accountID string) int64 {
 	}
 	until, _ := strconv.ParseInt(v, 10, 64)
 	if until <= m.clk.Now().UnixMilli() {
+		// reset passed (or unreadable): drop the record so the settings do not pile up
+		if err := m.DB.DeleteSetting(ctx, limitKeyPrefix+accountID); err != nil {
+			slog.Warn("prune account limit", "account", accountID, "err", err)
+		}
 		return 0
 	}
 	return until

@@ -83,6 +83,12 @@ func (db *DB) GetSetting(ctx context.Context, key string) (string, error) {
 	return v, notFound(err)
 }
 
+// DeleteSetting removes a setting (no error when it is not there).
+func (db *DB) DeleteSetting(ctx context.Context, key string) error {
+	_, err := db.ExecContext(ctx, `DELETE FROM setting WHERE key=?`, key)
+	return err
+}
+
 func (db *DB) SetSetting(ctx context.Context, key, value string) error {
 	_, err := db.ExecContext(ctx, `INSERT INTO setting(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
 	return err
