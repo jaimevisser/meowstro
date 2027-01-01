@@ -1,6 +1,6 @@
 # Design: sync the node-local tables
 
-Status: **proposal**, not built, 2027-01-01. Extends [sync.md](../sync.md) (stages 0-4b). Written for the `deneb` home-node move.
+Status: **in progress**: slices 0, 1 and 2 built (see "as built" below the build plan), 2027-01-01. Extends [sync.md](../sync.md) (stages 0-4b). Written for the `deneb` home-node move.
 
 **Goal (user).** `deneb` becomes the 24/7 home node. Every cat moves there; the MBP keeps the UI and runs extra builds (W-B placed jobs, [work-nodes.md](../work-nodes.md)). Purrvisors should not notice that there are several nodes. **A node that is down must never mean information is missing.**
 
@@ -141,6 +141,15 @@ Each slice lands alone, with its tests. Backend slices include the migration, th
 - `task.cwd` is redacted (worktree root → `''`, else `-`) rather than excluded, so verification works on a replica.
 - A backlog claim for a replica Purrvisor is refused by `workAgent` today, before slice 2 touches claims.
 - The `account_node` readers in `core` already filtered `node_id = self`; `storage.renameClaudeSessions` now skips redacted (`''`) homes.
+
+**Slice 2 as built** (sync.md "Shared backlog and the claim log", migration `202701011600_backlog_claim`): `backlog_item` content LWW with the claim columns materialised, `backlog_dep` LWW, the `backlog_claim` log with the earliest-claim-wins resolution, loser handling and notification, the cycle rule, `lost_claims` / `dep_conflict`. Changes against the text above, and what later slices need to know:
+- `backlog_item` gains a node-local `claim_head` (the head entry id): the triggers need the current head as the parent of the entry they append, and a local append always becomes the head, so the triggers set the claim columns themselves (no Go materialiser call from SQL). A test checks they agree with the materialiser.
+- `backlog_claim` gains a node-local `lost` column (excluded): the materialiser marks this node's lost claims inside the apply transaction; the core handles them after the apply (the cancel of the loser's work item must be a normal local write, so it replicates). Handling is once per entry and also runs at start.
+- The loser is notified by `Poke` (transcript + prompt) and a purr on the loser's own feed (feeds are per cat; there is no project feed).
+- Received entries are checked (`checkClaimEntry`): owner = origin, hlc issued by the writer, no rewrite of an existing entry (this also shields the log from backlog item 01MB8QPGR4AEEPBWXS6KCVMY6W, the re-homing put), and a claim/release/done for a Purrvisor only from that Purrvisor's node. The last rule reads `agent.node_id` at apply time: **slice 7 must revisit it**, since after a handover a late op carrying an old claim would be checked against the new owner (use the handover table, rule 5).
+- `AppendOnly` owned tables send no delete op (an entry goes with its item's cascade).
+- A user's cancel that wins shows on the card as the status; a cancel that loses to a claim is not listed (only claims are in `lost_claims`).
+- Not handled: an item deleted on one node while another node claims it (the LWW delete wins, the claim entries go with the item; the claimer's work item stays queued, unlinked, without a notification). The claim check in `ClaimBacklog` no longer repeats the dependency condition in SQL (the transaction holds the database; `blocked` comes from `fillDeps`).
 
 ## Open questions for the user
 

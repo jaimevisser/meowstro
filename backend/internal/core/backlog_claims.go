@@ -29,7 +29,7 @@ func (m *Manager) handleLostClaims(ctx context.Context) {
 		return
 	}
 	for _, id := range ids {
-		p, ok, err := m.DB.HandleLostClaim(ctx, id, m.nodeName)
+		p, ok, err := m.DB.HandleLostClaim(ctx, id)
 		if err != nil {
 			slog.Warn("lost backlog claim", "entry", id, "err", err)
 			continue

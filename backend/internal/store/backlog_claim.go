@@ -384,7 +384,7 @@ func LostClaimReason(winner, node string) string {
 // cancelled WITHOUT the queue hold (and without a release entry: the claim is already off the winning path), an
 // active or waiting one is left alone (it is simply no longer linked). The entry is marked handled (2), so the
 // claimer is told once. ok=false when there was nothing to handle (already handled).
-func (db *DB) HandleLostClaim(ctx context.Context, entryID string, nodeName func(id string) string) (p PendingLostClaim, ok bool, err error) {
+func (db *DB) HandleLostClaim(ctx context.Context, entryID string) (p PendingLostClaim, ok bool, err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return p, false, err
@@ -425,8 +425,9 @@ func (db *DB) HandleLostClaim(ctx context.Context, entryID string, nodeName func
 		winner = "an earlier change"
 	}
 	nn := p.WinnerNodeID
-	if nodeName != nil && nn != "" {
-		nn = nodeName(nn)
+	var name string
+	if tx.QueryRowContext(ctx, `SELECT name FROM node WHERE id=?`, nn).Scan(&name) == nil && name != "" {
+		nn = name
 	}
 	var state string
 	err = tx.QueryRowContext(ctx, `SELECT state FROM work_item WHERE id=? AND `+LocalAgentSQL("work_item.agent_id"), p.WorkItemID).Scan(&state)
