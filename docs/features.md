@@ -17,6 +17,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [ ] Peers swap Ed25519 public keys after pairing; signed node↔node calls; pairing key only for the first exchange (M3)
 - [ ] Oplog + HLC last-writer-wins sync of shared state between connected nodes (M3)
 - [ ] Agent leases, fencing epochs, opt-in failover, WIP checkpoints to peers (M3)
+- [ ] Move a cat between nodes: handover with epoch fence, worktree + WIP restore, session copy or recap, *Move to…* and `move_self` (design: [work-nodes.md](work-nodes.md#move-a-cat-between-nodes))
 - [x] Capability advertisement (os, docker mode, accounts, load) (M3)
 - [ ] Offload agents to a peer node; event relay back (M3)
 - [~] Peer offline handling (`unreachable` state, reconnect) (M3)
