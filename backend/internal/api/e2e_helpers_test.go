@@ -110,6 +110,8 @@ type envOpts struct {
 	dataDir string
 	// version is core.Config.Version ("" = "test").
 	version string
+	// meshLegacyV1 is core.Config.MeshLegacyV1: the node acts like one from before mesh slice R1 (signature v1 only).
+	meshLegacyV1 bool
 }
 
 func newEnvOpts(t *testing.T, o envOpts) *env {
@@ -144,6 +146,7 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 	ccfg.InstallRunner = o.installRunner
 	ccfg.CatLoopLimit = o.catLoopLimit
 	ccfg.DeployHooks = o.deployHooks
+	ccfg.MeshLegacyV1 = o.meshLegacyV1
 	if o.version != "" {
 		ccfg.Version = o.version
 	}

@@ -48,6 +48,8 @@ var routeIO = map[string]IO{
 	"PUT /api/v1/settings/sync":                          {In: putSettingsSyncRequest{}, Out: syncSettingsResponse{}},
 	"GET /api/v1/settings/keep-awake":                    {Out: keepAwakeResponse{}},
 	"PUT /api/v1/settings/keep-awake":                    {In: putSettingsKeepAwakeRequest{}, Out: keepAwakeResponse{}},
+	"GET /api/v1/settings/mesh":                          {Out: meshSettingsResponse{}},
+	"PUT /api/v1/settings/mesh":                          {In: putSettingsMeshRequest{}, Out: meshSettingsResponse{}},
 	"POST /api/v1/pairing/rotate":                        {Out: pairingResponse{}},
 	"PATCH /api/v1/nodes/{id}":                           {In: patchNodesRequest{}, Out: store.Node{}},
 	"GET /api/v1/nodes/{id}/credential":                  {Out: nodeCredentialResponse{}},

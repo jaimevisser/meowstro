@@ -15,6 +15,9 @@ type Capabilities struct {
 	Git     bool `json:"git"`
 	GH      bool `json:"gh"`
 	Browser bool `json:"browser"`
+	// Mesh is the node's mesh protocol version (design/mesh-one-workspace.md §3): 2 = signature v2; absent on nodes
+	// built before slice R1, which sign and accept v1 only.
+	Mesh int `json:"mesh,omitempty"`
 }
 
 type Node struct {

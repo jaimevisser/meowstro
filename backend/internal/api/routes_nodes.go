@@ -95,6 +95,23 @@ func (s *Server) nodeRoutes(p string) {
 		}
 		return writeJSON(w, keepAwakeResponse{KeepAwake: s.M.KeepAwake(r.Context()), KeepingAwake: s.M.KeepingAwake()})
 	})
+	// Mesh settings of this node (node-local). R1: mesh.accept_v1, whether signature v1 is still accepted from peers
+	// that do not advertise capabilities.mesh = 2 (design/mesh-one-workspace.md §3).
+	s.handle("GET "+p+"/settings/mesh", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, meshSettingsResponse{AcceptV1: s.M.MeshAcceptV1(r.Context())})
+	})
+	s.handle("PUT "+p+"/settings/mesh", func(w http.ResponseWriter, r *http.Request) error {
+		var in putSettingsMeshRequest
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		if in.AcceptV1 != nil {
+			if err := s.M.SetMeshAcceptV1(r.Context(), *in.AcceptV1); err != nil {
+				return err
+			}
+		}
+		return writeJSON(w, meshSettingsResponse{AcceptV1: s.M.MeshAcceptV1(r.Context())})
+	})
 	// The credential the local app uses to talk to a paired peer directly (its URL and the pairing key stored at
 	// pairing). Only the local token may ask; the value is never logged, evented or cached.
 	s.handle("GET "+p+"/nodes/{id}/credential", func(w http.ResponseWriter, r *http.Request) error {

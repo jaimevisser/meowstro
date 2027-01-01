@@ -36,7 +36,7 @@ type Server struct {
 // New builds the server and its routes.
 func New(m *core.Manager, a *auth.Authenticator) *Server {
 	s := &Server{M: m, Auth: a, MCP: mcp.New(m), mux: http.NewServeMux()}
-	a.SetPeerKeys(m.PeerKeyLookup)
+	a.SetPeers(m.PeerVerifier())
 	s.routes()
 	return s
 }
