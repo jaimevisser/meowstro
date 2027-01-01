@@ -20,7 +20,7 @@
 | Shared, multi-writer | `project`, `canvas_item`, `canvas_edge`, `agent` (metadata cols), `agent_project`, `feed_item` (state/answer), `boop`, `git_credential` (no secret), `vault_secret` (no value), whitelisted `setting` keys | any node/UI | oplog, per-column LWW (HLC) | 2 |
 | Owned, append-mostly | `session`, `message`, `turn_usage`, `cat_message`, `cat_message_cc`, `cat_pair`, `feed_attachment`, `project_replica` (no `repo_path`), `worktree` (no `path`), `agent` runtime cols (`status`, `context_tokens`, `ended_at` ...) | the agent's owner node (`agent.node_id`) | same oplog in *pointer* mode, apply only from the owner, no clock | 3 |
 | Blobs | `attachment` by sha256 | owner | on-demand + background fetch | 3 |
-| Not synced | see stage 4 | | | 4 |
+| Not synced | see stage 4; plan to sync backlog, work queues, assignments and more: [design/sync-node-local-state.md](design/sync-node-local-state.md) | | | 4 |
 
 ## Table registry
 
