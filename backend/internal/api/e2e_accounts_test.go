@@ -9,8 +9,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel/fakeollama"
+	"github.com/jaimevisser/meowstro/backend/internal/provider"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -439,5 +443,196 @@ func TestProviderInstall(t *testing.T) {
 	}
 	if got := strings.Join(ran[len(ran)-1], " "); got != "brew install copilot-cli gh" {
 		t.Fatalf("ran %q", got)
+	}
+}
+
+// autoSwitchEnv is a node with a Purrvisor and fake accounts (all "claude", so a switch keeps the provider) whose
+// homes can be put at their usage limit (provider.FakeLimitFile).
+type autoSwitchEnv struct {
+	*env
+	clk  *clock.Fake
+	accs map[string]store.Account
+	pv   store.Agent
+}
+
+func newAutoSwitchEnv(t *testing.T, labels ...string) *autoSwitchEnv {
+	clk := clock.NewFake(time.Now())
+	e := newEnvClock(t, clk)
+	e.m.WaitFirstUsagePollForTest() // the poller's first refresh must not give these fake meters an error
+	ctx := context.Background()
+	x := &autoSwitchEnv{env: e, clk: clk, accs: map[string]store.Account{}}
+	for _, l := range labels {
+		a, err := e.m.DB.CreateAccount(ctx, store.Account{Provider: "claude", Protocol: "fake", Label: l, Command: "true"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.m.DB.SetAccountNode(ctx, a.ID, e.m.NodeID, t.TempDir(), "ready"); err != nil {
+			t.Fatal(err)
+		}
+		a, _ = e.m.DB.GetAccount(ctx, a.ID)
+		x.accs[l] = a
+	}
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Boss", "account_id": x.accs[labels[len(labels)-1]].ID}, &x.pv)
+	return x
+}
+
+// limit puts an account at its usage limit with Claude's wording ("" lifts it).
+func (x *autoSwitchEnv) limit(label, msg string) {
+	x.t.Helper()
+	dir := filepath.Join(x.accs[label].Nodes[0].HomePath, ".config")
+	if msg == "" {
+		os.Remove(filepath.Join(dir, provider.FakeLimitFile))
+		return
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		x.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, provider.FakeLimitFile), []byte(msg), 0o644); err != nil {
+		x.t.Fatal(err)
+	}
+}
+
+func (x *autoSwitchEnv) kitten(name, label string) store.Agent {
+	var a store.Agent
+	x.must("POST", "/agents", map[string]any{"kind": "agent", "name": name, "account_id": x.accs[label].ID, "parent_id": x.pv.ID}, &a)
+	x.waitSettled(a.ID)
+	return a
+}
+
+func (x *autoSwitchEnv) agent(id string) store.Agent {
+	a, _ := x.m.DB.GetAgent(context.Background(), id)
+	return a
+}
+
+func (x *autoSwitchEnv) purr(agentID, title string) bool {
+	fs, _ := x.m.DB.ListFeed(context.Background(), "")
+	for _, f := range fs {
+		if f.AgentID == agentID && f.Kind == "purr" && strings.Contains(f.Title, title) {
+			return true
+		}
+	}
+	return false
+}
+
+// resetsIn is Claude's limit message with a reset d from the node clock (UTC, minute precision).
+func (x *autoSwitchEnv) resetsIn(d time.Duration) string {
+	return "You've hit your 5-hour limit · resets " + x.clk.Now().Add(d).UTC().Format("3:04pm") + " (UTC)"
+}
+
+// A cat whose account hits its usage limit moves to the other account of the provider and its turn runs there;
+// the cat, a purr and its Purrvisor say so.
+func TestAutoSwitchOnAccountLimit(t *testing.T) {
+	t.Parallel()
+	x := newAutoSwitchEnv(t, "claude-a", "claude-b")
+	k := x.kitten("Limpy", "claude-a")
+	x.limit("claude-a", x.resetsIn(2*time.Hour))
+
+	x.must("POST", "/agents/"+k.ID+"/messages", map[string]string{"text": "say carried on"}, nil)
+	x.waitOn("the turn ran again on claude-b", func() bool {
+		return x.transcriptHas(k.ID, "carried on") && x.settled(k.ID) && x.agent(k.ID).AccountID == x.accs["claude-b"].ID
+	})
+	for _, want := range []string{"Error (account_limit): You've hit your 5-hour limit", "Switched from claude-a (claude) to claude-b (claude)."} {
+		if !x.transcriptHas(k.ID, want) {
+			t.Fatalf("transcript lacks %q:\n%s", want, x.transcript(k.ID))
+		}
+	}
+	if !x.purr(k.ID, "Limpy: switched from claude-a to claude-b") {
+		t.Fatal("no purr for the switch")
+	}
+	x.waitTranscript(x.pv.ID, "Switched from claude-a to claude-b: claude-a hit its usage limit, resets")
+	if a := x.agent(k.ID); a.Status != "idle" || strings.Contains(x.transcript(k.ID), "Error: ") {
+		t.Fatalf("status %s/%s, transcript:\n%s", a.Status, a.StatusText, x.transcript(k.ID))
+	}
+
+	// a second cat on the limited account does not move back onto it: it goes to claude-b at once
+	k2 := x.kitten("Second", "claude-b")
+	x.must("POST", "/agents/"+k2.ID+"/messages", map[string]string{"text": "say fine"}, nil)
+	x.waitDelivered(k2.ID, "fine")
+	if x.agent(k2.ID).AccountID != x.accs["claude-b"].ID {
+		t.Fatal("a cat on a free account moved")
+	}
+
+	// opt-out: the turn fails with the account_limit reason, nothing moves
+	x.must("PUT", "/settings/balance", map[string]any{"auto_switch": false}, nil)
+	x.limit("claude-b", x.resetsIn(time.Hour))
+	x.must("POST", "/agents/"+k2.ID+"/messages", map[string]string{"text": "say nope"}, nil)
+	x.waitOn("failed on the limit", func() bool { return x.agent(k2.ID).Status == "failed" && !x.m.LoopBusyForTest(k2.ID) })
+	if a := x.agent(k2.ID); a.AccountID != x.accs["claude-b"].ID || !strings.HasPrefix(a.StatusText, core.LimitStatusPrefix+"claude-b hit its usage limit") {
+		t.Fatalf("opt-out: %+v", a)
+	}
+}
+
+// With no account that has room, the cat waits on its own account with the reset time and carries on when the
+// limit resets: no switch onto an exhausted account, no flapping.
+func TestAutoSwitchNoHeadroomWaits(t *testing.T) {
+	t.Parallel()
+	x := newAutoSwitchEnv(t, "claude-a", "claude-b")
+	ctx := context.Background()
+	if err := x.m.DB.PutUsage(ctx, x.accs["claude-b"].ID, "5h", 99, 100, store.Now()+3600_000); err != nil { // exhausted
+		t.Fatal(err)
+	}
+	k := x.kitten("Patient", "claude-a")
+	x.limit("claude-a", x.resetsIn(2*time.Hour))
+	x.must("POST", "/agents/"+k.ID+"/messages", map[string]string{"text": "say after the reset"}, nil)
+	x.waitOn("waiting for the reset", func() bool {
+		a := x.agent(k.ID)
+		return a.Status == "waiting" && x.m.HeldTurnsForTest(k.ID) == 1 && !x.m.LoopBusyForTest(k.ID)
+	})
+	a := x.agent(k.ID)
+	if a.AccountID != x.accs["claude-a"].ID || !strings.HasPrefix(a.StatusText, core.LimitStatusPrefix+"claude-a resets ") ||
+		!strings.Contains(a.StatusText, "no other account has room") || strings.Contains(x.transcript(k.ID), "Switched from") {
+		t.Fatalf("waiting cat: %+v\n%s", a, x.transcript(k.ID))
+	}
+	if !x.purr(k.ID, "Patient waits for claude-a") {
+		t.Fatal("no purr for the wait")
+	}
+	x.waitTranscript(x.pv.ID, "claude-a hit its usage limit and no other account has room")
+
+	// the reset: the held turn runs again on claude-a
+	raw, err := x.m.DB.GetSetting(ctx, "accounts.limited."+x.accs["claude-a"].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var until int64
+	json.Unmarshal([]byte(raw), &until)
+	d := time.Duration(until-x.clk.Now().UnixMilli()) * time.Millisecond
+	if d < 110*time.Minute || d > 2*time.Hour {
+		t.Fatalf("limit recorded until %s from now", d)
+	}
+	if err := x.clk.WaitTimer(d, 10*time.Second); err != nil {
+		t.Fatal("no resume timer:", err)
+	}
+	x.limit("claude-a", "")
+	x.clk.Advance(d)
+	x.waitOn("carried on after the reset", func() bool { return x.transcriptHas(k.ID, "after the reset") && x.settled(k.ID) })
+	if x.agent(k.ID).AccountID != x.accs["claude-a"].ID || x.m.HeldTurnsForTest(k.ID) != 0 {
+		t.Fatalf("after reset: %+v", x.agent(k.ID))
+	}
+}
+
+// At most one automatic switch per turn: the account it moved to is at its limit too, so the cat waits there and
+// never moves back to the first one (still limited).
+func TestAutoSwitchOncePerTurn(t *testing.T) {
+	t.Parallel()
+	x := newAutoSwitchEnv(t, "claude-a", "claude-b", "claude-c")
+	k := x.kitten("Hopper", "claude-a")
+	x.limit("claude-a", x.resetsIn(3*time.Hour))
+	x.limit("claude-b", x.resetsIn(time.Hour))
+	x.must("POST", "/agents/"+k.ID+"/messages", map[string]string{"text": "say hop"}, nil)
+	x.waitOn("waiting after one switch", func() bool {
+		return x.agent(k.ID).Status == "waiting" && x.m.HeldTurnsForTest(k.ID) == 1 && !x.m.LoopBusyForTest(k.ID)
+	})
+	a := x.agent(k.ID)
+	if n := strings.Count(x.transcript(k.ID), "Switched from"); n != 1 || a.AccountID == x.accs["claude-a"].ID ||
+		!strings.Contains(a.StatusText, "already switched once") {
+		t.Fatalf("%d switches, %+v\n%s", n, a, x.transcript(k.ID))
+	}
+	// a new message on the limited account may switch again, but never back to a limited one
+	x.must("POST", "/agents/"+k.ID+"/messages", map[string]string{"text": "say later"}, nil)
+	x.waitOn("moved on to the account with room", func() bool {
+		return x.transcriptHas(k.ID, "later") && x.settled(k.ID)
+	})
+	if got := x.agent(k.ID).AccountID; got != x.accs["claude-c"].ID {
+		t.Fatalf("ended on %s, want claude-c", got)
 	}
 }

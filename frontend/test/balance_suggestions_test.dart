@@ -188,7 +188,8 @@ void main() {
 
     test('settings round-trip to the snake_case keys of docs/api.md', () {
       final s = BalanceSettings.fromJson({'exhausted_pct': 95, 'near_pct': 90, 'horizon_hours': 6, 'min_headroom_pct': 50, 'spawn_min_free_pct': 25});
-      expect(s.toJson(), {'exhausted_pct': 95, 'near_pct': 90, 'horizon_hours': 6, 'min_headroom_pct': 50, 'spawn_min_free_pct': 25});
+      expect(s.toJson(), {'exhausted_pct': 95, 'near_pct': 90, 'horizon_hours': 6, 'min_headroom_pct': 50, 'spawn_min_free_pct': 25, 'auto_switch': true});
+      expect(BalanceSettings.fromJson({'auto_switch': false}).autoSwitch, isFalse);
     });
   });
 
@@ -327,8 +328,19 @@ void main() {
       await t.tap(find.byKey(const ValueKey('balance-save')));
       await t.pumpAndSettle();
       expect(api.puts.single.horizonHours, 12);
-      expect(api.puts.single.toJson(), {'exhausted_pct': 95, 'near_pct': 90, 'horizon_hours': 12, 'min_headroom_pct': 50, 'spawn_min_free_pct': 25});
+      expect(api.puts.single.toJson(), {'exhausted_pct': 95, 'near_pct': 90, 'horizon_hours': 12, 'min_headroom_pct': 50, 'spawn_min_free_pct': 25, 'auto_switch': true});
       expect(find.byKey(const ValueKey('balance-saved')), findsOneWidget);
+    });
+
+    testWidgets('the account-limit switch is on by default and its opt-out is saved with the form', (t) async {
+      final api = await pumpSettings(t);
+      expect(t.widget<SwitchListTile>(find.byKey(const ValueKey('balance-auto-switch'))).value, isTrue);
+      await t.tap(find.byKey(const ValueKey('balance-auto-switch')));
+      await t.pumpAndSettle();
+      expect(find.textContaining('stops as failed'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('balance-save')));
+      await t.pumpAndSettle();
+      expect(api.puts.single.autoSwitch, isFalse);
     });
 
     testWidgets('a node 400 is shown as the error sentence', (t) async {

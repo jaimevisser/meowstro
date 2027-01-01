@@ -18,7 +18,7 @@ class BalanceSection extends ConsumerStatefulWidget {
 
 class _BalanceSectionState extends ConsumerState<BalanceSection> {
   final _exhausted = TextEditingController(), _near = TextEditingController(), _horizon = TextEditingController(), _headroom = TextEditingController(), _spawnFree = TextEditingController();
-  bool _seeded = false, _saving = false;
+  bool _seeded = false, _saving = false, _autoSwitch = true;
   String? _error, _saved;
 
   @override
@@ -38,13 +38,14 @@ class _BalanceSectionState extends ConsumerState<BalanceSection> {
     _horizon.text = numText(s.horizonHours);
     _headroom.text = numText(s.minHeadroomPct);
     _spawnFree.text = numText(s.spawnMinFreePct);
+    _autoSwitch = s.autoSwitch;
   }
 
   /// The form as numbers, or null when a field is not a number.
   BalanceSettings? _parsed() {
     final e = double.tryParse(_exhausted.text.trim()), n = double.tryParse(_near.text.trim()), h = double.tryParse(_horizon.text.trim()), m = double.tryParse(_headroom.text.trim()), f = double.tryParse(_spawnFree.text.trim());
     if (e == null || n == null || h == null || m == null || f == null) return null;
-    return BalanceSettings(exhaustedPct: e, nearPct: n, horizonHours: h, minHeadroomPct: m, spawnMinFreePct: f);
+    return BalanceSettings(exhaustedPct: e, nearPct: n, horizonHours: h, minHeadroomPct: m, spawnMinFreePct: f, autoSwitch: _autoSwitch);
   }
 
   Future<void> _save() async {
@@ -75,6 +76,7 @@ class _BalanceSectionState extends ConsumerState<BalanceSection> {
         _horizon.text = numText(out.horizonHours);
         _headroom.text = numText(out.minHeadroomPct);
         _spawnFree.text = numText(out.spawnMinFreePct);
+        _autoSwitch = out.autoSwitch;
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -109,7 +111,25 @@ class _BalanceSectionState extends ConsumerState<BalanceSection> {
               _field('balance-headroom', 'Min headroom %', _headroom),
               _field('balance-spawn-free', 'New cat min free %', _spawnFree),
             ]),
-            const SizedBox(height: 12),
+            SwitchListTile(
+              key: const ValueKey('balance-auto-switch'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Switch accounts on a usage limit'),
+              subtitle: Text(
+                _autoSwitch
+                    ? 'A cat whose account hits its limit moves to the account with the most room and carries on. With no room anywhere it waits for the reset.'
+                    : 'Off: a cat whose account hits its limit stops as failed.',
+                style: const TextStyle(color: C.dim, fontSize: 12),
+              ),
+              value: _autoSwitch,
+              onChanged: _saving
+                  ? null
+                  : (v) => setState(() {
+                        _autoSwitch = v;
+                        _saved = null;
+                      }),
+            ),
+            const SizedBox(height: 4),
             Row(children: [
               FilledButton(key: const ValueKey('balance-save'), onPressed: _saving ? null : _save, child: const Text('Save')),
               const SizedBox(width: 12),

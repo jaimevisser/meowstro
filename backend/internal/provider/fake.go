@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -26,7 +27,13 @@ import (
 //	credits <cumulative nano AIU> [partial] -> report Copilot-style cumulative credits (partial = status not complete)
 //
 // Any other prompt is echoed ("You said: ...").
+//
+// An account is "at its usage limit" while the file $XDG_CONFIG_HOME/fake-limit exists in its home: every turn then
+// fails at once with the file's content as the error (the way Claude reports "You've hit your 5-hour limit").
 type Fake struct{}
+
+// FakeLimitFile is the file (under an account's XDG_CONFIG_HOME) that puts a Fake account at its usage limit.
+const FakeLimitFile = "fake-limit"
 
 // SupportsImages: the fake records attachments so tests can assert delivery.
 func (Fake) SupportsImages() bool { return true }
@@ -39,6 +46,14 @@ func (Fake) Run(ctx context.Context, spec Spec, emit func(Event)) error {
 		sid = "fake-" + fmt.Sprint(time.Now().UnixNano())
 	}
 	emit(Event{Kind: EvSession, SessionID: sid})
+	for _, kv := range spec.Env {
+		if dir, ok := strings.CutPrefix(kv, "XDG_CONFIG_HOME="); ok {
+			if b, err := os.ReadFile(filepath.Join(dir, FakeLimitFile)); err == nil {
+				emit(Event{Kind: EvDone, Text: strings.TrimSpace(string(b)), IsError: true})
+				return nil
+			}
+		}
+	}
 	handled := false
 	usageCalls := 0
 	if len(spec.Images) > 0 {
