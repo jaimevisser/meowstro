@@ -58,7 +58,7 @@ FeedItem _hairball({String id = 'h1'}) => FeedItem(
   title: 'Which branch?',
 );
 
-ApiEvent _created(String id, FeedItem f, {int? at}) => ApiEvent(
+ApiEvent _created(int id, FeedItem f, {int? at}) => ApiEvent(
   id: id,
   at: at ?? DateTime.now().millisecondsSinceEpoch,
   type: 'feed.created',
@@ -101,12 +101,12 @@ void main() {
     }
 
     test('a new purr notifies only while its switch is on', () async {
-      await emit(_created('e1', _purr()));
+      await emit(_created(1, _purr()));
       expect(notifier.shown, isEmpty);
 
       await c.read(notifyPurrsProvider.notifier).set(true);
       expect(notifier.permissionRequests, 1);
-      await emit(_created('e2', _purr(id: 'p2')));
+      await emit(_created(2, _purr(id: 'p2')));
       expect(notifier.shown, [
         ('Tests green', 'Whiskers: All 40 pass', 'purrs|p2'),
       ]);
@@ -116,14 +116,14 @@ void main() {
       'hairballs follow their own switch and other kinds never notify',
       () async {
         await c.read(notifyPurrsProvider.notifier).set(true);
-        await emit(_created('e1', _hairball()));
+        await emit(_created(1, _hairball()));
         expect(notifier.shown, isEmpty);
 
         await c.read(notifyHairballsProvider.notifier).set(true);
-        await emit(_created('e2', _hairball(id: 'h2')));
+        await emit(_created(2, _hairball(id: 'h2')));
         await emit(
           _created(
-            'e3',
+            3,
             const FeedItem(id: 'm1', kind: 'message', title: 'Hi'),
           ),
         );
@@ -133,9 +133,9 @@ void main() {
 
     test('replayed events and items from before the app started do not notify again', () async {
       await c.read(notifyPurrsProvider.notifier).set(true);
-      await emit(_created('e1', _purr(id: 'p1')));
-      await emit(_created('e1', _purr(id: 'p1')));
-      await emit(_created('e0', _purr(id: 'old'), at: 1));
+      await emit(_created(1, _purr(id: 'p1')));
+      await emit(_created(1, _purr(id: 'p1')));
+      await emit(_created(0, _purr(id: 'old'), at: 1));
       expect(notifier.shown.map((s) => s.$3), ['purrs|p1']);
     });
 
