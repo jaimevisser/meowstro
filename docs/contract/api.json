@@ -2836,10 +2836,17 @@
       "properties": {
         "Answer": {
           "type": "string"
+        },
+        "Attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
-        "Answer"
+        "Answer",
+        "Attachments"
       ]
     },
     "api.postGitCredentialsRequest": {

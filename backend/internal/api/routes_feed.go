@@ -30,7 +30,7 @@ func (s *Server) feedRoutes(p string) {
 		if err := bind(r, &in); err != nil {
 			return err
 		}
-		if err := s.M.AnswerFeed(r.Context(), r.PathValue("id"), in.Answer); err != nil {
+		if err := s.M.AnswerFeed(r.Context(), r.PathValue("id"), in.Answer, in.Attachments...); err != nil {
 			return err
 		}
 		f, _ := s.M.DB.GetFeedItem(r.Context(), r.PathValue("id"))
