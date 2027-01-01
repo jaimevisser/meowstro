@@ -157,6 +157,7 @@ func applyOwned(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (*Change, 
 		return nil, err
 	}
 	if o.Op == "del" {
+		agent := agentOf(ctx, c, t, o.PK)
 		res, err := c.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %s WHERE %s=?`, t.Name, t.pkExpr("")), o.PK)
 		if err != nil {
 			return nil, err
@@ -164,7 +165,7 @@ func applyOwned(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (*Change, 
 		if n, _ := res.RowsAffected(); n == 0 {
 			return nil, nil
 		}
-		return &Change{Table: t.Name, PK: o.PK, Kind: "del"}, nil
+		return &Change{Table: t.Name, PK: o.PK, Kind: "del", AgentID: agent}, nil
 	}
 	if t.HistCol != "" {
 		if cut := historyCutoff(ctx, c, Now()); cut > 0 {
@@ -212,6 +213,15 @@ func applyOwned(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (*Change, 
 			return nil, fmt.Errorf("op has no %s", col)
 		}
 	}
+	if t.BeforePut != nil {
+		m := make(map[string]any, len(cols))
+		for i, col := range cols {
+			m[col] = vals[i]
+		}
+		if err := t.BeforePut(ctx, c, o.PK, m); err != nil {
+			return nil, err
+		}
+	}
 	var exists int
 	existed := c.QueryRowContext(ctx, fmt.Sprintf(`SELECT 1 FROM %s WHERE %s=?`, t.Name, t.pkExpr("")), o.PK).Scan(&exists) == nil
 	insCols, insVals := append([]string{}, cols...), append([]any{}, vals...)
@@ -236,7 +246,7 @@ func applyOwned(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (*Change, 
 	if !existed {
 		kind = "ins"
 	}
-	ch := &Change{Table: t.Name, PK: o.PK, Kind: kind}
+	ch := &Change{Table: t.Name, PK: o.PK, Kind: kind, AgentID: agentOf(ctx, c, t, o.PK)}
 	if raw, ok := o.Cols["project_id"]; ok {
 		if v, _ := goValue(raw); v != nil {
 			ch.ProjectID, _ = v.(string)
@@ -265,4 +275,54 @@ func sortForApply(ops []Op) {
 		return r
 	}
 	sort.SliceStable(ops, func(i, j int) bool { return key(ops[i]) < key(ops[j]) })
+}
+
+// displaceActiveWork: a queue has one active item (index work_item_active). When the owner's newer active item
+// arrives before the op that moved the old one out (that op is later in the stream: the old item changed again
+// after the switch), the replica's stale active item steps aside to 'waiting' until its own op lands.
+func displaceActiveWork(ctx context.Context, c *sql.Conn, pk string, cols map[string]any) error {
+	if cols["state"] != "active" {
+		return nil
+	}
+	_, err := c.ExecContext(ctx, `UPDATE work_item SET state='waiting' WHERE agent_id=? AND state='active' AND id<>?`, cols["agent_id"], pk)
+	return err
+}
+
+// displaceAssignment does the same for the one active assignment per cat (assignment_one_active), and removes a
+// row that holds the same (agent_id, seq) under another id: the owner reverted it (RevertAssignment) and reused the
+// seq, so its delete op is in the same stream.
+func displaceAssignment(ctx context.Context, c *sql.Conn, pk string, cols map[string]any) error {
+	if _, err := c.ExecContext(ctx, `DELETE FROM assignment WHERE agent_id=? AND seq=? AND id<>?`, cols["agent_id"], cols["seq"], pk); err != nil {
+		return err
+	}
+	if cols["state"] != "active" {
+		return nil
+	}
+	_, err := c.ExecContext(ctx, `UPDATE assignment SET state='closed' WHERE agent_id=? AND state='active' AND id<>?`, cols["agent_id"], pk)
+	return err
+}
+
+// LocalAgentSQL is a condition on an agent id column: the agent runs on this node. An unknown agent or a node whose
+// sync origin is not set yet counts as local (the same rule as Agent.Replica).
+func LocalAgentSQL(col string) string {
+	return "COALESCE((SELECT ag.node_id=COALESCE(NULLIF((SELECT origin FROM sync_state),''),ag.node_id) FROM agent ag WHERE ag.id=" + col + "),1)"
+}
+
+// replicaSQL is its negation as a 0/1 value (WorkItem.Replica, Assignment.Replica).
+func replicaSQL(col string) string { return "NOT " + LocalAgentSQL(col) }
+
+// agentOf is the cat a row of an agent-owned table belongs to ("" for other tables or a missing row).
+func agentOf(ctx context.Context, c *sql.Conn, t *syncTable, pk string) string {
+	var q string
+	switch {
+	case t.OwnerArg == "agent_id":
+		q = fmt.Sprintf(`SELECT agent_id FROM %s WHERE %s=?`, t.Name, t.pkExpr(""))
+	case t.Name == "assignment_review":
+		q = `SELECT s.agent_id FROM assignment_review r JOIN assignment s ON s.id=r.assignment_id WHERE ` + t.pkExpr("r") + `=?`
+	default:
+		return ""
+	}
+	var id string
+	c.QueryRowContext(ctx, q, pk).Scan(&id)
+	return id
 }

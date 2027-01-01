@@ -64,14 +64,14 @@ func (db *DB) RevertAssignment(ctx context.Context, id, prevID string) error {
 	return tx.Commit()
 }
 
-const assignmentCols = `id,agent_id,seq,goal,scope,acceptance,checks,kind,base_head,state,created_at,closed_at,ack_by,ack_at,ack_note,reported_summary,reported_at,reported_head,unverified_reports,COALESCE(escalated_at,0),constraints,deliverables,requirements,submission_seq,evidence`
+var assignmentCols = `id,agent_id,seq,goal,scope,acceptance,checks,kind,base_head,state,created_at,closed_at,ack_by,ack_at,ack_note,reported_summary,reported_at,reported_head,unverified_reports,COALESCE(escalated_at,0),constraints,deliverables,requirements,submission_seq,evidence,` + replicaSQL("assignment.agent_id")
 
 func scanAssignment(r interface{ Scan(...any) error }) (Assignment, error) {
 	var a Assignment
 	var checks, dels, reqs, evid string
 	var closed, ackAt, repAt sql.NullInt64
 	var ackBy, ackNote, repSummary, repHead sql.NullString
-	err := r.Scan(&a.ID, &a.AgentID, &a.Seq, &a.Goal, &a.Scope, &a.Acceptance, &checks, &a.Kind, &a.BaseHead, &a.State, &a.CreatedAt, &closed, &ackBy, &ackAt, &ackNote, &repSummary, &repAt, &repHead, &a.SendBacks, &a.EscalatedAt, &a.Constraints, &dels, &reqs, &a.Submission, &evid)
+	err := r.Scan(&a.ID, &a.AgentID, &a.Seq, &a.Goal, &a.Scope, &a.Acceptance, &checks, &a.Kind, &a.BaseHead, &a.State, &a.CreatedAt, &closed, &ackBy, &ackAt, &ackNote, &repSummary, &repAt, &repHead, &a.SendBacks, &a.EscalatedAt, &a.Constraints, &dels, &reqs, &a.Submission, &evid, &a.Replica)
 	if err != nil {
 		return a, notFound(err)
 	}

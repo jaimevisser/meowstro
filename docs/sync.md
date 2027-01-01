@@ -18,9 +18,9 @@
 |---|---|---|---|---|
 | Memory repo | `<data>/memory/**.md` (+ `knowledge_*` index, rebuilt locally) | node of the cat | git merge, append-only files | 1 |
 | Shared, multi-writer | `project`, `canvas_item`, `canvas_edge`, `agent` (metadata cols), `agent_project`, `feed_item` (state/answer), `boop`, `git_credential` (no secret), `vault_secret` (no value), whitelisted `setting` keys | any node/UI | oplog, per-column LWW (HLC) | 2 |
-| Owned, append-mostly | `session`, `message`, `turn_usage`, `cat_message`, `cat_message_cc`, `cat_pair`, `feed_attachment`, `project_replica` (no `repo_path`), `worktree` (no `path`), `agent` runtime cols (`status`, `context_tokens`, `ended_at` ...) | the agent's owner node (`agent.node_id`) | same oplog in *pointer* mode, apply only from the owner, no clock | 3 |
+| Owned, append-mostly | `session`, `message`, `turn_usage`, `cat_message`, `cat_message_cc`, `cat_pair`, `feed_attachment`, `project_replica` (no `repo_path`), `worktree` (no `path`), `agent` runtime cols (`status`, `context_tokens`, `ended_at` ...), a cat's `work_queue`, `work_item`, `assignment`, `assignment_review`, `task` (metadata), and `account_node` (login status, no `home_path`) | the agent's owner node (`agent.node_id`) | same oplog in *pointer* mode, apply only from the owner, no clock | 3 |
 | Blobs | `attachment` by sha256 | owner | on-demand + background fetch | 3 |
-| Not synced | see stage 4; plan to sync backlog, work queues, assignments and more: [design/sync-node-local-state.md](design/sync-node-local-state.md) | | | 4 |
+| Not synced | see stage 4; plan to sync the backlog, issue sync, usage and deploys: [design/sync-node-local-state.md](design/sync-node-local-state.md) | | | 4 |
 
 ## Table registry
 
@@ -38,7 +38,7 @@ Synced (oplog registry, apply order):
 | `canvas_edge` | shared (LWW) | `id` |  |
 | `git_credential` | shared (LWW) | `id` |  |
 | `vault_secret` | shared (LWW) | `id` |  |
-| `setting` | shared (LWW) | `key` | rows: `setting.key IN ('general_context','attribution_email','agent_defaults','toy_defaults')` |
+| `setting` | shared (LWW) | `key` | rows: `setting.key IN ('general_context','attribution_email','agent_defaults','toy_defaults','primary_node_id')` |
 | `provider_account` | shared (LWW) | `id` | not synced: `env` |
 | `mcp_server` | shared (LWW) | `name` | not synced: `env`, `headers`; redacted: `url` |
 | `agent` | owned (pointer) | `id` | redacted: `settings` |
@@ -55,16 +55,19 @@ Synced (oplog registry, apply order):
 | `feed_attachment` | owned (pointer) | `feed_item_id`, `attachment_id` |  |
 | `boop` | owned (pointer) | `id` |  |
 | `attachment` | owned (pointer) | `id` | not synced: `data`, `blob_state` |
+| `work_queue` | owned (pointer) | `agent_id` |  |
+| `assignment` | owned (pointer) | `id` |  |
+| `assignment_review` | owned (pointer) | `assignment_id`, `submission_seq`, `requirement_id` |  |
+| `work_item` | owned (pointer) | `id` |  |
+| `task` | owned (pointer) | `id` | not synced: `remote_seq`; redacted: `cwd`; history: `started_at` |
+| `account_node` | owned (pointer) | `account_id`, `node_id` | redacted: `home_path` |
 
 Not synced:
 
 | Table | Why |
 |---|---|
-| `account_node` | local login |
 | `account_secret` | secret: travels only as an envelope sealed to each node (4b) |
 | `account_usage` | per node |
-| `assignment` | node-local (task bindings and verification are per node) |
-| `assignment_review` | node-local (belongs to an assignment) |
 | `backlog_dep` | node-local (belongs to backlog_item) |
 | `backlog_item` | node-local (claims land in node-local work queues) |
 | `crdt_clock` | local |
@@ -91,22 +94,32 @@ Not synced:
 | `sync_peer` | local |
 | `sync_snapshot` | local |
 | `sync_state` | local |
-| `task` | node-local |
 | `task_output` | node-local |
 | `vault_access` | node-local (the access log of the node the cat fetched on) |
 | `vault_secret_value` | secret: sealed per node, travels only as a vault_secret envelope (4b) |
 | `wakeup` | gone (boops) |
-| `work_item` | node-local (a Purrvisor queue runs on its node) |
-| `work_queue` | node-local |
 <!-- END GENERATED -->
 
 ## Engine rules added for the node-local tables (slice 0)
 
-Built for [design/sync-node-local-state.md](design/sync-node-local-state.md); no table uses them yet.
+Built for [design/sync-node-local-state.md](design/sync-node-local-state.md). Slice 1 (below) uses composite keys in owned mode; `AfterApply` has no user yet.
 
 - **Composite keys in LWW mode.** A shared table may set `PKCols`. The op's pk is the key columns joined with `/` (as in pointer mode), the insert op carries every key column, and the applier refuses (parks) an insert whose key columns do not join back to its pk or contain `/` (ULIDs and ids never do). An update that changes a key column is sent as a `del` of the old pk plus an `ins` of the new one (trigger `sync_<t>_k`); a key-only table (a set of edges) has no update trigger otherwise. Single-column tables keep exactly the triggers they had.
 - **AfterApply hook.** `syncTable.AfterApply(ctx, conn, pks)` runs inside the apply transaction, once per applied page (an `ApplyOps` batch, a single-op retry or a parked retry, a snapshot page), after all of its ops and while `applying` is still 1, with the pks of that table the page changed (deduplicated; deleted rows included). A replayed page changes nothing and does not call it. An error rolls the page back like a failing op (it is then retried op by op and parked). It is how a node will rebuild local, derived columns from synced rows (the backlog claim materialiser).
 - **App triggers.** Application triggers (not the generated `sync_*` ones) must not fire while the applier writes a peer's rows: the peer's own trigger already had its effect, and the rows are its history. Each carries `COALESCE((SELECT applying FROM sync_state),0)=0` in its `WHEN`. The `backlog_work_*` triggers got it in migration `202701011500_backlog_work_applying_guard`; `attachment_set_size` needs none (a replicated attachment arrives `remote`, which its `WHEN` excludes). A new app trigger on a table that syncs, or on a table another trigger touches from one, needs the guard.
+
+## Cat-owned state (slice 1)
+
+A cat's work queue (`work_queue`, `work_item`), its assignments (`assignment`, `assignment_review`), its background tasks (`task`, metadata only) and each node's account logins (`account_node`) are owned rows: the node that runs the cat (`agent.node_id`; for a review, its assignment's cat; for `account_node`, its `node_id`) is the only writer, every other node holds a read-only replica.
+
+- **Replica writes are refused.** The API answers `409 replica` for writes under `/work/{id}`, `/tasks/{id}` and `/agents/{id}/...` of a replica cat; the core paths (`workAgent`, `OpenAssignment`, `AckAssignment`, review decisions) check the owner too, so a local Purrvisor's toys cannot write into a replica queue. `WorkItem.replica` and `Assignment.replica` say so to the UI.
+- **Only the owner acts.** The dispatch compare-and-set (`ClaimWork`, `WorkTransition`) and the startup scans (`UndispatchedWork`, `AgentsWithReadyWork`, `RunningTasks`, `RemoteTasks`) carry `store.LocalAgentSQL`: the cat's `node_id` is this node (an unknown cat, or a node whose sync origin is not set yet, counts as local). A replica is never dispatched, redelivered, marked orphaned or escalated, even with a stale in-memory view.
+- **Unique indexes the owner keeps.** A queue has one active item (`work_item_active`) and a cat one active assignment (`assignment_one_active`, plus `UNIQUE(agent_id, seq)`). Pointer mode keeps one op per row at its latest seq, so the owner's new active row can arrive before the op that moved the old one out. `syncTable.BeforePut` (run in the apply transaction before the upsert) lets the stale row step aside (`waiting` / `closed`) until its own op lands, and removes an assignment that holds the same `(agent_id, seq)` under another id (a reverted assignment whose seq was reused; its delete op is in the same stream).
+- **Paths stay home.** `task.cwd` is sent as `''` when it is the cat's active worktree path (what verification matches a check run against; a replica's `checkRoot` is `''` too) and `-` otherwise; `account_node.home_path` is sent as `''`. `task.remote_seq` (the owner's read cursor into a placed task's job output) is excluded. `task_output` does not sync. Readers that walk homes skip `''`.
+- **Late joiners.** `work_item` and `task` can be deleted without their cat, so the snapshot's owner sweep covers them (`Sweep`, matched through `agent.node_id`); `account_node` is swept by its owner column. `sync.history_days` applies to `task` (`started_at`).
+- **Events.** Applied rows publish what the local write paths publish: `work.updated` (the queue, once per Purrvisor and page), `assignment.updated`, `task.updated` and `account.updated`. `store.Change.AgentID` names the cat (read before a delete).
+- **App triggers.** Only `backlog_work_*` fire on these tables, guarded since slice 0.
+- **Primary node.** The synced setting `primary_node_id` (`PUT /settings/primary-node`, shown in `GET /info`) names the node the app should talk to first.
 
 ## Wire protocol shared by stages 2-4
 

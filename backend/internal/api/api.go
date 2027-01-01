@@ -93,6 +93,10 @@ func ownerKind(pattern string) string {
 		return "boop"
 	case strings.Contains(pattern, "/feed/{id}/"):
 		return "feed"
+	case strings.Contains(pattern, "/work/{id}"):
+		return "work"
+	case strings.Contains(pattern, "/tasks/{id}"):
+		return "task"
 	}
 	return ""
 }
@@ -194,7 +198,7 @@ func (s *Server) routes() {
 			return err
 		}
 		n.Capabilities, _ = json.Marshal(s.M.CapsNow())
-		return writeJSON(w, infoResponse{Node: n, Version: s.M.Cfg.Version, Identity: s.M.IdentityDoc(), KeepingAwake: s.M.KeepingAwake()})
+		return writeJSON(w, infoResponse{Node: n, Version: s.M.Cfg.Version, Identity: s.M.IdentityDoc(), KeepingAwake: s.M.KeepingAwake(), PrimaryNodeID: s.M.PrimaryNode(r.Context())})
 	})
 
 	s.nodeRoutes(p)

@@ -158,14 +158,14 @@ func escalationFor(asg store.Assignment, tasks []store.Task, root string) (bool,
 // assignment escalates. The claim is taken before sending so concurrent triggers cannot message twice.
 func (m *Manager) maybeEscalate(ctx context.Context, a store.Agent, assignmentID string) {
 	asg, err := m.DB.GetAssignment(ctx, assignmentID)
-	if err != nil || asg.State != "active" || asg.EscalatedAt != 0 || asg.AgentID != a.ID {
-		return
+	if err != nil || asg.State != "active" || asg.EscalatedAt != 0 || asg.AgentID != a.ID || a.Replica {
+		return // a replica's assignment is escalated by its owner
 	}
 	tasks, err := m.DB.ListTasks(ctx, a.ID)
 	if err != nil {
 		return
 	}
-	esc, reason := escalationFor(asg, tasks, m.agentCwdPath(a))
+	esc, reason := escalationFor(asg, tasks, m.checkRoot(a))
 	if !esc || a.ParentID == "" {
 		return
 	}

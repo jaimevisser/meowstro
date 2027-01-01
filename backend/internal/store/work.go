@@ -29,6 +29,8 @@ type WorkItem struct {
 	// DispatchPending: the item is active but its dispatch message has not started a turn yet (derived from
 	// dispatched_at = 0). A node start re-delivers it; POST /work/{id}/redeliver does so by hand.
 	DispatchPending bool `json:"dispatch_pending"`
+	// Replica: the queue's Purrvisor runs on another node; this copy is read-only here (writes answer 409 replica).
+	Replica bool `json:"replica"`
 
 	noHold bool // set by a WorkTransition callback: a cancel of the active item does not set the queue hold
 }
@@ -39,7 +41,7 @@ var ErrWorkState = errors.New("work item is not in a state that allows this")
 // ErrWorkFromBacklog: the item was claimed from the shared backlog and cannot be transferred.
 var ErrWorkFromBacklog = errors.New("work item was claimed from the backlog")
 
-const workCols = `id,agent_id,seq,text,intent,state,source_ref,COALESCE((SELECT b.id FROM backlog_item b WHERE b.work_item_id=work_item.id),''),blocked_reason,COALESCE(assignment_id,''),receipt,created_at,started_at,dispatched_at,completed_at`
+var workCols = `id,agent_id,seq,text,intent,state,source_ref,COALESCE((SELECT b.id FROM backlog_item b WHERE b.work_item_id=work_item.id),''),blocked_reason,COALESCE(assignment_id,''),receipt,created_at,started_at,dispatched_at,completed_at,` + replicaSQL("work_item.agent_id")
 
 type rowQuerier interface {
 	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
@@ -49,7 +51,7 @@ func scanWork(r interface{ Scan(...any) error }) (WorkItem, error) {
 	var w WorkItem
 	var src string
 	var rec sql.NullString
-	err := r.Scan(&w.ID, &w.AgentID, &w.Seq, &w.Text, &w.Intent, &w.State, &src, &w.BacklogID, &w.BlockedReason, &w.AssignmentID, &rec, &w.CreatedAt, &w.StartedAt, &w.DispatchedAt, &w.CompletedAt)
+	err := r.Scan(&w.ID, &w.AgentID, &w.Seq, &w.Text, &w.Intent, &w.State, &src, &w.BacklogID, &w.BlockedReason, &w.AssignmentID, &rec, &w.CreatedAt, &w.StartedAt, &w.DispatchedAt, &w.CompletedAt, &w.Replica)
 	w.SourceRef = json.RawMessage(src)
 	w.DispatchPending = w.State == "active" && w.DispatchedAt == 0
 	if rec.Valid && rec.String != "" {
@@ -218,7 +220,7 @@ func (db *DB) ClaimWork(ctx context.Context, agentID string, o ClaimOpts) (w Wor
 	if err != nil {
 		return w, false, err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE work_item SET state='active', started_at=MAX(?, started_at+1), dispatched_at=0, blocked_reason='' WHERE id=? AND state=?`, Now(), w.ID, w.State)
+	res, err := tx.ExecContext(ctx, `UPDATE work_item SET state='active', started_at=MAX(?, started_at+1), dispatched_at=0, blocked_reason='' WHERE id=? AND state=? AND `+LocalAgentSQL("work_item.agent_id"), Now(), w.ID, w.State)
 	if err != nil {
 		return w, false, err
 	}
@@ -251,12 +253,12 @@ func (db *DB) AckWorkDispatch(ctx context.Context, id, agentID string, startedAt
 
 // UndispatchedWork lists active items whose dispatch message was never recorded as delivered.
 func (db *DB) UndispatchedWork(ctx context.Context) ([]WorkItem, error) {
-	return db.listWorkWhere(ctx, `state='active' AND dispatched_at=0`)
+	return db.listWorkWhere(ctx, `state='active' AND dispatched_at=0 AND `+LocalAgentSQL("work_item.agent_id"))
 }
 
 // AgentsWithReadyWork lists agents that have a queued, dispatchable item and no active one.
 func (db *DB) AgentsWithReadyWork(ctx context.Context) ([]string, error) {
-	rows, err := db.QueryContext(ctx, `SELECT DISTINCT w.agent_id FROM work_item w WHERE w.state='queued' AND w.intent<>'note'
+	rows, err := db.QueryContext(ctx, `SELECT DISTINCT w.agent_id FROM work_item w WHERE w.state='queued' AND w.intent<>'note' AND `+LocalAgentSQL("w.agent_id")+`
 		AND NOT EXISTS (SELECT 1 FROM work_item x WHERE x.agent_id=w.agent_id AND x.state='active')`)
 	if err != nil {
 		return nil, err
@@ -341,7 +343,7 @@ func (db *DB) WorkTransition(ctx context.Context, id, to string, from []string, 
 	if len(w.Receipt) > 0 {
 		rec = string(w.Receipt)
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE work_item SET state=?,seq=?,text=?,intent=?,source_ref=?,blocked_reason=?,assignment_id=?,receipt=?,started_at=?,completed_at=? WHERE id=? AND state=?`,
+	res, err := tx.ExecContext(ctx, `UPDATE work_item SET state=?,seq=?,text=?,intent=?,source_ref=?,blocked_reason=?,assignment_id=?,receipt=?,started_at=?,completed_at=? WHERE id=? AND state=? AND `+LocalAgentSQL("work_item.agent_id"),
 		w.State, w.Seq, w.Text, w.Intent, string(w.SourceRef), w.BlockedReason, nullStr(w.AssignmentID), rec, w.StartedAt, w.CompletedAt, w.ID, prev)
 	if err != nil {
 		return w, false, err

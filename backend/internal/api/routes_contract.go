@@ -44,6 +44,7 @@ var routeIO = map[string]IO{
 	"GET /api/v1/settings/general-context":               {Out: textResponse{}},
 	"PUT /api/v1/settings/general-context":               {In: putSettingsGeneralContextRequest{}, Out: textResponse{}},
 	"GET /api/v1/settings/sync":                          {Out: syncSettingsResponse{}},
+	"PUT /api/v1/settings/primary-node":                  {In: putSettingsPrimaryNodeRequest{}, Out: primaryNodeResponse{}},
 	"PUT /api/v1/settings/sync":                          {In: putSettingsSyncRequest{}, Out: syncSettingsResponse{}},
 	"GET /api/v1/settings/keep-awake":                    {Out: keepAwakeResponse{}},
 	"PUT /api/v1/settings/keep-awake":                    {In: putSettingsKeepAwakeRequest{}, Out: keepAwakeResponse{}},

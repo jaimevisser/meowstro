@@ -137,6 +137,11 @@ Each slice lands alone, with its tests. Backend slices include the migration, th
 - `AfterApply` runs once per apply *transaction*. When a page fails and is retried op by op, it runs once per op, so a materialiser must be idempotent and cheap for a single pk (slice 2).
 - Before a slice makes a table sync, check every app trigger it fires for the guard. Today only `backlog_work_*` needed one.
 
+**Slice 1 as built** (sync.md "Cat-owned state (slice 1)"): the six tables are owned rows, with `409 replica` on every write path, owner checks in the queue compare-and-set and startup scans, `BeforePut` displacement for the one-active-row indexes, the owner sweep for `work_item`/`task`, UI events for applied rows, and the synced `primary_node_id` setting in `GET /info` (`PUT /settings/primary-node`). What it means for later slices:
+- `task.cwd` is redacted (worktree root → `''`, else `-`) rather than excluded, so verification works on a replica.
+- A backlog claim for a replica Purrvisor is refused by `workAgent` today, before slice 2 touches claims.
+- The `account_node` readers in `core` already filtered `node_id = self`; `storage.renameClaudeSessions` now skips redacted (`''`) homes.
+
 ## Open questions for the user
 
 1. **Which node does the MBP app talk to?** Recommendation: the app talks to **deneb directly** as its primary node, and falls back to the local MBP node (read-only replicas) when deneb is unreachable. Then every write is local to the cats' owner, and slice 6 (forwarding) is a nice-to-have. If the app must keep talking to the MBP node, slice 6 is required before the move, or every cat action from the UI gets `409 replica`.

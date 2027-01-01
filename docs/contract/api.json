@@ -1716,6 +1716,17 @@
       }
     },
     {
+      "method": "PUT",
+      "path": "/api/v1/settings/primary-node",
+      "file": "routes_nodes.go",
+      "request": {
+        "$ref": "#/$defs/api.putSettingsPrimaryNodeRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.primaryNodeResponse"
+      }
+    },
+    {
       "method": "GET",
       "path": "/api/v1/settings/sync",
       "file": "routes_nodes.go",
@@ -2238,6 +2249,9 @@
         "node": {
           "$ref": "#/$defs/store.Node"
         },
+        "primary_node_id": {
+          "type": "string"
+        },
         "version": {
           "type": "string"
         }
@@ -2246,6 +2260,7 @@
         "identity",
         "keeping_awake",
         "node",
+        "primary_node_id",
         "version"
       ]
     },
@@ -3044,6 +3059,17 @@
         "agent_id"
       ]
     },
+    "api.primaryNodeResponse": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id"
+      ]
+    },
     "api.putAttributionRequest": {
       "type": "object",
       "properties": {
@@ -3123,6 +3149,17 @@
       },
       "required": [
         "keep_awake"
+      ]
+    },
+    "api.putSettingsPrimaryNodeRequest": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id"
       ]
     },
     "api.putSettingsSyncRequest": {
@@ -6402,6 +6439,9 @@
         },
         "reported_at": {
           "type": "integer"
+        },
+        "replica": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -6420,7 +6460,8 @@
         "kind",
         "base_head",
         "state",
-        "created_at"
+        "created_at",
+        "replica"
       ]
     },
     "store.AssignmentAck": {
@@ -7810,6 +7851,9 @@
         },
         "dispatch_pending": {
           "type": "boolean"
+        },
+        "replica": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -7826,7 +7870,8 @@
         "started_at",
         "dispatched_at",
         "completed_at",
-        "dispatch_pending"
+        "dispatch_pending",
+        "replica"
       ]
     },
     "vault.FetchRequest": {

@@ -373,6 +373,8 @@ type Assignment struct {
 	// supervising Purrvisor was told to step in (0 = not yet). Internal: surfaced through verification.
 	SendBacks   int   `json:"-"`
 	EscalatedAt int64 `json:"-"`
+	// Replica: the cat runs on another node; this copy is read-only here (writes answer 409 replica).
+	Replica bool `json:"replica"`
 }
 
 // ReuseAdvice is the deterministic guidance on what to do with a cat's context before giving it new work.

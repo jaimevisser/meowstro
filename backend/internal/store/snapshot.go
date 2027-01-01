@@ -320,13 +320,22 @@ func (db *DB) applySnapOps(ctx context.Context, ops []Op) ([]Change, error) {
 }
 
 // SweepOwned deletes the rows of an owned table that `owner` owns here but no longer has (they were deleted
-// while this node was behind the horizon; no op will ever say so). Only tables with an owner column are swept.
+// while this node was behind the horizon; no op will ever say so). Tables with an owner column are swept, and
+// agent-owned tables that opt in (Sweep).
 func (db *DB) SweepOwned(ctx context.Context, table, owner string, keep map[string]bool) ([]Change, error) {
 	t := findSyncTable(table)
-	if t == nil || !t.Owned || t.OwnerCol == "" || owner == "" {
+	if t == nil || !t.Owned || owner == "" {
 		return nil, nil
 	}
-	rs, err := db.QueryContext(ctx, fmt.Sprintf(`SELECT %s FROM %s WHERE %s=?`, t.pkExpr(""), t.Name, t.OwnerCol), owner)
+	owned := t.OwnerCol + "=?"
+	switch {
+	case t.OwnerCol != "":
+	case t.Sweep && t.OwnerSQL == ownerOfAgent:
+		owned = t.OwnerArg + " IN (SELECT id FROM agent WHERE node_id=?)"
+	default:
+		return nil, nil
+	}
+	rs, err := db.QueryContext(ctx, fmt.Sprintf(`SELECT %s FROM %s WHERE %s`, t.pkExpr(""), t.Name, owned), owner)
 	if err != nil {
 		return nil, err
 	}
@@ -358,10 +367,11 @@ func (db *DB) SweepOwned(ctx context.Context, table, owner string, keep map[stri
 			}
 		}
 		for _, pk := range gone {
-			if _, err := conn.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %s WHERE %s=? AND %s=?`, t.Name, t.pkExpr(""), t.OwnerCol), pk, owner); err != nil {
+			agent := agentOf(ctx, conn, t, pk)
+			if _, err := conn.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %s WHERE %s=? AND %s`, t.Name, t.pkExpr(""), owned), pk, owner); err != nil {
 				return err
 			}
-			changes = append(changes, Change{Table: t.Name, PK: pk, Kind: "del"})
+			changes = append(changes, Change{Table: t.Name, PK: pk, Kind: "del", AgentID: agent})
 		}
 		if _, err := conn.ExecContext(ctx, `UPDATE sync_state SET applying=0`); err != nil {
 			return err

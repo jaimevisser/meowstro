@@ -83,11 +83,23 @@ type RevisionView struct {
 // observeRevision reads a cat's worktree at this moment: clean HEAD and uncommitted file count. A cat without git
 // (scratch) or with git errors has OK false.
 func (m *Manager) observeRevision(ctx context.Context, a store.Agent) Revision {
+	if a.Replica { // the worktree is on the owner: unknown here (verification fails closed)
+		return Revision{}
+	}
 	obs, err := gitx.Observe(ctx, m.agentCwdPath(a))
 	if err != nil || obs.Head == "" {
 		return Revision{}
 	}
 	return Revision{Head: obs.Head, Dirty: obs.DirtyFiles, OK: true}
+}
+
+// checkRoot is the directory a check run must have run in to count: the cat's worktree root. A replica's tasks
+// arrive with an empty cwd for that root (the path is the owner's), so the root is empty there too.
+func (m *Manager) checkRoot(a store.Agent) string {
+	if a.Replica {
+		return ""
+	}
+	return m.agentCwdPath(a)
 }
 
 // normalizeAssignment checks a spec without touching the store, so a bad one is refused before anything is created.
@@ -136,6 +148,9 @@ func normalizeAssignment(s AssignmentSpec) (AssignmentSpec, error) {
 // OpenAssignment validates and stores the next assignment of a cat, closing the active one. Call it before the
 // work is delivered, so no run or report can attach to the wrong assignment.
 func (m *Manager) OpenAssignment(ctx context.Context, a store.Agent, s AssignmentSpec) (store.Assignment, error) {
+	if err := m.RequireOwner(ctx, "agent", a.ID); err != nil {
+		return store.Assignment{}, err
+	}
 	s, err := normalizeAssignment(s)
 	if err != nil {
 		return store.Assignment{}, err
@@ -158,6 +173,9 @@ func (m *Manager) AckAssignment(ctx context.Context, agentID, assignmentID, by, 
 	asg, err := m.DB.GetAssignment(ctx, assignmentID)
 	if err != nil || asg.AgentID != agentID {
 		return store.Assignment{}, store.ErrNotFound
+	}
+	if err := m.RequireOwner(ctx, "agent", agentID); err != nil {
+		return asg, err
 	}
 	if asg.State != "active" {
 		return asg, badf("assignment is closed")
@@ -386,7 +404,7 @@ func (m *Manager) AssignmentVerification(ctx context.Context, agentID string) (V
 	if err != nil {
 		return Verification{}, err
 	}
-	return assessAssignment(asg, rev, tasks, m.agentCwdPath(a)), nil
+	return assessAssignment(asg, rev, tasks, m.checkRoot(a)), nil
 }
 
 // ReportVerification is the verification of the assignment a report was recorded on (see AssignmentVerificationOf).
@@ -416,7 +434,7 @@ func (m *Manager) AssignmentVerificationOf(ctx context.Context, agentID, asgID s
 	if err != nil {
 		return Verification{}, err
 	}
-	v := assessAssignment(asg, m.observeRevision(ctx, a), tasks, m.agentCwdPath(a))
+	v := assessAssignment(asg, m.observeRevision(ctx, a), tasks, m.checkRoot(a))
 	v.Superseded = asg.State != "active"
 	return v, nil
 }
@@ -461,7 +479,7 @@ func (m *Manager) activeVerification(ctx context.Context, a store.Agent, rev fun
 	if err != nil {
 		return Verification{}, false, err
 	}
-	return assessAssignment(asg, rev(), tasks, m.agentCwdPath(a)), true, nil
+	return assessAssignment(asg, rev(), tasks, m.checkRoot(a)), true, nil
 }
 
 // RecordReport stores a report_done on the assignment that was active when the cat's current turn started (the
@@ -492,7 +510,7 @@ func (m *Manager) RecordReport(ctx context.Context, a store.Agent, summary strin
 	if err != nil {
 		return "", err
 	}
-	unverified := checkRequirementsPending(assessAssignment(asg, rev, tasks, m.agentCwdPath(a)).Completion)
+	unverified := checkRequirementsPending(assessAssignment(asg, rev, tasks, m.checkRoot(a)).Completion)
 	if err := m.DB.SetAssignmentReport(ctx, id, store.AssignmentReport{Summary: summary, At: store.Now(), Head: head, Evidence: evidence, Unverified: unverified}); err != nil {
 		return "", err
 	}

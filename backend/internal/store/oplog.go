@@ -37,6 +37,13 @@ type syncTable struct {
 	OwnerArg string
 	NodeCols []string // columns that reference node(id): a stub node row is created when unknown
 	HistCol  string   // timestamp column that sync.history_days applies to
+	// Sweep: a late-joiner snapshot deletes the rows the serving owner no longer has (tables with OwnerCol always
+	// are; with OwnerSQL=ownerOfAgent this opts in, matched through agent.node_id).
+	Sweep bool
+	// BeforePut runs in the apply transaction before a replica upserts a received row (cols = its decoded columns).
+	// It clears a stale local row that would clash with a unique index the owner keeps (the clashing row's own later
+	// op then restores it). Not part of the registry hash.
+	BeforePut func(ctx context.Context, c *sql.Conn, pk string, cols map[string]any) error
 
 	// AfterApply runs inside the apply transaction, once per applied page (ApplyOps batch, parked retry or snapshot
 	// page), after every op of the page and while sync_state.applying is still 1 (capture and guarded app triggers
@@ -68,7 +75,10 @@ func (t *syncTable) pkExpr(alias string) string {
 
 // SyncedSettingKeys are the `setting` rows that sync; every other key is node-local (node_id, node_name, model
 // caches, ...). A received op for another key is ignored.
-var SyncedSettingKeys = []string{"general_context", "attribution_email", "agent_defaults", "toy_defaults"}
+var SyncedSettingKeys = []string{"general_context", "attribution_email", "agent_defaults", "toy_defaults", PrimaryNodeKey}
+
+// PrimaryNodeKey is the synced setting naming the node the app talks to first (GET /info primary_node_id).
+const PrimaryNodeKey = "primary_node_id"
 
 var syncTables = []syncTable{
 	{Name: "project", PK: "id", Cols: []string{"name", "upstream_kind", "upstream_url", "default_branch", "context", "settings", "created_at", "git_credential_id"},
@@ -118,17 +128,41 @@ var syncTables = []syncTable{
 	// metadata only; the bytes are fetched by sha256 (/mesh/blob). The origin owns it.
 	{Name: "attachment", PK: "id", Owned: true, Cols: []string{"mime", "sha256", "created_at", "size", "width", "height", "orig_width", "orig_height", "orig_size"},
 		Defaults: map[string]any{"data": []byte{}, "blob_state": "remote"}},
+
+	// ---- cat-owned state (docs/design/sync-node-local-state.md slice 1): the node that runs the cat owns it ----
+	{Name: "work_queue", PK: "agent_id", Owned: true, OwnerSQL: ownerOfAgent, OwnerArg: "agent_id", Cols: []string{"paused", "hold"}},
+	{Name: "assignment", PK: "id", Owned: true, OwnerSQL: ownerOfAgent, OwnerArg: "agent_id",
+		Cols: []string{"agent_id", "seq", "goal", "scope", "acceptance", "checks", "kind", "base_head", "state", "created_at", "closed_at", "ack_by", "ack_at", "ack_note",
+			"reported_summary", "reported_at", "reported_head", "unverified_reports", "escalated_at", "constraints", "deliverables", "requirements", "submission_seq", "evidence"},
+		BeforePut: displaceAssignment},
+	{Name: "assignment_review", PK: "assignment_id", PKCols: []string{"assignment_id", "submission_seq", "requirement_id"}, Owned: true,
+		OwnerSQL: `SELECT a.node_id FROM assignment s JOIN agent a ON a.id=s.agent_id WHERE s.id=?`, OwnerArg: "assignment_id",
+		Cols: []string{"decision", "by", "note", "head", "at", "by_id"}},
+	{Name: "work_item", PK: "id", Owned: true, OwnerSQL: ownerOfAgent, OwnerArg: "agent_id", Sweep: true,
+		Cols:      []string{"agent_id", "seq", "text", "intent", "state", "source_ref", "blocked_reason", "assignment_id", "receipt", "created_at", "started_at", "dispatched_at", "completed_at"},
+		BeforePut: displaceActiveWork},
+	// metadata only (task_output stays local). cwd is a path on the owner: sent as '' when it is the cat's worktree
+	// root (what verification matches a check run against), else as '-'.
+	{Name: "task", PK: "id", Owned: true, OwnerSQL: ownerOfAgent, OwnerArg: "agent_id", HistCol: "started_at", Sweep: true,
+		Cols: []string{"agent_id", "worktree_id", "name", "command", "cwd", "state", "exit_code", "wake_on", "woke_at", "detached", "started_at", "ended_at",
+			"assignment_id", "head_start", "head_end", "dirty_start", "dirty_end", "heavy", "queued_at", "node_id", "placement", "snapshot", "base_head", "snapshot_dirty", "reason", "retry_of"},
+		Redact: map[string]string{"cwd": "CASE WHEN EXISTS(SELECT 1 FROM worktree w WHERE w.agent_id=%s.agent_id AND w.state='active' AND w.path=%s.cwd) THEN '' ELSE '-' END"}},
+	// the status of an account's login on its node (spawn and handover checks, the Accounts page); the home, the
+	// login itself and the secrets never leave the node
+	{Name: "account_node", PK: "account_id", PKCols: []string{"account_id", "node_id"}, Owned: true, OwnerCol: "node_id", NodeCols: []string{"node_id"},
+		Cols: []string{"home_path", "status"}, Redact: map[string]string{"home_path": "''"}},
 }
 
 const ownerOfAgent = `SELECT node_id FROM agent WHERE id=?`
 
 // syncExcluded lists the columns of synced tables that deliberately do not sync (none yet).
-var syncExcluded = map[string][]string{"attachment": {"data", "blob_state"}, "message": {"delivery", "delivered_at"} /* node-local delivery state of the queue (0036) */, "provider_account": {"env"}, "mcp_server": {"env", "headers"}}
+var syncExcluded = map[string][]string{"attachment": {"data", "blob_state"}, "message": {"delivery", "delivered_at"} /* node-local delivery state of the queue (0036) */, "provider_account": {"env"}, "mcp_server": {"env", "headers"},
+	"task": {"remote_seq"} /* the owner's read cursor into a placed task's job output */}
 
 // syncNotSynced classifies every other table, with the reason (checked by the drift test).
 var syncNotSynced = map[string]string{
-	"node": "local: holds pairing keys (receivers create stubs)", "account_node": "local login", "account_secret": "secret: travels only as an envelope sealed to each node (4b)",
-	"account_usage": "per node", "task": "node-local", "task_output": "node-local", "job": "node-local (worker side of a placed task)", "job_output": "node-local", "assignment": "node-local (task bindings and verification are per node)", "assignment_review": "node-local (belongs to an assignment)", "work_item": "node-local (a Purrvisor queue runs on its node)", "work_queue": "node-local", "backlog_item": "node-local (claims land in node-local work queues)", "backlog_dep": "node-local (belongs to backlog_item)", "issue_sync": "node-local (the poller runs on the node that owns the project)", "issue_link": "node-local (belongs to backlog_item)", "event": "node-local (decision 5)", "wakeup": "gone (boops)",
+	"node": "local: holds pairing keys (receivers create stubs)", "account_secret": "secret: travels only as an envelope sealed to each node (4b)",
+	"account_usage": "per node", "task_output": "node-local", "job": "node-local (worker side of a placed task)", "job_output": "node-local", "backlog_item": "node-local (claims land in node-local work queues)", "backlog_dep": "node-local (belongs to backlog_item)", "issue_sync": "node-local (the poller runs on the node that owns the project)", "issue_link": "node-local (belongs to backlog_item)", "event": "node-local (decision 5)", "wakeup": "gone (boops)",
 	"git_credential_secret": "secret: travels only as an envelope sealed to each node (4b)", "vault_secret_value": "secret: sealed per node, travels only as a vault_secret envelope (4b)", "vault_access": "node-local (the access log of the node the cat fetched on)", "secret_envelope": "local: ciphertext sealed to one peer (4b)", "secret_version": "local", "knowledge_entry": "rebuilt locally from the memory repo",
 	"node_key": "local: pinned peer identities (4b)", "sync_peer": "local", "sync_state": "local", "oplog": "local", "crdt_clock": "local", "sync_cursor": "local", "sync_ack": "local", "sync_parked": "local", "sync_snapshot": "local", "sync_backfill": "local", "oplog_horizon": "local",
 	"schema_migrations": "local: which migration files this node's binary applied",
@@ -540,6 +574,8 @@ func (db *DB) RecordAck(ctx context.Context, peer, origin string, seq int64) err
 type Change struct {
 	Table, PK, ProjectID string
 	Kind                 string // ins | upd | del
+	// AgentID: the cat an agent-owned row belongs to (work items, assignments, tasks, ...), read before a delete.
+	AgentID string
 }
 
 // ErrClockSkew: a remote op is further ahead of this node's clock than MaxSkewMS.

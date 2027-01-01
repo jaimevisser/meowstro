@@ -14,8 +14,9 @@ func (e *ReplicaError) Error() string {
 	return fmt.Sprintf("this cat is a read-only replica: it runs on %s", e.OwnerName)
 }
 
-// RequireOwner fails with a *ReplicaError when the agent (kind "agent"), or the agent a boop ("boop") or feed item
-// ("feed") belongs to, runs on another node. Unknown ids pass (the caller answers 404 itself).
+// RequireOwner fails with a *ReplicaError when the agent (kind "agent"), or the agent a boop ("boop"), feed item
+// ("feed"), work item ("work") or task ("task") belongs to, runs on another node. Unknown ids pass (the caller
+// answers 404 itself).
 func (m *Manager) RequireOwner(ctx context.Context, kind, id string) error {
 	owner, name, err := m.DB.OwnerNode(ctx, kind, id)
 	if err != nil || owner == "" || owner == m.NodeID {
