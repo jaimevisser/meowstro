@@ -2433,16 +2433,16 @@
     "api.nodeCredentialResponse": {
       "type": "object",
       "properties": {
-        "url": {
+        "token": {
           "type": "string"
         },
-        "token": {
+        "url": {
           "type": "string"
         }
       },
       "required": [
-        "url",
-        "token"
+        "token",
+        "url"
       ]
     },
     "api.okResponse": {
