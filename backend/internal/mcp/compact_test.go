@@ -15,8 +15,8 @@ func TestToolListSize(t *testing.T) {
 	s := &Server{tools: allTools()}
 	// purrvisor includes the five work_* queue tools (+1670 chars) and the four backlog_* tools (+1340 chars); land_work
 	// replaced the advertised merge_agent_work (now hidden, still callable) within the same budget; backlog titles (+60) and
-	// backlog_release (+340), "you may hold many" claims (+20), request_deploy (+250, the restart coordinator's one toy), send_message attachments (+90)
-	budgets := map[string]int{"purrvisor": 22170, "agent": 11790}
+	// backlog_release (+340), "you may hold many" claims (+20), request_deploy (+250, the restart coordinator's one toy), send_message attachments (+90), spawn_agent attachments (+100)
+	budgets := map[string]int{"purrvisor": 22280, "agent": 11790}
 	for kind := range budgets {
 		b, err := json.Marshal(map[string]any{"tools": toolEntries(s.Tools(kind))})
 		if err != nil {

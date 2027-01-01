@@ -4839,6 +4839,12 @@
         },
         "assignment": {
           "$ref": "#/$defs/core.AssignmentSpec"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -4855,7 +4861,8 @@
         "branch",
         "avatar_seed",
         "model",
-        "assignment"
+        "assignment",
+        "attachments"
       ]
     },
     "core.Suggestion": {
