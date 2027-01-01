@@ -45,6 +45,8 @@ type apiErr struct {
 		OwnerName    string `json:"owner_name"`
 		OwnerOffline bool   `json:"owner_offline"`
 		Reason       string `json:"reason"`
+		Since        int64  `json:"since"`
+		Epoch        int    `json:"epoch"`
 	}
 }
 
@@ -82,18 +84,21 @@ func TestOwnedCatHistoryReplicatesAndIsReadOnly(t *testing.T) {
 	if mine.Replica {
 		t.Fatal("the owner sees its own cat as a replica")
 	}
-	// the replica is read-only: every write answers 409 replica with the owner
+	// with the owner out of reach, the replica is read-only: every write answers 409 replica, owner offline (while
+	// A is reachable they are forwarded to it, see forward_e2e_test.go)
+	b.block(a)
 	for _, c := range []struct{ method, path string }{
 		{"POST", "/agents/" + cat.ID + "/messages"}, {"PATCH", "/agents/" + cat.ID}, {"DELETE", "/agents/" + cat.ID},
 		{"POST", "/agents/" + cat.ID + "/cancel"}, {"POST", "/agents/" + cat.ID + "/commit"}, {"POST", "/agents/" + cat.ID + "/merge"},
 		{"POST", "/agents/" + cat.ID + "/project"},
 	} {
 		code, er := b.code(c.method, c.path, map[string]any{"text": "hi", "name": "x", "project_id": proj.ID})
-		if code != 409 || er.Error.Code != "replica" || er.Error.OwnerNode != a.m.NodeID {
+		if code != 409 || er.Error.Code != "replica" || er.Error.OwnerNode != a.m.NodeID || !er.Error.OwnerOffline || er.Error.Reason != "no_route" {
 			t.Fatalf("%s %s on a replica: %d %+v", c.method, c.path, code, er)
 		}
 	}
-	if code, er := b.code("POST", "/boops", map[string]any{"agent_id": cat.ID, "name": "b", "prompt": "x", "config": map[string]any{"kind": "daily", "time": "09:00"}}); code != 409 || er.Error.Code != "replica" {
+	// a boop names its cat in the body (agentBody): not forwarded before slice F3
+	if code, er := b.code("POST", "/boops", map[string]any{"agent_id": cat.ID, "name": "b", "prompt": "x", "config": map[string]any{"kind": "daily", "time": "09:00"}}); code != 409 || er.Error.Code != "replica" || er.Error.OwnerOffline {
 		t.Fatalf("a boop on a replica cat: %d %+v", code, er)
 	}
 	if b.count(`SELECT COUNT(*) FROM message WHERE content LIKE '%hi%' AND role='user'`) != 0 {
@@ -112,6 +117,7 @@ func TestOwnedCatHistoryReplicatesAndIsReadOnly(t *testing.T) {
 	if b.count(`SELECT COUNT(*) FROM message`) != before || b.status(cat.ID) != "idle" {
 		t.Fatal("a replica cat ran on the replica node")
 	}
+	b.unblock(a)
 	// the owner can still be talked to, and the new turn replicates
 	a.must("POST", "/agents/"+cat.ID+"/messages", map[string]any{"text": "say second turn"}, nil)
 	a.waitOn("second turn", func() bool {
@@ -165,7 +171,8 @@ func TestOwnedOfflineNodeCatchesUpOnCatHistory(t *testing.T) {
 	if b.count(`SELECT COUNT(*) FROM boop`) != 1 {
 		t.Fatal("the boop did not replicate")
 	}
-	if code, er := b.code("POST", "/boops/"+firstBoop(b)+"/fire", nil); code != 409 || er.Error.Code != "replica" {
+	b.block(a) // reachable, the fire would be forwarded to A
+	if code, er := b.code("POST", "/boops/"+firstBoop(b)+"/fire", nil); code != 409 || er.Error.Code != "replica" || !er.Error.OwnerOffline {
 		t.Fatalf("fire on a replica boop: %d %+v", code, er)
 	}
 }
