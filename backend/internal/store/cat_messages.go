@@ -42,7 +42,8 @@ func scanCatMessage(r interface{ Scan(...any) error }) (CatMessage, error) {
 	return m, err
 }
 
-// AddCatMessage stores a cat message (m.ID and m.CreatedAt are set) and returns it with names resolved.
+// AddCatMessage stores a cat message (m.ID and m.CreatedAt are set, CreatedAt from the caller when it is not 0:
+// the core passes the node clock's time so the rate window and the stamp agree) and returns it with names resolved.
 func (db *DB) AddCatMessage(ctx context.Context, m CatMessage) (CatMessage, error) {
 	return db.AddCatMessageCC(ctx, m, nil)
 }
@@ -52,7 +53,9 @@ func (db *DB) AddCatMessageCC(ctx context.Context, m CatMessage, cc []string) (C
 	if m.ID == "" {
 		m.ID = NewID()
 	}
-	m.CreatedAt = Now()
+	if m.CreatedAt == 0 {
+		m.CreatedAt = Now()
+	}
 	_, err := db.ExecContext(ctx, `INSERT INTO cat_message(id,from_agent_id,to_agent_id,kind,text,reply_to,chat_message_id,created_at) VALUES(?,?,?,?,?,?,?,?)`,
 		m.ID, m.From.ID, m.To.ID, m.Kind, m.Text, nullStr(m.ReplyTo), nullStr(m.ChatMessageID), m.CreatedAt)
 	if err != nil {
