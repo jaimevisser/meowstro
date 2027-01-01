@@ -148,8 +148,8 @@ Each slice lands alone, with its tests. Backend slices include the migration, th
 - The loser is notified by `Poke` (transcript + prompt) and a purr on the loser's own feed (feeds are per cat; there is no project feed).
 - Received entries are checked (`checkClaimEntry`): owner = origin, hlc issued by the writer, no rewrite of an existing entry (this also shields the log from backlog item 01MB8QPGR4AEEPBWXS6KCVMY6W, the re-homing put), and a claim/release/done for a Purrvisor only from that Purrvisor's node. The last rule reads `agent.node_id` at apply time: **slice 7 must revisit it**, since after a handover a late op carrying an old claim would be checked against the new owner (use the handover table, rule 5).
 - `AppendOnly` owned tables send no delete op (an entry goes with its item's cascade).
-- A user's cancel that wins shows on the card as the status; a cancel that loses to a claim is not listed (only claims are in `lost_claims`).
-- Not handled: an item deleted on one node while another node claims it (the LWW delete wins, the claim entries go with the item; the claimer's work item stays queued, unlinked, without a notification). The claim check in `ClaimBacklog` no longer repeats the dependency condition in SQL (the transaction holds the database; `blocked` comes from `fillDeps`).
+- A user's cancel that wins shows on the card as the status; a cancel that loses to a claim is listed in `lost_claims` with `kind: cancel` (added after slice 2).
+- An item deleted on one node while another node claims it (added after slice 2, sync.md "Deleted while claimed"): the LWW delete wins; entries arriving for a tombstoned item are dropped, and the claimer's node cancels or unlinks its work item and tells the claimer (`backlog_claim_gone`). The claim check in `ClaimBacklog` no longer repeats the dependency condition in SQL (the transaction holds the database; `blocked` comes from `fillDeps`).
 
 ## Open questions for the user
 

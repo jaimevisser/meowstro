@@ -50,6 +50,7 @@ func (m *Manager) DeleteProject(ctx context.Context, id string) error {
 	}
 	m.removeProjectFolders(ctx, p, working, worktrees)
 	m.Bus.Publish("project.deleted", "", id, events.Ref{ID: id})
+	m.handleLostClaims(ctx) // claims on its backlog items went with them
 	return nil
 }
 
