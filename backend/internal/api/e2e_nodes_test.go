@@ -159,3 +159,56 @@ func TestAttributionEmail(t *testing.T) {
 		t.Fatalf("reset: %+v", a)
 	}
 }
+
+// The local app gets a paired peer's URL and key to talk to it directly; nobody else does.
+func TestNodeCredential(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	key, err := auth.LoadSecretFile(filepath.Join(dir, "pairing-key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lab := newEnvAuth(t, auth.Config{PairingKey: key, PairingFile: filepath.Join(dir, "pairing-key")})
+	mac := newEnv(t)
+	mac.must("POST", "/nodes", map[string]string{"url": lab.url, "key": key}, nil)
+	labID := lab.m.NodeID
+
+	var cred struct{ URL, Token string }
+	if code := mac.do("GET", "/nodes/"+labID+"/credential", nil, &cred); code != 200 || cred.URL != lab.url || cred.Token != key {
+		t.Fatalf("credential: %d %+v", code, cred)
+	}
+	// the returned token works on the peer's user API (not only the mesh)
+	peer := *lab
+	peer.tok = cred.Token
+	for _, path := range []string{"/info", "/agents", "/accounts"} {
+		if code := peer.do("GET", path, nil, nil); code != 200 {
+			t.Fatalf("peer %s with the credential: %d", path, code)
+		}
+	}
+	if code := mac.do("GET", "/nodes/"+mac.m.NodeID+"/credential", nil, nil); code != 403 {
+		t.Fatalf("self: want 403, got %d", code)
+	}
+	if code := mac.do("GET", "/nodes/nope/credential", nil, nil); code != 404 {
+		t.Fatalf("unknown: want 404, got %d", code)
+	}
+	// a pairing-key caller (another node) is refused, and a made-up token never gets in
+	for _, tok := range []string{key, "an-agent-token-an-agent-token-1234"} {
+		c := *lab
+		c.tok = tok
+		want := 403
+		if tok != key {
+			want = 401
+		}
+		if code := c.do("GET", "/nodes/"+labID+"/credential", nil, nil); code != want {
+			t.Fatalf("token %q: want %d, got %d", tok[:4], want, code)
+		}
+	}
+	// the listing never carries the token
+	var raw []map[string]any
+	mac.must("GET", "/nodes", nil, &raw)
+	for _, n := range raw {
+		if _, ok := n["token"]; ok || fmt.Sprint(n) != strings.ReplaceAll(fmt.Sprint(n), key, "") {
+			t.Fatalf("node listing leaks the token: %v", n)
+		}
+	}
+}

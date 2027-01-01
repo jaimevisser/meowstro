@@ -1344,6 +1344,14 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/nodes/{id}/credential",
+      "file": "routes_nodes.go",
+      "response": {
+        "$ref": "#/$defs/api.nodeCredentialResponse"
+      }
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/pairing",
       "file": "routes_nodes.go",
       "response": {
@@ -2420,6 +2428,21 @@
       },
       "required": [
         "name"
+      ]
+    },
+    "api.nodeCredentialResponse": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "token"
       ]
     },
     "api.okResponse": {
