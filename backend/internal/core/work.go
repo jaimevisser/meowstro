@@ -368,6 +368,9 @@ func (m *Manager) CompleteWork(ctx context.Context, id string, r WorkReceipt) (w
 	if w.State != "active" && w.State != "waiting" && w.State != "queued" && w.State != "saved" {
 		return w, false, badf("only an active, waiting, queued or saved item can be completed (this one is %s)", w.State)
 	}
+	if w.State == "saved" && w.Intent == "note" {
+		return w, false, badf("a saved note is not work and cannot be completed")
+	}
 	if err := m.workGate(ctx, w); err != nil {
 		return w, false, err
 	}
