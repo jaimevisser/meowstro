@@ -64,6 +64,8 @@ Every table of a freshly migrated database (`sqlite_master`), columns in declara
 | `cat_message_cc` | `message_id` text pk, `agent_id` text pk |
 | `cat_pair` | `a_id` text pk, `b_id` text pk, `count` integer not null, `paused` integer not null, `feed_id` text, `updated_at` integer not null |
 | `crdt_clock` | `tbl` text pk, `pk` text pk, `col` text pk, `hlc` text not null |
+| `deploy` | `id` text pk, `state` text not null, `feed_id` text not null, `sha` text not null, `running_version` text not null, `worktree` text not null, `backup_path` text not null, `log_path` text not null, `installer_pid` integer not null, `error` text not null, `checks` text not null, `created_at` integer not null, `started_at` integer not null, `finished_at` integer not null |
+| `deploy_request` | `id` text pk, `agent_id` text not null, `reason` text not null, `deploy_id` text not null, `created_at` integer not null |
 | `event` | `id` integer pk, `at` integer not null, `agent_id` text, `project_id` text, `type` text not null, `payload` text not null |
 | `feed_attachment` | `feed_item_id` text pk, `attachment_id` text pk |
 | `feed_item` | `id` text pk, `agent_id` text not null, `kind` text not null, `title` text not null, `body` text, `options` text, `diff_ref` text, `state` text not null, `answer` text, `created_at` integer not null, `resolved_at` integer |
@@ -184,6 +186,9 @@ Migration `0031_work_backlog`. Node-local (not synced). `backlog_item(id, projec
 ## Issue sync
 
 Migration `0034_issue_sync`. Node-local (not synced; the poller runs on the node that owns the project). `issue_sync(project_id PK FK cascade, enabled, label default 'meowstro', state 'open', assignee, comment_back, etag, last_run, last_ok, last_error, gate_mode triage|label_only|unverified, allow_label_only, truncated, writeback_error)`: configuration and last-run state, never a token. `issue_link(id, project_id FK cascade, provider github|gitlab, host, repo, number, url, title, backlog_item_id FK set null, state imported|skipped|closed, remote_updated, content_hash, gate_actor, note, created_at, updated_at, UNIQUE(project_id, provider, host, repo, number))`: the dedupe key and the link from an issue to its backlog item (`skipped` = the label was not set by a triager; it is looked at again only when the issue changes). The item itself is an ordinary `backlog_item`; `BacklogItem.issue` is derived from the link.
+
+## deploy and deploy_request (migration `202701011200_deploy_requests`)
+These two tables belong to the restart coordinator ([architecture.md](architecture.md#restart-coordinator)) and are node-local, not synced. Each `request_deploy` call adds a `deploy_request` row with `deploy_id = ''`. A `deploy` is one batched restart, with `state` one of `asking`, `later`, `approved`, `installing`, `verified` or `failed`. `feed_id` is its "Restart now?" Hairball. `sha` and `running_version` are what was installed over what. `backup_path`, `log_path` and `installer_pid` describe the run. `checks` holds the post-restart verification as JSON (`[{name, ok, detail}]`). Creating a deploy, or approving one, takes every pending request: the new rows plus the rows of deploys in `later`, which stay attached and ride along with the next deploy. `started_at` is wall-clock milliseconds. A node whose process started after it verifies that deploy.
 
 ## Assignments and check binding
 

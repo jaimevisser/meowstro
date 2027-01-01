@@ -125,6 +125,7 @@ var syncNotSynced = map[string]string{
 	"git_credential_secret": "secret: travels only as an envelope sealed to each node (4b)", "vault_secret_value": "secret: sealed per node, travels only as a vault_secret envelope (4b)", "vault_access": "node-local (the access log of the node the cat fetched on)", "secret_envelope": "local: ciphertext sealed to one peer (4b)", "secret_version": "local", "knowledge_entry": "rebuilt locally from the memory repo",
 	"node_key": "local: pinned peer identities (4b)", "sync_peer": "local", "sync_state": "local", "oplog": "local", "crdt_clock": "local", "sync_cursor": "local", "sync_ack": "local", "sync_parked": "local", "sync_snapshot": "local", "sync_backfill": "local", "oplog_horizon": "local",
 	"schema_migrations": "local: which migration files this node's binary applied",
+	"deploy":            "node-local (a restart of this machine's app)", "deploy_request": "node-local (belongs to deploy)",
 }
 
 func quoteList(ss []string) string {
