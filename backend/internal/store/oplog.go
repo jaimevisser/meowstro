@@ -172,8 +172,8 @@ const ownerOfAgent = `SELECT node_id FROM agent WHERE id=?`
 
 // syncExcluded lists the columns of synced tables that deliberately do not sync (none yet).
 var syncExcluded = map[string][]string{"attachment": {"data", "blob_state"}, "message": {"delivery", "delivered_at"} /* node-local delivery state of the queue (0036) */, "provider_account": {"env"}, "mcp_server": {"env", "headers"},
-	"task": {"remote_seq"} /* the owner's read cursor into a placed task's job output */,
-	"backlog_item":  {"status", "claimed_by", "work_item_id", "claimed_at", "done_at", "claim_head"} /* materialised on each node from backlog_claim */,
+	"task":          {"remote_seq"},                                                                  /* the owner's read cursor into a placed task's job output */
+	"backlog_item":  {"status", "claimed_by", "work_item_id", "claimed_at", "done_at", "claim_head"}, /* materialised on each node from backlog_claim */
 	"backlog_claim": {"lost"} /* node-local: whether this node handled its own lost claim */}
 
 // syncNotSynced classifies every other table, with the reason (checked by the drift test).
