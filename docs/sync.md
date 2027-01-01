@@ -9,7 +9,8 @@
 - **Pull, never push.** Every node pulls from every peer it can reach (cursor per peer). A peer needs no write access to another node's DB or repo; an offline node simply catches up when it (or the peer) returns. A cheap `POST /mesh/nudge` (no body) after a local write makes the peer pull now instead of at the next poll.
 - **One writer per datum, or a deterministic merge.** Owned data has one writing node (no conflicts); shared data is per-column last-writer-wins on a hybrid logical clock; memory logs are conflict-free by file layout.
 - **Idempotent and resumable.** Every apply is an upsert keyed by primary key; cursors advance only after the batch is committed; replaying any batch changes nothing.
-- **Trust model:** a paired node is fully trusted (it already has the whole API via the pairing key). Sync adds no per-row ACL. Until the Ed25519 key exchange ([auth.md](auth.md)) exists, `/mesh/*` accepts the local token or pairing key exactly like the rest of the API; afterwards signed node calls only.
+- **Trust model:** a paired node is fully trusted (it already has the whole API via the pairing key). Sync adds no per-row ACL. Since stage 4b `/mesh/*` accepts signed node calls from registered peers only (the pairing key only on `/mesh/register`).
+- **Routes (design, not built):** pulls, blobs, bundles and `/mesh/secrets` will go through one mesh transport that reaches a peer directly, over a reverse link (a node behind NAT dials out and is pulled through that link) or through a one-hop relay; the protocols below do not change, and "pull, never push" stays (a reverse link changes who dials, not who pulls). See [design/mesh-one-workspace.md](design/mesh-one-workspace.md).
 - Plain SQLite, CGO-free, no CRDT extension. Sync runs on top of the existing `pollPeers` loop (5 s tick, `online` transition triggers an immediate full round).
 
 ## Data classes (what syncs how)
@@ -123,7 +124,7 @@ A cat's work queue (`work_queue`, `work_item`), its assignments (`assignment`, `
 
 ## Wire protocol shared by stages 2-4
 
-Auth: `Authorization: Bearer <pairing key>` today. All routes are peer-only (`403` for OIDC users is not needed: they have the same rights). Base `/api/v1/mesh`.
+Auth: signed node calls (`Authorization: Meowstro-Sig …`, stage 4b; the pairing key bearer was the pre-4b form). Planned signature v2 adds the target node and a nonce ([design/mesh-one-workspace.md](design/mesh-one-workspace.md#3-signatures-v2-and-sealing)). All routes are peer-only (`403` for OIDC users is not needed: they have the same rights). Base `/api/v1/mesh`. The routing and forwarding design adds `GET /mesh/ping`, `GET /mesh/routes`, `GET /mesh/link`, `GET /mesh/relay`, `GET /mesh/relay/in`, `POST /mesh/forward`, `GET /mesh/forward/stream`, `GET /mesh/events` and `POST /mesh/poke` (wire formats in that note).
 
 | Endpoint | Purpose |
 |---|---|
@@ -296,7 +297,7 @@ Which rows: `account_secret` and `git_credential_secret` (by id of the owning sh
 ## Open questions (need the user's decision)
 
 1. **Does a Purrvisor's session move?** Default proposal: no. Purrvisors stay on the always-on lab node (as decided); other nodes hold a read-only replica. Failover (below) would start a *new* session seeded from the replicated transcript, never continue the old one.
-2. **Who owns writes on a replica?** Proposal: the owner node only; a replica's UI actions (send message, answer feed) are forwarded to the owner through `POST /mesh/forward` (local queue when the owner is offline, delivered on return) rather than refused. Alternative: refuse with `409` in v1. Which?
+2. **Who owns writes on a replica?** *Answered (user, 2027-01-01; design in [design/mesh-one-workspace.md](design/mesh-one-workspace.md#4-forwarding)):* the owner node only. A replica's UI actions are forwarded to the owner through `POST /mesh/forward`; when the owner has no route the action is refused (`409 replica`, `owner_offline: true`, with the reason), **never queued**. Only node-originated messages (pokes, a kitten's report to a Purrvisor elsewhere) use a durable, visible outbox.
 3. **Full history on every node?** Laptop disk vs "all nodes hold all data": default everything; `sync.history_days` per node and per-node opt-out of blobs. OK?
 4. **Retention/deletion:** do deletes and pruning (90-day `turn_usage`, archived agents, project delete) propagate (current proposal: project/agent deletes yes via tombstones; pruning no)? Is a right-to-forget needed (delete everywhere, even offline peers on return)?
 5. **`event` table:** replicate for a mesh-wide audit trail (new ids, `origin` column, +1 commit) or keep per-node?
@@ -313,13 +314,13 @@ Defaults taken so the stages can start; change any of them in this file when the
 | # | Decision |
 |---|---|
 | 1 | A Purrvisor's session does not move between nodes. Other nodes hold a read-only replica; failover starts a new session seeded from the transcript. |
-| 2 | v1 refuses writes on a replica with `409 replica` (+ `owner_node`). Forwarding to the owner (`POST /mesh/forward`) comes later. |
+| 2 | v1 refuses writes on a replica with `409 replica` (+ `owner_node`). Forwarding to the owner (`POST /mesh/forward`) comes later, without a queue for user writes: [design/mesh-one-workspace.md](design/mesh-one-workspace.md) (slices F1-F6). |
 | 3 | Every node holds all history by default; `sync.history_days` and a blob opt-out are per-node settings for small nodes. |
 | 4 | Project/agent deletes propagate (tombstones); pruning does not. No right-to-forget in v1. |
 | 5 | `event` stays per node in v1. |
 | 6 | **Decided by the user (2026-12-18):** secrets sync only as ciphertext sealed to each receiving node's key (stage 4b, after the Ed25519 key exchange). Until 4b ships, no secret syncs. |
 | 7 | A paired node is fully trusted in v1. |
-| 8 | Chains with relay are fine; no auto-discovery of unpaired nodes. |
+| 8 | Chains with relay are fine; no auto-discovery of unpaired nodes. (Op relay through chains stays; routing adds direct, reverse and relayed routes between nodes. Introducing unpaired nodes through a shared peer, with mesh-wide revocation, was decided by the user on 2027-01-01 (decision 1 of [design/mesh-one-workspace.md](design/mesh-one-workspace.md#decisions-user-2027-01-01), slice R5).) |
 | 9 | Opt-in two-node failover stays as designed; revisit after stage 3. |
 | 10 | Last-writer-wins per canvas note is fine for v1. |
 
@@ -343,11 +344,13 @@ Stages 1 and 2 are independent and can be built in parallel; roadmap M3's "oplog
 - **Resuming on a new node**: the normalized transcript is replicated, but a provider's native session state (e.g. Claude's session file) lives in the account home. Order of preference: (1) replicate the provider session file as part of the session (Claude: small JSONL), resume natively; (2) otherwise start a fresh session seeded with the transcript summary + last N turns. Adapter declares which it supports.
 - **Work in flight**: worktrees are node-local, so agents **checkpoint**: periodic WIP commits to `refs/meowstro/wip/<agent>` pushed to a peer replica (`mesh` remote). A failover agent starts its worktree from the latest checkpoint; uncommitted changes since then are lost (documented, and the checkpoint interval is configurable).
 - **Planned move** (both nodes up, no failover): [work-nodes.md](work-nodes.md#move-a-cat-between-nodes) (design).
-- A sleeping laptop is just "offline": the lab node keeps its own Purrvisors and agents running; the UI can connect to the lab node directly (its URL plus the local token or OIDC) while the Mac is away.
+- A sleeping laptop is just "offline": the lab node keeps its own Purrvisors and agents running. Other nodes pull the laptop's data again when it returns (through its reverse link when it is behind NAT, once routing ships).
 
 ## UI implication
 
-The app can connect to several nodes and merges their views; when one node is down its agents show an *unreachable* badge, or *moved* if failed over.
+*Superseded (design, not built): [design/mesh-one-workspace.md](design/mesh-one-workspace.md).* The app talks to **one** node, its entry node (the local node on the Mac). Reads come from that node's replicas; writes to resources another node owns are forwarded to the owner along the best route (direct, reverse link, or one relay hop); transient events and terminals of remote cats are relayed through the entry node. When an owner has no route its agents show an *unreachable* badge (transcripts still readable) and writes are refused with the reason, never queued; *moved* if failed over. Each peer shows its route in Cat Trees (direct, relayed via X, unreachable).
+
+**Until then** (built): the Mac app talks to the node named by the synced setting `primary_node_id` directly (URL and key from `GET /nodes/{id}/credential`) and falls back to the local node, where cats owned elsewhere are read-only (`409 replica`). The "Log in on: <node>" wizard uses the same credential route. Both stay until slice F5 is installed on the user's app and are removed one release later. The earlier plan of an app that connects to several nodes and merges their views is dropped.
 
 ## Vault secrets (credential vault)
 
