@@ -153,8 +153,23 @@ echo "installed $DEST ($VERSION)"
 # -g: open in the background so a reinstall never pulls you to the app (or to its Space)
 # start with a clean environment: a cat running this script has XDG_CONFIG_HOME/CLAUDE_* of its account home, and the
 # node would inherit them (gh and git would then look for their login in the wrong place)
+# `open` can fail right after the bundle was replaced ("executable is missing": LaunchServices still has the old one
+# cached). Never let that abort the script (set -e): re-register and retry with a back-off, so verify_restart always
+# runs and a failure is reported loudly instead of leaving the app down.
 open_app() {
-  env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin" open -g "$DEST"
+  local i
+  for i in 1 2 3 4 5; do
+    if env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin" open -g "$DEST"; then
+      return 0
+    fi
+    echo "open failed (attempt $i/5), re-registering and retrying" >&2
+    [ -x "$LSREGISTER" ] && "$LSREGISTER" -f "$DEST" >/dev/null 2>&1
+    sleep $((i * 2))
+  done
+  echo "open failed 5 times, starting the app binary directly" >&2
+  env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin" \
+    nohup "$DEST/Contents/MacOS/Meowstro" >/dev/null 2>&1 &
+  return 0
 }
 [ "$OPEN" = 1 ] || exit 0
 open_app
