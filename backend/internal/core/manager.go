@@ -54,6 +54,8 @@ type Config struct {
 	App          AppControl     // quits/relaunches the desktop app around a node shutdown (set by main; nil = only the node exits)
 	Exit         func(code int) // ends the process after a shutdown (set by main; tests fake it)
 	StartBoops   bool           // fire the node_start boops shortly after start (main sets it; tests call FireStartBoops themselves)
+	// WorktreeSweeper runs the periodic worktree sweep (worktree_sweep.go; main sets it, tests call SweepWorktrees).
+	WorktreeSweeper bool
 	// SecretHelper is a binary with the `secret` subcommand (the node binary; main sets it). The node puts a
 	// `meowstro` wrapper for it on every cat's PATH; empty = no wrapper.
 	SecretHelper string
@@ -107,6 +109,7 @@ func (c Config) StateRoot() string {
 type Manager struct {
 	watch  watchState
 	jan    janitorState
+	wts    worktreeSweeper
 	clk    clock.Clock // Cfg.Clock or the wall clock
 	Cfg    Config
 	DB     *store.DB
@@ -250,6 +253,9 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	m.initLocalModel()
 	m.reconcileInterrupted(ctx)
 	go m.scheduler()
+	if cfg.WorktreeSweeper {
+		go m.runWorktreeSweeper()
+	}
 	go m.watchLoop()
 	// node start: messages that waited in the previous run's in-memory queue were never delivered (before anything
 	// new can be queued)

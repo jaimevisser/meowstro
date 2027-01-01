@@ -145,6 +145,7 @@ var routeIO = map[string]IO{
 	"POST /api/v1/agents/{id}/assignments/{aid}/signoff": {In: postAgentsAssignmentsSignoffRequest{}, Out: core.ReviewResult{}},
 	"GET /api/v1/storage":                                {Out: storageResponse{}},
 	"POST /api/v1/storage":                               {In: postStorageRequest{}, Out: restartingResponse{}},
+	"GET /api/v1/storage/worktrees":                      {Out: core.WorktreeReport{}},
 	"GET /api/v1/boops":                                  {Out: []store.Boop(nil)},
 	"POST /api/v1/boops":                                 {In: core.BoopSpec{}, Out: store.Boop{}},
 	"PATCH /api/v1/boops/{id}":                           {In: core.BoopSpec{}, Out: store.Boop{}},

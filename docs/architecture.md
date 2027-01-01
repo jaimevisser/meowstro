@@ -97,6 +97,21 @@ Tests pass a `*clock.Fake` (`clock.NewFake(start)`): it only moves on `Advance`/
 - **Ready to land**: a done or idle kitten with unlanded commits after `janitor.ready_to_land_hours` (default 6, `0` = off) gets `ready_to_land` (in memory, set on `AgentView`, `agent.updated` patch field `ready_to_land`), and the parent is poked once; the poke is remembered in the node setting `janitor.notified.<agent id>` so a restart does not repeat it. The flag clears when the kitten leaves `done` or lands.
 - **Settings** are node-local `setting` rows (integers, no API route yet).
 
+## Worktree lifecycle
+
+A cat's worktree (`<data>/work/<project>/<cat>`, see [Git model](#git-model)) is created at spawn and stays when the cat is retired: `ArchiveAgent` (the janitor's retire, `DELETE /agents/{id}`) only ends the agent row. Deleting a project removes its worktrees with it (`projects_delete.go`), and the landing temp worktrees are removed by `land.go`. Everything else is left to the **worktree sweeper** (`internal/core/worktree_sweep.go`), which runs 2 min after start and then hourly (`core.Config.WorktreeSweeper`, set by `main`; tests call `Manager.SweepWorktrees`). It only looks at this node's `worktree` rows and removes one only when all of these hold, checked in this order (the first that fails is the reported reason):
+
+1. the path is inside `<data>/work` with symlinks resolved (`outside_work`);
+2. the agent row exists (`no_agent`) and is not a Purrvisor (`purrvisor`: never removed, archived or not, primary or abandoned);
+3. the agent is archived, `ended_at` set (`active_cat`);
+4. the folder exists (`missing`: the row is set `removed` and the repo gets `git worktree prune`; an active cat's or Purrvisor's missing folder is only reported);
+5. no running or queued task (`busy`);
+6. `git status --porcelain --untracked-files=all` is empty, so no modified, staged or untracked file (`dirty`; ignored files such as `build/` do not count);
+7. the checked-out `HEAD` and the row's branch are both ancestors of the project's default branch in the replica (`git merge-base --is-ancestor`; `unmerged`, so a squash merge stays and is left to the user);
+8. the agent's last activity (latest of its end, last message, last task start/end, and `HEAD`'s commit time) is older than `storage.worktree_grace_hours` (node setting, default 24; `grace`). With the setting at `0` nothing is removed (reported `eligible`).
+
+Removal is `git worktree remove <path>` **without** `--force` (git itself refuses a dirty or locked worktree once more), then `git worktree prune`; the folder must be gone afterwards, then the row is set `removed`. The branch is kept (a merged branch costs nothing and is history). Each removal is logged to `node.log` (`worktree sweep: removed path=… bytes=…`, and a `done` line with `bytes_freed`). Directories `work/<project>/<name>` that no live row points at are reported as `orphan`, never deleted. `GET /storage/worktrees` is a dry run with the same checks (every kept worktree with reason, detail, size, last activity, and the last sweep's removals), for the future Settings → Storage page. A sweep and a report never run at the same time (one mutex).
+
 ## Context guard
 
 `internal/core/context_guard.go` keeps kitten contexts small without a Purrvisor resetting them by hand. Node setting `agents.context_guard_tokens` (`core.ContextGuardKey`, integer tokens, default **120000**, `0` = off; a node-local `setting` row like the Janitor's, no API route yet).
