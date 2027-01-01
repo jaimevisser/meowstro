@@ -334,6 +334,8 @@ type SpawnChoice struct {
 	Provider  string `json:"provider,omitempty"`
 	Model     string `json:"model,omitempty"` // wantModel as the chosen provider serves it ("" = provider default)
 	Reason    string `json:"reason"`
+	// Candidates is how many ready accounts could serve the model; with 1 there was nothing to choose.
+	Candidates int `json:"-"`
 }
 
 // PickSpawnAccount chooses the account for a new cat that was given none. Candidates are ready accounts that can
@@ -386,7 +388,7 @@ func PickSpawnAccount(now int64, cfg BalanceConfig, accounts []BalAccount, usage
 		}
 	}
 	out := func(c cand, reason string) (SpawnChoice, bool) {
-		return SpawnChoice{AccountID: c.st.acc.ID, Provider: c.st.acc.Provider, Model: c.model, Reason: reason}, true
+		return SpawnChoice{AccountID: c.st.acc.ID, Provider: c.st.acc.Provider, Model: c.model, Reason: reason, Candidates: len(roomy) + len(measured) + len(blind) + len(spent)}, true
 	}
 	total := len(roomy) + len(measured) + len(blind) + len(spent)
 	if total == 0 {

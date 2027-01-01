@@ -678,7 +678,7 @@ func TestSpawnWithImages(t *testing.T) {
 	if _, err := c.m.DB.ExecContext(context.Background(), `UPDATE provider_account SET protocol='acp-none'`); err != nil {
 		t.Fatal(err)
 	}
-	if out, ok := c.mcpTool(c.pv.ID, "spawn_agent", map[string]any{"project": "p1", "task": "x", "name": "Bad", "enabled_toys": []string{}, "attachments": []string{img}}); ok || !strings.Contains(out, "cannot take images") {
+	if out, ok := c.mcpTool(c.pv.ID, "spawn_agent", map[string]any{"project": "p1", "task": "x", "name": "Bad", "account": c.pv.AccountID, "enabled_toys": []string{}, "attachments": []string{img}}); ok || !strings.Contains(out, "cannot take images") {
 		t.Fatalf("unsupported: %v %s", ok, out)
 	}
 	if n := count(); n != before {

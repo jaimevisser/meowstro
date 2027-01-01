@@ -41,6 +41,7 @@ type SpawnSpec struct {
 	Model      string          `json:"model"`
 	// AccountReason is why AccountID was chosen automatically (PickAccount run by the caller); it is shown with the spawn.
 	AccountReason string `json:"-"`
+	AccountQuiet  bool   `json:"-"` // the pick had no alternative: no feed item
 	// Assignment, when set, is opened before the task is delivered; its goal defaults to Task.
 	Assignment *AssignmentSpec `json:"assignment"`
 	// Attachments are image attachment ids (POST /attachments) the first prompt carries, like a chat message's images.
@@ -84,6 +85,7 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 		return store.Agent{}, badf("node %s is not this node; remote spawn is not available yet", s.NodeID)
 	}
 	var choice *store.AccountChoice
+	quiet := false
 	if s.AccountID == "" {
 		c, err := m.PickAccount(ctx, "", s.Model)
 		if err != nil {
@@ -91,8 +93,10 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 		}
 		s.AccountID, s.Model = c.AccountID, c.Model
 		choice = &store.AccountChoice{AccountID: c.AccountID, Reason: c.Reason}
+		quiet = c.Candidates < 2 // nothing was chosen between: no feed item
 	} else if s.AccountReason != "" {
 		choice = &store.AccountChoice{AccountID: s.AccountID, Reason: s.AccountReason}
+		quiet = s.AccountQuiet
 	}
 	acc, err := m.DB.GetAccount(ctx, s.AccountID)
 	if err != nil {
@@ -175,7 +179,9 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 	m.index(ctx, a, "agent", a.ID, a.Name, a.Kind+" "+s.Task+" "+s.Context)
 	m.Bus.Publish("agent.created", a.ID, a.ProjectID, a)
 	if choice != nil {
-		_, _ = m.PostFeed(ctx, FeedSpec{AgentID: a.ID, Kind: "purr", Title: a.Name + " runs on " + acc.Label, Body: "Account chosen automatically: " + choice.Reason})
+		if !quiet {
+			_, _ = m.PostFeed(ctx, FeedSpec{AgentID: a.ID, Kind: "purr", Title: a.Name + " runs on " + acc.Label, Body: "Account chosen automatically: " + choice.Reason})
+		}
 		a.AccountChoice = choice
 	}
 	task := strings.TrimSpace(s.Task)
