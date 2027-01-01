@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core"
+	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -192,7 +193,8 @@ tool message_agent {"agent":"Kid","text":"bad","kind":"shout"}`, q.ID)}, nil)
 func TestDirectMessaging(t *testing.T) {
 	slowTest(t)
 	t.Parallel()
-	c := newCats(t, "Ann", "Bob", "Eve")
+	clk := clock.NewFake(time.Now()) // the rate window runs on the node clock
+	c := newCatsClock(t, clk, "Ann", "Bob", "Eve")
 	ann, bob, eve := c.kids["Ann"], c.kids["Bob"], c.kids["Eve"]
 
 	// siblings: record, attribution, supervisor copy (API only, not in the Purrvisor's transcript)
@@ -280,10 +282,10 @@ tool send_message {"to":"Nobody","text":"x"}`, eve.ID)}, nil)
 		}
 	}
 
-	// rate cap: CatRateLimit messages per sender per minute, the rest is refused without a record. Bob has sent
-	// nothing yet; all but one of his allowance is written straight to the store, so his turn makes two MCP calls
-	// instead of a dozen: under load a dozen serial calls outlast the wait, and the window is wall-clock time, so
-	// a slow test would also see Ann's earlier messages age out of it
+	// rate cap: CatRateLimit messages per sender per minute on the node clock, the rest is refused without a record.
+	// Bob has sent nothing yet; all but one of his allowance is written straight to the store (stamped from the fake
+	// clock), so his turn makes two MCP calls instead of a dozen: under load a dozen serial calls outlast the wait.
+	// The fake clock does not move, so no message ages out of the window however slow the test is.
 	sentBy := func(id string) int {
 		n := 0
 		for _, it := range c.catMessages(id, "limit=200").Items {
@@ -297,7 +299,7 @@ tool send_message {"to":"Nobody","text":"x"}`, eve.ID)}, nil)
 		t.Fatalf("Bob sent %d messages before the rate cap check", n)
 	}
 	for i := 0; i < core.CatRateLimit-1; i++ {
-		if _, err := c.m.DB.AddCatMessage(context.Background(), store.CatMessage{From: store.CatRef{ID: bob.ID}, To: store.CatRef{ID: ann.ID}, Kind: "note", Text: fmt.Sprintf("spam %d", i)}); err != nil {
+		if _, err := c.m.DB.AddCatMessage(context.Background(), store.CatMessage{From: store.CatRef{ID: bob.ID}, To: store.CatRef{ID: ann.ID}, Kind: "note", Text: fmt.Sprintf("spam %d", i), CreatedAt: clk.Now().UnixMilli()}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -310,6 +312,17 @@ tool send_message {"to":"Ann","text":"one too many"}`}, nil)
 	}
 	if n := sentBy(bob.ID); n != core.CatRateLimit {
 		t.Fatalf("Bob has %d records, want exactly the cap %d", n, core.CatRateLimit)
+	}
+
+	// the window rolls with the clock: a message exactly CatRateWindow old still counts, one ms older no longer does
+	clk.Advance(time.Duration(core.CatRateWindow) * time.Millisecond)
+	c.must("POST", "/agents/"+bob.ID+"/messages", map[string]string{"text": `tool send_message {"to":"Ann","text":"still counted"}`}, nil)
+	eventually(t, "second refusal", func() bool { return strings.Count(c.transcript(bob.ID), "slow down") == 2 })
+	clk.Advance(time.Millisecond)
+	c.must("POST", "/agents/"+bob.ID+"/messages", map[string]string{"text": `tool send_message {"to":"Ann","text":"window rolled"}`}, nil)
+	eventually(t, "sent after the window", func() bool { return strings.Count(c.transcript(bob.ID), `\"status\":\"sent\"`) == 2 })
+	if n := sentBy(bob.ID); n != core.CatRateLimit+1 {
+		t.Fatalf("Bob has %d records, want %d", n, core.CatRateLimit+1)
 	}
 }
 
@@ -397,6 +410,14 @@ func TestLoopGuardKeepPaused(t *testing.T) {
 	}
 	c.must("POST", "/agents/"+cy.ID+"/messages", map[string]string{"text": chainTool(steps)}, nil)
 	var p store.CatPair
+	// one wait per hop: every hop is a turn of its own, and under load a turn takes seconds, so one wait for the whole
+	// chain would bound the sum of all its turns. The pair counter grows by one per delivered hop.
+	for n := 1; n <= testLoopLimit; n++ {
+		eventually(t, fmt.Sprintf("hop %d/%d counted", n, testLoopLimit), func() bool {
+			p, _ = c.m.DB.GetCatPair(context.Background(), cy.ID, dot.ID)
+			return p.Count >= n || p.Paused
+		})
+	}
 	eventually(t, "paused", func() bool { p, _ = c.m.DB.GetCatPair(context.Background(), cy.ID, dot.ID); return p.Paused })
 	c.must("POST", "/feed/"+p.FeedID+"/answer", map[string]string{"answer": "Keep paused"}, nil)
 	if q, _ := c.m.DB.GetCatPair(context.Background(), cy.ID, dot.ID); !q.Paused {

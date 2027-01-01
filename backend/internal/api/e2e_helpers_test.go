@@ -385,7 +385,16 @@ func newCats(t *testing.T, names ...string) *catsEnv { return newCatsLoop(t, 0, 
 
 // newCatsLoop is newCats on a node whose loop guard pauses a pair after loopLimit messages (0 = the default).
 func newCatsLoop(t *testing.T, loopLimit int, names ...string) *catsEnv {
-	e := newEnvOpts(t, envOpts{catLoopLimit: loopLimit})
+	return newCatsOpts(t, envOpts{catLoopLimit: loopLimit}, names...)
+}
+
+// newCatsClock is newCats on a node on the fake clock clk (the cat-message rate window runs on it).
+func newCatsClock(t *testing.T, clk *clock.Fake, names ...string) *catsEnv {
+	return newCatsOpts(t, envOpts{clock: clk}, names...)
+}
+
+func newCatsOpts(t *testing.T, o envOpts, names ...string) *catsEnv {
+	e := newEnvOpts(t, o)
 	c := &catsEnv{env: e, kids: map[string]store.Agent{}}
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
