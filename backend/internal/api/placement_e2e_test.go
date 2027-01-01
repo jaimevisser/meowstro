@@ -752,33 +752,35 @@ func TestInboundJobsShareHeavySlotsWithLocalTasks(t *testing.T) {
 	var local store.Agent
 	r.b.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Local", "account_id": acc.ID, "task": "say hi"}, &local)
 	r.b.must("PUT", "/settings/task-limits", map[string]int{"heavy_slots": 1}, nil)
-	// the local task holds the slot until released: a timed sleep can end under load before the job is seen queued
-	release := filepath.Join(t.TempDir(), "release")
-	lt, err := r.b.m.StartTask(ctx, local.ID, core.TaskSpec{Name: "localheavy", Command: "while [ ! -e " + release + " ]; do sleep 0.05; done", Heavy: true})
+	// the local task holds the slot until released: a timed sleep can end under load before the job is seen queued.
+	// It records its pid first; the job asks whether that process is still alive when it starts. The slot belongs to
+	// the process, and a task row says "running" a while after its process is gone (the end revision is read before
+	// the row is finished, git under load takes seconds), so the row is no evidence of an overlap.
+	dir := t.TempDir()
+	release, pidfile := filepath.Join(dir, "release"), filepath.Join(dir, "pid")
+	_, err := r.b.m.StartTask(ctx, local.ID, core.TaskSpec{Name: "localheavy", Command: "echo $$ > " + pidfile + ".tmp && mv " + pidfile + ".tmp " + pidfile +
+		"; while [ ! -e " + release + " ]; do sleep 0.05; done", Heavy: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s := r.b.m.TaskSlots(); s.Running != 1 {
 		t.Fatalf("slots: %v", s)
 	}
-	tk := r.place("echo inbound")
+	eventually(t, "local task wrote its pid", func() bool { _, err := os.Stat(pidfile); return err == nil })
+	tk := r.place("if kill -0 $(cat " + pidfile + ") 2>/dev/null; then echo gap=overlap; else echo gap=clear; fi")
 	eventually(t, "inbound job queued behind the local task", func() bool { return r.jobState(tk.ID) == "queued" })
+	if s := r.b.m.TaskSlots(); s.Running != 1 || s.Queued != 1 {
+		t.Fatalf("slots with a job queued: %+v", s)
+	}
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for end := time.Now().Add(waitLimit); r.jobState(tk.ID) != "exited" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-		if s := r.b.m.TaskSlots(); s.Running > 1 {
-			t.Fatalf("more than one heavy slot in use: %v", s)
-		}
-		// the job first: reading the local task first could see it running just before it ends and the job start
-		if jobRunning := r.jobState(tk.ID) == "running"; jobRunning {
-			if cur, _ := r.b.m.DB.GetTask(ctx, lt.ID); cur.State == "running" {
-				t.Fatal("the job ran beside the local heavy task at limit 1")
-			}
-		}
-	}
-	if done := r.a.waitTask(tk.ID, "inbound ends", func(x store.Task) bool { return x.State != "running" }); done.State != "exited" {
+	done := r.a.waitTask(tk.ID, "inbound ends", func(x store.Task) bool { return x.State != "running" && x.State != "queued" })
+	if done.State != "exited" {
 		t.Fatalf("inbound: %+v", done)
+	}
+	if out := r.a.taskOutput(tk.ID); !strings.Contains(out, "gap=clear") || strings.Contains(out, "gap=overlap") {
+		t.Fatalf("the job ran beside the local heavy task at limit 1: %q", out)
 	}
 	// worker settings: heavy_slots is the node limit, not a second one
 	r.b.must("PUT", "/settings/worker", map[string]any{"enabled": true, "projects": []string{r.proj.ID}, "heavy_slots": 3}, nil)
