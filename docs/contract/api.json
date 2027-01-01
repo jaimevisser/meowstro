@@ -1819,6 +1819,33 @@
       }
     },
     {
+      "method": "POST",
+      "path": "/api/v1/storage/cleanup",
+      "file": "storage.go",
+      "response": {
+        "$ref": "#/$defs/core.StorageCleanup"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/storage/settings",
+      "file": "storage.go",
+      "request": {
+        "$ref": "#/$defs/core.StorageSettings"
+      },
+      "response": {
+        "$ref": "#/$defs/core.StorageSettings"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storage/usage",
+      "file": "storage.go",
+      "response": {
+        "$ref": "#/$defs/core.StorageUsage"
+      }
+    },
+    {
       "method": "GET",
       "path": "/api/v1/storage/worktrees",
       "file": "storage.go",
@@ -4964,6 +4991,119 @@
         "attachments"
       ]
     },
+    "core.StorageCategory": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "key",
+        "path",
+        "bytes"
+      ]
+    },
+    "core.StorageCleanup": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer"
+        },
+        "backups": {
+          "$ref": "#/$defs/deploy.PruneResult"
+        },
+        "worktrees": {
+          "$ref": "#/$defs/core.WorktreeSweep"
+        },
+        "bytes_freed": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "at",
+        "backups",
+        "worktrees",
+        "bytes_freed"
+      ]
+    },
+    "core.StoragePlan": {
+      "type": "object",
+      "properties": {
+        "backups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/deploy.BackupFile"
+          }
+        },
+        "worktrees": {
+          "$ref": "#/$defs/core.WorktreeReport"
+        },
+        "remove_bytes": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "backups",
+        "worktrees",
+        "remove_bytes"
+      ]
+    },
+    "core.StorageSettings": {
+      "type": "object",
+      "properties": {
+        "backups_keep": {
+          "type": "integer"
+        },
+        "worktree_grace_hours": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "backups_keep",
+        "worktree_grace_hours"
+      ]
+    },
+    "core.StorageUsage": {
+      "type": "object",
+      "properties": {
+        "checked_at": {
+          "type": "integer"
+        },
+        "data_dir": {
+          "type": "string"
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.StorageCategory"
+          }
+        },
+        "total_bytes": {
+          "type": "integer"
+        },
+        "settings": {
+          "$ref": "#/$defs/core.StorageSettings"
+        },
+        "plan": {
+          "$ref": "#/$defs/core.StoragePlan"
+        }
+      },
+      "required": [
+        "checked_at",
+        "data_dir",
+        "categories",
+        "total_bytes",
+        "settings",
+        "plan"
+      ]
+    },
     "core.Suggestion": {
       "type": "object",
       "properties": {
@@ -5487,6 +5627,52 @@
         "at",
         "removed",
         "bytes_freed"
+      ]
+    },
+    "deploy.BackupFile": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer"
+        },
+        "mtime": {
+          "type": "integer"
+        },
+        "remove": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "bytes",
+        "mtime",
+        "remove",
+        "reason"
+      ]
+    },
+    "deploy.PruneResult": {
+      "type": "object",
+      "properties": {
+        "backups": {
+          "type": "integer"
+        },
+        "files": {
+          "type": "integer"
+        },
+        "bytes": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "backups",
+        "files",
+        "bytes"
       ]
     },
     "events.AccountUpdated": {

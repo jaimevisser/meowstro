@@ -74,6 +74,9 @@ class ApiClient {
   Future<MNode> info() async => MNode.fromJson(_m(_m(await _req('GET', '/info'))['node']));
   Future<List<MNode>> nodes() async => _l(await _req('GET', '/nodes'), MNode.fromJson);
   Future<Json> storage() async => _m(await _req('GET', '/storage'));
+  Future<StorageUsage> storageUsage() async => StorageUsage.fromJson(_m(await _req('GET', '/storage/usage', receiveTimeout: const Duration(minutes: 2))));
+  Future<StorageCleanup> cleanupStorage() async => StorageCleanup.fromJson(_m(await _req('POST', '/storage/cleanup', receiveTimeout: const Duration(minutes: 5))));
+  Future<StorageSettings> setStorageSettings(StorageSettings s) async => StorageSettings.fromJson(_m(await _req('PUT', '/storage/settings', body: s.toJson())));
   Future<void> moveStorage({String? path, bool reset = false}) => _req('POST', '/storage', body: {'path': ?path, 'reset': reset});
   Future<void> renameNode(String id, String name) => _req('PATCH', '/nodes/$id', body: {'name': name});
   Future<void> addNode(String url, {String? key}) => _req('POST', '/nodes', body: {'url': url, if (key != null && key.isNotEmpty) 'key': key});

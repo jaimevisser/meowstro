@@ -218,14 +218,19 @@ func TestOnceBoopsAreDeletedAfterFiring(t *testing.T) {
 		return strings.Contains(e.transcript(pv.ID), `Boop! \"Boss wake-up\" was scheduled for you.`) && strings.Contains(e.transcript(pv.ID), "re-check CI")
 	})
 	e.waitOn("deleted after firing", func() bool { return len(boops()) == 0 })
-	evs, _ := e.m.DB.ListEvents(ctx, 0, 5000)
-	deleted := 0
-	for _, ev := range evs {
-		if ev.Type == "boop.deleted" && strings.Contains(string(ev.Payload), b.ID) {
-			deleted++
+	deletedEvents := func() int {
+		evs, _ := e.m.DB.ListEvents(ctx, 0, 5000)
+		n := 0
+		for _, ev := range evs {
+			if ev.Type == "boop.deleted" && strings.Contains(string(ev.Payload), b.ID) {
+				n++
+			}
 		}
+		return n
 	}
-	if deleted != 1 {
+	// the row is deleted before the event is stored: wait for the event, then check there is exactly one
+	e.waitOn("boop.deleted event", func() bool { return deletedEvents() > 0 })
+	if deleted := deletedEvents(); deleted != 1 {
 		t.Fatalf("boop.deleted events: %d", deleted)
 	}
 
@@ -254,7 +259,7 @@ func TestOnceBoopsAreDeletedAfterFiring(t *testing.T) {
 		t.Fatal("a manual fire must not delete the boop")
 	}
 	e.must("DELETE", "/boops/"+mb.ID, nil, nil)
-	evs, _ = e.m.DB.ListEvents(ctx, 0, 5000)
+	evs, _ := e.m.DB.ListEvents(ctx, 0, 5000)
 	n := 0
 	for _, ev := range evs {
 		if ev.Type == "boop.deleted" && strings.Contains(string(ev.Payload), mb.ID) {

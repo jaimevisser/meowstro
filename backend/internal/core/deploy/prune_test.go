@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
 func write(t *testing.T, dir, name string, age time.Duration) {
@@ -78,5 +80,80 @@ func TestPruneBackupsNothingToDo(t *testing.T) {
 	}
 	if res := PruneBackups(filepath.Join(dir, "missing"), 3); res.Files != 0 {
 		t.Errorf("%+v", res)
+	}
+}
+
+func TestPlanBackupsProtectsAndReports(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "meowstro.db.pre-new.bak", 1*time.Hour)
+	write(t, dir, "meowstro.db.pre-pend.bak", 5*time.Hour)
+	write(t, dir, "meowstro.db.pre-old.bak", 9*time.Hour)
+	write(t, dir, "meowstro.db.pre-old.bak-wal", 9*time.Hour)
+	plan := PlanBackups(dir, 1, map[string]bool{filepath.Join(dir, "meowstro.db.pre-pend.bak"): true})
+	got := map[string]string{}
+	for _, f := range plan {
+		r := f.Reason
+		if f.Remove {
+			r += "/rm"
+		}
+		got[filepath.Base(f.Path)] = r
+	}
+	want := map[string]string{
+		"meowstro.db.pre-new.bak": "newest", "meowstro.db.pre-pend.bak": "deploy_pending",
+		"meowstro.db.pre-old.bak": "older/rm", "meowstro.db.pre-old.bak-wal": "companion/rm",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: %q, want %q", k, got[k], v)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("plan %v", got)
+	}
+	// planning deletes nothing
+	if !exists(dir, "meowstro.db.pre-old.bak") {
+		t.Fatal("PlanBackups removed a file")
+	}
+	if res := ApplyBackupPlan(plan); res.Backups != 1 || res.Files != 2 || !exists(dir, "meowstro.db.pre-pend.bak") {
+		t.Errorf("%+v", res)
+	}
+}
+
+// The service plans both backup folders and protects the backup of a deploy still being verified.
+func TestServicePrunesBothFoldersKeepsPendingDeploy(t *testing.T) {
+	h := newHarness(t)
+	ctx := t.Context()
+	bdir := filepath.Join(h.dir, "backups")
+	if err := os.Mkdir(bdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.db.SetSetting(ctx, BackupKeepKey, "1")
+	write(t, h.dir, "meowstro.db.pre-a.bak", 1*time.Hour)
+	write(t, h.dir, "meowstro.db.pre-b.bak", 2*time.Hour) // the installing deploy's
+	write(t, h.dir, "meowstro.db.pre-c.bak", 3*time.Hour)
+	write(t, bdir, "meowstro.db.pre-x-1.bak", 1*time.Hour)
+	write(t, bdir, "meowstro.db.pre-x-2.bak", 2*time.Hour)
+	d, err := h.db.CreateDeploy(ctx, store.Deploy{State: store.DeployInstalling})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.BackupPath = filepath.Join(h.dir, "meowstro.db.pre-b.bak")
+	if err := h.db.UpdateDeploy(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	res := h.s.PruneBackups(ctx)
+	if res.Backups != 2 {
+		t.Errorf("%+v", res)
+	}
+	for _, n := range []string{"meowstro.db.pre-a.bak", "meowstro.db.pre-b.bak"} {
+		if !exists(h.dir, n) {
+			t.Errorf("%s removed", n)
+		}
+	}
+	if exists(h.dir, "meowstro.db.pre-c.bak") || exists(bdir, "meowstro.db.pre-x-2.bak") || !exists(bdir, "meowstro.db.pre-x-1.bak") {
+		t.Error("wrong files pruned")
+	}
+	if !exists(h.dir, "meowstro.db") {
+		t.Error("live db touched")
 	}
 }
