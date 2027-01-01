@@ -94,7 +94,8 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [~] The provider adapter passes the images to the model (Claude: image content blocks); adapters without image input say so instead of dropping them silently (verified live with Claude and Copilot)
 - [x] Composer: paste an image from the clipboard, drag and drop, and an attach button; thumbnails with a remove button above the input, kept in the per-cat draft
 - [x] Chat shows the user's images in their bubble (click to enlarge); size and type limits with a clear error
-- [ ] Later: paste into the Hairball reply field, images in cat-to-cat messages
+- [x] Hairball reply field: `POST /feed/{id}/answer` accepts `attachments`; the reply field has paste, drop and an attach button with thumbnails (same widgets and limits as the composer); the asking cat gets them like a user message, or the answer is refused when its provider cannot take images
+- [ ] Remaining: images in spawn tasks, images in cat-to-cat messages, downscaling of large images
 
 ### Local models (see [local-models.md](local-models.md))
 - [~] Phase 1: `ollama` provider account (protocol `local-llm`, added by the user, not a default); on-demand `ollama serve` with fixed memory settings (lease counting, idle stop, stop on quit), `GET/POST /local-model`, MCP tool `local_llm` that never falls back to a cloud model

@@ -393,7 +393,8 @@ class ApiClient {
   // --- feed
   Future<List<FeedItem>> feed({String state = 'open'}) async => _l(await _req('GET', '/feed', query: {'state': state}), FeedItem.fromJson);
   Future<List<FeedItem>> purrs() async => _l(await _req('GET', '/feed', query: {'kind': 'purr'}), FeedItem.fromJson);
-  Future<void> answerFeed(String id, String answer) => _req('POST', '/feed/$id/answer', body: {'answer': answer});
+  Future<void> answerFeed(String id, String answer, {List<String> attachments = const []}) =>
+      _req('POST', '/feed/$id/answer', body: {'answer': answer, if (attachments.isNotEmpty) 'attachments': attachments});
   Future<void> dismissFeed(String id) => _req('POST', '/feed/$id/dismiss');
 
   // --- misc

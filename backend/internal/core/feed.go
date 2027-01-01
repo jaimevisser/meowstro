@@ -76,10 +76,24 @@ func (m *Manager) hasOpenQuestion(ctx context.Context, agentID string) bool {
 }
 
 // AnswerFeed resolves a feed item; the agent is poked with the answer (or a waiting approval is released).
-func (m *Manager) AnswerFeed(ctx context.Context, id, answer string) error {
+// attachments are images (ids from POST /attachments) that travel with the answer like a chat message's images;
+// only a question's answer takes them, and the asking cat's provider must accept images.
+func (m *Manager) AnswerFeed(ctx context.Context, id, answer string, attachments ...string) error {
 	f, err := m.DB.GetFeedItem(ctx, id)
 	if err != nil {
 		return err
+	}
+	if len(attachments) > 0 {
+		if f.Kind != "question" {
+			return badf("only a question's answer takes images")
+		}
+		asker, err := m.DB.GetAgent(ctx, f.AgentID)
+		if err != nil {
+			return err
+		}
+		if err := m.validateImages(ctx, asker, attachments); err != nil {
+			return err
+		}
 	}
 	if err := m.DB.ResolveFeed(ctx, id, "answered", answer); err != nil {
 		return err
@@ -101,6 +115,14 @@ func (m *Manager) AnswerFeed(ctx context.Context, id, answer string) error {
 		m.finishMergeRequest(ctx, mr, f.Title, answer)
 	} else if w != nil {
 		w <- answer
+	} else if f.Kind == "question" && len(attachments) > 0 {
+		text := fmt.Sprintf("User answered %q: %s", truncate(f.Title, 120), answer)
+		blocks := []map[string]any{{"type": "text", "text": text}}
+		for _, aid := range attachments {
+			blocks = append(blocks, map[string]any{"type": "image", "attachment_id": aid})
+		}
+		m.addMessage(ctx, a, "user", blocks)
+		m.enqueueWith(a.ID, text, attachments, "")
 	} else if f.Kind == "question" || f.Kind == "diff" || f.Kind == "message" {
 		m.Poke(f.AgentID, fmt.Sprintf("User answered %q: %s", truncate(f.Title, 120), answer))
 	}
