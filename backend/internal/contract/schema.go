@@ -4,7 +4,7 @@
 // Schemas are derived from the Go types by reflection, following encoding/json's rules (json tags, omitempty,
 // embedded structs), so renaming a Go JSON field changes the contract. The dialect is a small subset of JSON Schema
 // (2020-12): "type" (string, integer, number, boolean, array, object), "items", "properties", "required" (the keys
-// that are always present: no omitempty), "additionalProperties" (Go maps) and "$ref" to "#/$defs/<pkg>.<Type>". An
+// that are always present: no omitempty), "additionalProperties" (Go maps), "enum" (the values a string field may take: its `enum:"a,b"` struct tag) and "$ref" to "#/$defs/<pkg>.<Type>". An
 // empty schema ({}) accepts any value (interface{} and json.RawMessage). Pointers, slices and maps may be null.
 package contract
 
@@ -26,6 +26,7 @@ type Schema struct {
 	Properties           *Props   `json:"properties,omitempty"`
 	Required             []string `json:"required,omitempty"`
 	AdditionalProperties *Schema  `json:"additionalProperties,omitempty"`
+	Enum                 []string `json:"enum,omitempty"`
 	Nullable             bool     `json:"-"`
 }
 
@@ -168,6 +169,7 @@ func (r *Registry) named(t reflect.Type) string {
 type field struct {
 	name     string
 	typ      reflect.Type
+	enum     []string // the `enum:"a,b"` tag of a string field
 	optional bool
 	depth    int
 	tagged   bool
@@ -210,7 +212,14 @@ func (r *Registry) object(t reflect.Type) *Schema {
 			if strings.Contains(","+opts+",", ",string,") {
 				ft = reflect.TypeFor[string]()
 			}
-			fields = append(fields, field{name: name, typ: ft, optional: optional || omit, depth: depth, tagged: tag != "" && name != "", index: len(fields)})
+			var enum []string
+			if e := f.Tag.Get("enum"); e != "" {
+				if ft.Kind() != reflect.String {
+					panic(fmt.Sprintf("contract: enum tag on non-string field %s.%s", t, f.Name))
+				}
+				enum = strings.Split(e, ",")
+			}
+			fields = append(fields, field{name: name, typ: ft, enum: enum, optional: optional || omit, depth: depth, tagged: tag != "" && name != "", index: len(fields)})
 		}
 	}
 	walk(t, 0, false, map[reflect.Type]bool{})
@@ -237,6 +246,11 @@ func (r *Registry) object(t reflect.Type) *Schema {
 	for _, f := range keep {
 		s.Properties.Names = append(s.Properties.Names, f.name)
 		s.Properties.Map[f.name] = r.typ(f.typ)
+		if f.enum != nil {
+			es := *s.Properties.Map[f.name]
+			es.Enum = f.enum
+			s.Properties.Map[f.name] = &es
+		}
 		if !f.optional {
 			s.Required = append(s.Required, f.name)
 		}

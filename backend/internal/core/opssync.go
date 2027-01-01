@@ -165,6 +165,9 @@ func (m *Manager) publishChanges(ctx context.Context, chs []store.Change) {
 		case "git_credential":
 			m.Bus.Publish("git_credentials.changed", "", "", events.GitCredentialsChanged{ID: c.PK})
 		case "provider_account":
+			if c.Kind != "del" {
+				m.refreshAccountReadiness(ctx, c.PK) // a new account gets its row here: needs sign-in, token pending or CLI missing
+			}
 			m.Bus.Publish("account.updated", "", "", events.AccountUpdated{ID: c.PK})
 		case "agent":
 			if c.Kind == "del" {

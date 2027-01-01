@@ -7354,13 +7354,34 @@
           "type": "string"
         },
         "status": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "logged_out",
+            "error",
+            "token_pending",
+            "cli_missing"
+          ]
+        },
+        "readiness": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "needs_sign_in",
+            "token_pending",
+            "cli_missing"
+          ]
+        },
+        "hint": {
           "type": "string"
         }
       },
       "required": [
         "node_id",
         "node_name",
-        "status"
+        "status",
+        "readiness",
+        "hint"
       ]
     },
     "store.Agent": {

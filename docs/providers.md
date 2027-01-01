@@ -62,6 +62,8 @@ Rules:
 - Each node decides which accounts it accepts (`allow_accounts`); the Docker lab node can refuse work accounts.
 - The mac node keeps provider homes in its own Application Support dir; macOS Keychain-backed logins only work for the user session that created them.
 
+**Per-node readiness** ("login once" slice 1). Each node gives every account that runs a CLI its own `account_node` row and keeps its status honest: `cli_missing` when the account's CLI is not found on that node (`LookCLI`; the chip's tooltip carries the install hint above), else `token_pending` for a token account whose sealed token has not arrived yet, else the login state (`ready`, `logged_out`, `error`). A synced token therefore no longer makes an account `ready` on a node without its CLI. The check runs at start, on `GET /accounts` / `GET /providers`, when an account or its token arrives by sync, so an install counts on the next check without a restart. The rows sync (owned), and the account cards show one chip per node ([api.md](api.md) "Account readiness", [storyboard](ui/storyboard.md)).
+
 > ⚠️ To verify in a spike before M2 (provider behaviour changes): exact env vars and scopes for `claude setup-token`, whether Copilot CLI supports ACP and env-token auth, and whether Claude login with `CLAUDE_CONFIG_DIR` stores credentials in a file or the Keychain on macOS.
 
 ## Usage limits

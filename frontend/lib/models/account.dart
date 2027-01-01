@@ -1,9 +1,24 @@
 import 'package:meowstro/models/json.dart';
 
+/// An account on one node. [status] is what that node stores (ready, logged_out, error, token_pending, cli_missing);
+/// [readiness] folds it for the UI (ready, needs_sign_in, token_pending, cli_missing); [hint] is the install hint or
+/// why it is not ready ('' when ready). Each node writes its own row and the rows sync, so every node lists them all.
 class AccountNode {
   final String nodeId, nodeName, status;
-  const AccountNode(this.nodeId, this.nodeName, this.status);
-  factory AccountNode.fromJson(Json j) => AccountNode(jStr(j['node_id']), jStr(j['node_name']), jStr(j['status']));
+  final String _readiness;
+  final String hint;
+  // ignore: prefer_initializing_formals (a named parameter cannot be private)
+  const AccountNode(this.nodeId, this.nodeName, this.status, {String readiness = '', this.hint = ''}) : _readiness = readiness;
+  factory AccountNode.fromJson(Json j) =>
+      AccountNode(jStr(j['node_id']), jStr(j['node_name']), jStr(j['status']), readiness: jStr(j['readiness']), hint: jStr(j['hint']));
+
+  /// [readiness] as sent, or derived from [status] for an older node that does not send it.
+  String get readiness => _readiness.isNotEmpty
+      ? _readiness
+      : switch (status) {
+          'ready' || 'token_pending' || 'cli_missing' => status,
+          _ => 'needs_sign_in',
+        };
 }
 
 class Account {

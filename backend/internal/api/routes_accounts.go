@@ -14,6 +14,7 @@ import (
 func (s *Server) accountRoutes(p string) {
 	// accounts
 	s.handle("GET "+p+"/accounts", func(w http.ResponseWriter, r *http.Request) error {
+		s.M.RefreshAccountReadiness(r.Context()) // this node's rows: a CLI installed since the last check counts now
 		as, err := s.M.DB.ListAccounts(r.Context())
 		if err != nil {
 			return err
