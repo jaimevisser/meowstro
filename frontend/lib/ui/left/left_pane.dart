@@ -68,7 +68,10 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
     final collapsed = ref.watch(collapsedSectionsProvider);
     final toggle = ref.read(collapsedSectionsProvider.notifier).toggle;
     // "Filter cats by selection": the Purrvisors and Kittens lists keep only the cats related to the selection
-    final filter = ref.watch(filterCatsProvider) ? catFilterFor(view: sel.view, selectedId: sel.id, agents: agents, projects: projects) : null;
+    final pinnedId = ref.watch(pinnedFilterProvider);
+    final pinnedFilter = pinnedCatFilter(pinnedId: pinnedId, agents: agents, projects: projects);
+    final pinToggle = ref.read(pinnedFilterProvider.notifier).toggle;
+    final filter = pinnedFilter ?? (ref.watch(filterCatsProvider) ? catFilterFor(view: sel.view, selectedId: sel.id, agents: agents, projects: projects) : null);
     final purrFilter = filter != null && filter.purrvisors ? filter : null;
     final workerFilter = filter != null && filter.kittens ? filter : null;
     final purrsShown = applyCatFilter(purrs, purrFilter);
@@ -152,6 +155,8 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       tasksRunning: projectActivity(p.id, agents).showsTasks ? 1 : 0,
                       selected: isProjectView(sel.view) && sel.id == p.id,
                       onTap: () => nav.openProject(p.id),
+                      onDoubleTap: () => pinToggle(p.id),
+                      pinned: pinnedFilter != null && pinnedId == p.id,
                       onMenu: (at) => showProjectMenu(context, ref, p, at),
                     ),
                   LeftSectionHeader('Purrvisors', section: sectionPurrvisors, collapsed: collapsed.contains(sectionPurrvisors), onToggle: toggle, filterTooltip: purrFilter?.label, trailing: TinyIcon(Icons.add, 'New Purrvisor', () => nav.go(AppView.newPurrvisor))),
@@ -172,6 +177,8 @@ class _LeftPaneState extends ConsumerState<LeftPane> {
                       activeKittens: activeKittens(a.id, agents),
                       selected: sel.view == AppView.agent && sel.id == a.id,
                       onTap: () => nav.go(AppView.agent, id: a.id),
+                      onDoubleTap: () => pinToggle(a.id),
+                      pinned: pinnedFilter != null && pinnedId == a.id,
                       onMenu: (at) => showCatMenu(context, ref, a, at),
                     ),
                   LeftSectionHeader('Kittens', section: sectionKittens, collapsed: collapsed.contains(sectionKittens), onToggle: toggle, filterTooltip: workerFilter?.label, trailing: TinyIcon(Icons.add, 'Spawn kitten', () => nav.go(AppView.spawn))),

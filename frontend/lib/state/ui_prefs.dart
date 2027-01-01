@@ -105,6 +105,20 @@ final filterCatsProvider = NotifierProvider<FilterCatsNotifier, bool>(
   FilterCatsNotifier.new,
 );
 
+/// The project or Purrvisor the user pinned as the left pane's filter (double-click), '' when none. It lasts for the
+/// session and replaces the automatic "filter by selection".
+class PinnedFilterNotifier extends Notifier<String> {
+  @override
+  String build() => '';
+
+  /// Pins [id], or unpins it when it is already pinned.
+  void toggle(String id) => state = state == id ? '' : id;
+}
+
+final pinnedFilterProvider = NotifierProvider<PinnedFilterNotifier, String>(
+  PinnedFilterNotifier.new,
+);
+
 /// Ids of the left pane sections the user has collapsed (see [sectionProjects] and friends).
 class CollapsedSectionsNotifier extends Notifier<Set<String>> {
   bool _changed = false;
