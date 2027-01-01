@@ -95,7 +95,8 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [~] The provider adapter passes the images to the model (Claude: image content blocks); adapters without image input say so instead of dropping them silently (verified live with Claude and Copilot)
 - [x] Composer: paste an image from the clipboard, drag and drop, and an attach button; thumbnails with a remove button above the input, kept in the per-cat draft
 - [x] Chat shows the user's images in their bubble (click to enlarge); size and type limits with a clear error
-- [ ] Later: paste into the Hairball reply field, images in cat-to-cat messages
+- [x] Hairball reply field: `POST /feed/{id}/answer` accepts `attachments`; the reply field has paste, drop and an attach button with thumbnails (same widgets and limits as the composer); the asking cat gets them like a user message, or the answer is refused when its provider cannot take images
+- [ ] Remaining: images in spawn tasks, images in cat-to-cat messages, downscaling of large images
 
 ### Local models (see [local-models.md](local-models.md))
 - [~] Phase 1: `ollama` provider account (protocol `local-llm`, added by the user, not a default); on-demand `ollama serve` with fixed memory settings (lease counting, idle stop, stop on quit), `GET/POST /local-model`, MCP tool `local_llm` that never falls back to a cloud model
@@ -171,4 +172,5 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] Litter box (usage meter) shows why a meter is unavailable; node.log
 - [x] MCP servers: a node-local registry of the user's own MCP servers (stdio or http, e.g. Playwright for a personal browser), defined in Settings → MCP servers or via `/mcp-servers`; enabled per cat or as a project default (`settings.mcp_servers`); supported on Claude and Copilot cats. The UI refreshes on `mcp_servers.changed`. Verified end to end with a Playwright server on both providers (see [mcp-tools.md](mcp-tools.md), [api.md](api.md))
 - [x] Project activity dot: a project row shows orange (a cat has a hairball), green (a cat is thinking), blue (tasks running) or grey (idle)
+- [~] Restart coordinator: the Purrvisor toy `request_deploy(reason)` queues a deploy. The node batches requests and asks the user once ("Restart now?") when no cat is mid-turn and the heavy queue is empty. On yes it backs up the DB (`VACUUM INTO` plus integrity check; it aborts if that fails), fast-forwards the deploy checkout and starts `scripts/install-mac.sh` detached. The next node start then checks the install log, version, schema and `gh auth` and reports to the requesters, raising a Hairball on failure ([architecture.md](architecture.md#restart-coordinator)). Tested with a fake installer; the first real run is untried
 - [~] One-call full shutdown: `POST /admin/shutdown` and the Purrvisor tool `shutdown_app` quit the UI and node (optionally relaunching); `scripts/install-mac.sh` uses it. Tested with fakes only; the real kill and relaunch is untried (see [architecture.md](architecture.md))

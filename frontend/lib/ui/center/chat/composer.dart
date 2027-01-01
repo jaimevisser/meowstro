@@ -16,6 +16,7 @@ import 'package:meowstro/state/replica_logic.dart';
 import 'package:meowstro/state/work_logic.dart';
 import 'package:meowstro/ui/center/chat/composer_menu_row.dart';
 import 'package:meowstro/ui/center/chat/composer_seams.dart';
+import 'package:meowstro/ui/center/chat/image_tray.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/theme.dart';
 
@@ -316,31 +317,7 @@ class _ComposerState extends ConsumerState<Composer> {
                 ),
             ]),
           ),
-        if (images.isNotEmpty)
-          Padding(
-            key: const ValueKey('image-tray'),
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Wrap(spacing: 10, runSpacing: 6, children: [
-              for (var i = 0; i < images.length; i++)
-                Stack(clipBehavior: Clip.none, children: [
-                  ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.memory(images[i].bytes, key: ValueKey('image-thumb-$i'), width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox(width: 64, height: 64, child: Icon(Icons.broken_image_outlined, color: C.dim)))),
-                  Positioned(
-                    top: -6,
-                    right: -6,
-                    child: InkWell(
-                      key: ValueKey('remove-image-$i'),
-                      customBorder: const CircleBorder(),
-                      onTap: () => ref.read(draftImagesProvider.notifier).remove(widget.agent.id, images[i]),
-                      child: Container(
-                        padding: const EdgeInsets.all(2),
-                        decoration: BoxDecoration(color: C.panel2, shape: BoxShape.circle, border: Border.all(color: C.line)),
-                        child: const Icon(Icons.close, size: 12, color: C.text),
-                      ),
-                    ),
-                  ),
-                ]),
-            ]),
-          ),
+        ImageTray(widget.agent.id),
         Container(
           key: const ValueKey('composer-input'), // keyed so the popup appearing above never rebuilds (and unfocuses) the field
           decoration: BoxDecoration(color: C.panel2, border: Border.all(color: shell ? C.ok : C.line), borderRadius: BorderRadius.circular(12)),

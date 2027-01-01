@@ -123,7 +123,10 @@ type patchCanvasItemsRequest struct {
 	Data       json.RawMessage
 }
 
-type postFeedAnswerRequest struct{ Answer string }
+type postFeedAnswerRequest struct {
+	Answer      string
+	Attachments []string
+}
 
 type postKnowledgeLogsRequest struct{ Text, Scope, Project string }
 

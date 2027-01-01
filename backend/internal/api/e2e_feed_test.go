@@ -276,3 +276,73 @@ func TestImagesInChat(t *testing.T) {
 		t.Fatalf("unsupported: %d %+v", code, eb)
 	}
 }
+
+func TestImagesInHairballAnswer(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"name": "Asker", "account_id": acc.ID}, &ag)
+	img := e.upload("image/png", append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 64)...))
+
+	ask := func(q string) store.FeedItem {
+		e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": `tool ask_user {"question":"` + q + `"}`}, nil)
+		var items []store.FeedItem
+		eventually(t, "question "+q, func() bool {
+			e.must("GET", "/feed", nil, &items)
+			for _, f := range items {
+				if f.Title == q && f.State == "open" {
+					return true
+				}
+			}
+			return false
+		})
+		for _, f := range items {
+			if f.Title == q {
+				return f
+			}
+		}
+		return store.FeedItem{}
+	}
+	f := ask("which one?")
+	type errBody struct {
+		Error struct{ Code, Message string }
+	}
+	var eb errBody
+	if code := e.do("POST", "/feed/"+f.ID+"/answer", map[string]any{"answer": "x", "attachments": []string{"nope"}}, &eb); code != 400 || !strings.Contains(eb.Error.Message, "unknown attachment") {
+		t.Fatalf("unknown attachment: %d %+v", code, eb)
+	}
+	e.must("POST", "/feed/"+f.ID+"/answer", map[string]any{"answer": "this one", "attachments": []string{img}}, nil)
+	eventually(t, "image delivered with the answer", func() bool {
+		return strings.Contains(e.transcript(ag.ID), "images received: "+img+"(image/png,72B)")
+	})
+	var msgs []store.Message
+	e.must("GET", "/agents/"+ag.ID+"/messages", nil, &msgs)
+	found := false
+	for _, m := range msgs {
+		if m.Role == "user" && strings.Contains(string(m.Content), img) && strings.Contains(string(m.Content), "this one") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no user row with the image: %+v", msgs)
+	}
+
+	// a provider without image input is refused and the question stays open
+	eventually(t, "idle", func() bool { e.must("GET", "/agents/"+ag.ID, nil, &ag); return ag.Status == "idle" })
+	f2 := ask("again?")
+	if _, err := e.m.DB.ExecContext(context.Background(), `UPDATE provider_account SET protocol='acp-none' WHERE id=?`, acc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if code := e.do("POST", "/feed/"+f2.ID+"/answer", map[string]any{"answer": "x", "attachments": []string{img}}, &eb); code != 400 || eb.Error.Code != "images_unsupported" {
+		t.Fatalf("unsupported: %d %+v", code, eb)
+	}
+	var items []store.FeedItem
+	e.must("GET", "/feed", nil, &items)
+	for _, f := range items {
+		if f.ID == f2.ID && f.State != "open" {
+			t.Fatalf("question should stay open: %+v", f)
+		}
+	}
+}
