@@ -70,7 +70,7 @@ class Harness {
   final events = StreamController<ApiEvent>.broadcast();
   bool done = false;
 
-  void emitPull(Json payload) => events.add(ApiEvent(id: 'e', type: 'local_model.pull', payload: payload));
+  void emitPull(Json payload) => events.add(ApiEvent(id: 99, type: 'local_model.pull', payload: payload));
 }
 
 Future<Harness> pumpPanel(WidgetTester t, List<LocalSetup> setups) async {
@@ -219,7 +219,7 @@ void main() {
     await t.pumpAndSettle();
     expect(api.stops, 1);
     api.status = const LocalModelStatus(accountId: 'a1', state: 'stopped');
-    ev.add(const ApiEvent(id: 'e', type: 'local_model.state', payload: {}));
+    ev.add(const ApiEvent(id: 99, type: 'local_model.state', payload: {}));
     await t.pumpAndSettle();
     expect(find.text('stopped'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('local-start')));

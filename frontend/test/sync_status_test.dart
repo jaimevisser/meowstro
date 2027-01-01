@@ -327,7 +327,7 @@ void main() {
 
     api.status = SyncStatus.fromJson(_statusJson(error: 'boom'));
     events.add(
-      const ApiEvent(id: '1', type: 'sync.updated', payload: {'node_id': 'n2'}),
+      const ApiEvent(id: 1, type: 'sync.updated', payload: {'node_id': 'n2'}),
     );
     await t.pumpAndSettle();
     expect(api.reads, greaterThan(readsBefore));

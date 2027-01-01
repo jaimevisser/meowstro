@@ -390,7 +390,7 @@ void main() {
     expect(api.reads, 2);
     expect(find.text('items b'), findsOneWidget);
     // and a work.updated event applies without a refetch
-    events.add(ApiEvent(id: '1', type: 'work.updated', agentId: 'pv', payload: _queue(items: [_item('c', 'queued')])));
+    events.add(ApiEvent(id: 1, type: 'work.updated', agentId: 'pv', payload: _queue(items: [_item('c', 'queued')])));
     await t.pumpAndSettle();
     expect(find.text('items c'), findsOneWidget);
     expect(api.reads, 2);

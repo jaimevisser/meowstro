@@ -147,7 +147,7 @@ void main() {
     expect(api.pageCalls.length, 2);
 
     api.live.add(api.row(301, text: 'live reply'));
-    ev.add(const ApiEvent(id: 'e1', type: 'message.created', agentId: 'a'));
+    ev.add(const ApiEvent(id: 1, type: 'message.created', agentId: 'a'));
     await t.pump();
     await t.pumpAndSettle();
     expect(find.textContaining('live reply', findRichText: true), findsOneWidget);

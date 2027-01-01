@@ -182,8 +182,8 @@ void main() {
     final (_, ev) = await open(t, data);
     await t.tap(find.text('Messages'));
     await t.pumpAndSettle();
-    ev.add(const ApiEvent(id: 'e1', type: 'cat_message.created', payload: {'id': 'c5', 'from': {'id': 'pv', 'name': 'Boss', 'kind': 'purrvisor'}, 'to': {'id': 'k', 'name': 'Kit'}, 'kind': 'prompt', 'text': 'brand new', 'created_at': 1}));
-    ev.add(const ApiEvent(id: 'e2', type: 'cat_message.created', payload: {'id': 'c6', 'from': {'id': 'x', 'name': 'X'}, 'to': {'id': 'y', 'name': 'Y'}, 'kind': 'prompt', 'text': 'not mine', 'created_at': 1}));
+    ev.add(const ApiEvent(id: 1, type: 'cat_message.created', payload: {'id': 'c5', 'from': {'id': 'pv', 'name': 'Boss', 'kind': 'purrvisor'}, 'to': {'id': 'k', 'name': 'Kit'}, 'kind': 'prompt', 'text': 'brand new', 'created_at': 1}));
+    ev.add(const ApiEvent(id: 2, type: 'cat_message.created', payload: {'id': 'c6', 'from': {'id': 'x', 'name': 'X'}, 'to': {'id': 'y', 'name': 'Y'}, 'kind': 'prompt', 'text': 'not mine', 'created_at': 1}));
     await t.pumpAndSettle();
     expect(find.textContaining('brand new', findRichText: true), findsOneWidget);
     expect(find.textContaining('not mine', findRichText: true), findsNothing);
@@ -274,7 +274,7 @@ void main() {
       final (_, ev) = await open(t, const []);
       await t.tap(find.text('Messages'));
       await t.pumpAndSettle();
-      ev.add(const ApiEvent(id: 'e1', type: 'cat_message.created', payload: {'id': 'c7', 'from': {'id': 'a', 'name': 'Ann'}, 'to': {'id': 'b', 'name': 'Bo'}, 'cc': [{'id': 'k', 'name': 'Kit'}], 'kind': 'note', 'text': 'overheard', 'created_at': 1}));
+      ev.add(const ApiEvent(id: 1, type: 'cat_message.created', payload: {'id': 'c7', 'from': {'id': 'a', 'name': 'Ann'}, 'to': {'id': 'b', 'name': 'Bo'}, 'cc': [{'id': 'k', 'name': 'Kit'}], 'kind': 'note', 'text': 'overheard', 'created_at': 1}));
       await t.pumpAndSettle();
       expect(find.textContaining('overheard', findRichText: true), findsOneWidget);
       expect(find.byKey(const ValueKey('copy-chip-c7')), findsOneWidget);

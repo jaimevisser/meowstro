@@ -122,10 +122,10 @@ Future<void> _live(WidgetTester t, LiveApi api, StreamController<ApiEvent> event
 void main() {
   group('event rules', () {
     test('task state and position events refresh the queue; streamed output does not', () {
-      expect(affectsTaskQueue(const ApiEvent(id: '1', type: 'task.updated', agentId: 'k1')), isTrue);
-      expect(affectsTaskQueue(const ApiEvent(id: '2', type: 'task.output', agentId: 'k1')), isFalse);
-      expect(affectsAssignments(const ApiEvent(id: '3', type: 'task.output', agentId: 'k1')), isFalse);
-      expect(affectsAssignments(const ApiEvent(id: '4', type: 'task.updated', agentId: 'k1')), isTrue);
+      expect(affectsTaskQueue(const ApiEvent(id: 1, type: 'task.updated', agentId: 'k1')), isTrue);
+      expect(affectsTaskQueue(const ApiEvent(id: 2, type: 'task.output', agentId: 'k1')), isFalse);
+      expect(affectsAssignments(const ApiEvent(id: 3, type: 'task.output', agentId: 'k1')), isFalse);
+      expect(affectsAssignments(const ApiEvent(id: 4, type: 'task.updated', agentId: 'k1')), isTrue);
     });
   });
 
@@ -151,7 +151,7 @@ void main() {
         ..catTasks = [_running2]
         ..nodeList = [_running2]
         ..slots = const TaskSlots(heavySlots: 1, running: 1);
-      events.add(const ApiEvent(id: 'e1', type: 'task.updated', agentId: 'k1', payload: {'task_id': 'q1', 'state': 'running'}));
+      events.add(const ApiEvent(id: 1, type: 'task.updated', agentId: 'k1', payload: {'task_id': 'q1', 'state': 'running'}));
       await t.pumpAndSettle();
       expect(find.text('cat running'), findsOneWidget);
       expect(find.text('1/1 heavy running'), findsOneWidget);
@@ -164,7 +164,7 @@ void main() {
         ..catTasks = []
         ..nodeList = []
         ..slots = const TaskSlots(heavySlots: 1);
-      events.add(const ApiEvent(id: 'e2', type: 'task.updated', agentId: 'k1', payload: {'task_id': 'q1', 'state': 'exited'}));
+      events.add(const ApiEvent(id: 2, type: 'task.updated', agentId: 'k1', payload: {'task_id': 'q1', 'state': 'exited'}));
       await t.pumpAndSettle();
       expect(find.text('cat none'), findsOneWidget);
       expect(find.text('node 0'), findsOneWidget);
@@ -183,7 +183,7 @@ void main() {
       await _live(t, api, events, status);
       final before = {for (final k in ['tasks', 'nodeTasks', 'slots', 'agents']) k: api.n(k)};
       for (var i = 0; i < 20; i++) {
-        events.add(ApiEvent(id: 'o$i', type: 'task.output', agentId: 'k1', payload: const {'task_id': 'q1', 'text': 'line\n'}));
+        events.add(ApiEvent(id: i, type: 'task.output', agentId: 'k1', payload: const {'task_id': 'q1', 'text': 'line\n'}));
       }
       await t.pumpAndSettle();
       expect({for (final k in before.keys) k: api.n(k)}, before);

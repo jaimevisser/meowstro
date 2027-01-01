@@ -82,12 +82,12 @@ void main() {
     expect(find.text('servers 1'), findsOneWidget);
 
     api.servers = [_playwright, _extra];
-    events.add(const ApiEvent(id: '1', type: 'mcp_servers.changed', payload: {'name': 'extra'}));
+    events.add(const ApiEvent(id: 1, type: 'mcp_servers.changed', payload: {'name': 'extra'}));
     await t.pumpAndSettle();
     expect(find.text('servers 2'), findsOneWidget);
 
     api.servers = [_playwright];
-    events.add(const ApiEvent(id: '2', type: 'mcp_servers.changed', payload: {'name': 'extra', 'deleted': true}));
+    events.add(const ApiEvent(id: 2, type: 'mcp_servers.changed', payload: {'name': 'extra', 'deleted': true}));
     await t.pumpAndSettle();
     expect(find.text('servers 1'), findsOneWidget);
   });

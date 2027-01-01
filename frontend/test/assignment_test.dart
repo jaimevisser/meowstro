@@ -120,7 +120,7 @@ void main() {
     });
 
     test('only events of one cat that can change its work refresh its assignments', () {
-      ApiEvent ev(String type, [String agent = 'k']) => ApiEvent(id: '1', type: type, agentId: agent);
+      ApiEvent ev(String type, [String agent = 'k']) => ApiEvent(id: 1, type: type, agentId: agent);
       expect(affectsAssignments(ev('task.updated')), isTrue);
       expect(affectsAssignments(ev('agent.updated')), isTrue);
       expect(affectsAssignments(ev('cat_message.created')), isTrue);
@@ -274,7 +274,7 @@ void main() {
           {'label': 'unit', 'command': 'go test ./parser', 'state': 'passed', 'task_id': 'task-42'},
         ],
       };
-      events.add(const ApiEvent(id: '2', type: 'task.updated', agentId: 'k'));
+      events.add(const ApiEvent(id: 2, type: 'task.updated', agentId: 'k'));
       await t.pumpAndSettle();
       expect(find.text('Verified'), findsOneWidget);
       expect(find.text('Unverified'), findsNothing);
@@ -285,15 +285,15 @@ void main() {
       final (_, events) = await pumpLive(t, api);
       final before = api.verificationCalls.length;
 
-      events.add(const ApiEvent(id: '3', type: 'cat_message.created', agentId: 'k'));
-      events.add(const ApiEvent(id: '4', type: 'agent.updated', agentId: 'k'));
+      events.add(const ApiEvent(id: 3, type: 'cat_message.created', agentId: 'k'));
+      events.add(const ApiEvent(id: 4, type: 'agent.updated', agentId: 'k'));
       await t.pumpAndSettle();
       expect(api.verificationCalls.length, greaterThan(before));
       expect(api.assignmentCalls, everyElement('k'));
 
       final after = api.verificationCalls.length;
-      events.add(const ApiEvent(id: '5', type: 'task.updated', agentId: 'other'));
-      events.add(const ApiEvent(id: '6', type: 'sync.updated', agentId: 'k'));
+      events.add(const ApiEvent(id: 5, type: 'task.updated', agentId: 'other'));
+      events.add(const ApiEvent(id: 6, type: 'sync.updated', agentId: 'k'));
       await t.pumpAndSettle();
       expect(api.verificationCalls.length, after, reason: 'another cat or an unrelated event does not refetch');
     });
@@ -339,7 +339,7 @@ void main() {
         _assignment(id: 'a2', seq: 2),
         _assignment(id: 'a1', seq: 1, state: 'closed'),
       ];
-      events.add(const ApiEvent(id: '7', type: 'assignment.updated', agentId: 'k'));
+      events.add(const ApiEvent(id: 7, type: 'assignment.updated', agentId: 'k'));
       await t.pumpAndSettle();
       expect(find.descendant(of: find.byKey(const ValueKey('reported-section')), matching: find.text('Not reported')), findsOneWidget);
 
@@ -347,7 +347,7 @@ void main() {
         _assignment(id: 'a2', seq: 2),
         _assignment(id: 'a1', seq: 1, state: 'closed', reportedSummary: 'late A report', reportedAt: 9),
       ];
-      events.add(const ApiEvent(id: '8', type: 'cat_message.created', agentId: 'k'));
+      events.add(const ApiEvent(id: 8, type: 'cat_message.created', agentId: 'k'));
       await t.pumpAndSettle();
       expect(find.descendant(of: find.byKey(const ValueKey('superseded-reported')), matching: find.text('late A report')), findsOneWidget);
       expect(find.descendant(of: find.byKey(const ValueKey('reported-section')), matching: find.text('late A report')), findsNothing);
