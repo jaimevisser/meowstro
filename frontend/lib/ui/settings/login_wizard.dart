@@ -8,10 +8,12 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/login_node_logic.dart';
 import 'package:meowstro/state/login_wizard_logic.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/local_model_panel.dart';
+import 'package:meowstro/ui/settings/login_node_picker.dart';
 import 'package:meowstro/ui/settings/pty_view.dart';
 import 'package:meowstro/ui/settings/wizard_error_box.dart';
 import 'package:meowstro/ui/settings/wizard_spin.dart';
@@ -19,10 +21,17 @@ import 'package:meowstro/ui/theme.dart';
 
 final providersCatalogProvider = FutureProvider.autoDispose<List<ProviderInfo>>((ref) => ref.watch(apiProvider).providers());
 
+/// The provider catalog of a paired peer (its CLIs, install commands), through its own client.
+final peerProvidersCatalogProvider = FutureProvider.autoDispose.family<List<ProviderInfo>, String>(
+    (ref, nodeId) async => (await ref.watch(nodeClientProvider(nodeId).future)).providers(),
+    retry: (_, _) => null);
+
 /// Login wizard dialog. Pass [accountId] (+ [provider]) to re-login an existing account, skipping the provider step.
+/// [nodeId] preselects the node to log in on (a paired peer's id; null = this node). On a peer every login call
+/// (`/providers`, `/logins*`, `/ws/pty`) goes to that node's own client (docs/ui/storyboard.md "Log in on").
 class LoginWizardDialog extends ConsumerStatefulWidget {
-  final String? accountId, provider, accountLabel;
-  const LoginWizardDialog({super.key, this.accountId, this.provider, this.accountLabel});
+  final String? accountId, provider, accountLabel, nodeId;
+  const LoginWizardDialog({super.key, this.accountId, this.provider, this.accountLabel, this.nodeId});
   @override
   ConsumerState<LoginWizardDialog> createState() => _LoginWizardState();
 }
@@ -45,14 +54,68 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
   Timer? _poll;
   StreamSubscription<ApiEvent>? _sub;
   final _opened = <String>{};
-  late final ApiClient _api = ref.read(apiProvider);
+  late final ApiClient _localApi = ref.read(apiProvider);
+
+  // The node the login runs on: null = this node, else a paired peer and its client (the pairing key stays in it).
+  String? _peerId;
+  ApiClient? _peer;
+  String? _nodeNote; // why a peer fell back to this node
+  bool _resolving = false;
+  ApiClient? _loginApi; // the client that started [login]: poll, input and cancel go to the same node
+  ApiClient get _api => _peer ?? _localApi;
+  ApiClient get _runApi => _loginApi ?? _api;
 
   bool get _relogin => widget.accountId != null;
 
   @override
   void initState() {
     super.initState();
-    if (_relogin) WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final id = widget.nodeId;
+      if (id != null && id != _selfId) await _pickNode(id);
+      if (_relogin && mounted) await _start();
+    });
+  }
+
+  String get _selfId => ref.read(nodesProvider).asData?.value.where((n) => n.isSelf).firstOrNull?.id ?? '';
+  String _nodeName(String? id) => id == null ? 'this node' : (ref.read(nodesProvider).asData?.value.where((n) => n.id == id).firstOrNull?.name ?? id);
+
+  /// Switches the node the login runs on. A peer whose credential cannot be fetched falls back to this node with the
+  /// reason shown. In a re-login a running login is cancelled and started again on the new node.
+  Future<void> _pickNode(String id) async {
+    final toPeer = id != _selfId;
+    if ((toPeer ? id : null) == _peerId) return;
+    if (!toPeer) {
+      setState(() => _setNode(null, null, null));
+    } else {
+      setState(() {
+        _resolving = true;
+        _nodeNote = null;
+      });
+      try {
+        final c = await ref.read(nodeClientProvider(id).future);
+        if (!mounted) return;
+        setState(() => _setNode(id, c, null));
+      } catch (e) {
+        ref.invalidate(nodeClientProvider(id)); // try again next time
+        if (!mounted) return;
+        setState(() => _setNode(null, null, credentialFallbackText(_nodeName(id), e)));
+      } finally {
+        if (mounted) setState(() => _resolving = false);
+      }
+    }
+    if (_relogin && (login != null || startError != null) && mounted) await _retry();
+  }
+
+  void _setNode(String? id, ApiClient? c, String? note) {
+    _peerId = id;
+    _peer = c;
+    _nodeNote = note;
+    if (!_relogin) {
+      provider = null;
+      methodId = null;
+      installError = null;
+    }
   }
 
   @override
@@ -60,7 +123,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
     _poll?.cancel();
     _sub?.cancel();
     final l = login;
-    if (l != null && !l.terminal) _api.cancelLogin(l.id).catchError((Object _) {});
+    if (l != null && !l.terminal) _runApi.cancelLogin(l.id).catchError((Object _) {});
     label.dispose();
     paste.dispose();
     _installCancel?.cancel();
@@ -86,11 +149,13 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
         if (methodId != null) 'method': methodId,
         if (_relogin) 'account_id': widget.accountId,
       };
-      final l = await _api.startLogin(body);
+      final api = _api;
+      final l = await api.startLogin(body);
       if (!mounted) {
-        if (!l.terminal) _api.cancelLogin(l.id).catchError((Object _) {});
+        if (!l.terminal) api.cancelLogin(l.id).catchError((Object _) {});
         return;
       }
+      _loginApi = api;
       _follow(l);
     } catch (e) {
       if (mounted) setState(() => startError = '$e');
@@ -102,11 +167,16 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
   void _follow(Login l) {
     _apply(l);
     _sub?.cancel();
-    _sub = ref.read(eventBusProvider).stream.where((e) => e.type == 'login.updated' && e.payload['id']?.toString() == l.id).listen((e) => _apply(Login.fromJson(e.payload)));
+    _sub = null;
+    // this node's events carry its own logins only; a peer's login is followed by polling
+    if (_loginApi == _localApi) {
+      _sub = ref.read(eventBusProvider).stream.where((e) => e.type == 'login.updated' && e.payload['id']?.toString() == l.id).listen((e) => _apply(Login.fromJson(e.payload)));
+    }
     _poll?.cancel();
+    final api = _runApi;
     _poll = Timer.periodic(const Duration(seconds: 2), (_) async {
       try {
-        final cur = await _api.login(l.id);
+        final cur = await api.login(l.id);
         if (mounted) _apply(cur);
       } catch (_) {}
     });
@@ -120,6 +190,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
       if (l.state == 'done') {
         ref.invalidate(accountsProvider);
         ref.invalidate(usageProvider);
+        if (_peerId case final id?) ref.invalidate(nodeAccountsProvider(id));
       }
     }
     final key = autoOpenKey(l);
@@ -136,7 +207,8 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
     final old = login;
     _poll?.cancel();
     _sub?.cancel();
-    if (old != null && !old.terminal) _api.cancelLogin(old.id).catchError((Object _) {});
+    if (old != null && !old.terminal) _runApi.cancelLogin(old.id).catchError((Object _) {});
+    _loginApi = null;
     setState(() => login = null);
     await _start();
   }
@@ -144,7 +216,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
   Future<void> _submitPaste() async {
     final l = login;
     if (l == null || paste.text.trim().isEmpty) return;
-    await guarded(context, () => _api.loginInput(l.id, paste.text.trim()));
+    await guarded(context, () => _runApi.loginInput(l.id, paste.text.trim()));
     paste.clear();
   }
 
@@ -167,6 +239,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
         width: 460,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            ?_nodePicker(l),
             if (starting) const WizardSpin('Starting...')
             else if (l == null && !(_relogin && startError != null))
               _providerStep()
@@ -181,7 +254,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
                 onTap: () => setState(() => showDetails = !showDetails),
                 child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [Icon(showDetails ? Icons.expand_less : Icons.expand_more, size: 16, color: C.dim), const SizedBox(width: 4), const Text('Show details', style: TextStyle(color: C.dim, fontSize: 12))])),
               ),
-              if (showDetails) PtyView(l.ws, height: 200),
+              if (showDetails) PtyView(l.ws, height: 200, api: _runApi),
             ],
           ]),
         ),
@@ -203,9 +276,37 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
     return [cancel];
   }
 
+  // ------------------------------------------------------------ node
+  /// "Log in on: `node`", only when there is a paired peer to choose.
+  Widget? _nodePicker(Login? l) {
+    final nodes = loginNodes(ref.watch(nodesProvider).asData?.value ?? const []);
+    if (nodes.length < 2) return null;
+    final selfId = nodes.first.isSelf ? nodes.first.id : '';
+    final selected = _peerId ?? selfId;
+    String? status;
+    if (_relogin) {
+      final list = _peerId == null ? ref.watch(accountsProvider).asData?.value : ref.watch(nodeAccountsProvider(_peerId!)).asData?.value;
+      status = accountStatusOn(list, widget.accountId!, selected);
+    }
+    final running = l != null && !l.terminal;
+    return LoginNodePicker(
+      nodes: nodes,
+      selectedId: selected,
+      enabled: !busy && (_relogin || !running),
+      resolving: _resolving,
+      note: _nodeNote,
+      status: status,
+      onPick: (n) => _pickNode(n.id),
+    );
+  }
+
+  AsyncValue<List<ProviderInfo>> _watchCatalog() => _peerId == null ? ref.watch(providersCatalogProvider) : ref.watch(peerProvidersCatalogProvider(_peerId!));
+
+  void _refreshCatalog() => _peerId == null ? ref.invalidate(providersCatalogProvider) : ref.invalidate(peerProvidersCatalogProvider(_peerId!));
+
   // ------------------------------------------------------------ step 1
   Widget _providerStep() {
-    final cat = ref.watch(providersCatalogProvider);
+    final cat = _watchCatalog();
     return cat.when(
       loading: () => const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
       error: (e, _) => WizardErrorBox('$e'),
@@ -261,7 +362,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(color: C.code, borderRadius: BorderRadius.circular(8)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${p.name} CLI was not found on this node.', style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text('${p.name} CLI was not found on ${_nodeName(_peerId)}.', style: const TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
           if (p.installCommand.isNotEmpty) ...[
             const Text('Meowstro can install it with:', style: TextStyle(color: C.dim, fontSize: 12)),
@@ -272,12 +373,13 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
           ] else ...[
             SelectableText(p.installHint, style: mono.copyWith(fontSize: 12)),
             const SizedBox(height: 8),
-            OutlinedButton(onPressed: () => ref.invalidate(providersCatalogProvider), child: const Text('Check again')),
+            OutlinedButton(onPressed: () => _refreshCatalog(), child: const Text('Check again')),
           ],
         ]),
       );
 
-  ProviderInfo? _catalogEntry(String id) => ref.read(providersCatalogProvider).asData?.value.where((p) => p.id == id).firstOrNull;
+  ProviderInfo? _catalogEntry(String id) =>
+      (_peerId == null ? ref.read(providersCatalogProvider) : ref.read(peerProvidersCatalogProvider(_peerId!))).asData?.value.where((p) => p.id == id).firstOrNull;
 
   Widget _installControls(ProviderInfo p) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (installing)
@@ -291,7 +393,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
           Row(children: [
             FilledButton.icon(key: const ValueKey('install-button'), onPressed: () => _install(p), icon: const Icon(Icons.download, size: 16), label: Text(installError == null ? 'Install' : 'Try again')),
             const SizedBox(width: 8),
-            OutlinedButton(onPressed: () => ref.invalidate(providersCatalogProvider), child: const Text('Check again')),
+            OutlinedButton(onPressed: () => _refreshCatalog(), child: const Text('Check again')),
           ]),
         if (installError != null) ...[
           const SizedBox(height: 8),
@@ -310,7 +412,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
     try {
       final r = await _api.installProvider(p.id, cancel: cancel);
       if (!mounted || _installToken != token) return;
-      if (r.ok) ref.invalidate(providersCatalogProvider);
+      if (r.ok) _refreshCatalog();
       if (r.ok && r.provider.installed) {
         setState(() {
           installing = false;

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'package:meowstro/api/api_client.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/ui/theme.dart';
 
@@ -12,7 +13,9 @@ import 'package:meowstro/ui/theme.dart';
 class PtyView extends ConsumerStatefulWidget {
   final String wsPath;
   final double height;
-  const PtyView(this.wsPath, {super.key, this.height = 200});
+  /// The node the PTY runs on (a peer's client for a login there); null = this node.
+  final ApiClient? api;
+  const PtyView(this.wsPath, {super.key, this.height = 200, this.api});
   @override
   ConsumerState<PtyView> createState() => _PtyViewState();
 }
@@ -26,7 +29,8 @@ class _PtyViewState extends ConsumerState<PtyView> {
   @override
   void initState() {
     super.initState();
-    ch = WebSocketChannel.connect(ref.read(apiProvider).wsUri(widget.wsPath));
+    final ApiClient api = widget.api ?? ref.read(apiProvider);
+    ch = WebSocketChannel.connect(api.wsUri(widget.wsPath));
     sub = ch!.stream.listen((m) {
       final t = m is String ? m : utf8.decode(m as List<int>, allowMalformed: true);
       if (!mounted) return;
