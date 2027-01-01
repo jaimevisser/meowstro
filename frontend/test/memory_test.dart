@@ -94,7 +94,7 @@ void main() {
       await c.read(messagesProvider('a').future);
 
       api.extra.add(Message(id: 'new', agentId: 'a', seq: 201, role: 'assistant', content: [ContentPart(type: 'text', text: 'hi')]));
-      ev.add(const ApiEvent(id: 'e1', type: 'message.created', agentId: 'a'));
+      ev.add(const ApiEvent(id: 1, type: 'message.created', agentId: 'a'));
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
 
@@ -113,8 +113,8 @@ void main() {
       addTearDown(c.dispose);
       final sub = c.listen(messagesProvider('a'), (_, _) {});
       await c.read(messagesProvider('a').future);
-      ev.add(const ApiEvent(id: 'd1', type: 'message.delta', agentId: 'a', payload: {'text': 'He'}));
-      ev.add(const ApiEvent(id: 'd2', type: 'message.delta', agentId: 'a', payload: {'text': 'llo'}));
+      ev.add(const ApiEvent(id: 1, type: 'message.delta', agentId: 'a', payload: {'text': 'He'}));
+      ev.add(const ApiEvent(id: 2, type: 'message.delta', agentId: 'a', payload: {'text': 'llo'}));
       await Future<void>.delayed(Duration.zero);
       expect(c.read(messagesProvider('a')).requireValue.streaming, 'Hello');
       sub.close();

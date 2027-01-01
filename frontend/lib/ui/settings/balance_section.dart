@@ -33,22 +33,22 @@ class _BalanceSectionState extends ConsumerState<BalanceSection> {
   void _seed(BalanceSettings s) {
     if (_seeded) return;
     _seeded = true;
-    _exhausted.text = '${s.exhaustedPct}';
-    _near.text = '${s.nearPct}';
-    _horizon.text = '${s.horizonHours}';
-    _headroom.text = '${s.minHeadroomPct}';
+    _exhausted.text = numText(s.exhaustedPct);
+    _near.text = numText(s.nearPct);
+    _horizon.text = numText(s.horizonHours);
+    _headroom.text = numText(s.minHeadroomPct);
   }
 
-  /// The form as numbers, or null when a field is not a whole number.
+  /// The form as numbers, or null when a field is not a number.
   BalanceSettings? _parsed() {
-    final e = int.tryParse(_exhausted.text.trim()), n = int.tryParse(_near.text.trim()), h = int.tryParse(_horizon.text.trim()), m = int.tryParse(_headroom.text.trim());
+    final e = double.tryParse(_exhausted.text.trim()), n = double.tryParse(_near.text.trim()), h = double.tryParse(_horizon.text.trim()), m = double.tryParse(_headroom.text.trim());
     if (e == null || n == null || h == null || m == null) return null;
     return BalanceSettings(exhaustedPct: e, nearPct: n, horizonHours: h, minHeadroomPct: m);
   }
 
   Future<void> _save() async {
     final s = _parsed();
-    final err = s == null ? 'Enter whole numbers in every field.' : balanceError(s);
+    final err = s == null ? 'Enter numbers in every field.' : balanceError(s);
     if (err != null) {
       setState(() {
         _error = err;
@@ -69,10 +69,10 @@ class _BalanceSectionState extends ConsumerState<BalanceSection> {
       setState(() {
         _saving = false;
         _saved = 'Saved';
-        _exhausted.text = '${out.exhaustedPct}';
-        _near.text = '${out.nearPct}';
-        _horizon.text = '${out.horizonHours}';
-        _headroom.text = '${out.minHeadroomPct}';
+        _exhausted.text = numText(out.exhaustedPct);
+        _near.text = numText(out.nearPct);
+        _horizon.text = numText(out.horizonHours);
+        _headroom.text = numText(out.minHeadroomPct);
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -137,3 +137,6 @@ class _BalanceSectionState extends ConsumerState<BalanceSection> {
         ),
       );
 }
+
+/// A threshold as the field shows it: "95" for a whole value, "92.5" otherwise.
+String numText(double v) => v == v.truncateToDouble() ? '${v.toInt()}' : '$v';

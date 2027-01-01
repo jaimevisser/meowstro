@@ -52,13 +52,13 @@ class BalanceExplain {
 
 /// The node-local balancing thresholds (`GET/PUT /settings/balance`). Defaults 95 / 90 / 6 / 50.
 class BalanceSettings {
-  final int exhaustedPct, nearPct, horizonHours, minHeadroomPct;
+  final double exhaustedPct, nearPct, horizonHours, minHeadroomPct;
   const BalanceSettings({this.exhaustedPct = 95, this.nearPct = 90, this.horizonHours = 6, this.minHeadroomPct = 50});
   factory BalanceSettings.fromJson(Json j) => BalanceSettings(
-        exhaustedPct: jInt(j['exhausted_pct'], 95),
-        nearPct: jInt(j['near_pct'], 90),
-        horizonHours: jInt(j['horizon_hours'], 6),
-        minHeadroomPct: jInt(j['min_headroom_pct'], 50),
+        exhaustedPct: jDouble(j['exhausted_pct'], 95),
+        nearPct: jDouble(j['near_pct'], 90),
+        horizonHours: jDouble(j['horizon_hours'], 6),
+        minHeadroomPct: jDouble(j['min_headroom_pct'], 50),
       );
   Json toJson() => {
         'exhausted_pct': exhaustedPct,

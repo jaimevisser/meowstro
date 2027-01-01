@@ -129,11 +129,6 @@ const untyped = <String, String>{
 /// Reads whose helper does not match the contract type but work as intended, and why. Keep this short: a new entry
 /// is a decision, not a way to silence the test.
 const knownDrift = <String, String>{
-  "ApiEvent: jStr(j['id'])": 'event ids are integers on the wire; the client keeps them as strings (resume cursor)',
-  "BalanceSettings: jInt(j['exhausted_pct'])": 'percentages are float64 in Go but whole numbers in practice; the form edits ints',
-  "BalanceSettings: jInt(j['near_pct'])": 'as exhausted_pct',
-  "BalanceSettings: jInt(j['horizon_hours'])": 'as exhausted_pct',
-  "BalanceSettings: jInt(j['min_headroom_pct'])": 'as exhausted_pct',
 };
 
 void main() {

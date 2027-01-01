@@ -42,7 +42,7 @@ void main() {
     expect(f.options, ['Yes', 'No']);
     expect(f.avatarSeed, 'a');
     final e = ApiEvent.fromJson({'id': 12, 'type': 'message.delta', 'agent_id': 'a', 'payload': {'text': 'x'}});
-    expect(e.id, '12');
+    expect(e.id, 12);
     expect(e.payload['text'], 'x');
   });
 

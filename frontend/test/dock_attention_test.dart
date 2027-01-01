@@ -28,7 +28,7 @@ class _QuietNotifier implements SystemNotifier {
   Future<void> show({required String title, required String body, required String payload}) async {}
 }
 
-ApiEvent _created(String id, String kind, {String feedId = 'f1', int? at}) => ApiEvent(
+ApiEvent _created(int id, String kind, {String feedId = 'f1', int? at}) => ApiEvent(
   id: id,
   at: at ?? DateTime.now().millisecondsSinceEpoch,
   type: 'feed.created',
@@ -64,37 +64,37 @@ void main() {
   }
 
   test('a new hairball bounces the Dock icon while Meowstro is in the background', () async {
-    await emit(_created('e1', 'question'));
+    await emit(_created(1, 'question'));
     expect(dock.requests, 1);
   });
 
   test('a hairball while the app is focused does not bounce', () async {
     dock.active = true;
-    await emit(_created('e1', 'approval'));
+    await emit(_created(1, 'approval'));
     expect(dock.requests, 0);
   });
 
   test('an old hairball from before the app started does not bounce', () async {
-    await emit(_created('e0', 'question', at: 1));
+    await emit(_created(0, 'question', at: 1));
     expect(dock.requests, 0);
   });
 
   test('a replayed hairball bounces only once', () async {
-    await emit(_created('e1', 'diff'));
-    await emit(_created('e1', 'diff'));
+    await emit(_created(1, 'diff'));
+    await emit(_created(1, 'diff'));
     expect(dock.requests, 1);
   });
 
   test('purrs and other kinds never bounce', () async {
-    await emit(_created('e1', 'purr', feedId: 'p1'));
-    await emit(_created('e2', 'message', feedId: 'm1'));
+    await emit(_created(1, 'purr', feedId: 'p1'));
+    await emit(_created(2, 'message', feedId: 'm1'));
     expect(dock.requests, 0);
   });
 
   test('with the Settings switch off, a new hairball does not bounce; the switch is on by default', () async {
     expect(c.read(bounceDockProvider), isTrue);
     await c.read(bounceDockProvider.notifier).set(false);
-    await emit(_created('e1', 'question'));
+    await emit(_created(1, 'question'));
     expect(dock.requests, 0);
   });
 }

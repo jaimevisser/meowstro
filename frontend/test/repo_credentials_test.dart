@@ -235,7 +235,7 @@ void main() {
     final projectsBefore = projectReads;
 
     api.creds.add(_home);
-    events.add(const ApiEvent(id: '1', type: 'git_credentials.changed', payload: {}));
+    events.add(const ApiEvent(id: 1, type: 'git_credentials.changed', payload: {}));
     await t.pumpAndSettle();
     expect(find.text('creds 2'), findsOneWidget);
     expect(projectReads, greaterThan(projectsBefore));
