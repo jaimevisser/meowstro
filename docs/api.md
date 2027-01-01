@@ -558,4 +558,4 @@ Work-item coupling (all enforced by database triggers, so every path is covered)
 
 Event `backlog.updated` (`agent_id` empty, `project_id` = the project): the whole `{project_id, items}` backlog with the default filter, published after every change above, including the effects of completing, cancelling or deleting a claimed work item. The claimer's own `work.updated` is published as usual.
 
-MCP (Purrvisors only, [mcp-tools.md](mcp-tools.md)): `backlog_add`, `backlog_list`, `backlog_claim`, `backlog_release`, `backlog_next`.
+MCP (Purrvisors only, [mcp-tools.md](mcp-tools.md)): `backlog_add`, `backlog_list`, `backlog_claim`, `backlog_release`, `backlog_next`, `backlog_update` (= `PATCH /backlog/{id}`), `backlog_deps` (= the deps routes).

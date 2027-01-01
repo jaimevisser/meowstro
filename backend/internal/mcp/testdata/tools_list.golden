@@ -2522,6 +2522,85 @@
         "properties": {}
       },
       "name": "backlog_next"
+    },
+    {
+      "description": "Edit an existing backlog item; only the fields you pass change. Claimed/done items accept only priority and labels (conflict otherwise). status: open|cancelled|done. assignee: Purrvisor name/id, \"\" or \"anyone\" = Anyone.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "intent": {
+            "type": "string",
+            "enum": [
+              "do",
+              "investigate",
+              "discuss",
+              "review"
+            ]
+          },
+          "assignee": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "integer",
+            "description": "higher first"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "cancelled",
+              "done"
+            ]
+          }
+        },
+        "required": [
+          "item"
+        ]
+      },
+      "name": "backlog_update"
+    },
+    {
+      "description": "Add and/or remove dependencies of a backlog item (ids of items of the same project; cycles are refused). Returns the item.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "backlog item ids it now depends on"
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "item"
+        ]
+      },
+      "name": "backlog_deps"
     }
   ]
 }
@@ -2599,3 +2678,5 @@ backlog_list true false {"type":"object","properties":{"project":{"type":"string
 backlog_claim true false {"type":"object","properties":{"item":{"type":"string"}},"required":["item"]}
 backlog_release true false {"type":"object","properties":{"item":{"type":"string"},"intent":{"type":"string","enum":["do","investigate","discuss","review"]}},"required":["item"]}
 backlog_next true false {"type":"object","properties":{}}
+backlog_update true false {"type":"object","properties":{"item":{"type":"string"},"title":{"type":"string"},"text":{"type":"string"},"intent":{"type":"string","enum":["do","investigate","discuss","review"]},"assignee":{"type":"string"},"priority":{"type":"integer","description":"higher first"},"labels":{"type":"array","items":{"type":"string"}},"status":{"type":"string","enum":["open","cancelled","done"]}},"required":["item"]}
+backlog_deps true false {"type":"object","properties":{"item":{"type":"string"},"add":{"type":"array","items":{"type":"string"},"description":"backlog item ids it now depends on"},"remove":{"type":"array","items":{"type":"string"}}},"required":["item"]}

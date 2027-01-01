@@ -866,3 +866,61 @@ func TestBacklogManyClaimsInFlight(t *testing.T) {
 		t.Fatal("waiting item changed")
 	}
 }
+
+// backlog_update and backlog_deps: the same rules as PATCH /backlog/{id} and the deps routes.
+func TestBacklogMCPEdit(t *testing.T) {
+	t.Parallel()
+	b := newBacklogEnv(t, "bl-mcp-edit")
+	ann, bob := b.pv("Ann"), b.pv("Bob")
+	var other store.Project
+	b.must("POST", "/projects", map[string]any{"name": "bl-mcp-other"}, &other)
+	var stranger store.Agent
+	b.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{other.ID}, "name": "Eve", "account_id": b.acc.ID}, &stranger)
+
+	it := b.add(map[string]any{"title": "stale", "text": "old"})
+	if out, ok := b.mcpTool(ann.ID, "backlog_update", map[string]any{"item": it.ID, "text": "new text", "assignee": "bob", "priority": 5, "labels": []string{"x"}}); !ok {
+		t.Fatalf("update: %s", out)
+	}
+	got := b.item(it.ID)
+	if got.Text != "new text" || got.Title != "stale" || got.AssigneeAgentID != bob.ID || got.Priority != 5 || len(got.Labels) != 1 {
+		t.Fatalf("updated %+v", got)
+	}
+	if _, ok := b.mcpTool(ann.ID, "backlog_update", map[string]any{"item": it.ID, "assignee": ""}); !ok || b.item(it.ID).AssigneeAgentID != "" {
+		t.Fatal("assignee \"\" did not clear")
+	}
+
+	// project access refused
+	if out, ok := b.mcpTool(stranger.ID, "backlog_update", map[string]any{"item": it.ID, "priority": 9}); ok {
+		t.Fatalf("stranger update allowed: %s", out)
+	}
+	if out, ok := b.mcpTool(stranger.ID, "backlog_deps", map[string]any{"item": it.ID, "add": []string{it.ID}}); ok {
+		t.Fatalf("stranger deps allowed: %s", out)
+	}
+
+	// claimed: text is 409, priority fine
+	claimed := b.add(map[string]any{"title": "claimed"})
+	b.claim(claimed.ID, ann)
+	if out, ok := b.mcpTool(ann.ID, "backlog_update", map[string]any{"item": claimed.ID, "text": "no"}); ok || !strings.Contains(out, "claimed") && !strings.Contains(out, "conflict") {
+		t.Fatalf("text edit of claimed: %v %s", ok, out)
+	}
+	if out, ok := b.mcpTool(ann.ID, "backlog_update", map[string]any{"item": claimed.ID, "priority": 7}); !ok || b.item(claimed.ID).Priority != 7 {
+		t.Fatalf("priority of claimed: %s", out)
+	}
+
+	// cancel via status
+	if out, ok := b.mcpTool(ann.ID, "backlog_update", map[string]any{"item": it.ID, "status": "cancelled"}); !ok || b.item(it.ID).Status != "cancelled" {
+		t.Fatalf("cancel: %s", out)
+	}
+
+	// deps
+	x, y := b.add(map[string]any{"title": "x"}), b.add(map[string]any{"title": "y"})
+	if out, ok := b.mcpTool(ann.ID, "backlog_deps", map[string]any{"item": x.ID, "add": []string{y.ID}}); !ok || len(b.item(x.ID).DependsOn) != 1 {
+		t.Fatalf("deps add: %s", out)
+	}
+	if out, ok := b.mcpTool(ann.ID, "backlog_deps", map[string]any{"item": y.ID, "add": []string{x.ID}}); ok {
+		t.Fatalf("cycle allowed: %s", out)
+	}
+	if out, ok := b.mcpTool(ann.ID, "backlog_deps", map[string]any{"item": x.ID, "remove": []string{y.ID}}); !ok || len(b.item(x.ID).DependsOn) != 0 {
+		t.Fatalf("deps remove: %s", out)
+	}
+}
