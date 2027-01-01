@@ -625,3 +625,63 @@ func TestCatMessageImages(t *testing.T) {
 		t.Fatalf("unsupported: %v %s", ok, out)
 	}
 }
+
+// TestSpawnWithImages: a Purrvisor (spawn_agent) and the API route start a kitten whose first prompt carries an image;
+// unknown ids and a provider without image input are refused before any kitten exists.
+func TestSpawnWithImages(t *testing.T) {
+	t.Parallel()
+	c := newCats(t, "Ann")
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 64)...)
+	img := c.upload("image/png", png)
+	count := func() int {
+		var as []store.Agent
+		c.must("GET", "/agents?kind=agent", nil, &as)
+		return len(as)
+	}
+
+	if out, ok := c.mcpTool(c.pv.ID, "spawn_agent", map[string]any{"project": "p1", "task": "look at the picture", "name": "Eve", "enabled_toys": []string{}, "attachments": []string{img}}); !ok {
+		t.Fatalf("spawn_agent: %s", out)
+	}
+	var eve store.Agent
+	eventually(t, "Eve exists", func() bool {
+		var as []store.Agent
+		c.must("GET", "/agents?kind=agent", nil, &as)
+		for _, a := range as {
+			if a.Name == "Eve" {
+				eve = a
+			}
+		}
+		return eve.ID != ""
+	})
+	c.waitTranscript(eve.ID, "images received: "+img+"(image/png,72B)")
+	var msgs []store.Message
+	c.must("GET", "/agents/"+eve.ID+"/messages", nil, &msgs)
+	found := false
+	for _, m := range msgs {
+		if strings.Contains(string(m.Content), img) && strings.Contains(string(m.Content), "look at the picture") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("first prompt row has no image block: %+v", msgs)
+	}
+
+	// the plain API route
+	var api store.Agent
+	c.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Zed", "project_id": c.proj.ID, "account_id": c.pv.AccountID, "task": "see", "attachments": []string{img}}, &api)
+	c.waitTranscript(api.ID, "images received: "+img)
+
+	before := count()
+	if out, ok := c.mcpTool(c.pv.ID, "spawn_agent", map[string]any{"project": "p1", "task": "x", "name": "Bad", "enabled_toys": []string{}, "attachments": []string{"nope"}}); ok || !strings.Contains(out, "unknown attachment") {
+		t.Fatalf("unknown attachment: %v %s", ok, out)
+	}
+	if _, err := c.m.DB.ExecContext(context.Background(), `UPDATE provider_account SET protocol='acp-none'`); err != nil {
+		t.Fatal(err)
+	}
+	if out, ok := c.mcpTool(c.pv.ID, "spawn_agent", map[string]any{"project": "p1", "task": "x", "name": "Bad", "enabled_toys": []string{}, "attachments": []string{img}}); ok || !strings.Contains(out, "cannot take images") {
+		t.Fatalf("unsupported: %v %s", ok, out)
+	}
+	if n := count(); n != before {
+		t.Fatalf("a refused spawn created a kitten: %d -> %d", before, n)
+	}
+}

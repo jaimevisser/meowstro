@@ -41,6 +41,8 @@ type SpawnSpec struct {
 	Model      string          `json:"model"`
 	// Assignment, when set, is opened before the task is delivered; its goal defaults to Task.
 	Assignment *AssignmentSpec `json:"assignment"`
+	// Attachments are image attachment ids (POST /attachments) the first prompt carries, like a chat message's images.
+	Attachments []string `json:"attachments"`
 }
 
 type runner struct {
@@ -111,6 +113,16 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 	if !ready {
 		return store.Agent{}, badf("account %q is not logged in on this node", acc.Label)
 	}
+	if len(s.Attachments) > 0 {
+		task := strings.TrimSpace(s.Task)
+		if task == "" || strings.HasPrefix(task, "/") || strings.HasPrefix(task, "!") {
+			return store.Agent{}, badf("attachments need a task text that is not a slash command")
+		}
+		// checked before the agent exists: a refused image creates nothing
+		if err := m.validateImages(ctx, store.Agent{SupportsImages: provider.SupportsImages(acc.Protocol)}, s.Attachments); err != nil {
+			return store.Agent{}, err
+		}
+	}
 	if s.Kind == "purrvisor" && s.ProjectID != "" {
 		s.ProjectIDs = append([]string{s.ProjectID}, s.ProjectIDs...) // the primary project comes first
 		s.ProjectID = ""
@@ -174,14 +186,14 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 	if task != "" {
 		if from, err := m.DB.GetAgent(ctx, s.TaskFrom); s.TaskFrom != "" && err == nil {
 			// the spawning Purrvisor's task is a cat message: the kitten's first chat message shows who sent it
-			if _, err := m.SendCatMessage(ctx, CatSpec{From: from, To: a, Kind: "prompt", Text: task, Deliver: task, Assignment: opening}); err != nil {
+			if _, err := m.SendCatMessage(ctx, CatSpec{From: from, To: a, Kind: "prompt", Text: task, Deliver: task, Assignment: opening, Attachments: s.Attachments}); err != nil {
 				return a, err
 			}
 		} else if opening != nil {
-			if err := m.SendAssigned(ctx, a.ID, task, nil, opening); err != nil {
+			if err := m.SendAssigned(ctx, a.ID, task, s.Attachments, opening); err != nil {
 				return a, err
 			}
-		} else if err := m.Send(ctx, a.ID, task, "user"); err != nil {
+		} else if err := m.SendWithAttachments(ctx, a.ID, task, s.Attachments); err != nil {
 			return a, err
 		}
 	}

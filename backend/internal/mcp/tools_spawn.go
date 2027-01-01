@@ -22,6 +22,7 @@ const spawnSchema = `{"type":"object","properties":{` +
 	`"preset":{"type":"string","enum":["researcher","implementer","tester","reviewer","documenter"]},` +
 	`"enabled_toys":{"type":"array","items":{"type":"string"},"description":"from list_toys; [] = essentials only"},` +
 	`"mcp_servers":{"type":"array","items":{"type":"string"},"description":"user's MCP server names; unknown refused"},` +
+	`"attachments":{"type":"array","items":{"type":"string"},"description":"image attachment ids the kitten's first prompt carries; refused when its provider cannot take images"},` +
 	`"assignment":` + assignmentSchema + `,"model":{"type":"string"},"effort":{"type":"string"},"context_size":{"type":"string"},` +
 	`"notify_on":{"type":"string","enum":["done","question","all","none"]}},` +
 	`"required":["project","task"]}`
@@ -147,6 +148,7 @@ func toolSpawnAgent(ctx context.Context, c *Call) (any, error) {
 		Assignment  *core.AssignmentSpec `json:"assignment"`
 		EnabledToys *[]string            `json:"enabled_toys"`
 		McpServers  []string             `json:"mcp_servers"`
+		Attachments []string             `json:"attachments"`
 	}
 	if err := c.Bind(&a); err != nil {
 		return nil, err
@@ -247,7 +249,7 @@ func toolSpawnAgent(ctx context.Context, c *Call) (any, error) {
 		return nil, err
 	}
 	defaultCheck := c.M.DefaultCodeChecks(ctx, pid, a.Assignment)
-	na, err := c.M.SpawnChild(ctx, c.Agent, core.SpawnSpec{Kind: "agent", ProjectID: pid, Task: a.Task, TaskFrom: c.Agent.ID, Name: a.Name, AccountID: acc.ID, NodeID: a.Node, Branch: a.Branch, Settings: settings, Assignment: a.Assignment})
+	na, err := c.M.SpawnChild(ctx, c.Agent, core.SpawnSpec{Kind: "agent", ProjectID: pid, Task: a.Task, TaskFrom: c.Agent.ID, Name: a.Name, AccountID: acc.ID, NodeID: a.Node, Branch: a.Branch, Settings: settings, Assignment: a.Assignment, Attachments: a.Attachments})
 	if err != nil {
 		return nil, err
 	}
