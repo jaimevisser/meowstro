@@ -191,3 +191,72 @@ func TestBalanceConfigValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestPickSpawnAccount(t *testing.T) {
+	const now = int64(1_000_000_000)
+	cfg := DefaultBalanceConfig() // spawn_min_free_pct 25
+	cl := []string{"opus", "sonnet", "haiku"}
+	cp := []string{"claude-haiku-4.5", "gpt-5"}
+	tests := []struct {
+		name            string
+		accounts        []BalAccount
+		usage           []store.Usage
+		provider, model string
+		wantID, wantMdl string
+		wantReason      string
+		ok              bool
+	}{
+		{"nearest reset wins", []BalAccount{acct("a", "claude", cl...), acct("b", "claude", cl...)},
+			[]store.Usage{use("a", win("5h", 10, now+4*hr)), use("b", win("5h", 60, now+1*hr))}, "", "", "b", "", "free on 5h", true},
+		{"below threshold skipped", []BalAccount{acct("a", "claude", cl...), acct("b", "claude", cl...)},
+			[]store.Usage{use("a", win("5h", 10, now+4*hr)), use("b", win("5h", 80, now+1*hr))}, "", "", "a", "", "", true},
+		{"near longer window skipped", []BalAccount{acct("a", "claude", cl...), acct("b", "claude", cl...)},
+			[]store.Usage{use("a", win("5h", 10, now+4*hr), win("week", 92, now+50*hr)), use("b", win("5h", 50, now+5*hr))}, "", "", "b", "", "", true},
+		{"all below threshold: most headroom", []BalAccount{acct("a", "claude", cl...), acct("b", "claude", cl...), acct("c", "claude", cl...)},
+			[]store.Usage{use("a", win("5h", 80, now+hr)), use("b", win("5h", 78, now+2*hr)), use("c", win("5h", 96, now+hr))}, "", "", "b", "", "no account has 25% free", true},
+		{"measured before unmeasured", []BalAccount{acct("a", "claude", cl...), acct("b", "claude", cl...)},
+			[]store.Usage{use("b", win("5h", 85, now+hr))}, "", "", "b", "", "", true},
+		{"no usage data at all still picks", []BalAccount{acct("a", "claude", cl...), acct("b", "claude", cl...)},
+			nil, "", "", "a", "", "no usage data", true},
+		{"meter error still usable", []BalAccount{acct("a", "claude", cl...)},
+			[]store.Usage{{AccountID: "a", Error: "boom"}}, "", "", "a", "", "meter unavailable", true},
+		{"all exhausted: least spent", []BalAccount{acct("a", "claude", cl...), acct("b", "claude", cl...)},
+			[]store.Usage{use("a", win("5h", 99, now+hr)), use("b", win("5h", 96, now+hr))}, "", "", "b", "", "exhausted", true},
+		{"exhausted loses to unmeasured", []BalAccount{acct("a", "claude", cl...), acct("b", "claude", cl...)},
+			[]store.Usage{use("a", win("5h", 99, now+hr))}, "", "", "b", "", "", true},
+		{"not ready skipped", []BalAccount{{ID: "a", Label: "a", Provider: "claude", Models: cl}, acct("b", "claude", cl...)},
+			[]store.Usage{use("a", win("5h", 1, now+hr)), use("b", win("5h", 50, now+9*hr))}, "", "", "b", "", "", true},
+		{"nothing ready", []BalAccount{{ID: "a", Label: "a", Provider: "claude"}}, nil, "", "", "", "", "", false},
+		{"model maps across providers", []BalAccount{acct("a", "claude", cl...), acct("c", "copilot", cp...)},
+			[]store.Usage{use("a", win("5h", 10, now+5*hr)), use("c", win("5h", 10, now+1*hr))}, "claude", "haiku", "c", "claude-haiku-4.5", "", true},
+		{"unmappable model skips provider", []BalAccount{acct("a", "claude", cl...), acct("c", "copilot", cp...)},
+			[]store.Usage{use("a", win("5h", 10, now+5*hr)), use("c", win("5h", 10, now+1*hr))}, "claude", "opus", "a", "opus", "", true},
+		{"model nobody serves", []BalAccount{acct("c", "copilot", cp...)}, nil, "claude", "opus", "", "", "", false},
+		{"model without provider needs exact id", []BalAccount{acct("a", "claude", cl...), acct("c", "copilot", cp...)},
+			[]store.Usage{use("a", win("5h", 10, now+5*hr)), use("c", win("5h", 10, now+1*hr))}, "", "gpt-5", "c", "gpt-5", "", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := PickSpawnAccount(now, cfg, tc.accounts, tc.usage, tc.provider, tc.model)
+			if ok != tc.ok || got.AccountID != tc.wantID || got.Model != tc.wantMdl || !strings.Contains(got.Reason, tc.wantReason) {
+				t.Fatalf("got %+v ok=%v, want id=%q model=%q reason~%q ok=%v", got, ok, tc.wantID, tc.wantMdl, tc.wantReason, tc.ok)
+			}
+			if ok && got.Reason == "" {
+				t.Fatal("empty reason")
+			}
+		})
+	}
+}
+
+func TestBalanceConfigSpawnMinFree(t *testing.T) {
+	c := DefaultBalanceConfig()
+	if c.SpawnMinFreePct != 25 || c.Validate() != nil {
+		t.Fatalf("%+v", c)
+	}
+	for _, v := range []float64{-1, 100} {
+		c.SpawnMinFreePct = v
+		if c.Validate() == nil {
+			t.Fatalf("spawn_min_free_pct %v accepted", v)
+		}
+	}
+}

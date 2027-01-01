@@ -7,6 +7,7 @@ String? balanceError(BalanceSettings s) {
   if (s.nearPct < 1 || s.nearPct > s.exhaustedPct) return 'Near must be from 1 up to the exhausted value.';
   if (s.horizonHours < 1 || s.horizonHours > 168) return 'Horizon must be from 1 to 168 hours.';
   if (s.minHeadroomPct < 0 || s.minHeadroomPct >= 100) return 'Min headroom must be from 0 to 99%.';
+  if (s.spawnMinFreePct < 0 || s.spawnMinFreePct >= 100) return 'Spawn min free must be from 0 to 99%.';
   return null;
 }
 
