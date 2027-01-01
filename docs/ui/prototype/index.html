@@ -620,7 +620,28 @@ function settingsHTML(){
     <div class="meta" style="margin-top:6px">Stays in the default folder: the local token and provider account logins (credentials live in the keychain, keyed to that path).</div>
     <label>Move everything to</label><input type="text" placeholder="~/meowstro">
     <div class="btns"><button class="primary">Move and restart</button><button>Use ~/meowstro</button><button>Back to default</button></div>
-    <div class="meta" style="margin-top:6px">Confirmation: the node restarts, so running kittens and terminals are interrupted. Worktrees and sessions are repaired automatically. Fixed (read-only) when the node runs with <code>--data</code> / <code>MEOWSTRO_DATA</code>, e.g. in Docker.</div></div>`;
+    <div class="meta" style="margin-top:6px">Confirmation: the node restarts, so running kittens and terminals are interrupted. Worktrees and sessions are repaired automatically. Fixed (read-only) when the node runs with <code>--data</code> / <code>MEOWSTRO_DATA</code>, e.g. in Docker.</div></div>
+  <div class="sh">Usage <span class="meta">3 GB</span></div>
+  <div class="scard">
+    <div class="row"><b style="width:170px;display:inline-block">Database</b> <span class="meta">200 MB · ~/Library/Application Support/Meowstro/meowstro.db</span></div>
+    <div class="row"><b style="width:170px;display:inline-block">Database backups</b> <span class="meta">800 MB</span></div>
+    <div class="row"><b style="width:170px;display:inline-block">Project repositories</b> <span class="meta">310 MB · repos/</span></div>
+    <div class="row"><b style="width:170px;display:inline-block">Worktrees</b> <span class="meta">2 GB · work/</span></div>
+    <div class="row"><b style="width:170px;display:inline-block">Scratch folders</b> <span class="meta">12 MB · scratch/</span></div>
+    <div class="row"><b style="width:170px;display:inline-block">Account homes</b> <span class="meta">90 MB · accounts/</span></div>
+    <div class="btns"><button>Refresh</button></div></div>
+  <div class="sh">Clean up</div>
+  <div class="meta">Removes database backups beyond the newest 3 and the worktrees of retired kittens whose work is in the default branch, clean, and idle for 24 h. Purrvisor worktrees, unmerged or uncommitted work, repositories and account homes are never removed.</div>
+  <div class="scard">
+    <div>Would remove 1.2 GB:</div>
+    <div class="row">🕘 meowstro.db.pre-1a2b3c4.bak <span class="meta">200 MB · older than the newest 3</span></div>
+    <div class="row">📁 Mochi · mochi <span class="meta">1 GB · retired, merged and clean</span></div>
+    <div class="btns"><button class="primary" onclick="return confirm('This removes 1 old database backup and 1 retired worktree (1.2 GB). Each item is checked again first; a worktree that changed since this preview stays. Branches are kept.')">Clean up now</button><button>Show what stays (3)</button></div>
+    <div class="meta" style="margin-top:6px">Kept: Boss · boss (a Purrvisor's worktree) · Kit · kit (uncommitted or untracked changes · 2 files) · meowstro.db.pre-9f8e7d6.bak (one of the newest 3)</div></div>
+  <div class="scard form"><div class="hd"><b>Clean-up settings</b></div>
+    <label>Backups to keep</label><input type="text" value="3">
+    <label>Worktree grace (hours, 0 = off)</label><input type="text" value="24">
+    <div class="btns"><button>Save</button></div></div>`;
   const conn=`
   <div class="sh">Connection</div>
   <div class="meta"><span style="color:var(--ok)">●</span> Live updates connected</div>
