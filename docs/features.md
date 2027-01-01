@@ -67,6 +67,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [ ] Task terminals visible/attachable in UI and on the canvas; user can type or kill (M5)
 - [x] System-prompt guidance to avoid sleeping/polling on long commands (M2)
 - [x] Janitor: a kitten done/idle for `janitor.retire_idle_minutes` (node setting, default 30, 0 = off) whose work is all in the default branch (clean worktree, nothing unlanded) is retired and its Purrvisor poked; a done/idle kitten with unlanded commits for `janitor.ready_to_land_hours` (default 6, 0 = off) gets `ready_to_land` on the agent (badge in the chat header) and its Purrvisor is poked once ([architecture.md](architecture.md#janitor))
+- [x] Context guard: a kitten whose context is above `agents.context_guard_tokens` (node setting, default 120000, 0 = off) is compacted (or, before a new assignment or work dispatch, given a new session with a recap) before its next prompt is delivered, with a system line in its chat; a Purrvisor over it gets a hint in `work_complete`'s result ([architecture.md](architecture.md#context-guard))
 - [x] Keep awake: a macOS node holds `caffeinate -i -w <pid>` while any cat turn or local task runs, releases it 30 s after idle; `keep_awake` setting (default on, Settings → Cat Trees), `keeping_awake` in `GET /info` ([architecture.md](architecture.md#keep-awake))
 
 ### Purrvisors

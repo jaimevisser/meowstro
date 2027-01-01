@@ -50,7 +50,11 @@ func workTools() []Tool {
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"item": w, "changed": changed}, nil
+			out := map[string]any{"item": w, "changed": changed}
+			if h := c.M.ContextHint(ctx, c.Agent.ID); h != "" { // the context guard never resets a Purrvisor: it decides
+				out["hint"] = h
+			}
+			return out, nil
 		}},
 		{Name: "work_block", PurrvisorOnly: true, Description: "Park a queue item as waiting (with reason); starts the next one. work_next resumes it.", Schema: `{"type":"object","properties":{"item":{"type":"string"},"reason":{"type":"string"}},"required":["item","reason"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct{ Item, Reason string }

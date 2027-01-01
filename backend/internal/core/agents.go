@@ -763,8 +763,27 @@ func (m *Manager) loop(agentID string, r *runner) {
 		}
 		batch = kept
 		prompt := strings.Join(texts, "\n\n")
-		ctx, cancel := context.WithCancel(m.ctx)
+		ctx, cancel := context.WithCancel(m.ctx) // one cancel context for the guard's reset and the prompt's turn
 		r.cancel = cancel
+		if act, a := m.contextGuardFor(m.ctx, agentID, batch); act != guardNone {
+			// between turns, never mid-turn: running stays true (loopBusy), the batch is held here (not in the
+			// queue, so nothing merges into it) and a /compact turn takes no mid-turn riders (r.compact)
+			r.compact = act == guardCompact
+			r.mu.Unlock()
+			if acked {
+				m.publishWork(m.ctx, agentID)
+				acked = false
+			}
+			m.runContextGuard(ctx, a, act)
+			r.mu.Lock()
+			r.compact = false
+			if ctx.Err() != nil { // cancelled during the reset: the held prompt is dropped like the queue
+				r.mu.Unlock()
+				cancel()
+				m.markDelivered(m.ctx, delivered, "dropped")
+				continue
+			}
+		}
 		r.compact = isCompact(prompt)
 		r.mu.Unlock()
 		if acked {
