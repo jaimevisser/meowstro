@@ -221,13 +221,15 @@ Each slice lands alone, with its tests on isolated in-process nodes (`startNodes
 
 M2 alone already covers "move my idle kitten-less cats to deneb". M4 and M5 are what "Purrvisors should not notice" needs.
 
-### Open questions
+### Decisions on the open questions (2027-01-01, Whiskers and Miso)
 
-1. **Kittens.** Kittens stay on their node (as asked). Until M5, should moving a Purrvisor with live kittens be **refused** (the proposal) or **allowed with a warning**, knowing that its kittens' reports are lost until forwarding exists? A third option: move the kittens along (each kitten is a move of its own, after the Purrvisor's).
-2. **Ignored files.** `.env`, build outputs and `node_modules` stay on A (retained 7 days). Is that right, or should a move copy ignored files too (bigger, and it carries secrets to another node, which the W-B rules avoid)? A middle way: a per-project `move_include` list.
-3. **Prompts during the move window.** The proposal holds them and hands them over to B. The alternative is a plain `409 moving` with the UI retrying. Is a seconds-long refusal acceptable?
-4. **Staged and unstaged.** The restore merges both into "unstaged". Does any workflow rely on a staged index across a move?
-5. **Retention on A**: `move.retain_days` default 7. Enough, or should retention last until the user confirms?
-6. **Reclaim (M7)**: wanted at all, given that failover is opt-in and "no double owner" is the priority?
-7. **Session copy across accounts** of the same provider (table row 2): allowed by default, or only when it is the same account? Claude ties nothing in the JSONL to the account, but the provider's terms might matter.
-8. **Who may move a cat**: the user, the cat itself (`move_self`) and its Purrvisor (`move_agent`). Should a Purrvisor also be allowed to move *itself*, which ends its turn and resumes on B, without the user's OK?
+1. **Purrvisor with live kittens:** refused until M5. The move dialog offers an explicit "move kittens too", which moves each kitten after the Purrvisor. Losing reports silently is worse than a refusal.
+2. **Ignored files** are not copied (they carry secrets, and W-B forbids it). A per-project `move_include` list only if someone needs it.
+3. **Prompts during the move window:** a plain `409 moving` with a UI retry, no hand-over of held prompts. This drops the "handover of queued prompts" step above.
+4. **Staged versus unstaged:** merged into unstaged; cats commit, so nothing relies on a staged index.
+5. **Retention on A:** `move.retain_days` 7.
+6. **Reclaim (M7):** out of the first wave.
+7. **Session copy across accounts** of the same provider: allowed by default.
+8. **A Purrvisor may move itself** (`move_self`), under the same preconditions and with a purr.
+
+**Ordering.** The user chose respawn over in-place handover for the move to deneb, so M0-M7 come after the first sync wave (slices 0-4), not before it.
