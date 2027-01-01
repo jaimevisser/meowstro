@@ -320,7 +320,7 @@ Defaults taken so the stages can start; change any of them in this file when the
 | 5 | `event` stays per node in v1. |
 | 6 | **Decided by the user (2026-12-18):** secrets sync only as ciphertext sealed to each receiving node's key (stage 4b, after the Ed25519 key exchange). Until 4b ships, no secret syncs. |
 | 7 | A paired node is fully trusted in v1. |
-| 8 | Chains with relay are fine; no auto-discovery of unpaired nodes. (Op relay through chains stays; routing adds direct, reverse and relayed routes between nodes. Introducing unpaired nodes through a shared peer is open question 1 of [design/mesh-one-workspace.md](design/mesh-one-workspace.md#open-questions-for-the-user).) |
+| 8 | Chains with relay are fine; no auto-discovery of unpaired nodes. (Op relay through chains stays; routing adds direct, reverse and relayed routes between nodes. Introducing unpaired nodes through a shared peer, with mesh-wide revocation, was decided by the user on 2027-01-01 (decision 1 of [design/mesh-one-workspace.md](design/mesh-one-workspace.md#decisions-user-2027-01-01), slice R5).) |
 | 9 | Opt-in two-node failover stays as designed; revisit after stage 3. |
 | 10 | Last-writer-wins per canvas note is fine for v1. |
 
