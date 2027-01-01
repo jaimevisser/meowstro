@@ -63,8 +63,11 @@ echo "== provider CLIs"
 npm install -g --silent @anthropic-ai/claude-code @github/copilot 2>&1 | tail -2 || true
 command -v claude >/dev/null && claude --version || echo "claude: missing"
 command -v copilot >/dev/null && copilot --version | head -1 || echo "copilot: missing"
-command -v agy >/dev/null || echo "agy: not installed (see docs)"
-command -v grok >/dev/null || echo "grok: not installed (see docs)"
+# Grok Build: xAI's vendor installer (checksum-verified by the script itself) into ~/.local/bin, which the node searches.
+export PATH="$HOME/.local/bin:$PATH"
+command -v grok >/dev/null || curl -fsSL https://x.ai/cli/unified/install.sh | bash 2>&1 | tail -2
+command -v grok >/dev/null && grok --version | head -1 || echo "grok: missing"
+command -v agy >/dev/null || echo "agy: not installed (no Linux install path known; see docs/providers.md)"
 
 echo "== never suspend (lid, idle, sleep targets)"
 $S mkdir -p /etc/systemd/logind.conf.d
