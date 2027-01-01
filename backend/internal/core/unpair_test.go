@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -109,7 +110,7 @@ func TestRemovedNodeCannotRegisterItselfBack(t *testing.T) {
 	if err := a.DeleteNode(ctx, peer.NodeID); err != nil { // a node that only paired with us: a key, no row
 		t.Fatal(err)
 	}
-	if err := a.AcceptRegistration(ctx, peer.registration(), "http://10.0.0.9:7777"); !errors.Is(err, ErrForbidden) {
+	if err := a.AcceptRegistration(ctx, withURL(peer.registration(), "http://10.0.0.9:7777")); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("registration of a removed node: %v", err)
 	}
 	if _, err := a.DB.GetNodeKey(ctx, peer.NodeID); !errors.Is(err, store.ErrNotFound) {
@@ -135,7 +136,7 @@ func TestAcceptRegistrationAdoptsThePeer(t *testing.T) {
 	t.Cleanup(a.Close)
 	t.Cleanup(peer.Close)
 	t.Cleanup(other.Close)
-	if err := a.AcceptRegistration(ctx, peer.registration(), "http://10.0.0.9:7777"); err != nil {
+	if err := a.AcceptRegistration(ctx, withURL(peer.registration(), "http://10.0.0.9:7777")); err != nil {
 		t.Fatal(err)
 	}
 	n, err := a.DB.GetNode(ctx, peer.NodeID)
@@ -146,7 +147,7 @@ func TestAcceptRegistrationAdoptsThePeer(t *testing.T) {
 		t.Fatalf("calls to the registered node are not signed: %+v (%v)", k, err)
 	}
 	// a later registration from another address does not move a known URL
-	if err := a.AcceptRegistration(ctx, peer.registration(), "http://10.0.0.10:7777"); err != nil {
+	if err := a.AcceptRegistration(ctx, withURL(peer.registration(), "http://10.0.0.10:7777")); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := a.DB.GetNode(ctx, peer.NodeID); n.URL != "http://10.0.0.9:7777" {
@@ -156,7 +157,7 @@ func TestAcceptRegistrationAdoptsThePeer(t *testing.T) {
 	if err := a.DB.UpsertNode(ctx, store.Node{ID: other.NodeID, Name: "stub"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AcceptRegistration(ctx, other.registration(), "http://10.0.0.11:7777"); err != nil {
+	if err := a.AcceptRegistration(ctx, withURL(other.registration(), "http://10.0.0.11:7777")); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := a.DB.GetNode(ctx, other.NodeID); n.URL != "http://10.0.0.11:7777" || n.Name != "stub" {
@@ -164,24 +165,51 @@ func TestAcceptRegistrationAdoptsThePeer(t *testing.T) {
 	}
 }
 
-func TestAdvertisedAddr(t *testing.T) {
-	for _, c := range []struct {
-		listen, url string
-		port        int
-	}{
-		{"127.0.0.1:7777", "", 7777},
-		{"localhost:7777", "", 7777},
-		{"0.0.0.0:7777", "", 7777},
-		{"[::]:7777", "", 7777},
-		{":7777", "", 7777},
-		{"192.168.0.12:7777", "http://192.168.0.12:7777", 7777},
-		{"[fd00::1]:80", "http://[fd00::1]:80", 80},
-		{"deneb.lan:7777", "http://deneb.lan:7777", 7777},
-		{"", "", 0},
-		{"bogus", "", 0},
+func withURL(r Registration, url string) Registration { r.URL = url; return r }
+
+func TestAdvertisedURL(t *testing.T) {
+	for listen, want := range map[string]string{
+		"127.0.0.1:7777":    "",
+		"localhost:7777":    "",
+		"0.0.0.0:7777":      "",
+		"[::]:7777":         "",
+		":7777":             "",
+		"192.168.0.12:7777": "http://192.168.0.12:7777",
+		"[fd00::1]:80":      "http://[fd00::1]:80",
+		"deneb.lan:7777":    "http://deneb.lan:7777",
+		"":                  "",
+		"bogus":             "",
+		"10.0.0.1:0":        "",
 	} {
-		if url, port := advertisedAddr(c.listen); url != c.url || port != c.port {
-			t.Errorf("%q: got %q %d, want %q %d", c.listen, url, port, c.url, c.port)
+		if got := advertisedURL(listen); got != want {
+			t.Errorf("%q: got %q, want %q", listen, got, want)
 		}
+	}
+}
+
+// The untrusted fields of a registration are bounded; the node id and key are never taken from them.
+func TestRegistrationFieldsAreBounded(t *testing.T) {
+	ctx := context.Background()
+	a, peer := testManager(t), testManager(t)
+	t.Cleanup(a.Close)
+	t.Cleanup(peer.Close)
+	r := peer.registration()
+	r.Name = strings.Repeat("n", 500)
+	r.URL = "file:///etc/passwd"
+	r.Capabilities = json.RawMessage(`[1,2,3]`)
+	if err := a.AcceptRegistration(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	n, err := a.DB.GetNode(ctx, peer.NodeID)
+	if err != nil || len(n.Name) != maxRegNameLen || n.URL != "" || string(n.Capabilities) != "{}" {
+		t.Fatalf("row: %+v (%v)", n, err)
+	}
+	for _, u := range []string{"http://user:pw@10.0.0.1:7777", "http://10.0.0.1:7777/?x=1", "ftp://10.0.0.1", "http://" + strings.Repeat("a", maxRegURLLen)} {
+		if got := cleanRegistration(Registration{URL: u}).URL; got != "" {
+			t.Errorf("%q kept as %q", u, got)
+		}
+	}
+	if got := cleanRegistration(Registration{URL: " https://deneb.example/ "}).URL; got != "https://deneb.example" {
+		t.Errorf("good URL: %q", got)
 	}
 }

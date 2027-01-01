@@ -1,8 +1,11 @@
 package api_test
 
 import (
+	"encoding/json"
 	"testing"
+	"time"
 
+	"github.com/jaimevisser/meowstro/backend/internal/auth"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -115,5 +118,55 @@ func TestHealDoesNotRestoreARemovedNode(t *testing.T) {
 	}
 	if b.count(`SELECT COUNT(*) FROM node_unpaired WHERE node_id=?`, a.m.NodeID) != 1 {
 		t.Fatal("the removal record is gone")
+	}
+}
+
+// A node that listens on loopback only (the MBP on the default --listen) sends no URL: the peer adopts it with no
+// dialable URL, so it does not poll a dead address; the loopback node still pulls the peer.
+func TestLoopbackCallerGetsARowWithoutURL(t *testing.T) {
+	t.Parallel()
+	mbp, deneb := newEnvOpts(t, envOpts{loopbackOnly: true}), newEnv(t)
+	mbp.must("POST", "/nodes", map[string]string{"url": deneb.url, "key": deneb.tok}, nil)
+	n, ok := deneb.nodeRow(mbp.m.NodeID)
+	if !ok || n.URL != "" || n.Fingerprint == "" {
+		t.Fatalf("deneb's row for the loopback node: %+v %v (want a row, no URL, pinned key)", n, ok)
+	}
+	var p store.Project
+	deneb.must("POST", "/projects", map[string]any{"name": "made-on-deneb"}, &p)
+	mbp.syncRun()
+	if mbp.count(`SELECT COUNT(*) FROM project WHERE id=?`, p.ID) != 1 {
+		t.Fatal("the loopback node did not pull from its peer")
+	}
+	deneb.syncRun() // skips the URL-less row: no attempt, no error
+	if deneb.count(`SELECT COUNT(*) FROM sync_peer WHERE node_id=? AND COALESCE(last_error,'')<>''`, mbp.m.NodeID) != 0 {
+		t.Fatal("deneb tried to reach the loopback node")
+	}
+}
+
+// A first registration needs the pairing key: without credentials, or signed by a key nobody pinned, it is refused.
+// A pinned node's signed re-registration is only for its own id.
+func TestRegisterNeedsThePairingKeyOrItsOwnPinnedKey(t *testing.T) {
+	t.Parallel()
+	a, b, c := newEnv(t), newEnv(t), newEnv(t)
+	var ic infoDoc
+	c.must("GET", "/info", nil, &ic)
+	reg, _ := json.Marshal(map[string]any{"node_id": c.m.NodeID, "identity": ic.Identity, "url": c.url})
+	const path = "/api/v1/mesh/register"
+	if code, _ := a.raw("POST", path, "", reg); code != 401 {
+		t.Fatalf("register without credentials: %d", code)
+	}
+	if code, _ := a.raw("POST", path, auth.SignHeaderV2(c.identity(), c.m.NodeID, a.m.NodeID, "POST", path, reg, time.Now().UnixMilli()), reg); code != 401 {
+		t.Fatalf("register signed by an unknown key: %d", code)
+	}
+	if _, ok := a.nodeRow(c.m.NodeID); ok || a.count(`SELECT COUNT(*) FROM node_key WHERE node_id=?`, c.m.NodeID) != 0 {
+		t.Fatal("an unauthenticated registration was accepted")
+	}
+	// b is pinned on a; it may re-register itself, but not introduce c under its own signature
+	b.must("POST", "/nodes", map[string]string{"url": a.url, "key": a.tok}, nil)
+	if code, _ := a.raw("POST", path, auth.SignHeaderV2(b.identity(), b.m.NodeID, a.m.NodeID, "POST", path, reg, time.Now().UnixMilli()), reg); code != 403 {
+		t.Fatalf("signed registration of another node id: %d", code)
+	}
+	if _, ok := a.nodeRow(c.m.NodeID); ok {
+		t.Fatal("a peer introduced another node")
 	}
 }

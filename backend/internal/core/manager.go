@@ -39,12 +39,14 @@ type Config struct {
 	DataDir  string
 	NodeName string
 	MCPBase  string // base URL agents use to reach this node's MCP endpoint, e.g. http://127.0.0.1:7777
-	// ListenAddr is the address the node's HTTP server listens on (--listen). POST /mesh/register tells the peer where
-	// to reach this node from it: the URL when it is a specific non-loopback address, else only the port (the peer
-	// combines it with the address the call came from). Empty = nothing advertised.
+	// ListenAddr is the address the node's HTTP server listens on (--listen). POST /mesh/register sends it to the peer
+	// as this node's URL when it is a specific non-loopback address; else no URL is sent.
 	ListenAddr string
-	DockerMode string // none | host | isolated (explicit opt-in)
-	Version    string
+	// AdvertiseURL overrides the URL sent in POST /mesh/register. For tests only (their nodes listen on loopback): it
+	// is not exposed as a flag or setting.
+	AdvertiseURL string
+	DockerMode   string // none | host | isolated (explicit opt-in)
+	Version      string
 
 	// LocalModelHost overrides the local model server address. For tests only: it is not exposed as a flag or setting,
 	// and the server's memory settings are never configurable.

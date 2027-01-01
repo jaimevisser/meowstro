@@ -40,6 +40,11 @@ type peerKey struct{}
 // PeerOf is the node id that signed the request ("" if it was not a signed call).
 func PeerOf(ctx context.Context) string { s, _ := ctx.Value(peerKey{}).(string); return s }
 
+type sigV2Key struct{}
+
+// SignedV2 reports whether the request was a peer call signed with signature v2 (target and nonce bound).
+func SignedV2(ctx context.Context) bool { v, _ := ctx.Value(sigV2Key{}).(bool); return v }
+
 // V1Policy is whether a signature v1 from a given node is accepted.
 type V1Policy int
 

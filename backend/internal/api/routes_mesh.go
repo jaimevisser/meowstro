@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -160,10 +159,17 @@ func (s *Server) meshRoutes(p string) {
 		if in.Identity == nil {
 			return fmt.Errorf("%w: identity required", core.ErrBadRequest)
 		}
-		if peer := auth.PeerOf(r.Context()); peer != "" && peer != in.NodeID {
-			return fmt.Errorf("%w: a node can only register itself", core.ErrForbidden)
+		// A signed register is a pinned node re-announcing itself (once per process start, it heals one-sided pairs):
+		// v2 only, and only for its own id. A first registration still needs the pairing key (or the local token).
+		if auth.KindOf(r.Context()) == auth.KindPeer {
+			if !auth.SignedV2(r.Context()) {
+				return fmt.Errorf("%w: re-registration must be signed v2", core.ErrForbidden)
+			}
+			if auth.PeerOf(r.Context()) != in.NodeID {
+				return fmt.Errorf("%w: a node can only register itself", core.ErrForbidden)
+			}
 		}
-		if err := s.M.AcceptRegistration(r.Context(), in, registrationURL(r, in)); err != nil {
+		if err := s.M.AcceptRegistration(r.Context(), in); err != nil {
 			return err
 		}
 		return writeJSON(w, meshRegisterResponse{OK: true, Identity: s.M.IdentityDoc()})
@@ -204,20 +210,4 @@ func (s *Server) meshRoutes(p string) {
 		}
 		return writeJSON(w, st)
 	})
-}
-
-// registrationURL is where a registering node can be reached from here: the URL it sent (http or https only), else
-// the address its call came from with the port it listens on, else "" (unknown).
-func registrationURL(r *http.Request, in postMeshRegisterRequest) string {
-	if u := strings.TrimRight(strings.TrimSpace(in.URL), "/"); strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") {
-		return u
-	}
-	if in.Port <= 0 || in.Port > 65535 {
-		return ""
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil || host == "" {
-		return ""
-	}
-	return "http://" + net.JoinHostPort(host, strconv.Itoa(in.Port))
 }

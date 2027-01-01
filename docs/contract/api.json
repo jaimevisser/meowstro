@@ -5510,9 +5510,6 @@
         "url": {
           "type": "string"
         },
-        "port": {
-          "type": "integer"
-        },
         "capabilities": {}
       },
       "required": [

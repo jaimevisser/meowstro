@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"strconv"
 	"strings"
 
@@ -198,71 +199,99 @@ func (m *Manager) RegisterWithPeer(ctx context.Context, n store.Node) error {
 	return nil
 }
 
-// Registration is the body of POST /mesh/register: who the calling node is, its key, and where the peer can reach it.
+// Registration is the body of POST /mesh/register: who the calling node is, its key and, when it has one, the URL the
+// peer can reach it at. Everything but the identity (checked against the pinned key) is untrusted input.
 type Registration struct {
 	NodeID   string       `json:"node_id"`
 	Name     string       `json:"name,omitempty"`
 	Identity *IdentityDoc `json:"identity"`
-	// URL is the caller's base URL when it listens on a specific non-loopback address; else Port is its listen port
-	// and the receiver pairs it with the address the call came from.
+	// URL is the caller's base URL; empty when it listens on loopback or an unspecified address only (the MBP), so the
+	// peer stores no dialable URL and does not poll it (it is reached once the reverse link, mesh slice R3, exists).
 	URL          string          `json:"url,omitempty"`
-	Port         int             `json:"port,omitempty"`
 	Capabilities json.RawMessage `json:"capabilities,omitempty"`
 }
+
+// Limits on the untrusted fields of a registration.
+const (
+	maxRegNameLen = 64
+	maxRegURLLen  = 512
+	maxRegCapsLen = 4096
+)
 
 // registration is this node's POST /mesh/register body.
 func (m *Manager) registration() Registration {
 	id := m.IdentityDoc()
 	caps, _ := json.Marshal(m.CapsNow())
-	r := Registration{NodeID: m.NodeID, Name: m.Cfg.NodeName, Identity: &id, Capabilities: caps}
-	r.URL, r.Port = advertisedAddr(m.Cfg.ListenAddr)
-	return r
+	u := m.Cfg.AdvertiseURL
+	if u == "" {
+		u = advertisedURL(m.Cfg.ListenAddr)
+	}
+	return Registration{NodeID: m.NodeID, Name: m.Cfg.NodeName, Identity: &id, URL: u, Capabilities: caps}
 }
 
-// advertisedAddr splits a listen address into what a peer can use: the full URL for a specific non-loopback host,
-// else only the port (0.0.0.0, [::], 127.0.0.1, localhost or no host).
-func advertisedAddr(listen string) (url string, port int) {
+// advertisedURL is the URL a peer can reach this node at, from its listen address: only for a specific non-loopback
+// host; "" for 0.0.0.0, [::], 127.0.0.1, localhost or no host (nothing a peer could dial for sure).
+func advertisedURL(listen string) string {
 	host, p, err := net.SplitHostPort(listen)
 	if err != nil {
-		return "", 0
+		return ""
 	}
-	port, _ = strconv.Atoi(p)
-	if port <= 0 {
-		return "", 0
+	if port, _ := strconv.Atoi(p); port <= 0 || port > 65535 {
+		return ""
 	}
 	if host == "" || strings.EqualFold(host, "localhost") {
-		return "", port
+		return ""
 	}
 	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
-		return "", port
+		return ""
 	}
-	return "http://" + net.JoinHostPort(host, p), port
+	return "http://" + net.JoinHostPort(host, p)
 }
 
-// AcceptRegistration pins the key of a node that introduced itself (with the pairing key, or signed when it re-announces
-// itself) and makes it a peer here: a node row with the URL it can be reached at, so this node polls and pulls it too
-// and pairing one side pairs both. The caller pinned our key before registering (RegisterWithPeer), so this node signs
-// its calls to it. A removed node id is refused (ErrForbidden) before anything is written, and the row insert checks
-// node_unpaired in the same statement. url is where the caller can be reached ("" = unknown: the row is created without
-// one and gets it from a later registration); a row that already has a URL (paired by hand) keeps it.
-func (m *Manager) AcceptRegistration(ctx context.Context, in Registration, url string) error {
-	if in.NodeID == "" || in.NodeID == m.NodeID {
+// cleanRegistration bounds the untrusted fields: the name is trimmed and cut, a URL that is not a plain http(s) base
+// URL is dropped, and capabilities that are not a small JSON object are dropped.
+func cleanRegistration(in Registration) Registration {
+	in.Name = strings.TrimSpace(in.Name)
+	if r := []rune(in.Name); len(r) > maxRegNameLen {
+		in.Name = string(r[:maxRegNameLen])
+	}
+	in.URL = strings.TrimRight(strings.TrimSpace(in.URL), "/")
+	if u, err := neturl.Parse(in.URL); err != nil || len(in.URL) > maxRegURLLen || (u.Scheme != "http" && u.Scheme != "https") ||
+		u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		in.URL = ""
+	}
+	var obj map[string]json.RawMessage
+	if len(in.Capabilities) > maxRegCapsLen || json.Unmarshal(in.Capabilities, &obj) != nil || obj == nil {
+		in.Capabilities = nil
+	}
+	return in
+}
+
+// AcceptRegistration pins the key of a node that introduced itself and makes it a peer here: a node row with the URL
+// it sent (none when it sent none: the row is then not polled until a later registration brings one), so this node
+// pulls it too and pairing one side pairs both. The caller pinned our key before registering (RegisterWithPeer), so
+// this node signs its calls to it. A removed node id is refused (ErrForbidden) before anything is written, and the
+// row insert checks node_unpaired in the same statement. A row that already has a URL (paired by hand) keeps it, and
+// its name and pairing key.
+func (m *Manager) AcceptRegistration(ctx context.Context, in Registration) error {
+	if in.NodeID == "" || in.NodeID == m.NodeID || len(in.NodeID) > 64 {
 		return fmt.Errorf("%w: bad node id", ErrBadRequest)
 	}
 	if in.Identity == nil {
 		return fmt.Errorf("%w: identity required", ErrBadRequest)
 	}
+	in = cleanRegistration(in)
 	if err := m.PinNodeKey(ctx, in.NodeID, *in.Identity); err != nil {
 		return err
 	}
 	if err := m.DB.SetNodeKeyRegSent(ctx, in.NodeID); err != nil {
 		return err
 	}
-	name := strings.TrimSpace(in.Name)
+	name := in.Name
 	if name == "" {
 		name = in.NodeID
 	}
-	created, err := m.DB.AdoptNode(ctx, store.Node{ID: in.NodeID, Name: name, URL: url, Capabilities: in.Capabilities})
+	created, err := m.DB.AdoptNode(ctx, store.Node{ID: in.NodeID, Name: name, URL: in.URL, Capabilities: in.Capabilities})
 	if err != nil {
 		return err
 	}

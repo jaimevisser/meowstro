@@ -278,6 +278,9 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 				return
 			}
 			ctx := context.WithValue(context.WithValue(r.Context(), kindKey{}, KindPeer), peerKey{}, node)
+			if strings.HasPrefix(r.Header.Get("Authorization"), sigScheme+"v=2,") {
+				ctx = context.WithValue(ctx, sigV2Key{}, true)
+			}
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}

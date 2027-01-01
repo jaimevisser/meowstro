@@ -112,6 +112,8 @@ type envOpts struct {
 	version string
 	// meshLegacyV1 is core.Config.MeshLegacyV1: the node acts like one from before mesh slice R1 (signature v1 only).
 	meshLegacyV1 bool
+	// loopbackOnly: the node advertises no URL in POST /mesh/register, like a node on the default --listen 127.0.0.1.
+	loopbackOnly bool
 }
 
 func newEnvOpts(t *testing.T, o envOpts) *env {
@@ -135,7 +137,7 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 	url := "http://" + ln.Addr().String()
 	addr := ln.Addr().String()
 	testNet.Host(addr, addr)
-	ccfg := core.Config{DataDir: dir, NodeName: "test", MCPBase: url, ListenAddr: addr, Version: "test", LocalModelHost: freeLocalHost(),
+	ccfg := core.Config{DataDir: dir, NodeName: "test", MCPBase: url, ListenAddr: addr, AdvertiseURL: url, Version: "test", LocalModelHost: freeLocalHost(),
 		MeshDialer:        testNet.Dialer(addr),
 		MeshWrapTransport: func(next http.RoundTripper) http.RoundTripper { return meshTap{next} }}
 	if o.clock != nil {
@@ -147,6 +149,9 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 	ccfg.CatLoopLimit = o.catLoopLimit
 	ccfg.DeployHooks = o.deployHooks
 	ccfg.MeshLegacyV1 = o.meshLegacyV1
+	if o.loopbackOnly {
+		ccfg.AdvertiseURL = ""
+	}
 	if o.version != "" {
 		ccfg.Version = o.version
 	}
