@@ -14,6 +14,9 @@ type CatSpec struct {
 	Kind     string // prompt | answer | question | report | review | note | flag
 	Text     string // markdown stored in the cat_message record
 	ReplyTo  string // optional cat_message id
+	// Attachments are image attachment ids delivered with a note, prompt or answer like a user message's images;
+	// refused when the recipient's provider cannot take images.
+	Attachments []string
 	// Deliver is the text the recipient's transcript and model get. Empty: "Message from <from>: <text>" for
 	// prompt/answer/note, the text itself for question/report/review/flag (delivered as a system notification).
 	Deliver string
@@ -77,6 +80,15 @@ func (m *Manager) sendCatMessage(ctx context.Context, s CatSpec, asgID string) (
 			return store.CatMessage{}, badf("unknown reply_to %q", s.ReplyTo)
 		}
 	}
+	asUser := s.Kind == "prompt" || s.Kind == "answer" || s.Kind == "note"
+	if len(s.Attachments) > 0 {
+		if !asUser {
+			return store.CatMessage{}, badf("only a note, prompt or answer takes images")
+		}
+		if err := m.validateImages(ctx, to, s.Attachments); err != nil {
+			return store.CatMessage{}, err
+		}
+	}
 	m.catMu.Lock()
 	defer m.catMu.Unlock()
 	if n, _ := m.DB.CountCatMessagesFrom(ctx, s.From.ID, store.Now()-CatRateWindow); n >= CatRateLimit {
@@ -88,7 +100,6 @@ func (m *Manager) sendCatMessage(ctx context.Context, s CatSpec, asgID string) (
 			return store.CatMessage{}, badf("paused: %s and %s look stuck in a loop; the user has been asked whether they may continue", s.From.Name, to.Name)
 		}
 	}
-	asUser := s.Kind == "prompt" || s.Kind == "answer" || s.Kind == "note"
 	deliver := s.Deliver
 	if deliver == "" {
 		deliver = s.Text
@@ -107,7 +118,7 @@ func (m *Manager) sendCatMessage(ctx context.Context, s CatSpec, asgID string) (
 		}
 		// the row is written now, so the transcript shows the message at once, but as queued: the model sees it
 		// only when a turn starts on it or it is attached to a tool result mid-turn (delivery, see TakeMidTurn)
-		if msg, ok := m.addQueuedMessage(ctx, to, role, deliver, s.From.ID); ok {
+		if msg, ok := m.addQueuedMessage(ctx, to, role, deliver, s.From.ID, s.Attachments...); ok {
 			rec.ChatMessageID = msg.ID
 		}
 	}
@@ -121,7 +132,10 @@ func (m *Manager) sendCatMessage(ctx context.Context, s CatSpec, asgID string) (
 	}
 	m.Bus.Publish("cat_message.created", to.ID, to.ProjectID, cm)
 	if !s.RecordOnly {
-		q := queuedPrompt{text: deliver, asgID: asgID, msgID: rec.ChatMessageID, midTurn: m.midTurnText(ctx, s, to, id, asgID)}
+		q := queuedPrompt{text: deliver, images: s.Attachments, asgID: asgID, msgID: rec.ChatMessageID, midTurn: m.midTurnText(ctx, s, to, id, asgID)}
+		if len(s.Attachments) > 0 {
+			q.midTurn = "" // images need a turn of their own: a mid-turn text block cannot carry them
+		}
 		if !asUser {
 			q.text = "[meowstro notification] " + deliver
 		}
@@ -140,12 +154,16 @@ func (m *Manager) sendCatMessage(ctx context.Context, s CatSpec, asgID string) (
 }
 
 // addQueuedMessage writes the transcript row of a message that waits for the recipient's turn (delivery "queued").
-func (m *Manager) addQueuedMessage(ctx context.Context, a store.Agent, role, text, fromAgentID string) (store.Message, bool) {
+func (m *Manager) addQueuedMessage(ctx context.Context, a store.Agent, role, text, fromAgentID string, images ...string) (store.Message, bool) {
 	s, err := m.session(ctx, a.ID)
 	if err != nil {
 		return store.Message{}, false
 	}
-	msg, err := m.storeMessage(ctx, a, s.ID, role, []map[string]any{{"type": "text", "text": text}}, fromAgentID, "queued")
+	blocks := []map[string]any{{"type": "text", "text": text}}
+	for _, id := range images {
+		blocks = append(blocks, map[string]any{"type": "image", "attachment_id": id})
+	}
+	msg, err := m.storeMessage(ctx, a, s.ID, role, blocks, fromAgentID, "queued")
 	if err != nil {
 		return store.Message{}, false
 	}

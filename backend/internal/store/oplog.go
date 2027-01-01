@@ -109,7 +109,7 @@ var syncTables = []syncTable{
 	{Name: "boop", PK: "id", Owned: true, OwnerSQL: ownerOfAgent, OwnerArg: "agent_id",
 		Cols: []string{"name", "agent_id", "source", "config", "prompt", "enabled", "next_fire_at", "last_fired_at", "fire_count", "last_error", "created_at"}},
 	// metadata only; the bytes are fetched by sha256 (/mesh/blob). The origin owns it.
-	{Name: "attachment", PK: "id", Owned: true, Cols: []string{"mime", "sha256", "created_at", "size"},
+	{Name: "attachment", PK: "id", Owned: true, Cols: []string{"mime", "sha256", "created_at", "size", "width", "height", "orig_width", "orig_height", "orig_size"},
 		Defaults: map[string]any{"data": []byte{}, "blob_state": "remote"}},
 }
 

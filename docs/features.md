@@ -96,7 +96,9 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] Composer: paste an image from the clipboard, drag and drop, and an attach button; thumbnails with a remove button above the input, kept in the per-cat draft
 - [x] Chat shows the user's images in their bubble (click to enlarge); size and type limits with a clear error
 - [x] Hairball reply field: `POST /feed/{id}/answer` accepts `attachments`; the reply field has paste, drop and an attach button with thumbnails (same widgets and limits as the composer); the asking cat gets them like a user message, or the answer is refused when its provider cannot take images
-- [ ] Remaining: images in spawn tasks, images in cat-to-cat messages, downscaling of large images
+- [x] Uploaded png/jpeg images larger than `image_max_side` (default 1568 px) are downscaled on `POST /attachments`; the row records original and stored size
+- [x] `send_message` accepts `attachments: [attachment_id]` (a screenshot a cat made can go to another cat); refused when the recipient's provider cannot take images
+- [ ] Remaining: images in spawn tasks
 
 ### Local models (see [local-models.md](local-models.md))
 - [~] Phase 1: `ollama` provider account (protocol `local-llm`, added by the user, not a default); on-demand `ollama serve` with fixed memory settings (lease counting, idle stop, stop on quit), `GET/POST /local-model`, MCP tool `local_llm` that never falls back to a cloud model

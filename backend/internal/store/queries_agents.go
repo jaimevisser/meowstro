@@ -372,6 +372,11 @@ func (db *DB) queryMessages(ctx context.Context, agentID, tail string, args ...a
 // ---------- attachments ----------
 
 func (db *DB) PutAttachment(ctx context.Context, mime string, data []byte) (string, error) {
+	return db.PutAttachmentInfo(ctx, mime, data, AttachmentInfo{})
+}
+
+// PutAttachmentInfo is PutAttachment that also records the original and stored image size.
+func (db *DB) PutAttachmentInfo(ctx context.Context, mime string, data []byte, in AttachmentInfo) (string, error) {
 	sum := sha256.Sum256(data)
 	h := hex.EncodeToString(sum[:])
 	var id string
@@ -380,14 +385,15 @@ func (db *DB) PutAttachment(ctx context.Context, mime string, data []byte) (stri
 		return id, nil
 	}
 	id = NewID()
-	_, err = db.ExecContext(ctx, `INSERT INTO attachment(id,mime,sha256,data,created_at) VALUES(?,?,?,?,?)`, id, mime, h, data, Now())
+	_, err = db.ExecContext(ctx, `INSERT INTO attachment(id,mime,sha256,data,created_at,width,height,orig_width,orig_height,orig_size) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		id, mime, h, data, Now(), in.Width, in.Height, in.OrigWidth, in.OrigHeight, in.OrigSize)
 	return id, err
 }
 
 func (db *DB) GetAttachment(ctx context.Context, id string) (Attachment, error) {
 	a := Attachment{ID: id}
 	var state string
-	err := db.QueryRowContext(ctx, `SELECT mime,data,sha256,size,blob_state FROM attachment WHERE id=?`, id).Scan(&a.Mime, &a.Data, &a.SHA256, &a.Size, &state)
+	err := db.QueryRowContext(ctx, `SELECT mime,data,sha256,size,blob_state,width,height,orig_width,orig_height,orig_size FROM attachment WHERE id=?`, id).Scan(&a.Mime, &a.Data, &a.SHA256, &a.Size, &state, &a.Width, &a.Height, &a.OrigWidth, &a.OrigHeight, &a.OrigSize)
 	a.Remote = state == "remote"
 	return a, notFound(err)
 }

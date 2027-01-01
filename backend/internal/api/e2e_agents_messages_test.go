@@ -588,3 +588,40 @@ func TestAnswerReachesKittenMidTurnOrAsTurn(t *testing.T) {
 		t.Fatalf("answer delivered %d times", n)
 	}
 }
+
+// TestCatMessageImages: a cat passes an image attachment to another cat; the recipient's provider gets it, and one
+// that cannot take images is refused.
+func TestCatMessageImages(t *testing.T) {
+	t.Parallel()
+	c := newCats(t, "Ann", "Bob")
+	ann, bob := c.kids["Ann"], c.kids["Bob"]
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 64)...)
+	img := c.upload("image/png", png)
+
+	if out, ok := c.mcpTool(ann.ID, "send_message", map[string]any{"to": "Bob", "text": "look at this", "attachments": []string{img}}); !ok {
+		t.Fatalf("send_message: %s", out)
+	}
+	c.waitTranscript(bob.ID, "images received: "+img+"(image/png,72B)")
+	var msgs []store.Message
+	c.must("GET", "/agents/"+bob.ID+"/messages", nil, &msgs)
+	found := false
+	for _, m := range msgs {
+		if m.From != nil && m.From.ID == ann.ID && strings.Contains(string(m.Content), img) && strings.Contains(string(m.Content), "look at this") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no attributed row with the image: %+v", msgs)
+	}
+
+	if out, ok := c.mcpTool(ann.ID, "send_message", map[string]any{"to": "Bob", "text": "x", "attachments": []string{"nope"}}); ok || !strings.Contains(out, "unknown attachment") {
+		t.Fatalf("unknown attachment: %v %s", ok, out)
+	}
+	c.waitSettled(bob.ID)
+	if _, err := c.m.DB.ExecContext(context.Background(), `UPDATE provider_account SET protocol='acp-none'`); err != nil {
+		t.Fatal(err)
+	}
+	if out, ok := c.mcpTool(ann.ID, "send_message", map[string]any{"to": "Bob", "text": "again", "attachments": []string{img}}); ok || !strings.Contains(out, "cannot take images") {
+		t.Fatalf("unsupported: %v %s", ok, out)
+	}
+}

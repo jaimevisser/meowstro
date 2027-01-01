@@ -21,7 +21,7 @@ func catTools() []Tool {
 		{Name: "local_llm", Description: "Ask the small local model (free, slow, 4B): summarize, tag, extract, draft. Not for code or tools.",
 			Schema: `{"type":"object","properties":{"prompt":{"type":"string"},"system":{"type":"string"},"max_tokens":{"type":"integer","description":"default 512, max 2048"}},"required":["prompt"]}`, Run: toolLocalLLM},
 		{Name: "send_message", Description: "Message a cat by name or id (reach rules: find_cats can_message). kind: note (default) or answer (reply_to). Peers trading 12 unprompted messages are paused.",
-			Schema: `{"type":"object","properties":{"to":{"type":"string","description":"cat name or id"},"text":{"type":"string"},"kind":{"type":"string","enum":["note","answer","prompt"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"}},"required":["to","text"]}`, Run: toolSendMessage},
+			Schema: `{"type":"object","properties":{"to":{"type":"string","description":"cat name or id"},"text":{"type":"string"},"kind":{"type":"string","enum":["note","answer","prompt"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"},"attachments":{"type":"array","items":{"type":"string"},"description":"image attachment ids (screenshot, attach_file) to pass along; note, answer and prompt only; refused when the recipient's provider cannot take images"}},"required":["to","text"]}`, Run: toolSendMessage},
 		{Name: "find_cats", Description: "Live cats on this node with status, parent, projects, branch and relation to you. Filter by project or name.",
 			Schema: `{"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"}}}`, Run: toolFindCats},
 	}
@@ -31,6 +31,7 @@ func toolSendMessage(ctx context.Context, c *Call) (any, error) {
 	var a struct {
 		To, Text, Kind string
 		ReplyTo        string `json:"reply_to"`
+		Attachments    []string
 	}
 	if err := c.Bind(&a); err != nil {
 		return nil, err
@@ -60,7 +61,7 @@ func toolSendMessage(ctx context.Context, c *Call) (any, error) {
 		}
 		return nil, bad("you cannot message %s directly (no shared project)", to.Name)
 	}
-	cm, err := c.M.SendCatMessage(ctx, core.CatSpec{From: c.Agent, To: to, Kind: a.Kind, Text: a.Text, ReplyTo: a.ReplyTo})
+	cm, err := c.M.SendCatMessage(ctx, core.CatSpec{From: c.Agent, To: to, Kind: a.Kind, Text: a.Text, ReplyTo: a.ReplyTo, Attachments: a.Attachments})
 	if err != nil {
 		return nil, err
 	}
