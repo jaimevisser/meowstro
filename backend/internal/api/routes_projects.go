@@ -50,13 +50,8 @@ func (s *Server) projectRoutes(p string) {
 		if err := s.M.ValidateMcpSettings(r.Context(), in.Settings); err != nil {
 			return err
 		}
-		if err := s.M.DB.UpdateProject(r.Context(), r.PathValue("id"), in.Name, in.DefaultBranch, in.Context, in.Settings); err != nil {
+		if err := s.M.UpdateProject(r.Context(), r.PathValue("id"), in.Name, in.DefaultBranch, in.Context, in.Settings, setCred, credID); err != nil {
 			return err
-		}
-		if setCred {
-			if err := s.M.DB.SetProjectGitCredential(r.Context(), r.PathValue("id"), credID); err != nil {
-				return err
-			}
 		}
 		pr, err := s.M.DB.GetProject(r.Context(), r.PathValue("id"))
 		if err != nil {

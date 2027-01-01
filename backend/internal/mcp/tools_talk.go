@@ -167,7 +167,7 @@ func toolAttach(ctx context.Context, c *Call) (any, error) {
 			mime = "application/octet-stream"
 		}
 	}
-	id, err := c.M.DB.PutAttachment(ctx, mime, b)
+	id, err := c.M.PutAttachment(ctx, mime, b)
 	return map[string]string{"attachment_id": id}, err
 }
 
@@ -219,6 +219,6 @@ func toolScreenshot(ctx context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("screenshot produced no file")
 	}
-	id, err := c.M.DB.PutAttachment(ctx, "image/png", b)
+	id, err := c.M.PutAttachment(ctx, "image/png", b)
 	return map[string]string{"attachment_id": id}, err
 }

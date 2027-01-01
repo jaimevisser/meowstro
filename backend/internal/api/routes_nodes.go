@@ -108,13 +108,8 @@ func (s *Server) nodeRoutes(p string) {
 			return errors.Join(core.ErrBadRequest, errors.New("name required"))
 		}
 		id := r.PathValue("id")
-		if err := s.M.DB.RenameNode(r.Context(), id, name); err != nil {
+		if err := s.M.RenameNode(r.Context(), id, name); err != nil {
 			return err
-		}
-		if id == s.M.NodeID {
-			if err := s.M.DB.SetSetting(r.Context(), "node_name", name); err != nil {
-				return err
-			}
 		}
 		n, err := s.M.DB.GetNode(r.Context(), id)
 		if err != nil {
@@ -125,7 +120,7 @@ func (s *Server) nodeRoutes(p string) {
 	})
 	s.handle("DELETE "+p+"/nodes/{id}", func(w http.ResponseWriter, r *http.Request) error {
 		id := r.PathValue("id")
-		if err := s.M.DB.DeleteNode(r.Context(), id); err != nil {
+		if err := s.M.DeleteNode(r.Context(), id); err != nil {
 			return err
 		}
 		if err := s.M.RevokeNodeSecrets(r.Context(), id); err != nil {

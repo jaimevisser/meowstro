@@ -36,13 +36,8 @@ func (s *Server) accountRoutes(p string) {
 		if err := bind(r, &in); err != nil {
 			return err
 		}
-		if err := s.M.DB.UpdateAccount(r.Context(), r.PathValue("id"), in.Label, in.Command); err != nil {
+		if err := s.M.UpdateAccount(r.Context(), r.PathValue("id"), in.Label, in.Command, in.Settings); err != nil {
 			return err
-		}
-		if len(in.Settings) > 0 {
-			if err := s.M.DB.SetAccountSettings(r.Context(), r.PathValue("id"), in.Settings); err != nil {
-				return err
-			}
 		}
 		a, err := s.M.DB.GetAccount(r.Context(), r.PathValue("id"))
 		if err != nil {
@@ -130,7 +125,7 @@ func (s *Server) accountRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		if err := s.M.DB.SetAccountNode(r.Context(), r.PathValue("id"), s.M.NodeID, home, in.Status); err != nil {
+		if err := s.M.SetAccountNodeStatus(r.Context(), r.PathValue("id"), home, in.Status); err != nil {
 			return err
 		}
 		a, _ := s.M.DB.GetAccount(r.Context(), r.PathValue("id"))

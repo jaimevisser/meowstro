@@ -107,7 +107,7 @@ func (s *Server) agentRoutes(p string) {
 				return err
 			}
 		}
-		if err := s.M.DB.UpdateAgent(r.Context(), id, in.Name, in.Context, in.AvatarSeed, in.Settings); err != nil {
+		if err := s.M.UpdateAgent(r.Context(), id, in.Name, in.Context, in.AvatarSeed, in.Settings); err != nil {
 			return err
 		}
 		a, err := s.M.DB.GetAgent(r.Context(), id)

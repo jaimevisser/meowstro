@@ -67,7 +67,7 @@ func canvasTools() []Tool {
 			if a.H == 0 {
 				a.H = 180
 			}
-			it, err := c.M.DB.CreateCanvasItem(ctx, store.CanvasItem{ProjectID: pid, Type: a.Type, X: a.X, Y: a.Y, W: a.W, H: a.H, Data: a.Data})
+			it, err := c.M.CreateCanvasItem(ctx, store.CanvasItem{ProjectID: pid, Type: a.Type, X: a.X, Y: a.Y, W: a.W, H: a.H, Data: a.Data})
 			if err == nil {
 				c.M.Bus.Publish("canvas.changed", c.Agent.ID, pid, events.CanvasChanged{ItemID: it.ID})
 			}
@@ -89,7 +89,7 @@ func canvasTools() []Tool {
 			if !canAccess(c.Agent, pid) {
 				return nil, bad("project not accessible")
 			}
-			err = c.M.DB.UpdateCanvasItem(ctx, a.ID, a.X, a.Y, a.W, a.H, nil, a.Data)
+			err = c.M.UpdateCanvasItem(ctx, a.ID, a.X, a.Y, a.W, a.H, nil, a.Data)
 			c.M.Bus.Publish("canvas.changed", c.Agent.ID, pid, events.CanvasChanged{ItemID: a.ID})
 			return "ok", err
 		}},
@@ -105,7 +105,7 @@ func canvasTools() []Tool {
 			if !canAccess(c.Agent, pid) {
 				return nil, bad("project not accessible")
 			}
-			err = c.M.DB.DeleteCanvasItem(ctx, a.ID)
+			err = c.M.DeleteCanvasItem(ctx, a.ID)
 			c.M.Bus.Publish("canvas.changed", c.Agent.ID, pid, events.CanvasChanged{})
 			return "ok", err
 		}},
@@ -121,7 +121,7 @@ func canvasTools() []Tool {
 			if !canAccess(c.Agent, pid) {
 				return nil, bad("project not accessible")
 			}
-			e, err := c.M.DB.CreateCanvasEdge(ctx, store.CanvasEdge{ProjectID: pid, From: a.From, To: a.To, Label: a.Label})
+			e, err := c.M.CreateCanvasEdge(ctx, store.CanvasEdge{ProjectID: pid, From: a.From, To: a.To, Label: a.Label})
 			c.M.Bus.Publish("canvas.changed", c.Agent.ID, pid, events.CanvasChanged{})
 			return e, err
 		}},
