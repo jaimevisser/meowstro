@@ -107,13 +107,20 @@ func (m *Manager) NodeFingerprint(ctx context.Context, nodeID string) string {
 	return ""
 }
 
-// signCall authenticates an outgoing request to peer n: signed with the node key once the peer pinned us, else with
-// the pairing key (only good for /info and /mesh/register).
+// signCall authenticates an outgoing request to peer n: signed with the node key once the peer pinned us (v2 when the
+// peer advertises capabilities.mesh >= 2, else v1), else with the pairing key (only good for /info and /mesh/register).
 func (m *Manager) signCall(ctx context.Context, req *http.Request, n store.Node, body []byte) error {
 	if m.KeyChanged(n.ID) {
 		return fmt.Errorf("%w: peer %s", ErrKeyChanged, n.Name)
 	}
 	if k, err := m.DB.GetNodeKey(ctx, n.ID); err == nil && k.RegSent {
+		if !m.Cfg.MeshLegacyV1 && peerMeshVersion(n) >= 2 {
+			if req.Header.Get(auth.BodyHeader) == auth.BodyStream {
+				body = nil // a streamed body is signed as an empty one
+			}
+			req.Header.Set("Authorization", auth.SignHeaderV2(m.ident, m.NodeID, n.ID, req.Method, req.URL.RequestURI(), body, store.Now()))
+			return nil
+		}
 		req.Header.Set("Authorization", auth.SignHeader(m.ident, m.NodeID, req.Method, req.URL.RequestURI(), body, store.Now()))
 		return nil
 	}
@@ -153,6 +160,7 @@ func (m *Manager) RegisterWithPeer(ctx context.Context, n store.Node) error {
 	if info.Node.ID != n.ID {
 		return fmt.Errorf("%w: peer answered as another node", ErrBadRequest)
 	}
+	m.refreshPeerCaps(ctx, n.ID, info.Node.Capabilities)
 	if err := m.PinNodeKey(ctx, n.ID, *info.Identity); err != nil {
 		return err
 	}

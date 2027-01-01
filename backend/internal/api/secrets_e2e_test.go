@@ -152,11 +152,11 @@ func (e *env) gitToken(credID string) string {
 	return e.openLocal(ct)
 }
 
-// peerGet is a signed call from node `from` to node e.
+// peerCall is a signed call (v2) from node `from` to node e.
 func (e *env) peerCall(from *env, method, path string, body []byte) (int, string) {
 	e.t.Helper()
 	full := "/api/v1" + path
-	return e.raw(method, full, auth.SignHeader(from.identity(), from.m.NodeID, method, full, body, store.Now()), body)
+	return e.raw(method, full, auth.SignHeaderV2(from.identity(), from.m.NodeID, e.m.NodeID, method, full, body, store.Now()), body)
 }
 
 func containsAny(hay string, markers []string) string {

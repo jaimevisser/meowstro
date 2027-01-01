@@ -160,6 +160,11 @@ type putSettingsKeepAwakeRequest struct {
 	KeepAwake bool `json:"keep_awake"`
 }
 
+// putSettingsMeshRequest changes the node's mesh settings; an absent field is left as it is.
+type putSettingsMeshRequest struct {
+	AcceptV1 *bool `json:"accept_v1,omitempty"` // accept signature v1 from peers that do not advertise mesh 2
+}
+
 type patchNodesRequest struct{ Name string }
 
 type postProjectsRequest struct {
