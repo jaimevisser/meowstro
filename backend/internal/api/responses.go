@@ -186,6 +186,12 @@ type pairingResponse struct {
 	Key     string `json:"key"`
 }
 
+// nodeCredentialResponse is the only place a peer's token leaves the node (local token only, never in events or logs).
+type nodeCredentialResponse struct {
+	Token string `json:"token"`
+	URL   string `json:"url"`
+}
+
 type attributionResponse struct {
 	Default string `json:"default"`
 	Email   string `json:"email"`

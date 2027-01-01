@@ -85,6 +85,25 @@ func (s *Server) nodeRoutes(p string) {
 		}
 		return writeJSON(w, keepAwakeResponse{KeepAwake: s.M.KeepAwake(r.Context()), KeepingAwake: s.M.KeepingAwake()})
 	})
+	// The credential the local app uses to talk to a paired peer directly (its URL and the pairing key stored at
+	// pairing). Only the local token may ask; the value is never logged, evented or cached.
+	s.handle("GET "+p+"/nodes/{id}/credential", func(w http.ResponseWriter, r *http.Request) error {
+		if auth.KindOf(r.Context()) != auth.KindLocal {
+			return core.ErrForbidden
+		}
+		n, err := s.M.DB.GetNode(r.Context(), r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		if n.IsSelf || n.ID == s.M.NodeID {
+			return core.ErrForbidden
+		}
+		if n.URL == "" || n.AuthToken == "" {
+			return errors.Join(core.ErrConflict, errors.New("no credential for this node (not paired with a key)"))
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		return writeJSON(w, nodeCredentialResponse{URL: n.URL, Token: n.AuthToken})
+	})
 	s.handle("POST "+p+"/pairing/rotate", func(w http.ResponseWriter, r *http.Request) error {
 		if auth.KindOf(r.Context()) == auth.KindPairing {
 			return core.ErrForbidden

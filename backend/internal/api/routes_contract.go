@@ -49,6 +49,7 @@ var routeIO = map[string]IO{
 	"PUT /api/v1/settings/keep-awake":                    {In: putSettingsKeepAwakeRequest{}, Out: keepAwakeResponse{}},
 	"POST /api/v1/pairing/rotate":                        {Out: pairingResponse{}},
 	"PATCH /api/v1/nodes/{id}":                           {In: patchNodesRequest{}, Out: store.Node{}},
+	"GET /api/v1/nodes/{id}/credential":                  {Out: nodeCredentialResponse{}},
 	"DELETE /api/v1/nodes/{id}":                          {Out: okResponse{}},
 	"GET /api/v1/accounts":                               {Out: []store.Account(nil)},
 	"POST /api/v1/accounts":                              {In: postAccountsRequest{}, Out: store.Account{}},
