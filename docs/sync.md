@@ -78,6 +78,7 @@ Not synced:
 | `deploy` | node-local (a restart of this machine's app) |
 | `deploy_request` | node-local (belongs to deploy) |
 | `event` | node-local (decision 5) |
+| `forward_request` | local: idempotency keys and audit trail of writes other nodes forwarded here (mesh F2) |
 | `git_credential_secret` | secret: travels only as an envelope sealed to each node (4b) |
 | `issue_link` | node-local (belongs to backlog_item) |
 | `issue_sync` | node-local (the poller runs on the node that owns the project) |
@@ -345,7 +346,7 @@ Defaults taken so the stages can start; change any of them in this file when the
 | # | Decision |
 |---|---|
 | 1 | A Purrvisor's session does not move between nodes. Other nodes hold a read-only replica; failover starts a new session seeded from the transcript. |
-| 2 | v1 refuses writes on a replica with `409 replica` (+ `owner_node`). Forwarding to the owner (`POST /mesh/forward`) comes later, without a queue for user writes: [design/mesh-one-workspace.md](design/mesh-one-workspace.md) (slices F1-F6). |
+| 2 | v1 refused writes on a replica with `409 replica` (+ `owner_node`). Since mesh slice F2 writes on a replica cat are forwarded to the owner (`POST /mesh/forward`, [api.md](api.md#forwarded-writes)), without a queue for user writes; the other classes follow in [design/mesh-one-workspace.md](design/mesh-one-workspace.md) slices F3-F6. |
 | 3 | Every node holds all history by default; `sync.history_days` and a blob opt-out are per-node settings for small nodes. |
 | 4 | Project/agent deletes propagate (tombstones); pruning does not. No right-to-forget in v1. |
 | 5 | `event` stays per node in v1. |

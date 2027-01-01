@@ -1538,6 +1538,21 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/mesh/forward",
+      "file": "routes_mesh.go",
+      "request": {
+        "$ref": "#/$defs/api.forwardEnvelope"
+      },
+      "response": {
+        "$ref": "#/$defs/api.forwardResponse"
+      },
+      "note": "signed v2 only; 409 not_owner (the replica_error body) when this node does not own it; the forwarded request's own answer travels inside the 200",
+      "owner": {
+        "class": "mesh"
+      }
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/mesh/jobs",
       "file": "routes_mesh.go",
       "request": {
@@ -2990,6 +3005,111 @@
         "error"
       ]
     },
+    "api.forwardCaller": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "entry_node": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "subject",
+        "entry_node"
+      ]
+    },
+    "api.forwardEnvelope": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "caller": {
+          "$ref": "#/$defs/api.forwardCaller"
+        },
+        "request": {
+          "$ref": "#/$defs/api.forwardedRequest"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "owner_epoch": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "caller",
+        "request",
+        "attachments",
+        "owner_epoch"
+      ]
+    },
+    "api.forwardResponse": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "integer"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "body": {
+          "type": "string"
+        },
+        "replayed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "status",
+        "headers",
+        "body",
+        "replayed"
+      ]
+    },
+    "api.forwardedRequest": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "path",
+        "query",
+        "headers",
+        "body"
+      ]
+    },
     "api.idResponse": {
       "type": "object",
       "properties": {
@@ -4020,6 +4140,12 @@
         },
         "reason": {
           "type": "string"
+        },
+        "since": {
+          "type": "integer"
+        },
+        "epoch": {
+          "type": "integer"
         }
       },
       "required": [
