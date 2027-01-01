@@ -132,10 +132,8 @@ type postKnowledgeLogsRequest struct{ Text, Scope, Project string }
 
 type putKnowledgeManualsRequest struct{ Body string }
 
-type postMeshRegisterRequest struct {
-	NodeID   string            `json:"node_id"`
-	Identity *core.IdentityDoc `json:"identity"`
-}
+// postMeshRegisterRequest is core.Registration: the calling node, its key and where it can be reached.
+type postMeshRegisterRequest = core.Registration
 
 type postMeshNudgeRequest struct {
 	NodeID string `json:"node_id"`

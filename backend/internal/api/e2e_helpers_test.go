@@ -135,7 +135,7 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 	url := "http://" + ln.Addr().String()
 	addr := ln.Addr().String()
 	testNet.Host(addr, addr)
-	ccfg := core.Config{DataDir: dir, NodeName: "test", MCPBase: url, Version: "test", LocalModelHost: freeLocalHost(),
+	ccfg := core.Config{DataDir: dir, NodeName: "test", MCPBase: url, ListenAddr: addr, Version: "test", LocalModelHost: freeLocalHost(),
 		MeshDialer:        testNet.Dialer(addr),
 		MeshWrapTransport: func(next http.RoundTripper) http.RoundTripper { return meshTap{next} }}
 	if o.clock != nil {

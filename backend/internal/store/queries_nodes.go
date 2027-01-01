@@ -93,6 +93,30 @@ func (db *DB) TouchNode(ctx context.Context, id string, caps json.RawMessage, se
 	return n > 0, nil
 }
 
+// AdoptNode makes a node that registered itself with us (POST /mesh/register) a peer: it inserts its row (no pairing
+// key: calls to it are signed) or, for an existing row, fills in a missing URL (a sync stub, or a row created before
+// the node told us its address) and refreshes its capabilities. A row paired by hand keeps its URL, name and key. A
+// removed node id (node_unpaired) is neither inserted nor updated, checked in the same statement. created reports a
+// new row.
+func (db *DB) AdoptNode(ctx context.Context, n Node) (created bool, err error) {
+	var exists int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM node WHERE id=?`, n.ID).Scan(&exists); err != nil {
+		return false, err
+	}
+	caps := string(rawOr(n.Capabilities, "{}"))
+	res, err := db.ExecContext(ctx, `INSERT INTO node(id,name,is_self,url,auth_token,capabilities,last_seen_at,created_at)
+		SELECT ?,?,0,?,NULL,?,NULL,? WHERE NOT EXISTS (SELECT 1 FROM node_unpaired WHERE node_id=?)
+		ON CONFLICT(id) DO UPDATE SET url=COALESCE(NULLIF(node.url,''),excluded.url),
+		capabilities=CASE WHEN excluded.capabilities='{}' THEN node.capabilities ELSE excluded.capabilities END
+		WHERE node.is_self=0`,
+		n.ID, n.Name, nullStr(n.URL), caps, Now(), n.ID)
+	if err != nil {
+		return false, err
+	}
+	rows, _ := res.RowsAffected()
+	return exists == 0 && rows > 0, nil
+}
+
 // DeleteNode unpairs a peer in one transaction: its row, sync peer state and pinned key go, and the id is recorded in
 // node_unpaired so that no background path pins its key again (PinNodeKey refuses it). Only pairing by hand lifts that
 // (ClearNodeUnpaired). The self row is never deleted.

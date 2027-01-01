@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/jaimevisser/meowstro/backend/internal/auth"
@@ -167,7 +169,7 @@ func (m *Manager) RegisterWithPeer(ctx context.Context, n store.Node) error {
 	if k, err := m.DB.GetNodeKey(ctx, n.ID); err == nil && k.RegSent {
 		return nil
 	}
-	body, _ := json.Marshal(map[string]any{"node_id": m.NodeID, "name": m.Cfg.NodeName, "identity": m.IdentityDoc()})
+	body, _ := json.Marshal(m.registration())
 	req, err = http.NewRequestWithContext(ctx, "POST", "/api/v1/mesh/register", bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -189,15 +191,122 @@ func (m *Manager) RegisterWithPeer(ctx context.Context, n store.Node) error {
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("register: %s", resp.Status)
 	}
-	return m.DB.SetNodeKeyRegSent(ctx, n.ID)
+	if err := m.DB.SetNodeKeyRegSent(ctx, n.ID); err != nil {
+		return err
+	}
+	m.setAnnounced(n.ID, true)
+	return nil
 }
 
-// AcceptRegistration pins the key of a node that introduced itself with the pairing key.
-func (m *Manager) AcceptRegistration(ctx context.Context, nodeID string, d IdentityDoc) error {
-	if nodeID == "" || nodeID == m.NodeID {
+// Registration is the body of POST /mesh/register: who the calling node is, its key, and where the peer can reach it.
+type Registration struct {
+	NodeID   string       `json:"node_id"`
+	Name     string       `json:"name,omitempty"`
+	Identity *IdentityDoc `json:"identity"`
+	// URL is the caller's base URL when it listens on a specific non-loopback address; else Port is its listen port
+	// and the receiver pairs it with the address the call came from.
+	URL          string          `json:"url,omitempty"`
+	Port         int             `json:"port,omitempty"`
+	Capabilities json.RawMessage `json:"capabilities,omitempty"`
+}
+
+// registration is this node's POST /mesh/register body.
+func (m *Manager) registration() Registration {
+	id := m.IdentityDoc()
+	caps, _ := json.Marshal(m.CapsNow())
+	r := Registration{NodeID: m.NodeID, Name: m.Cfg.NodeName, Identity: &id, Capabilities: caps}
+	r.URL, r.Port = advertisedAddr(m.Cfg.ListenAddr)
+	return r
+}
+
+// advertisedAddr splits a listen address into what a peer can use: the full URL for a specific non-loopback host,
+// else only the port (0.0.0.0, [::], 127.0.0.1, localhost or no host).
+func advertisedAddr(listen string) (url string, port int) {
+	host, p, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "", 0
+	}
+	port, _ = strconv.Atoi(p)
+	if port <= 0 {
+		return "", 0
+	}
+	if host == "" || strings.EqualFold(host, "localhost") {
+		return "", port
+	}
+	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+		return "", port
+	}
+	return "http://" + net.JoinHostPort(host, p), port
+}
+
+// AcceptRegistration pins the key of a node that introduced itself (with the pairing key, or signed when it re-announces
+// itself) and makes it a peer here: a node row with the URL it can be reached at, so this node polls and pulls it too
+// and pairing one side pairs both. The caller pinned our key before registering (RegisterWithPeer), so this node signs
+// its calls to it. A removed node id is refused (ErrForbidden) before anything is written, and the row insert checks
+// node_unpaired in the same statement. url is where the caller can be reached ("" = unknown: the row is created without
+// one and gets it from a later registration); a row that already has a URL (paired by hand) keeps it.
+func (m *Manager) AcceptRegistration(ctx context.Context, in Registration, url string) error {
+	if in.NodeID == "" || in.NodeID == m.NodeID {
 		return fmt.Errorf("%w: bad node id", ErrBadRequest)
 	}
-	return m.PinNodeKey(ctx, nodeID, d)
+	if in.Identity == nil {
+		return fmt.Errorf("%w: identity required", ErrBadRequest)
+	}
+	if err := m.PinNodeKey(ctx, in.NodeID, *in.Identity); err != nil {
+		return err
+	}
+	if err := m.DB.SetNodeKeyRegSent(ctx, in.NodeID); err != nil {
+		return err
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		name = in.NodeID
+	}
+	created, err := m.DB.AdoptNode(ctx, store.Node{ID: in.NodeID, Name: name, URL: url, Capabilities: in.Capabilities})
+	if err != nil {
+		return err
+	}
+	if created {
+		if n, err := m.DB.GetNode(ctx, in.NodeID); err == nil {
+			m.DecorateNode(ctx, &n)
+			m.Bus.Publish("node.status", "", "", n)
+		}
+	}
+	return nil
+}
+
+func (m *Manager) setAnnounced(id string, v bool) {
+	m.kmu.Lock()
+	defer m.kmu.Unlock()
+	if v {
+		m.announced[id] = true
+	} else {
+		delete(m.announced, id)
+	}
+}
+
+func (m *Manager) isAnnounced(id string) bool {
+	m.kmu.Lock()
+	defer m.kmu.Unlock()
+	return m.announced[id]
+}
+
+// announce re-registers this node with peer n over a signed call. It runs once per peer and process (pollPeers), so a
+// peer that pinned our key before it created node rows for registering nodes (a one-sided pair) adds us now. A peer
+// that removed us answers 403; that is final there, so we stop asking too.
+func (m *Manager) announce(ctx context.Context, n store.Node) {
+	body, _ := json.Marshal(m.registration())
+	resp, err := m.peerReq(ctx, n.ID, "POST", "/mesh/register", body)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusForbidden:
+		m.setAnnounced(n.ID, true)
+	case http.StatusConflict:
+		m.setKeyBad(n.ID, true)
+	}
 }
 
 // DecorateNode fills in the key fields of a peer node for the UI.

@@ -109,10 +109,79 @@ func TestRemovedNodeCannotRegisterItselfBack(t *testing.T) {
 	if err := a.DeleteNode(ctx, peer.NodeID); err != nil { // a node that only paired with us: a key, no row
 		t.Fatal(err)
 	}
-	if err := a.AcceptRegistration(ctx, peer.NodeID, peer.IdentityDoc()); !errors.Is(err, ErrForbidden) {
+	if err := a.AcceptRegistration(ctx, peer.registration(), "http://10.0.0.9:7777"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("registration of a removed node: %v", err)
 	}
 	if _, err := a.DB.GetNodeKey(ctx, peer.NodeID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("the removed node's key was pinned again (%v)", err)
+	}
+	if n, err := a.DB.GetNode(ctx, peer.NodeID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("the removed node's row was created by its registration: %+v (%v)", n, err)
+	}
+	// the row insert is fenced on its own too: a removal that lands between the pin and the insert keeps the row out
+	if created, err := a.DB.AdoptNode(ctx, store.Node{ID: peer.NodeID, Name: "peer", URL: "http://10.0.0.9:7777"}); err != nil || created {
+		t.Fatalf("AdoptNode of a removed node: created=%v err=%v", created, err)
+	}
+	if _, err := a.DB.GetNode(ctx, peer.NodeID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal("AdoptNode re-created a removed node")
+	}
+}
+
+// A registration makes the registering node a peer here (node row with its URL, our calls to it signed), fills in
+// the URL of a stub row, and never touches a row paired by hand.
+func TestAcceptRegistrationAdoptsThePeer(t *testing.T) {
+	ctx := context.Background()
+	a, peer, other := testManager(t), testManager(t), testManager(t)
+	t.Cleanup(a.Close)
+	t.Cleanup(peer.Close)
+	t.Cleanup(other.Close)
+	if err := a.AcceptRegistration(ctx, peer.registration(), "http://10.0.0.9:7777"); err != nil {
+		t.Fatal(err)
+	}
+	n, err := a.DB.GetNode(ctx, peer.NodeID)
+	if err != nil || n.URL != "http://10.0.0.9:7777" || n.AuthToken != "" || n.IsSelf {
+		t.Fatalf("node row: %+v (%v)", n, err)
+	}
+	if k, err := a.DB.GetNodeKey(ctx, peer.NodeID); err != nil || !k.RegSent {
+		t.Fatalf("calls to the registered node are not signed: %+v (%v)", k, err)
+	}
+	// a later registration from another address does not move a known URL
+	if err := a.AcceptRegistration(ctx, peer.registration(), "http://10.0.0.10:7777"); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := a.DB.GetNode(ctx, peer.NodeID); n.URL != "http://10.0.0.9:7777" {
+		t.Fatalf("URL moved: %q", n.URL)
+	}
+	// a stub (no URL) gets the URL; a row paired by hand keeps URL, name and key
+	if err := a.DB.UpsertNode(ctx, store.Node{ID: other.NodeID, Name: "stub"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.AcceptRegistration(ctx, other.registration(), "http://10.0.0.11:7777"); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := a.DB.GetNode(ctx, other.NodeID); n.URL != "http://10.0.0.11:7777" || n.Name != "stub" {
+		t.Fatalf("stub: %+v", n)
+	}
+}
+
+func TestAdvertisedAddr(t *testing.T) {
+	for _, c := range []struct {
+		listen, url string
+		port        int
+	}{
+		{"127.0.0.1:7777", "", 7777},
+		{"localhost:7777", "", 7777},
+		{"0.0.0.0:7777", "", 7777},
+		{"[::]:7777", "", 7777},
+		{":7777", "", 7777},
+		{"192.168.0.12:7777", "http://192.168.0.12:7777", 7777},
+		{"[fd00::1]:80", "http://[fd00::1]:80", 80},
+		{"deneb.lan:7777", "http://deneb.lan:7777", 7777},
+		{"", "", 0},
+		{"bogus", "", 0},
+	} {
+		if url, port := advertisedAddr(c.listen); url != c.url || port != c.port {
+			t.Errorf("%q: got %q %d, want %q %d", c.listen, url, port, c.url, c.port)
+		}
 	}
 }
