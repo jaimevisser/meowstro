@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/core/vault"
 	"net/http"
 	"strconv"
 	"strings"
@@ -263,7 +264,7 @@ func (s *Server) agentRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		id, err := s.M.StartShell(env, a.WorktreePath, "sh")
+		id, err := s.M.StartShell(core.ShellMask{Project: vault.Project(a)}, env, a.WorktreePath, "sh")
 		if err != nil {
 			return err
 		}

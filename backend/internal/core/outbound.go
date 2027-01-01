@@ -20,7 +20,8 @@ import (
 //
 // Paths: search index (index, indexProject), transcript rows (addMessage*), message.delta events (deltaOut), task
 // output (taskOut, taskChunk), feed items (createFeed), issue comments (projectText, wired into issuesync), MCP
-// calls (Sink: args, results and the mcp.call event).
+// calls (Sink: args, results and the mcp.call event), tool results (addToolResult: masked, then cut), mid-turn
+// riders (masked in TakeMidTurn) and live terminal output (PTYOut).
 
 // catMask is the masker for everything a cat could fetch or was given (nil = nothing to mask).
 func (m *Manager) catMask(ctx context.Context, a store.Agent) *vault.Masker {
@@ -178,4 +179,46 @@ func (s Sink) Text(t string) string {
 		return t
 	}
 	return string(s.k.JSON([]byte(t)))
+}
+
+// toolResultMax caps a stored tool result.
+const toolResultMax = 8000
+
+// addToolResult stores a tool result. It is masked first and cut after: cutting first could split a value at the
+// cut and leave its start in the row.
+func (m *Manager) addToolResult(ctx context.Context, a store.Agent, text string) {
+	text = m.catMask(ctx, a).String(text)
+	m.addMessage(ctx, a, "tool_result", []map[string]any{{"type": "tool_result", "text": truncate(text, toolResultMax)}})
+}
+
+// ShellMask says whose vault values a shell's live output is masked with. None is for shells that belong to no cat
+// or project (a provider login); every other shell names the vault project it is masked with.
+type ShellMask struct {
+	Project string // vault project ("" = the global secrets)
+	None    bool
+}
+
+// PTYOut masks the live output of one shell for one viewer (the websocket). Values are masked per viewer with a
+// stream that holds back a tail that could be the start of a value, so a value split over two PTY reads is still
+// caught. Carry-over (not per line) because a value can follow a prompt on the same line and a terminal may not emit
+// newlines for a long time; the cost is that a tail equal to a value's prefix (at most longest value - 1 bytes) is
+// delayed until the next output. What is still held when the shell ends is dropped (fail closed). The values are
+// read when the viewer connects.
+type PTYOut struct{ s *vault.Stream }
+
+// Push masks the next chunk (the backlog first, then the live chunks, in order).
+func (o *PTYOut) Push(b []byte) []byte { return o.s.Push(b) }
+
+// PTYOut is the masked view of the shell id.
+func (m *Manager) PTYOut(ctx context.Context, id string) *PTYOut {
+	m.mu.Lock()
+	sm, ok := m.ptyMask[id]
+	m.mu.Unlock()
+	if !ok {
+		return &PTYOut{s: m.Vault.Masker(ctx, "").Stream()} // unknown shell: at least the global secrets
+	}
+	if sm.None {
+		return &PTYOut{}
+	}
+	return &PTYOut{s: m.Vault.Masker(ctx, sm.Project).Stream()}
 }

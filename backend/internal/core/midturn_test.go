@@ -9,8 +9,8 @@ import (
 // A mid-turn message is claimed by exactly one of many concurrent tool calls, and only mid-turn-eligible prompts
 // are taken; the rest stay queued for the turn loop.
 func TestTakeMidTurnExactlyOnce(t *testing.T) {
-	m := testManager(t)
-	r := m.runnerFor("cat")
+	m, cat, _ := maskTestCat(t) // a real cat: the rider is masked with its vault, and not taken without it
+	r := m.runnerFor(cat.ID)
 	r.mu.Lock()
 	r.running = true // a turn is running (no loop goroutine: nothing consumes the queue here)
 	r.queue = []queuedPrompt{{text: "note"}, {text: "answer", midTurn: "fenced answer"}, {text: "later"}}
@@ -23,7 +23,7 @@ func TestTakeMidTurnExactlyOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			texts := m.TakeMidTurn(context.Background(), "cat")
+			texts := m.TakeMidTurn(context.Background(), cat.ID)
 			mu.Lock()
 			got = append(got, texts...)
 			mu.Unlock()

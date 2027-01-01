@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
+	"github.com/jaimevisser/meowstro/backend/internal/core/vault"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"os/exec"
@@ -266,6 +267,7 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 		}
 		m.mu.Lock()
 		delete(m.ptys, t.ID)
+		delete(m.ptyMask, t.ID)
 		m.mu.Unlock()
 		if t.Heavy {
 			m.pumpHeavy()
@@ -284,6 +286,7 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 	}
 	m.mu.Lock()
 	m.ptys[t.ID] = p
+	m.ptyMask[t.ID] = ShellMask{Project: vault.Project(a)}
 	m.mu.Unlock()
 	// periodic flush of output to the DB
 	go func() {
@@ -373,7 +376,7 @@ func (m *Manager) killAgentTasks(ctx context.Context, agentID string) {
 }
 
 // StartShell starts an interactive shell pty (login terminals, worktree terminals) and returns its id.
-func (m *Manager) StartShell(env []string, cwd string, argv ...string) (string, error) {
+func (m *Manager) StartShell(mask ShellMask, env []string, cwd string, argv ...string) (string, error) {
 	if len(argv) == 0 {
 		argv = []string{"sh"}
 	}
@@ -384,6 +387,7 @@ func (m *Manager) StartShell(env []string, cwd string, argv ...string) (string, 
 	p, err := StartPTY(cmd, nil, func(code int, killed bool) {
 		m.mu.Lock()
 		delete(m.ptys, id)
+		delete(m.ptyMask, id)
 		m.mu.Unlock()
 		slog.Info("shell exited", "pty", id, "code", code, "killed", killed)
 	})
@@ -392,6 +396,7 @@ func (m *Manager) StartShell(env []string, cwd string, argv ...string) (string, 
 	}
 	m.mu.Lock()
 	m.ptys[id] = p
+	m.ptyMask[id] = mask
 	m.mu.Unlock()
 	return id, nil
 }

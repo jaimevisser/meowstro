@@ -151,6 +151,7 @@ type Manager struct {
 	catMu    sync.Mutex        // serialises the rate/loop checks and counters of cat messages
 	waiters  map[string]chan string
 	ptys     map[string]*PTY
+	ptyMask  map[string]ShellMask // per shell: whose vault masks its live output (outbound.go)
 	logins   map[string]*Login
 	git      gitState            // cached git-derived fields per cat (gitinfo.go)
 	lands    map[string]*landRun // task id -> gated landing waiting on that check task (land.go)
@@ -206,7 +207,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{Cfg: cfg, DB: db, Bus: bus, runners: map[string]*runner{}, tokens: map[string]string{}, agentTok: map[string]string{},
-		waiters: map[string]chan string{}, ptys: map[string]*PTY{}, ctx: ctx, cancel: cancel, clk: clock.Or(cfg.Clock)}
+		waiters: map[string]chan string{}, ptys: map[string]*PTY{}, ptyMask: map[string]ShellMask{}, ctx: ctx, cancel: cancel, clk: clock.Or(cfg.Clock)}
 	var err error
 	if m.key, err = loadKey(filepath.Join(cfg.DataDir, "node.key")); err != nil {
 		return nil, err
