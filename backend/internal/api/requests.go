@@ -143,6 +143,11 @@ type postMeshNudgeRequest struct {
 
 type putAttributionRequest struct{ Email string }
 
+// putSettingsPrimaryNodeRequest sets the node the app talks to first: a known node id, or "" to clear it.
+type putSettingsPrimaryNodeRequest struct {
+	NodeID string `json:"node_id"`
+}
+
 type putSettingsGeneralContextRequest struct {
 	Text string `json:"text"`
 }

@@ -52,13 +52,15 @@ func (db *DB) FillBlob(ctx context.Context, id string, data []byte) error {
 	return err
 }
 
-// OwnerNode returns the node that owns an agent ("agent"), or the agent a boop ("boop") or feed item ("feed")
-// belongs to. "" = unknown id.
+// OwnerNode returns the node that owns an agent ("agent"), or the agent a boop ("boop"), feed item ("feed"), work
+// item ("work") or task ("task") belongs to. "" = unknown id.
 func (db *DB) OwnerNode(ctx context.Context, kind, id string) (nodeID, nodeName string, err error) {
 	q := map[string]string{
 		"agent": `SELECT a.node_id,n.name FROM agent a JOIN node n ON n.id=a.node_id WHERE a.id=?`,
 		"boop":  `SELECT a.node_id,n.name FROM boop b JOIN agent a ON a.id=b.agent_id JOIN node n ON n.id=a.node_id WHERE b.id=?`,
 		"feed":  `SELECT a.node_id,n.name FROM feed_item f JOIN agent a ON a.id=f.agent_id JOIN node n ON n.id=a.node_id WHERE f.id=?`,
+		"work":  `SELECT a.node_id,n.name FROM work_item w JOIN agent a ON a.id=w.agent_id JOIN node n ON n.id=a.node_id WHERE w.id=?`,
+		"task":  `SELECT a.node_id,n.name FROM task t JOIN agent a ON a.id=t.agent_id JOIN node n ON n.id=a.node_id WHERE t.id=?`,
 	}[kind]
 	if q == "" {
 		return "", "", errors.New("unknown owner kind")

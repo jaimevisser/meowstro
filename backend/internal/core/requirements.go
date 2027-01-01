@@ -645,6 +645,9 @@ func requirementOf(asg store.Assignment, reqID string) (store.Requirement, error
 // atomically whether the record changed; a return that changed it tells the assignee (notifyReturn). Every review type
 // goes through here, so they share one result shape and one wording. from is the deciding agent, nil for the user.
 func (m *Manager) decide(ctx context.Context, asg store.Assignment, submission int, rq store.Requirement, decision, note, by, byID string, from *store.Agent) (ReviewResult, error) {
+	if err := m.RequireOwner(ctx, "agent", asg.AgentID); err != nil { // reviews are written on the assignment's node
+		return ReviewResult{}, err
+	}
 	if decision == reviewApprove && bindsChecks(asg) && (asg.Report == nil || asg.Report.Head == "") && asg.Submission == submission {
 		return ReviewResult{}, badf("submission #%d was reported with uncommitted changes, so it cannot be approved: have the cat commit and report_done again", submission)
 	}

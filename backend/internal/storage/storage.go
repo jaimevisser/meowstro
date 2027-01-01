@@ -300,7 +300,7 @@ func repairGit(db *sql.DB) {
 
 // renameClaudeSessions renames Claude's per-directory session folders that pointed into the old location.
 func renameClaudeSessions(db *sql.DB, from, to string) error {
-	homes, err := db.Query(`SELECT home_path FROM account_node`)
+	homes, err := db.Query(`SELECT home_path FROM account_node WHERE home_path<>''`) // '' = a peer's login (synced, redacted)
 	if err != nil {
 		return err
 	}

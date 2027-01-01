@@ -59,6 +59,16 @@ func (s *Server) nodeRoutes(p string) {
 		}
 		return writeJSON(w, textResponse{Text: s.M.GeneralContext(r.Context())})
 	})
+	s.handle("PUT "+p+"/settings/primary-node", func(w http.ResponseWriter, r *http.Request) error {
+		var in putSettingsPrimaryNodeRequest
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		if err := s.M.SetPrimaryNode(r.Context(), in.NodeID); err != nil {
+			return err
+		}
+		return writeJSON(w, primaryNodeResponse{NodeID: s.M.PrimaryNode(r.Context())})
+	})
 	s.handle("GET "+p+"/settings/sync", func(w http.ResponseWriter, r *http.Request) error {
 		return writeJSON(w, syncSettingsResponse{HistoryDays: s.M.SyncHistoryDays(r.Context())})
 	})

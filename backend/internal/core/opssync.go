@@ -7,6 +7,7 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"net/url"
+	"strings"
 
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
@@ -200,6 +201,41 @@ func (m *Manager) publishChanges(ctx context.Context, chs []store.Change) {
 				if cm, err := m.DB.GetCatMessage(ctx, c.PK); err == nil {
 					m.Bus.Publish("cat_message.created", cm.To.ID, "", cm)
 				}
+			}
+		case "work_item", "work_queue": // the queue is re-read once per Purrvisor (a page can move several items)
+			if c.AgentID != "" && !seen["w"+c.AgentID] {
+				seen["w"+c.AgentID] = true
+				m.publishWork(ctx, c.AgentID)
+			}
+		case "assignment", "assignment_review":
+			asgID, _, _ := strings.Cut(c.PK, "/")
+			if c.AgentID == "" || seen["a"+asgID] {
+				continue
+			}
+			seen["a"+asgID] = true
+			if asg, err := m.DB.GetAssignment(ctx, asgID); err == nil {
+				pid := ""
+				if a, err := m.DB.GetAgent(ctx, asg.AgentID); err == nil {
+					pid = a.ProjectID
+				}
+				m.Bus.Publish("assignment.updated", asg.AgentID, pid, events.AssignmentUpdated{ID: asg.ID, AgentID: asg.AgentID, State: asg.State})
+			}
+		case "task":
+			if c.Kind == "del" || c.AgentID == "" {
+				continue
+			}
+			if t, err := m.DB.GetTask(ctx, c.PK); err == nil {
+				pid := ""
+				if a, err := m.DB.GetAgent(ctx, t.AgentID); err == nil {
+					pid = a.ProjectID
+				}
+				m.Bus.Publish("task.updated", t.AgentID, pid, events.TaskUpdate{TaskID: t.ID, State: t.State, ExitCode: t.ExitCode, NodeID: t.NodeID})
+			}
+		case "account_node":
+			accID, _, _ := strings.Cut(c.PK, "/")
+			if !seen["n"+accID] {
+				seen["n"+accID] = true
+				m.Bus.Publish("account.updated", "", "", events.AccountUpdated{ID: accID})
 			}
 		case "project_replica", "worktree":
 			if c.ProjectID != "" && !seen["p"+c.ProjectID] {

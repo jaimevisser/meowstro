@@ -196,7 +196,7 @@ func (db *DB) ListTasks(ctx context.Context, agentID string) ([]Task, error) {
 
 // RunningTasks returns running and queued tasks (used on startup to mark orphans failed).
 func (db *DB) RunningTasks(ctx context.Context) ([]Task, error) {
-	rows, err := db.QueryContext(ctx, `SELECT `+taskCols+` FROM task WHERE state IN ('running','queued') AND node_id=''`)
+	rows, err := db.QueryContext(ctx, `SELECT `+taskCols+` FROM task WHERE state IN ('running','queued') AND node_id='' AND `+LocalAgentSQL("task.agent_id"))
 	if err != nil {
 		return nil, err
 	}
@@ -370,7 +370,7 @@ func placementOr(p string) string {
 
 // RemoteTasks lists the placed tasks that have not ended (re-attached to their jobs at node start).
 func (db *DB) RemoteTasks(ctx context.Context) ([]Task, error) {
-	rows, err := db.QueryContext(ctx, `SELECT `+taskCols+` FROM task WHERE state='running' AND node_id<>''`)
+	rows, err := db.QueryContext(ctx, `SELECT `+taskCols+` FROM task WHERE state='running' AND node_id<>'' AND `+LocalAgentSQL("task.agent_id"))
 	if err != nil {
 		return nil, err
 	}

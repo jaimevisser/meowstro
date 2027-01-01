@@ -43,7 +43,14 @@ type infoResponse struct {
 	// KeepingAwake: the node holds a macOS idle-sleep assertion (caffeinate) because a cat or task is working.
 	KeepingAwake bool       `json:"keeping_awake"`
 	Node         store.Node `json:"node"`
-	Version      string     `json:"version"`
+	// PrimaryNodeID: the node the app should talk to first (synced setting; "" = not set, stay on this node).
+	PrimaryNodeID string `json:"primary_node_id"`
+	Version       string `json:"version"`
+}
+
+// primaryNodeResponse is the primary node setting (GET /info primary_node_id).
+type primaryNodeResponse struct {
+	NodeID string `json:"node_id"`
 }
 
 type nameResponse struct {
