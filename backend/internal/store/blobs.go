@@ -59,21 +59,28 @@ var OwnerNodeKinds = []string{"agent", "boop", "feed", "work", "task", "assignme
 // item ("work"), task ("task") or assignment ("assignment") belongs to, or the Purrvisor that holds a claimed
 // backlog item ("backlog"). "" = unknown id (or a backlog item nobody holds).
 func (db *DB) OwnerNode(ctx context.Context, kind, id string) (nodeID, nodeName string, err error) {
+	nodeID, nodeName, _, err = db.OwnerOf(ctx, kind, id)
+	return
+}
+
+// OwnerOf is OwnerNode plus the owning agent's epoch (agent.epoch, raised by a cat move), which a forwarded write
+// carries and a not_owner answer names (design/mesh-one-workspace.md §4).
+func (db *DB) OwnerOf(ctx context.Context, kind, id string) (nodeID, nodeName string, epoch int, err error) {
 	q := map[string]string{
-		"agent":      `SELECT a.node_id,n.name FROM agent a JOIN node n ON n.id=a.node_id WHERE a.id=?`,
-		"boop":       `SELECT a.node_id,n.name FROM boop b JOIN agent a ON a.id=b.agent_id JOIN node n ON n.id=a.node_id WHERE b.id=?`,
-		"feed":       `SELECT a.node_id,n.name FROM feed_item f JOIN agent a ON a.id=f.agent_id JOIN node n ON n.id=a.node_id WHERE f.id=?`,
-		"work":       `SELECT a.node_id,n.name FROM work_item w JOIN agent a ON a.id=w.agent_id JOIN node n ON n.id=a.node_id WHERE w.id=?`,
-		"task":       `SELECT a.node_id,n.name FROM task t JOIN agent a ON a.id=t.agent_id JOIN node n ON n.id=a.node_id WHERE t.id=?`,
-		"assignment": `SELECT a.node_id,n.name FROM assignment s JOIN agent a ON a.id=s.agent_id JOIN node n ON n.id=a.node_id WHERE s.id=?`,
-		"backlog":    `SELECT a.node_id,n.name FROM backlog_item b JOIN agent a ON a.id=b.claimed_by JOIN node n ON n.id=a.node_id WHERE b.id=? AND b.status='claimed'`,
+		"agent":      `SELECT a.node_id,n.name,a.epoch FROM agent a JOIN node n ON n.id=a.node_id WHERE a.id=?`,
+		"boop":       `SELECT a.node_id,n.name,a.epoch FROM boop b JOIN agent a ON a.id=b.agent_id JOIN node n ON n.id=a.node_id WHERE b.id=?`,
+		"feed":       `SELECT a.node_id,n.name,a.epoch FROM feed_item f JOIN agent a ON a.id=f.agent_id JOIN node n ON n.id=a.node_id WHERE f.id=?`,
+		"work":       `SELECT a.node_id,n.name,a.epoch FROM work_item w JOIN agent a ON a.id=w.agent_id JOIN node n ON n.id=a.node_id WHERE w.id=?`,
+		"task":       `SELECT a.node_id,n.name,a.epoch FROM task t JOIN agent a ON a.id=t.agent_id JOIN node n ON n.id=a.node_id WHERE t.id=?`,
+		"assignment": `SELECT a.node_id,n.name,a.epoch FROM assignment s JOIN agent a ON a.id=s.agent_id JOIN node n ON n.id=a.node_id WHERE s.id=?`,
+		"backlog":    `SELECT a.node_id,n.name,a.epoch FROM backlog_item b JOIN agent a ON a.id=b.claimed_by JOIN node n ON n.id=a.node_id WHERE b.id=? AND b.status='claimed'`,
 	}[kind]
 	if q == "" {
-		return "", "", errors.New("unknown owner kind")
+		return "", "", 0, errors.New("unknown owner kind")
 	}
-	err = db.QueryRowContext(ctx, q, id).Scan(&nodeID, &nodeName)
+	err = db.QueryRowContext(ctx, q, id).Scan(&nodeID, &nodeName, &epoch)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", nil
+		return "", "", 0, nil
 	}
-	return nodeID, nodeName, err
+	return nodeID, nodeName, epoch, err
 }

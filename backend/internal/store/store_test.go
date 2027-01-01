@@ -272,7 +272,8 @@ func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
 		`INSERT INTO wakeup(id,agent_id,at,note,done) VALUES('W1','` + ag.ID + `',4102444800000,'check CI',0)`,
 		`INSERT INTO wakeup(id,agent_id,at,note,done) VALUES('W2','` + ag.ID + `',1000,'overdue',0)`,
 		`INSERT INTO wakeup(id,agent_id,at,note,done) VALUES('W3','` + ag.ID + `',2000,'already fired',1)`,
-		`DROP TABLE node_unpaired`, // 202701011800_node_unpaired ran at Open and runs again
+		`DROP TABLE forward_request`, // 202701012100_forward_request ran at Open and runs again (its index goes with it)
+		`DROP TABLE node_unpaired`,   // 202701011800_node_unpaired ran at Open and runs again
 		`ALTER TABLE attachment DROP COLUMN orig_size`,
 		`ALTER TABLE attachment DROP COLUMN orig_height`,
 		`ALTER TABLE attachment DROP COLUMN orig_width`,

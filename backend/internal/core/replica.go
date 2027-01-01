@@ -8,13 +8,15 @@ import (
 )
 
 // ReplicaError: the request belongs to another node (the agent runs there, or the route names that node), so this
-// node does not apply it (HTTP 409, code "replica"). Offline and Reason say that the owner could not be reached
-// (docs/design/mesh-one-workspace.md §4: reason "no_route", "timeout", "key_changed" or "revoked"); they are set once
-// writes are forwarded (slice F2). Msg replaces the default message.
+// node does not apply it (HTTP 409, code "replica"). Offline and Reason say that a forward to the owner failed
+// (docs/design/mesh-one-workspace.md §4, slice F2): reason "no_route", "timeout" (the one ambiguous case: it may have
+// been applied), "key_changed" or "revoked", with Since = when the owner last answered (unix ms, 0 = never). Reason
+// "unsupported" (Offline false) is an owner too old to take forwarded writes. Msg replaces the default message.
 type ReplicaError struct {
 	OwnerID, OwnerName string
 	Offline            bool
 	Reason             string
+	Since              int64
 	Msg                string
 }
 

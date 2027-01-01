@@ -36,9 +36,13 @@ const (
 )
 
 type peerKey struct{}
+type sigVerKey struct{}
 
 // PeerOf is the node id that signed the request ("" if it was not a signed call).
 func PeerOf(ctx context.Context) string { s, _ := ctx.Value(peerKey{}).(string); return s }
+
+// SigVersionOf is the signature version of a signed call (1 or 2; 0 if the request was not signed).
+func SigVersionOf(ctx context.Context) int { v, _ := ctx.Value(sigVerKey{}).(int); return v }
 
 // V1Policy is whether a signature v1 from a given node is accepted.
 type V1Policy int
@@ -98,7 +102,16 @@ var errMalformed = refused("unauthorized", "malformed signature")
 
 // verifySigned checks a signed call (v2, or v1 where the policy allows it) and returns the signing node. It restores
 // the body for the handler.
-func (a *Authenticator) verifySigned(r *http.Request, nowMS int64) (string, *sigError) {
+func (a *Authenticator) verifySigned(r *http.Request, nowMS int64) (string, int, *sigError) {
+	from, v2, err := a.verifySignedV(r, nowMS)
+	ver := 1
+	if v2 {
+		ver = 2
+	}
+	return from, ver, err
+}
+
+func (a *Authenticator) verifySignedV(r *http.Request, nowMS int64) (string, bool, *sigError) {
 	h := strings.TrimPrefix(r.Header.Get("Authorization"), sigScheme)
 	f := map[string]string{}
 	for _, p := range strings.Split(h, ",") {
@@ -106,40 +119,40 @@ func (a *Authenticator) verifySigned(r *http.Request, nowMS int64) (string, *sig
 		f[k] = v
 	}
 	if a.peers.Key == nil {
-		return "", errMalformed
+		return "", false, errMalformed
 	}
 	v2 := f["v"] == "2"
 	from := f["node"]
 	if v2 {
 		from = f["from"]
 	} else if f["v"] != "" {
-		return "", errMalformed
+		return "", false, errMalformed
 	}
 	ts, err := strconv.ParseInt(f["ts"], 10, 64)
 	if err != nil || from == "" {
-		return "", errMalformed
+		return "", false, errMalformed
 	}
 	if v2 && a.peers.LegacyV1 {
-		return "", errMalformed // what a node from before R1 makes of a v2 header (it finds no node= field)
+		return "", false, errMalformed // what a node from before R1 makes of a v2 header (it finds no node= field)
 	}
 	if v2 {
 		if f["to"] != a.peers.Self {
-			return "", refused("wrong_target", "the call is addressed to another node")
+			return "", false, refused("wrong_target", "the call is addressed to another node")
 		}
 		if n, err := base64.RawURLEncoding.DecodeString(f["nonce"]); err != nil || len(n) != nonceBytes {
-			return "", errMalformed
+			return "", false, errMalformed
 		}
 	}
 	if d := nowMS - ts; d > maxSkewMS || d < -maxSkewMS {
-		return "", refused("unauthorized", "clock skew too large")
+		return "", false, refused("unauthorized", "clock skew too large")
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(f["sig"])
 	if err != nil {
-		return "", errMalformed
+		return "", false, errMalformed
 	}
 	pub := a.peers.Key(r.Context(), from)
 	if len(pub) != ed25519.PublicKeySize {
-		return "", refused("unauthorized", "unknown node")
+		return "", false, refused("unauthorized", "unknown node")
 	}
 	if !v2 && !a.peers.LegacyV1 {
 		pol := V1Refuse
@@ -147,17 +160,17 @@ func (a *Authenticator) verifySigned(r *http.Request, nowMS int64) (string, *sig
 			pol = a.peers.V1(r.Context(), from)
 		}
 		if pol == V1Refuse || (pol == V1InfoOnly && !(r.Method == http.MethodGet && r.URL.Path == infoPath)) {
-			return "", refused("v1_refused", "signature v1 refused: sign v2")
+			return "", false, refused("v1_refused", "signature v1 refused: sign v2")
 		}
 	}
 	stream := v2 && r.Header.Get(BodyHeader) == BodyStream
 	if stream && r.Header.Get("Upgrade") == "" {
-		return "", refused("unauthorized", "a streamed body is only accepted on an upgrade request")
+		return "", false, refused("unauthorized", "a streamed body is only accepted on an upgrade request")
 	}
 	var body []byte
 	if r.Body != nil && !stream {
 		if body, err = io.ReadAll(io.LimitReader(r.Body, maxSignedBody+1)); err != nil || len(body) > maxSignedBody {
-			return "", refused("unauthorized", "body too large")
+			return "", false, refused("unauthorized", "body too large")
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
 	}
@@ -168,14 +181,14 @@ func (a *Authenticator) verifySigned(r *http.Request, nowMS int64) (string, *sig
 		msg = seal.CallMsg(r.Method, r.URL.RequestURI(), body, ts)
 	}
 	if !ed25519.Verify(pub, msg, sig) {
-		return "", refused("unauthorized", "bad signature")
+		return "", false, refused("unauthorized", "bad signature")
 	}
 	if v2 {
 		if err := a.replay.check(from, f["nonce"]); err != nil {
-			return "", err
+			return "", false, err
 		}
 	}
-	return from, nil
+	return from, v2, nil
 }
 
 // onlyRegister: a pairing key introduces a node (register, info) but is no credential for the peer routes.
