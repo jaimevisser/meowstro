@@ -31,8 +31,10 @@ type ClaimEntry struct {
 	Lost       int
 }
 
-// LostClaim is a claim that lost to an earlier one (BacklogItem.lost_claims).
+// LostClaim is a claim, or a user's cancel, that lost to an earlier entry (BacklogItem.lost_claims).
 type LostClaim struct {
+	// Kind is claim (a Purrvisor's claim) or cancel (the user's cancel, agent_id ""): what did not take effect.
+	Kind      string `json:"kind"`
 	AgentID   string `json:"agent_id"`
 	AgentName string `json:"agent_name"`
 	NodeID    string `json:"node_id"`
@@ -121,6 +123,23 @@ func lostClaimEntries(entries, path []ClaimEntry) []ClaimEntry {
 	var out []ClaimEntry
 	for _, e := range entries {
 		if e.Kind == "claim" && !on[e.ID] {
+			out = append(out, e)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return claimBefore(out[i], out[j]) })
+	return out
+}
+
+// lostListed are the entries BacklogItem.lost_claims lists: every claim and every cancel off the winning path (the
+// user's cancel that lost to a claim, or that followed a claim that lost, did not take effect).
+func lostListed(entries, path []ClaimEntry) []ClaimEntry {
+	on := map[string]bool{}
+	for _, e := range path {
+		on[e.ID] = true
+	}
+	var out []ClaimEntry
+	for _, e := range entries {
+		if (e.Kind == "claim" || e.Kind == "cancel") && !on[e.ID] {
 			out = append(out, e)
 		}
 	}
@@ -270,6 +289,11 @@ func appendClaimTx(ctx context.Context, q queryer, itemID, kind, agentID, workID
 
 // claimAfterApply is the AfterApply hook of backlog_item and backlog_claim: it materialises every item the page
 // touched (pks are item ids, or entry ids that name their item).
+//
+// An entry whose item was deleted here (the item is gone and has a tombstone) is dropped: the claimer wrote it before
+// the delete reached its node, and the delete wins (the claimer's node cancels or unlinks its work item when the
+// delete arrives there). Dropping it before the commit keeps the deferred foreign key from failing the page, so the
+// op is not parked. An entry whose item has not arrived yet (no tombstone) still fails and is retried.
 func claimAfterApply(table string) func(ctx context.Context, c *sql.Conn, pks []string) error {
 	return func(ctx context.Context, c *sql.Conn, pks []string) error {
 		items := pks
@@ -277,8 +301,20 @@ func claimAfterApply(table string) func(ctx context.Context, c *sql.Conn, pks []
 			items = nil
 			for _, pk := range pks {
 				var it string
-				if err := c.QueryRowContext(ctx, `SELECT item_id FROM backlog_claim WHERE id=?`, pk).Scan(&it); err == nil {
+				if err := c.QueryRowContext(ctx, `SELECT item_id FROM backlog_claim WHERE id=?`, pk).Scan(&it); err != nil {
+					continue
+				}
+				var one int
+				if c.QueryRowContext(ctx, `SELECT 1 FROM backlog_item WHERE id=?`, it).Scan(&one) == nil {
 					items = append(items, it)
+					continue
+				}
+				if tomb, err := clockOf(ctx, c, "backlog_item", it, "_deleted"); err != nil {
+					return err
+				} else if tomb != "" {
+					if _, err := c.ExecContext(ctx, `DELETE FROM backlog_claim WHERE id=?`, pk); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -335,13 +371,15 @@ func checkClaimEntry(ctx context.Context, c *sql.Conn, pk string, cols map[strin
 	return nil
 }
 
-// lostClaimsOf lists the claims of an item that lost, with the claimers' names.
+// lostClaimsOf lists the claims and cancels of an item that lost (lostListed), with the claimers' names.
 func lostClaimsOf(ctx context.Context, q queryer, entries []ClaimEntry) ([]LostClaim, error) {
 	out := []LostClaim{}
-	for _, e := range lostClaimEntries(entries, ResolveClaims(entries)) {
+	for _, e := range lostListed(entries, ResolveClaims(entries)) {
 		var name string
-		q.QueryRowContext(ctx, `SELECT name FROM agent WHERE id=?`, e.AgentID).Scan(&name)
-		out = append(out, LostClaim{AgentID: e.AgentID, AgentName: name, NodeID: e.NodeID, At: e.At})
+		if e.AgentID != "" {
+			q.QueryRowContext(ctx, `SELECT name FROM agent WHERE id=?`, e.AgentID).Scan(&name)
+		}
+		out = append(out, LostClaim{Kind: e.Kind, AgentID: e.AgentID, AgentName: name, NodeID: e.NodeID, At: e.At})
 	}
 	return out, nil
 }
@@ -355,6 +393,9 @@ type PendingLostClaim struct {
 	// what happened to the loser's work item: cancelled (it was queued or saved), unlinked (active or waiting; it
 	// keeps running but no longer finishes the backlog item) or gone (already finished or deleted)
 	Outcome string
+	// ItemDeleted: the claim did not lose to another entry, its backlog item was deleted (by WinnerNodeID, the node
+	// whose tombstone it is; Winner* agent fields are empty). See HandleGoneClaim.
+	ItemDeleted bool
 }
 
 // LostClaimsToHandle lists the entries marked lost (1) by the materialiser.
@@ -429,25 +470,96 @@ func (db *DB) HandleLostClaim(ctx context.Context, entryID string) (p PendingLos
 	if tx.QueryRowContext(ctx, `SELECT name FROM node WHERE id=?`, nn).Scan(&name) == nil && name != "" {
 		nn = name
 	}
-	var state string
-	err = tx.QueryRowContext(ctx, `SELECT state FROM work_item WHERE id=? AND `+LocalAgentSQL("work_item.agent_id"), p.WorkItemID).Scan(&state)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		p.Outcome = "gone"
-	case err != nil:
+	if p.Outcome, err = settleClaimWork(ctx, tx, p.WorkItemID, LostClaimReason(winner, nn)); err != nil {
 		return p, false, err
-	case state == "queued" || state == "saved":
-		if _, err := tx.ExecContext(ctx, `UPDATE work_item SET state='cancelled', blocked_reason=?, completed_at=? WHERE id=? AND state=?`,
-			LostClaimReason(winner, nn), Now(), p.WorkItemID, state); err != nil {
-			return p, false, err
-		}
-		p.Outcome = "cancelled"
-	case state == "active" || state == "waiting":
-		p.Outcome = "unlinked"
-	default:
-		p.Outcome = "gone"
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE backlog_claim SET lost=2 WHERE id=?`, entryID); err != nil {
+		return p, false, err
+	}
+	return p, true, tx.Commit()
+}
+
+// settleClaimWork ends the link between a claim that no longer holds its backlog item and the claim's work item on
+// this node: a queued or saved one is cancelled WITHOUT the queue hold (reason = its blocked_reason), an active or
+// waiting one is left alone (nothing links it any more). Returns the outcome: cancelled, unlinked or gone.
+func settleClaimWork(ctx context.Context, tx *sql.Tx, workID, reason string) (string, error) {
+	var state string
+	err := tx.QueryRowContext(ctx, `SELECT state FROM work_item WHERE id=? AND `+LocalAgentSQL("work_item.agent_id"), workID).Scan(&state)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "gone", nil
+	case err != nil:
+		return "", err
+	case state == "queued" || state == "saved":
+		if _, err := tx.ExecContext(ctx, `UPDATE work_item SET state='cancelled', blocked_reason=?, completed_at=? WHERE id=? AND state=?`,
+			reason, Now(), workID, state); err != nil {
+			return "", err
+		}
+		return "cancelled", nil
+	case state == "active" || state == "waiting":
+		return "unlinked", nil
+	}
+	return "gone", nil
+}
+
+// GoneClaimReason is the blocked_reason of a work item cancelled because its backlog item was deleted.
+func GoneClaimReason(node string) string {
+	return "backlog item deleted on " + node
+}
+
+// GoneClaimsToHandle lists this node's claims whose backlog item was deleted (recorded by the backlog_item delete
+// trigger, migration 202701011700), oldest first.
+func (db *DB) GoneClaimsToHandle(ctx context.Context) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT entry_id FROM backlog_claim_gone ORDER BY at, entry_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// HandleGoneClaim acts on one of this node's claims whose backlog item was deleted, in one transaction, like a lost
+// claim: its queued or saved work item is cancelled without the queue hold, an active or waiting one is left
+// running, unlinked (the item is gone, so nothing completes). The record is removed, so the claimer is told once.
+// WinnerNodeID is the node that deleted the item (read from the item's tombstone; this node when it has none).
+// ok=false when there was nothing to handle.
+func (db *DB) HandleGoneClaim(ctx context.Context, entryID string) (p PendingLostClaim, ok bool, err error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return p, false, err
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRowContext(ctx, `SELECT item_id,project_id,title,agent_id,work_item_id FROM backlog_claim_gone WHERE entry_id=?`, entryID).
+		Scan(&p.ItemID, &p.ProjectID, &p.Title, &p.AgentID, &p.WorkItemID); errors.Is(err, sql.ErrNoRows) {
+		return p, false, nil
+	} else if err != nil {
+		return p, false, err
+	}
+	p.EntryID, p.ItemDeleted = entryID, true
+	var tomb string
+	tx.QueryRowContext(ctx, `SELECT hlc FROM crdt_clock WHERE tbl='backlog_item' AND pk=? AND col='_deleted'`, p.ItemID).Scan(&tomb)
+	if i := strings.LastIndexByte(tomb, '-'); i >= 0 {
+		p.WinnerNodeID = tomb[i+1:]
+	} else {
+		tx.QueryRowContext(ctx, `SELECT `+selfNodeSQL).Scan(&p.WinnerNodeID)
+	}
+	nn := p.WinnerNodeID
+	var name string
+	if tx.QueryRowContext(ctx, `SELECT name FROM node WHERE id=?`, nn).Scan(&name) == nil && name != "" {
+		nn = name
+	}
+	if p.Outcome, err = settleClaimWork(ctx, tx, p.WorkItemID, GoneClaimReason(nn)); err != nil {
+		return p, false, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM backlog_claim_gone WHERE entry_id=?`, entryID); err != nil {
 		return p, false, err
 	}
 	return p, true, tx.Commit()

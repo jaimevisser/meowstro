@@ -394,6 +394,8 @@ func TestClaimLogSeededByTheMigration(t *testing.T) {
 	proj, _ := db.CreateProject(ctx, Project{Name: "p"})
 	// back to the schema before 202701011600: claim columns written directly
 	for _, q := range []string{
+		`DROP TRIGGER backlog_item_claim_gone`, `DROP TABLE backlog_claim_gone`,
+		`DELETE FROM schema_migrations WHERE name='202701011700_backlog_claim_gone.sql'`,
 		`DROP TRIGGER backlog_work_done`, `DROP TRIGGER backlog_work_cancelled`, `DROP TRIGGER backlog_work_deleted`,
 		`DROP VIEW backlog_claim_newid`, `DROP TABLE backlog_claim`, `ALTER TABLE backlog_item DROP COLUMN claim_head`,
 		`CREATE TRIGGER backlog_work_done AFTER UPDATE OF state ON work_item BEGIN SELECT 1; END`,
@@ -453,4 +455,77 @@ func claimColsOf2(t *testing.T, db *DB, id string) claimRow {
 		t.Fatal(err)
 	}
 	return c
+}
+
+// TestClaimOfADeletedItem: A deletes the item while B claims it. On A, B's entry is dropped (the delete wins), not
+// parked; an entry that arrives before the delete is known fails and is retried, then dropped. On B the delete
+// records B's live claim (backlog_claim_gone), which HandleGoneClaim settles once: the queued work item is cancelled
+// without the hold, naming the deleting node.
+func TestClaimOfADeletedItem(t *testing.T) {
+	ctx := context.Background()
+	a, b, item, _, bob := claimWorld(t)
+	if err := a.DeleteBacklog(ctx, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, wb, err := b.ClaimBacklog(ctx, item.ID, bob.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A without its tombstone (as a node that never saw the item's delete): the entry's item is missing, so it parks
+	var tomb string
+	a.QueryRow(`SELECT hlc FROM crdt_clock WHERE tbl='backlog_item' AND pk=? AND col='_deleted'`, item.ID).Scan(&tomb)
+	if tomb == "" {
+		t.Fatal("no tombstone for a local delete")
+	}
+	a.Exec(`DELETE FROM crdt_clock WHERE tbl='backlog_item' AND pk=?`, item.ID)
+	if _, pk, _ := ship(t, b, a, "NODEB"); pk == 0 {
+		t.Fatal("an entry for an unknown item did not park")
+	}
+	a.Exec(`INSERT INTO crdt_clock(tbl,pk,col,hlc) VALUES('backlog_item',?,'_deleted',?)`, item.ID, tomb)
+	if n, _, err := a.RetryParked(ctx); err != nil || n == 0 {
+		t.Fatalf("retry: %d %v", n, err)
+	}
+	if p := mustParked(a); len(p) != 0 {
+		t.Fatalf("still parked: %+v", p)
+	}
+	if n := count(t, a, `SELECT COUNT(*) FROM backlog_claim WHERE item_id=?`, item.ID); n != 0 {
+		t.Fatalf("%d entries of a deleted item on A", n)
+	}
+	// B hears of the delete: its claim is recorded before the cascade takes the log
+	if _, pk, _ := ship(t, a, b, "NODEA"); pk != 0 {
+		t.Fatalf("parked on B: %v", mustParked(b))
+	}
+	if n := count(t, b, `SELECT COUNT(*) FROM backlog_claim WHERE item_id=?`, item.ID); n != 0 {
+		t.Fatalf("%d entries left on B", n)
+	}
+	ids, _ := b.GoneClaimsToHandle(ctx)
+	if len(ids) != 1 {
+		t.Fatalf("gone claims %v", ids)
+	}
+	p, ok, err := b.HandleGoneClaim(ctx, ids[0])
+	if err != nil || !ok || !p.ItemDeleted || p.Outcome != "cancelled" || p.WinnerNodeID != "NODEA" || p.AgentID != bob.ID || p.WorkItemID != wb.ID || p.Title != "the job" {
+		t.Fatalf("handled: %+v %v %v", p, ok, err)
+	}
+	w, _ := b.GetWorkItem(ctx, wb.ID)
+	if w.State != "cancelled" || w.BlockedReason != GoneClaimReason(nodeLabel(t, b, "NODEA")) || w.BacklogID != "" {
+		t.Fatalf("work item %+v", w)
+	}
+	if _, hold, _ := b.WorkFlags(ctx, bob.ID); hold {
+		t.Fatal("the claimer's queue is on hold")
+	}
+	if _, ok, _ := b.HandleGoneClaim(ctx, ids[0]); ok {
+		t.Fatal("handled twice")
+	}
+	if ids, _ := b.GoneClaimsToHandle(ctx); len(ids) != 0 {
+		t.Fatalf("left: %v", ids)
+	}
+}
+
+func nodeLabel(t *testing.T, db *DB, id string) string {
+	t.Helper()
+	var n string
+	if db.QueryRow(`SELECT name FROM node WHERE id=?`, id).Scan(&n) != nil || n == "" {
+		return id
+	}
+	return n
 }

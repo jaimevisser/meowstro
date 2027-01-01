@@ -332,6 +332,7 @@ func (m *Manager) RemoveBacklog(ctx context.Context, id string) error {
 		return backlogErr(err)
 	}
 	m.publishBacklog(ctx, b.ProjectID)
+	m.handleLostClaims(ctx) // a lost claim of this node on the item, not told yet, went with it
 	return nil
 }
 

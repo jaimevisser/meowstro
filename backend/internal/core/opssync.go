@@ -145,6 +145,7 @@ func (m *Manager) publishChanges(ctx context.Context, chs []store.Change) {
 			switch c.Kind {
 			case "del":
 				m.Bus.Publish("project.deleted", "", c.PK, events.Ref{ID: c.PK})
+				backlog = true // its backlog items went with it, and with them any claim of this node
 			default:
 				p, err := m.DB.GetProject(ctx, c.PK)
 				if err != nil {
