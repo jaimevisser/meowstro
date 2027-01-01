@@ -280,22 +280,36 @@ tool send_message {"to":"Nobody","text":"x"}`, eve.ID)}, nil)
 		}
 	}
 
-	// rate cap: 10 messages per sender per minute, the rest is refused without a record
-	var script []string
-	for i := 0; i < 12; i++ {
-		script = append(script, fmt.Sprintf(`tool send_message {"to":"Bob","text":"spam %d"}`, i))
+	// rate cap: CatRateLimit messages per sender per minute, the rest is refused without a record. Bob has sent
+	// nothing yet; all but one of his allowance is written straight to the store, so his turn makes two MCP calls
+	// instead of a dozen: under load a dozen serial calls outlast the wait, and the window is wall-clock time, so
+	// a slow test would also see Ann's earlier messages age out of it
+	sentBy := func(id string) int {
+		n := 0
+		for _, it := range c.catMessages(id, "limit=200").Items {
+			if it.From.ID == id {
+				n++
+			}
+		}
+		return n
 	}
-	c.must("POST", "/agents/"+ann.ID+"/messages", map[string]string{"text": strings.Join(script, "\n")}, nil)
-	eventually(t, "rate cap", func() bool { return strings.Contains(c.transcript(ann.ID), "slow down") })
-	time.Sleep(300 * time.Millisecond)
-	sent := 0
-	for _, it := range c.catMessages(ann.ID, "limit=200").Items {
-		if it.From.ID == ann.ID {
-			sent++
+	if n := sentBy(bob.ID); n != 0 {
+		t.Fatalf("Bob sent %d messages before the rate cap check", n)
+	}
+	for i := 0; i < core.CatRateLimit-1; i++ {
+		if _, err := c.m.DB.AddCatMessage(context.Background(), store.CatMessage{From: store.CatRef{ID: bob.ID}, To: store.CatRef{ID: ann.ID}, Kind: "note", Text: fmt.Sprintf("spam %d", i)}); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if sent != core.CatRateLimit {
-		t.Fatalf("Ann has %d records, want exactly the cap %d", sent, core.CatRateLimit)
+	c.must("POST", "/agents/"+bob.ID+"/messages", map[string]string{"text": `tool send_message {"to":"Ann","text":"last one"}
+tool send_message {"to":"Ann","text":"one too many"}`}, nil)
+	// the refusal is the turn's last call, and the first call wrote its record before returning
+	c.waitTranscript(bob.ID, "slow down")
+	if tr := c.transcript(bob.ID); strings.Count(tr, "slow down") != 1 || strings.Count(tr, `\"status\":\"sent\"`) != 1 {
+		t.Fatalf("want one send and one refusal:\n%s", tr)
+	}
+	if n := sentBy(bob.ID); n != core.CatRateLimit {
+		t.Fatalf("Bob has %d records, want exactly the cap %d", n, core.CatRateLimit)
 	}
 }
 
@@ -406,7 +420,14 @@ func TestHierarchyNeverPaused(t *testing.T) {
 			t.Logf("delivered %d; Whiskers:\n%s\nKit:\n%s", len(c.catMessages(kit.ID, "kind=note&limit=200").Items), c.transcript(c.pv.ID), c.transcript(kit.ID))
 		}
 	})
-	eventually(t, "whole chain delivered", func() bool { return len(c.catMessages(kit.ID, "kind=note&limit=200").Items) == len(steps) })
+	// one wait per hop: every hop is a turn of its own, and under load a turn takes seconds, so one wait for the whole
+	// chain would bound the sum of all its turns
+	for n := 1; n <= len(steps); n++ {
+		eventually(t, fmt.Sprintf("hop %d/%d delivered", n, len(steps)), func() bool { return len(c.catMessages(kit.ID, "kind=note&limit=200").Items) >= n })
+	}
+	if got := len(c.catMessages(kit.ID, "kind=note&limit=200").Items); got != len(steps) {
+		t.Fatalf("delivered %d of %d hops", got, len(steps))
+	}
 	if p, _ := c.m.DB.GetCatPair(context.Background(), c.pv.ID, kit.ID); p.Paused || p.Count != 0 {
 		t.Fatalf("hierarchy pair tracked: %+v", p)
 	}
