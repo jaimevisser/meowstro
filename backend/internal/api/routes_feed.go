@@ -62,7 +62,7 @@ func (s *Server) feedRoutes(p string) {
 		if mime == "" {
 			mime = http.DetectContentType(b)
 		}
-		id, err := s.M.DB.PutAttachment(r.Context(), mime, b)
+		id, err := s.M.StoreUpload(r.Context(), mime, b)
 		if err != nil {
 			return err
 		}

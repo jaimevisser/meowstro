@@ -1,8 +1,14 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -344,5 +350,53 @@ func TestImagesInHairballAnswer(t *testing.T) {
 		if f.ID == f2.ID && f.State != "open" {
 			t.Fatalf("question should stay open: %+v", f)
 		}
+	}
+}
+
+// TestUploadDownscalesLargeImages: a big png is shrunk on upload (aspect kept), a small one is left alone.
+func TestUploadDownscalesLargeImages(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	enc := func(w, h int) []byte {
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				img.Set(x, y, color.RGBA{uint8(x / 8), uint8(y / 8), uint8((x / 40) * 40), 255})
+			}
+		}
+		var b bytes.Buffer
+		png.Encode(&b, img)
+		return b.Bytes()
+	}
+	fetch := func(id string) []byte {
+		req, _ := http.NewRequest("GET", e.url+"/api/v1/attachments/"+id, nil)
+		req.Header.Set("Authorization", "Bearer "+e.tok)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return b
+	}
+	big, small := enc(2000, 1000), enc(300, 200)
+	bigID, smallID := e.upload("image/png", big), e.upload("image/png", small)
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(fetch(bigID)))
+	if err != nil || cfg.Width != core.DefaultImageMaxSide || cfg.Height != core.DefaultImageMaxSide/2 {
+		t.Fatalf("big image stored as %+v (%v)", cfg, err)
+	}
+	if !bytes.Equal(fetch(smallID), small) {
+		t.Fatal("small image was changed")
+	}
+	a, err := e.m.DB.GetAttachment(context.Background(), bigID)
+	if err != nil || a.OrigWidth != 2000 || a.OrigHeight != 1000 || a.Width != core.DefaultImageMaxSide || a.OrigSize != int64(len(big)) || a.Size != int64(len(a.Data)) {
+		t.Fatalf("recorded sizes %+v (%v)", a.AttachmentInfo, err)
+	}
+	// the limit is a node setting; 0 turns it off
+	if err := e.m.DB.SetSetting(context.Background(), core.ImageMaxSideKey, "0"); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(fetch(e.upload("image/png", enc(1700, 10))), enc(1700, 10)) {
+		t.Fatal("downscaled although disabled")
 	}
 }

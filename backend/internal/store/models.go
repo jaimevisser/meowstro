@@ -199,6 +199,14 @@ type Attachment struct {
 	SHA256 string
 	Size   int64
 	Remote bool // replicated metadata whose bytes have not been fetched (blob_state 'remote')
+	AttachmentInfo
+}
+
+// AttachmentInfo records what an upload looked like before and after downscaling (0 = unknown).
+type AttachmentInfo struct {
+	Width, Height         int   // stored pixel size
+	OrigWidth, OrigHeight int   // pixel size as uploaded
+	OrigSize              int64 // byte size as uploaded (Attachment.Size is the stored size)
 }
 
 type CanvasItem struct {

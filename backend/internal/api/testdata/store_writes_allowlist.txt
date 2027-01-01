@@ -14,7 +14,6 @@ api/routes_canvas.go	Server.canvasRoutes	CreateCanvasItem	1
 api/routes_canvas.go	Server.canvasRoutes	DeleteCanvasEdge	1
 api/routes_canvas.go	Server.canvasRoutes	DeleteCanvasItem	1
 api/routes_canvas.go	Server.canvasRoutes	UpdateCanvasItem	1
-api/routes_feed.go	Server.feedRoutes	PutAttachment	1
 api/routes_nodes.go	Server.nodeRoutes	DeleteNode	1
 api/routes_nodes.go	Server.nodeRoutes	RenameNode	1
 api/routes_nodes.go	Server.nodeRoutes	SetSetting	1
