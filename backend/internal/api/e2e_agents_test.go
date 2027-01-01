@@ -830,3 +830,145 @@ func TestListAgentsAnswersWhileOneCatsGitIsBlocked(t *testing.T) {
 		t.Fatalf("the caller is not listed: %s", a.text)
 	}
 }
+
+// guardKitten spawns a kitten whose first turn reports a 2004-token context, with the context guard at threshold
+// tokens. The first prompt's "say recalled" line comes back in a recap, so a second "recalled" proves one.
+func guardKitten(t *testing.T, threshold string) (*env, store.Agent) {
+	e := newEnv(t)
+	if err := e.m.DB.SetSetting(context.Background(), core.ContextGuardKey, threshold); err != nil {
+		t.Fatal(err)
+	}
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "guard"}, &proj)
+	var ag store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "project_id": proj.ID, "account_id": acc.ID,
+		"task": "go\nsay recalled\nusage 4 6 2000 0"}, &ag)
+	e.waitOn("context recorded", func() bool {
+		a, _ := e.m.DB.GetAgent(context.Background(), ag.ID)
+		return a.ContextTokens == 2004
+	})
+	e.waitSettled(ag.ID)
+	return e, ag
+}
+
+// assistantTexts are the assistant text messages of a cat, oldest first.
+func assistantTexts(e *env, agentID string) []string {
+	var ms []store.Message
+	e.must("GET", "/agents/"+agentID+"/messages", nil, &ms)
+	var out []string
+	for _, m := range ms {
+		if m.Role != "assistant" && m.Role != "system" {
+			continue
+		}
+		var blocks []struct{ Text string }
+		json.Unmarshal(m.Content, &blocks)
+		for _, b := range blocks {
+			out = append(out, m.Role+": "+b.Text)
+		}
+	}
+	return out
+}
+
+func indexOf(list []string, prefix string) int {
+	for i, s := range list {
+		if strings.HasPrefix(s, prefix) {
+			return i
+		}
+	}
+	return -1
+}
+
+// A kitten over the context guard threshold compacts in a turn of its own before a plain message is delivered.
+func TestContextGuardCompactsBeforeMessage(t *testing.T) {
+	t.Parallel()
+	e, ag := guardKitten(t, "1000")
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say after"}, nil)
+	e.waitTranscript(ag.ID, "Context guard: compacted at 2k before this message.")
+	e.waitTranscript(ag.ID, "after")
+	e.waitSettled(ag.ID)
+	msgs := assistantTexts(e, ag.ID)
+	compact, note, after := indexOf(msgs, "assistant: You said: /compact"), indexOf(msgs, "system: Context guard: compacted"), indexOf(msgs, "assistant: after")
+	if compact < 0 || note < compact || after < note {
+		t.Fatalf("want compact turn, note, then the message: %q", msgs)
+	}
+	if got := msgs[compact]; got != "assistant: You said: /compact" {
+		t.Fatalf("the message rode along with the /compact turn: %q", got)
+	}
+}
+
+// A new assignment to a kitten over the threshold starts a new session with a recap instead of compacting.
+func TestContextGuardNewSessionForAssignment(t *testing.T) {
+	t.Parallel()
+	e, ag := guardKitten(t, "1000")
+	before, _ := e.m.DB.LatestSession(context.Background(), ag.ID)
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]any{"text": "do it\nsay job", "assignment": map[string]any{"kind": "research"}}, nil)
+	e.waitTranscript(ag.ID, "Context guard: started a new session at 2k")
+	e.waitSettled(ag.ID)
+	msgs := assistantTexts(e, ag.ID)
+	if indexOf(msgs, "assistant: You said: /compact") >= 0 {
+		t.Fatalf("an assignment must not compact: %q", msgs)
+	}
+	n := 0
+	for _, s := range msgs {
+		if s == "assistant: recalled" {
+			n++
+		}
+	}
+	if n != 2 || indexOf(msgs, "assistant: job") < 0 {
+		t.Fatalf("want the assignment delivered with a recap of the earlier session: %q", msgs)
+	}
+	after, _ := e.m.DB.LatestSession(context.Background(), ag.ID)
+	if after.ID == before.ID || after.RecapPending {
+		t.Fatalf("want a new session whose recap was delivered: before %+v after %+v", before, after)
+	}
+}
+
+// 0 turns the guard off.
+func TestContextGuardOff(t *testing.T) {
+	t.Parallel()
+	e, ag := guardKitten(t, "0")
+	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": "say after"}, nil)
+	e.waitTranscript(ag.ID, "after")
+	e.waitSettled(ag.ID)
+	if tr := e.transcript(ag.ID); strings.Contains(tr, "Context guard") || strings.Contains(tr, "You said: /compact") {
+		t.Fatalf("guard ran while off:\n%s", tr)
+	}
+}
+
+// A Purrvisor over the threshold is never reset, but work_complete tells it to consider it.
+func TestContextGuardHintsPurrvisor(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	if err := e.m.DB.SetSetting(context.Background(), core.ContextGuardKey, "1000"); err != nil {
+		t.Fatal(err)
+	}
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": e.pvProject(), "name": "Boss", "account_id": acc.ID,
+		"task": "say hi\nusage 4 6 2000 0"}, &pv)
+	e.waitOn("context recorded", func() bool {
+		a, _ := e.m.DB.GetAgent(context.Background(), pv.ID)
+		return a.ContextTokens == 2004
+	})
+	e.waitSettled(pv.ID)
+	res, ok := e.mcpTool(pv.ID, "work_add", map[string]any{"text": "say done"})
+	if !ok {
+		t.Fatal(res)
+	}
+	var w store.WorkItem
+	if err := json.Unmarshal([]byte(res), &w); err != nil || w.ID == "" {
+		t.Fatalf("work_add: %v %s", err, res)
+	}
+	e.waitSettled(pv.ID)
+	res, ok = e.mcpTool(pv.ID, "work_complete", map[string]any{"item": w.ID})
+	if !ok || !strings.Contains(res, "context 2k: consider compact_self / new_self") {
+		t.Fatalf("work_complete: %s", res)
+	}
+	e.waitSettled(pv.ID)
+	if strings.Contains(e.transcript(pv.ID), "Context guard") {
+		t.Fatal("a Purrvisor must not be reset by the guard")
+	}
+}

@@ -251,6 +251,14 @@ func (db *DB) CreateSession(ctx context.Context, agentID string) (Session, error
 	return s, err
 }
 
+// CreateRecapSession starts a new session whose first turn gets a recap of the earlier transcript (the context
+// guard's /new).
+func (db *DB) CreateRecapSession(ctx context.Context, agentID string) (Session, error) {
+	s := Session{ID: NewID(), AgentID: agentID, StartedAt: Now(), RecapPending: true}
+	_, err := db.ExecContext(ctx, `INSERT INTO session(id,agent_id,started_at,recap_pending) VALUES(?,?,?,1)`, s.ID, agentID, s.StartedAt)
+	return s, err
+}
+
 func (db *DB) LatestSession(ctx context.Context, agentID string) (Session, error) {
 	var s Session
 	var ps sql.NullString
