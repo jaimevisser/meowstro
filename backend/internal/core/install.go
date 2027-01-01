@@ -9,12 +9,27 @@ import (
 	"time"
 )
 
-// installTable is the only thing the install endpoint ever runs: provider id -> argv (brew, macOS only).
+// installTable is the only thing the install endpoint ever runs: provider id -> argv (brew on macOS, npm on Linux).
 // The client never supplies a command. agy has no known package, so it only has a hint.
 var installTable = map[string][]string{
 	"grok":    {"brew", "install", "--cask", "grok-build"}, // NOT `brew install grok`: that is an unrelated regex tool
 	"claude":  {"brew", "install", "--cask", "claude-code"},
 	"copilot": {"brew", "install", "copilot-cli", "gh"},
+}
+
+// installTableLinux is the Linux table: npm global installs (the node's npm prefix is user-owned, so no sudo).
+// grok and agy have no known Linux package, so they only get a hint.
+var installTableLinux = map[string][]string{
+	"claude":  {"npm", "install", "-g", "@anthropic-ai/claude-code"},
+	"copilot": {"npm", "install", "-g", "@github/copilot"},
+}
+
+// installArgv is the fixed command for a provider on this OS, or nil.
+func installArgv(id string) []string {
+	if runtime.GOOS == "linux" {
+		return installTableLinux[id]
+	}
+	return installTable[id]
 }
 
 const installTimeout = 20 * time.Minute
@@ -37,11 +52,11 @@ type installState struct {
 
 // installCommand is the exact command line shown to the user and run on install ("" = none on this node).
 func (m *Manager) installCommand(id string) string {
-	argv, ok := installTable[id]
-	if !ok {
+	argv := installArgv(id)
+	if argv == nil {
 		return ""
 	}
-	if m.Cfg.InstallRunner == nil && (runtime.GOOS != "darwin" || LookCLI("brew") == "") {
+	if m.Cfg.InstallRunner == nil && LookCLI(argv[0]) == "" {
 		return ""
 	}
 	return strings.Join(argv, " ")
@@ -50,8 +65,8 @@ func (m *Manager) installCommand(id string) string {
 // InstallProvider installs a provider's CLI with the fixed command for it. One install per provider at a time;
 // ctx cancels it (the HTTP request going away stops brew).
 func (m *Manager) InstallProvider(ctx context.Context, id string) (InstallResult, error) {
-	argv, known := installTable[id]
-	if !known || m.installCommand(id) == "" {
+	argv := installArgv(id)
+	if argv == nil || m.installCommand(id) == "" {
 		return InstallResult{}, fmt.Errorf("%w: no install command for %q on this node", ErrBadRequest, id)
 	}
 	m.installs.mu.Lock()
