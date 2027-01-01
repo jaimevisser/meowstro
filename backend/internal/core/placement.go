@@ -152,11 +152,11 @@ func (m *Manager) buildJob(ctx context.Context, t store.Task, a store.Agent, pro
 		Bundle: base64.StdEncoding.EncodeToString(raw), Command: t.Command, Cwd: filepath.ToSlash(rel)})
 }
 
-// peerCall is one signed call to a worker: the HTTP status and the error message of an error body.
-func (m *Manager) peerCall(ctx context.Context, n store.Node, method, path string, body []byte, out any) (int, string, error) {
+// peerCall is one signed call to a worker (node id peer): the HTTP status and the error message of an error body.
+func (m *Manager) peerCall(ctx context.Context, peer string, method, path string, body []byte, out any) (int, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	resp, err := m.peerReq(ctx, n, method, path, body)
+	resp, err := m.peerReq(ctx, peer, method, path, body)
 	if err != nil {
 		return 0, "", err
 	}
@@ -238,7 +238,7 @@ func (m *Manager) drivePlaced(run *placedRun, t store.Task, a store.Agent, proje
 		case cancelReq && !cancelSent:
 			var st int
 			var old store.Job
-			if st, _, err = m.peerCall(ctx, n, "POST", "/mesh/jobs/"+t.ID+"/cancel", nil, &old); err == nil {
+			if st, _, err = m.peerCall(ctx, n.ID, "POST", "/mesh/jobs/"+t.ID+"/cancel", nil, &old); err == nil {
 				cancelSent = true
 				if st == 404 { // no tombstone support: nothing is confirmed, so nothing is claimed
 					end("unknown", nil, fmt.Sprintf("worker %s could not confirm the cancel (unknown job); the job may still arrive", n.Name))
@@ -253,7 +253,7 @@ func (m *Manager) drivePlaced(run *placedRun, t store.Task, a store.Agent, proje
 		case !accepted:
 			var st int
 			var msg string
-			if st, msg, err = m.peerCall(ctx, n, "POST", "/mesh/jobs", body, nil); err == nil {
+			if st, msg, err = m.peerCall(ctx, n.ID, "POST", "/mesh/jobs", body, nil); err == nil {
 				switch {
 				case st < 300:
 					accepted = true
@@ -270,7 +270,7 @@ func (m *Manager) drivePlaced(run *placedRun, t store.Task, a store.Agent, proje
 			var st int
 			var msg string
 			path := fmt.Sprintf("/mesh/jobs/%s?since=%d", t.ID, seq)
-			if st, msg, err = m.peerCall(ctx, n, "GET", path, nil, &v); err == nil {
+			if st, msg, err = m.peerCall(ctx, n.ID, "GET", path, nil, &v); err == nil {
 				switch {
 				case st == 404:
 					end("unknown", nil, fmt.Sprintf("worker %s does not know this job (restarted or pruned)", n.Name))
@@ -467,7 +467,7 @@ func (m *Manager) RetryTask(ctx context.Context, taskID string) (store.Task, err
 	}
 	if t.Snapshot != "" { // a job may exist on the worker: it must be confirmed over before another runs
 		var old store.Job
-		st, msg, err := m.peerCall(ctx, n, "POST", "/mesh/jobs/"+t.ID+"/cancel", nil, &old)
+		st, msg, err := m.peerCall(ctx, n.ID, "POST", "/mesh/jobs/"+t.ID+"/cancel", nil, &old)
 		switch {
 		case err != nil:
 			return t, fmt.Errorf("%w: cannot confirm the old job on %s (%v); retry when it is reachable", ErrConflict, n.Name, err)

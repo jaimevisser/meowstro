@@ -44,7 +44,7 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
     final accts = ref.watch(accountsProvider).value ?? const <Account>[];
     final nodes = ref.watch(nodesProvider).value ?? const <MNode>[];
     final chosen = projects.where((p) => p.id == project);
-    final acct = defaultAccount(accts, account, chosen);
+    final acct = spawnAccount(accts, account, chosen); // null = Automatic
     final nodeId = defaultNode(node, chosen);
     final info = infoFor(ref, acct);
     final noRepo = chosen.isNotEmpty && chosen.first.replicas.isEmpty;
@@ -71,7 +71,12 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
                     if (kind == 'purrvisor' && project == null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('A Purrvisor needs a project; it works in its worktree.', style: TextStyle(color: C.bad, fontSize: 11.5))),
                     if (noRepo) Padding(padding: const EdgeInsets.only(top: 4), child: Text(noRepoHint, style: TextStyle(color: C.bad, fontSize: 11.5))),
                   ])),
-              Labeled('Account', accountDropdown(accts, acct, (v) => setState(() { account = v; model = effort = ctx = null; }))),
+              Labeled(
+                  'Account',
+                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    accountDropdown(accts, acct, (v) => setState(() { account = v ?? ''; model = effort = ctx = null; }), none: 'Automatic (recommended)'),
+                    if (acct == null) const Padding(padding: EdgeInsets.only(top: 4), child: Text('The account whose usage resets soonest and still has room.', style: TextStyle(color: C.dim, fontSize: 11.5))),
+                  ])),
               modelFields(info, kind, model: model, effort: effort, ctx: ctx, onModel: (v) => setState(() => model = v), onEffort: (v) => setState(() => effort = v), onCtx: (v) => setState(() => ctx = v)),
               toysSection(ref, kind, toyOverride, (v) => setState(() => toyOverride = v)),
               Labeled('Node', dropdownField<String>(nodeId, [for (final n in nodes) (n.id, '${n.name}${n.online ? '' : ' (offline)'} · docker: ${n.caps.dockerMode}')], (v) => setState(() => node = v), none: 'Auto')),
@@ -87,7 +92,7 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
                   String? id;
 
                   final ok = await guarded(context, () async {
-                    if (acct == null) throw ApiException('Pick an account');
+                    if (acct == null && accts.isEmpty) throw ApiException('Add an account first');
                     final m = withDefault(info, kind, 'model', model), ef = withDefault(info, kind, 'effort', effort), cx = withDefault(info, kind, 'context_size', ctx);
                     final a = await api.spawnAgent({
                       if (name.text.trim().isNotEmpty) 'name': name.text.trim(),
@@ -95,12 +100,15 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
                       if (project != null) 'project_id': project,
                       'model': ?m,
                       if (ef != null || cx != null || toyOverride != null) 'settings': {'effort': ?ef, 'context_size': ?cx, if (toyOverride != null) 'disabled_toys': toyOverride!.toList()},
-                      'account_id': acct,
+                      'account_id': ?acct,
                       'node_id': ?nodeId,
                       if (task.text.trim().isNotEmpty) 'task': task.text.trim(),
                       if (branch.text.trim().isNotEmpty) 'branch': branch.text.trim(),
                     });
                     id = a.id;
+                    if (a.accountChoiceReason.isNotEmpty && context.mounted) {
+                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('${a.name}: ${a.accountChoiceReason}')));
+                    }
                     await api.patchAgent(a.id, {'avatar_seed': seed});
                   });
                   ref.invalidate(agentsProvider);

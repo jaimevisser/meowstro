@@ -238,11 +238,12 @@ func (s *Server) addNode(w http.ResponseWriter, r *http.Request) error {
 	if url == "" || !(strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://")) {
 		return errors.Join(core.ErrBadRequest, errors.New("url must start with http:// or https://"))
 	}
-	req, _ := http.NewRequestWithContext(r.Context(), "GET", url+"/api/v1/info", nil)
+	req, _ := http.NewRequestWithContext(r.Context(), "GET", "/api/v1/info", nil)
 	if in.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+in.Token)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := s.M.Mesh.DoPairing(r.Context(), url, req) // the probe: no node id yet, so by URL
+
 	if err != nil {
 		return errors.Join(core.ErrBadRequest, err)
 	}

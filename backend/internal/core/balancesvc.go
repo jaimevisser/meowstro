@@ -38,9 +38,8 @@ func (m *Manager) SetBalanceConfig(ctx context.Context, c BalanceConfig) error {
 	return nil
 }
 
-// UsageSuggestions computes the suggestions now from the stored meters (no provider call). parent limits it to the
-// cats spawned by that agent ("" = all cats).
-func (m *Manager) UsageSuggestions(ctx context.Context, parent string) ([]Suggestion, []Skipped, error) {
+// balSnapshot is the accounts and stored meters as the ranking sees them.
+func (m *Manager) balSnapshot(ctx context.Context) ([]BalAccount, []store.Usage, error) {
 	accs, err := m.DB.ListAccounts(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -77,6 +76,32 @@ func (m *Manager) UsageSuggestions(ctx context.Context, parent string) ([]Sugges
 			}
 		}
 		ba = append(ba, BalAccount{ID: a.ID, Label: a.Label, Provider: a.Provider, Ready: ready, Models: models[a.Provider]})
+	}
+	return ba, usage, nil
+}
+
+// PickAccount chooses the account for a new cat when none was named (see PickSpawnAccount).
+func (m *Manager) PickAccount(ctx context.Context, wantProvider, wantModel string) (SpawnChoice, error) {
+	ba, usage, err := m.balSnapshot(ctx)
+	if err != nil {
+		return SpawnChoice{}, err
+	}
+	c, ok := PickSpawnAccount(store.Now(), m.BalanceConfig(ctx), ba, usage, wantProvider, wantModel)
+	if !ok {
+		if wantModel != "" {
+			return c, badf("no ready provider account on this node serves model %q", wantModel)
+		}
+		return c, badf("no ready provider account on this node; add one in Settings")
+	}
+	return c, nil
+}
+
+// UsageSuggestions computes the suggestions now from the stored meters (no provider call). parent limits it to the
+// cats spawned by that agent ("" = all cats).
+func (m *Manager) UsageSuggestions(ctx context.Context, parent string) ([]Suggestion, []Skipped, error) {
+	ba, usage, err := m.balSnapshot(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
 	agents, err := m.DB.ListAgents(ctx, "", "", false)
 	if err != nil {

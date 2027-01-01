@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/jaimevisser/meowstro/backend/internal/dirname"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +28,7 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/core/vault"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel"
+	"github.com/jaimevisser/meowstro/backend/internal/mesh"
 	"github.com/jaimevisser/meowstro/backend/internal/provider"
 	"github.com/jaimevisser/meowstro/backend/internal/seal"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
@@ -76,6 +78,12 @@ type Config struct {
 	// DeployHooks are the restart coordinator's test seams (installer, backup, gh auth check, pid probe); a nil
 	// field does the real thing (internal/core/deploy).
 	DeployHooks deploy.Hooks
+	// MeshDialer opens the connections of every peer call (mesh.Deps.Dialer); nil dials directly. Tests pass a
+	// meshtest.Net dialer to block pairs of nodes.
+	MeshDialer mesh.Dialer
+	// MeshWrapTransport, if set, wraps the transport of every peer call (mesh.Deps.WrapTransport); tests record or
+	// fault-inject peer calls with it.
+	MeshWrapTransport func(http.RoundTripper) http.RoundTripper
 }
 
 // catLoopLimit is Config.CatLoopLimit, or the CatLoopLimit default when it is 0.
@@ -133,6 +141,8 @@ type Manager struct {
 	Awake *keepawake.Service
 	// Issues is the issue sync service (tracker issues -> backlog items, comment write-back).
 	Issues *issuesync.Service
+	// Mesh is the transport for every call to a paired node (internal/mesh).
+	Mesh *mesh.Client
 	// Deploy is the restart coordinator (request_deploy: batch, ask, back up, install, verify on the next start).
 	Deploy *deploy.Service
 
@@ -228,6 +238,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 		return nil, err
 	}
 	m.NodeID = id
+	m.Mesh = m.newMesh()
 	m.Vault = m.newVault()
 	m.Issues = m.newIssueSync()
 	m.Deploy = m.newDeploy()

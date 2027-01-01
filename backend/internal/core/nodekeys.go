@@ -124,16 +124,17 @@ func (m *Manager) signCall(ctx context.Context, req *http.Request, n store.Node,
 }
 
 // RegisterWithPeer pins the peer's key (from its /info) and gives it ours (POST /mesh/register); both use the pairing
-// key. A peer that predates node keys has no identity and is left alone.
+// key. A peer that predates node keys has no identity and is left alone. n need not be stored yet (POST /nodes calls
+// it before AddNode), so both calls go through the mesh's pairing entry point, by n's URL.
 func (m *Manager) RegisterWithPeer(ctx context.Context, n store.Node) error {
-	req, err := http.NewRequestWithContext(ctx, "GET", n.URL+"/api/v1/info", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", "/api/v1/info", nil)
 	if err != nil {
 		return err
 	}
 	if n.AuthToken != "" {
 		req.Header.Set("Authorization", "Bearer "+n.AuthToken)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := m.Mesh.DoPairing(ctx, n.URL, req)
 	if err != nil {
 		return err
 	}
@@ -159,7 +160,7 @@ func (m *Manager) RegisterWithPeer(ctx context.Context, n store.Node) error {
 		return nil
 	}
 	body, _ := json.Marshal(map[string]any{"node_id": m.NodeID, "name": m.Cfg.NodeName, "identity": m.IdentityDoc()})
-	req, err = http.NewRequestWithContext(ctx, "POST", n.URL+"/api/v1/mesh/register", bytes.NewReader(body))
+	req, err = http.NewRequestWithContext(ctx, "POST", "/api/v1/mesh/register", bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -167,7 +168,7 @@ func (m *Manager) RegisterWithPeer(ctx context.Context, n store.Node) error {
 	if n.AuthToken != "" {
 		req.Header.Set("Authorization", "Bearer "+n.AuthToken)
 	}
-	resp, err = http.DefaultClient.Do(req)
+	resp, err = m.Mesh.DoPairing(ctx, n.URL, req)
 	if err != nil {
 		return err
 	}

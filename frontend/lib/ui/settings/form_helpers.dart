@@ -22,6 +22,19 @@ Widget dropdownField<T>(T? value, List<(T, String)> items, void Function(T?) onC
 Widget accountDropdown(List<Account> accts, String? value, void Function(String?) onChanged, {String? none}) =>
     dropdownField<String>(value, [for (final a in accts) (a.id, a.label)], onChanged, none: none, providerOf: (id) => accts.where((a) => a.id == id).firstOrNull?.provider);
 
+/// Account of a new cat: the user's pick ('' = Automatic), else the project's default account; null = Automatic (the
+/// node picks, POST /agents without account_id).
+String? spawnAccount(List<Account> accts, String? picked, Iterable<Project> ps) {
+  if (picked == '') return null;
+  bool ok(String? id) => id != null && accts.any((a) => a.id == id);
+  if (ok(picked)) return picked;
+  for (final p in ps) {
+    final id = p.settings['default_account_id']?.toString();
+    if (ok(id)) return id;
+  }
+  return null;
+}
+
 ProviderInfo? infoFor(WidgetRef ref, String? accountId) {
   final accts = ref.watch(accountsProvider).value ?? const <Account>[];
   final infos = ref.watch(providerInfosProvider).value ?? const <ProviderInfo>[];

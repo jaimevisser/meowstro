@@ -24,11 +24,29 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/core/keepawake"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel/fakeollama"
+	"github.com/jaimevisser/meowstro/backend/internal/mesh/meshtest"
 	"github.com/jaimevisser/meowstro/backend/internal/secretcli"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 	"github.com/jaimevisser/meowstro/backend/internal/store/storetest"
 	"github.com/jaimevisser/meowstro/backend/internal/testenv"
 )
+
+// testNet is the mesh test network every node of these tests dials its peers through (core.Config.MeshDialer). Each
+// node is named by its listen address, so parallel tests share it safely; a test blocks only its own pairs (e.block).
+var testNet = meshtest.New()
+
+// block makes e and o unable to reach each other over the mesh (both ways) until unblock or the end of the test.
+// Their own HTTP servers stay up: the UI of each still works.
+func (e *env) block(o *env) {
+	e.t.Helper()
+	a, b := strings.TrimPrefix(e.url, "http://"), strings.TrimPrefix(o.url, "http://")
+	testNet.Block(a, b)
+	e.t.Cleanup(func() { testNet.Unblock(a, b) })
+}
+
+func (e *env) unblock(o *env) {
+	testNet.Unblock(strings.TrimPrefix(e.url, "http://"), strings.TrimPrefix(o.url, "http://"))
+}
 
 type env struct {
 	t   *testing.T
@@ -113,7 +131,11 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 		t.Fatal(err)
 	}
 	url := "http://" + ln.Addr().String()
-	ccfg := core.Config{DataDir: dir, NodeName: "test", MCPBase: url, Version: "test", LocalModelHost: freeLocalHost()}
+	addr := ln.Addr().String()
+	testNet.Host(addr, addr)
+	ccfg := core.Config{DataDir: dir, NodeName: "test", MCPBase: url, Version: "test", LocalModelHost: freeLocalHost(),
+		MeshDialer:        testNet.Dialer(addr),
+		MeshWrapTransport: func(next http.RoundTripper) http.RoundTripper { return meshTap{next} }}
 	if o.clock != nil {
 		ccfg.Clock = o.clock
 	}
@@ -450,7 +472,6 @@ func TestMain(m *testing.M) {
 		os.Exit(secretcli.Main(os.Args[2:]))
 	}
 	testenv.Clean() // a cat's git env would otherwise override the worktrees' hooksPath and trailer
-	http.DefaultClient.Transport = meshTap{http.DefaultTransport}
 	// the contract (docs/contract/api.json): every body a handler binds or writes, and every event payload, must
 	// have the Go type the contract declares for it
 	api.CheckIO()

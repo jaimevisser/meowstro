@@ -114,6 +114,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [~] Account chip next to the model chip on every cat, with a confirm dialog and a Stop-and-switch path
 - [x] Balancing suggestions: deterministic Go ranking (no LLM) proposes moving idle cats off nearly spent accounts, shortest usage windows emptied first; `GET /usage/suggestions`, `usage.suggestions` event, thresholds in `GET/PUT /settings/balance` (backend; UI by Pixel is a separate step)
 - [x] Cross-provider moves when the cat keeps the same model (model-equivalence table: Claude alias/id → Copilot `claude-<family>-<major>.<minor>`; `keep_model` on the PATCH)
+- [x] Automatic account at spawn: a new cat/kitten without an explicit account gets the account with the nearest usage reset that still has `spawn_min_free_pct` (default 25) free; the reason is returned (`account_choice`) and posted to the feed; the spawn dialog defaults to Automatic
 - [x] Purrvisor tools `usage_suggestions` and `switch_account` for its own kittens
 - [x] Weighted token cost per cat (`weighted_tokens`: input 1, output 5, cache read 0.1, cache write 1.25) as a dim "wtk" label in the kitten row; `spawn_agent` defaults code kittens to Sonnet (Opus for design/concurrency/flaky) and reports `model_reason`
 - [ ] Later: keep the exact history when switching between two accounts of the same provider (copy the session file); switch automatically (never without the user's say-so)
