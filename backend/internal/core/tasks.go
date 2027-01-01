@@ -108,6 +108,15 @@ func (m *Manager) StartTask(ctx context.Context, agentID string, spec TaskSpec) 
 			if err := m.prepareLand(context.Background(), t.ID, spec.land); err != nil {
 				return err
 			}
+			if c := spec.land.check; c != spec.Command { // re-chosen from the re-merged diff
+				if err := m.DB.SetTaskCommand(context.Background(), t.ID, c); err != nil {
+					code := -1
+					m.DB.FinishTask(context.Background(), t.ID, "failed", &code)
+					m.publishFailedStart(context.Background(), t.ID, code)
+					return fmt.Errorf("record re-chosen check: %w", err)
+				}
+				spec.Command = c
+			}
 		}
 		h, d := m.revisionNow(context.Background(), a) // the run starts now, not when it was queued
 		if err := m.DB.SetTaskStartRevision(context.Background(), t.ID, h, d); err != nil {
@@ -227,7 +236,17 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 		}
 		endHead, endDirty := m.revisionNow(context.Background(), a)
 		m.DB.SetTaskEndRevision(context.Background(), t.ID, endHead, endDirty)
+		// From FinishTask (TasksRunning drops) until the exit notification is queued the cat looks idle with no
+		// tasks, and any watch evaluation in between (an agent.updated, a scheduler tick, the loop going idle)
+		// would fire cat_idle / project_idle before the wake turn. finishing keeps loopBusy true over the window.
+		r := m.runnerFor(agentID)
+		r.mu.Lock()
+		r.finishing++
+		r.mu.Unlock()
 		m.DB.FinishTask(context.Background(), t.ID, state, &code)
+		if m.taskHook != nil {
+			m.taskHook("finished", t.ID)
+		}
 		// The exit notification is queued before task.updated goes out: an idle boop judged on that event must
 		// see the cat's pending turn (loopBusy), not a cat that looks idle for the few ms in between.
 		m.finishLand(t.ID, state, code) // a land task tells its outcome (and cleans up) here
@@ -237,6 +256,9 @@ func (m *Manager) launchTask(ctx context.Context, a store.Agent, t store.Task, s
 		if spec.WakeOn.Exit != nil && *spec.WakeOn.Exit && !killed {
 			poke(fmt.Sprintf("finished with exit code %d after %s", code, time.Since(started).Round(time.Second)))
 		}
+		r.mu.Lock()
+		r.finishing--
+		r.mu.Unlock()
 		m.Bus.Publish("task.updated", agentID, a.ProjectID, events.TaskUpdate{TaskID: t.ID, State: state, ExitCode: events.Ptr(code)})
 		m.publishAssignment(context.Background(), agentID, a.ProjectID, t.AssignmentID)
 		if t.AssignmentID != nil && state != "exited" {

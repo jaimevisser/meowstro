@@ -98,8 +98,10 @@ func watchMet(source string, w WatchConfig, a store.Agent, busy bool) bool {
 	return (a.Status == "idle" || a.Status == "done") && a.TasksRunning == 0 && !busy
 }
 
-// loopBusy reports whether the cat's turn loop is running a turn or has prompts queued (always false for a cat
-// that does not run on this node).
+// loopBusy reports whether the cat's turn loop is running a turn, has prompts queued or a task exit about to queue
+// one (runner.finishing; always false for a cat that does not run on this node). Callers read the agent row first
+// and loopBusy after it: finishing is raised before TasksRunning drops and lowered only after the wake is queued,
+// so a row that already shows the task gone is always paired with a busy loop until that wake has run.
 func (m *Manager) loopBusy(agentID string) bool {
 	m.mu.Lock()
 	r := m.runners[agentID]
@@ -109,7 +111,7 @@ func (m *Manager) loopBusy(agentID string) bool {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.running || len(r.queue) > 0
+	return r.running || len(r.queue) > 0 || r.finishing > 0
 }
 
 // LoopBusyForTest exposes loopBusy: a cat's status can still read idle while a dispatched turn waits to start.

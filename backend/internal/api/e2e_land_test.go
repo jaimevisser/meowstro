@@ -108,6 +108,7 @@ type landReply struct {
 	MergeSHA      string   `json:"merge_sha"`
 	Base          string   `json:"base"`
 	Check         string   `json:"check"`
+	CheckReason   string   `json:"check_reason"`
 	Landing       []string `json:"landing"`
 	ConflictFiles []string `json:"conflict_files"`
 	Warnings      []string `json:"warnings"`
@@ -372,6 +373,39 @@ func TestLandWorkQueuedRemergeConflict(t *testing.T) {
 	le.assertClean(originMain)
 }
 
+// A queued landing without an explicit check chooses it again from its re-merged diff: part of the branch (its
+// backend commit) landed ahead of it, so only the frontend change is left and the full gate becomes the frontend one.
+func TestLandWorkQueuedRechoosesCheck(t *testing.T) {
+	t.Parallel()
+	le := newLandEnv(t, true, "Kid")
+	wt := le.kids["Kid"].WorktreePath
+	os.MkdirAll(filepath.Join(wt, "backend"), 0o755)
+	os.MkdirAll(filepath.Join(wt, "frontend"), 0o755)
+	le.commit("Kid", "backend/b.txt", "b\n")
+	le.git(le.repo, "branch", "part", le.kids["Kid"].Branch)
+	le.commit("Kid", "frontend/f.txt", "f\n")
+
+	gate := filepath.Join(t.TempDir(), "go")
+	first := le.land(`{"agents":["part"],"check":"while [ ! -f '` + gate + `' ]; do sleep 0.05; done"}`)
+	if first.Status != "checking" {
+		t.Fatalf("first reply: %+v", first)
+	}
+	second := le.land(`{"agent":"Kid"}`)
+	if second.Status != "queued" || second.Check != "scripts/gate.sh" {
+		t.Fatalf("second reply (both sides: full gate): %+v", second)
+	}
+	os.WriteFile(gate, nil, 0o644)
+	le.waitTold("land_work: landed part")
+	if tr := le.waitTold("FAILED (exit 127)"); !strings.Contains(tr, "scripts/gate.sh frontend") { // the test repo has no gate script
+		t.Fatalf("the outcome must name the re-chosen check:\n%s", tr)
+	}
+	var task store.Task
+	le.must("GET", "/tasks/"+second.TaskID, nil, &task)
+	if task.Command != "scripts/gate.sh frontend" {
+		t.Fatalf("task command = %q, want the re-chosen frontend gate", task.Command)
+	}
+}
+
 // Without can_merge the user approves first (a land hairball naming every agent and the check); approval runs
 // the gated landing.
 func TestLandWorkNeedsApprovalWithoutCanMerge(t *testing.T) {
@@ -515,4 +549,49 @@ func TestLandWorkPlainBranchApproval(t *testing.T) {
 	if !le.mainHas("topic.txt") {
 		t.Fatal("approved branch landing did not reach main")
 	}
+}
+
+// With no check named, land_work picks it from the merged diff: a frontend-only branch runs
+// "scripts/gate.sh frontend" (a stub on main that records its arguments) and says why.
+func TestLandWorkChoosesFrontendCheck(t *testing.T) {
+	t.Parallel()
+	le := newLandEnv(t, true, "Kid")
+	clone := filepath.Join(t.TempDir(), "clone")
+	le.git(filepath.Dir(clone), "clone", "-b", "main", le.repo, clone)
+	if err := os.MkdirAll(filepath.Join(clone, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stub := "#!/bin/sh\necho \"gate-args:$*\"\n"
+	if err := os.WriteFile(filepath.Join(clone, "scripts", "gate.sh"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	le.git(clone, "add", ".")
+	le.git(clone, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "add gate stub")
+	le.git(clone, "push", "origin", "main")
+
+	k := le.kids["Kid"]
+	le.git(k.WorktreePath, "merge", "main")
+	if err := os.MkdirAll(filepath.Join(k.WorktreePath, "frontend", "lib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(k.WorktreePath, "frontend", "lib", "a.dart"), []byte("//\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	le.must("POST", "/agents/"+k.ID+"/commit", map[string]string{"message": "frontend only"}, nil)
+
+	r := le.land(`{"agents":["Kid"]}`)
+	if r.Status != "checking" || r.Check != "scripts/gate.sh frontend" || !strings.Contains(r.CheckReason, "frontend") {
+		t.Fatalf("reply: %+v", r)
+	}
+	tr := le.waitTold("land_work: landed")
+	if !strings.Contains(tr, "scripts/gate.sh frontend") || !strings.Contains(tr, "chosen: "+r.CheckReason) {
+		t.Fatalf("outcome must name the check and why:\n%s", tr)
+	}
+	var out string
+	eventually(t, "check output", func() bool {
+		var o struct{ Output string }
+		le.must("GET", "/tasks/"+r.TaskID+"/output", nil, &o)
+		out = o.Output
+		return strings.Contains(out, "gate-args:frontend")
+	})
 }

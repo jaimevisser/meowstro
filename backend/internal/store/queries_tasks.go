@@ -134,6 +134,13 @@ func (db *DB) SetTaskStartRevision(ctx context.Context, id, head string, dirty i
 	return err
 }
 
+// SetTaskCommand replaces the command of a task that has not started (a queued land_work check chosen again after
+// its re-merge onto a moved default branch).
+func (db *DB) SetTaskCommand(ctx context.Context, id, command string) error {
+	_, err := db.ExecContext(ctx, `UPDATE task SET command=? WHERE id=?`, command, id)
+	return err
+}
+
 func (db *DB) FinishTask(ctx context.Context, id, state string, exit *int) error {
 	var code any
 	if exit != nil {

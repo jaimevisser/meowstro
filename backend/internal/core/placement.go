@@ -367,19 +367,42 @@ func (m *Manager) endPlaced(taskID string, n store.Node, state string, code *int
 		h, d := m.revisionNow(ctx, a)
 		m.DB.SetTaskEndRevision(ctx, t.ID, h, d)
 	}
+	// As for a local task (launchTask): from the finished row (TasksRunning drops) until the cat's wake is queued,
+	// runner.finishing keeps loopBusy true, and task.updated goes out only after the wake, so no idle boop judges
+	// the cat idle in between.
+	r := m.runnerFor(t.AgentID)
+	r.mu.Lock()
+	r.finishing++
+	r.mu.Unlock()
+	done := func() {
+		r.mu.Lock()
+		r.finishing--
+		r.mu.Unlock()
+	}
 	ok, err := m.DB.FinishPlacedTask(ctx, taskID, state, code, reason)
 	if err != nil || !ok {
+		done()
 		return
 	}
 	if t, err = m.DB.GetTask(ctx, taskID); err != nil {
+		done()
 		return
 	}
+	if m.taskHook != nil {
+		m.taskHook("finished", t.ID)
+	}
+	m.tellPlacedEnd(ctx, t, n, state, code, reason)
+	done()
 	payload := events.TaskUpdate{TaskID: t.ID, State: state, NodeID: n.ID, ExitCode: code, Reason: reason}
 	m.Bus.Publish("task.updated", t.AgentID, a.ProjectID, payload)
 	m.publishAssignment(ctx, t.AgentID, a.ProjectID, t.AssignmentID)
 	if t.AssignmentID != nil && state != "exited" {
 		m.maybeEscalate(ctx, a, *t.AssignmentID)
 	}
+}
+
+// tellPlacedEnd queues the cat's wake for the end of a placed task, as its wake_on and outcome ask.
+func (m *Manager) tellPlacedEnd(ctx context.Context, t store.Task, n store.Node, state string, code *int, reason string) {
 	var w WakeOn
 	json.Unmarshal(t.WakeOn, &w)
 	ran := ""
