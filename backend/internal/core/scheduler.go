@@ -25,6 +25,7 @@ func (m *Manager) scheduler() {
 				m.FireStartBoops()
 			}
 			m.runDueBoops()
+			go m.Deploy.TryTick(m.ctx) // a deploy's backup can take seconds: off the scheduler loop
 			m.nudgeOnLocalOps()
 			if n++; n%1800 == 0 {
 				m.compactOps()

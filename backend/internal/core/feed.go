@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/jaimevisser/meowstro/backend/internal/core/deploy"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -87,7 +88,7 @@ func (m *Manager) AnswerFeed(ctx context.Context, id, answer string) error {
 	f, _ = m.DB.GetFeedItem(ctx, id)
 	a, _ := m.DB.GetAgent(ctx, f.AgentID)
 	m.Bus.Publish("feed.updated", f.AgentID, a.ProjectID, f)
-	if m.loopAnswered(ctx, id, answer) {
+	if m.loopAnswered(ctx, id, answer) || m.Deploy.Answer(ctx, id, answer) {
 		if a.Status == "waiting" && !m.hasOpenQuestion(ctx, a.ID) {
 			m.setStatus(a, "idle", "")
 		}
@@ -122,6 +123,7 @@ func (m *Manager) DismissFeed(ctx context.Context, id string) error {
 	f, _ = m.DB.GetFeedItem(ctx, id)
 	a, _ := m.DB.GetAgent(ctx, f.AgentID)
 	m.Bus.Publish("feed.updated", f.AgentID, a.ProjectID, f)
+	m.Deploy.Answer(ctx, id, deploy.AnswerLater) // a dismissed "Restart now?" is a Later
 	m.mu.Lock()
 	w := m.waiters[id]
 	delete(m.waiters, id)

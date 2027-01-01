@@ -21,6 +21,7 @@ import (
 
 	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"github.com/jaimevisser/meowstro/backend/internal/core/coreerr"
+	"github.com/jaimevisser/meowstro/backend/internal/core/deploy"
 	"github.com/jaimevisser/meowstro/backend/internal/core/issuesync"
 	"github.com/jaimevisser/meowstro/backend/internal/core/keepawake"
 	"github.com/jaimevisser/meowstro/backend/internal/core/vault"
@@ -70,6 +71,9 @@ type Config struct {
 	GitInfoHook func(ctx context.Context, agentID string)
 	// InstallRunner replaces running the fixed provider install command (tests; nil runs brew for real).
 	InstallRunner InstallRunner
+	// DeployHooks are the restart coordinator's test seams (installer, backup, gh auth check, pid probe); a nil
+	// field does the real thing (internal/core/deploy).
+	DeployHooks deploy.Hooks
 }
 
 // catLoopLimit is Config.CatLoopLimit, or the CatLoopLimit default when it is 0.
@@ -126,6 +130,8 @@ type Manager struct {
 	Awake *keepawake.Service
 	// Issues is the issue sync service (tracker issues -> backlog items, comment write-back).
 	Issues *issuesync.Service
+	// Deploy is the restart coordinator (request_deploy: batch, ask, back up, install, verify on the next start).
+	Deploy *deploy.Service
 
 	// ToolsOn returns the names of the toys (Meowstro tools and built-ins) an agent can use right now; the MCP
 	// server sets it so instructions are built from the same list it offers.
@@ -220,6 +226,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	m.NodeID = id
 	m.Vault = m.newVault()
 	m.Issues = m.newIssueSync()
+	m.Deploy = m.newDeploy()
 	m.initKeepAwake()
 	if err := db.SyncInstall(ctx, id); err != nil {
 		return nil, fmt.Errorf("sync install: %w", err)
