@@ -54,7 +54,7 @@ class EventBus {
   final _ctl = StreamController<ApiEvent>.broadcast();
   final _status = StreamController<bool>.broadcast();
   bool connected = false;
-  String _lastId = '';
+  int _lastId = 0;
   bool _disposed = false;
   WebSocketChannel? _ch;
 
@@ -75,7 +75,7 @@ class EventBus {
     var backoff = 1;
     while (!_disposed) {
       try {
-        _ch = WebSocketChannel.connect(api.eventsUri(after: _lastId));
+        _ch = WebSocketChannel.connect(api.eventsUri(after: _lastId > 0 ? '$_lastId' : null));
         await _ch!.ready;
         _setConnected(true);
         backoff = 1;
@@ -84,7 +84,7 @@ class EventBus {
             final j = jsonDecode(m is String ? m : utf8.decode(m as List<int>));
             if (j is Map) {
               final e = ApiEvent.fromJson(Map<String, dynamic>.from(j));
-              if (e.id.isNotEmpty) _lastId = e.id;
+              if (e.id > 0) _lastId = e.id;
               if (!_ctl.isClosed) _ctl.add(e);
             }
           } catch (_) {}
