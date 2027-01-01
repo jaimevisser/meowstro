@@ -221,6 +221,23 @@ void main() {
     expect(pc.read(agentTabProvider)['pv'], AgentTab.work);
   });
 
+  testWidgets('detail names a lost claim and warns about a dependency cycle', (t) async {
+    final node = FakeNode()
+      ..items = [
+        {
+          ...item('a', 'Taken', status: 'claimed', claimedBy: 'pv'),
+          'lost_claims': [
+            {'agent_id': 'x', 'agent_name': 'Mochi', 'node_id': 'n2', 'at': 5},
+          ],
+          'dep_conflict': true,
+        },
+      ];
+    await pumpTab(t, node);
+    await openCard(t, 'a');
+    expect(find.text('Also claimed by Mochi (lost)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-dep-conflict')), findsOneWidget);
+  });
+
   testWidgets('a backlog.updated event refreshes the list', (t) async {
     final node = FakeNode()..items = [item('a', 'First')];
     final pc = await pumpTab(t, node);
