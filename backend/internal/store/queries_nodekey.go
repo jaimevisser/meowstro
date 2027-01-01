@@ -1,6 +1,9 @@
 package store
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // NodeKey is the public identity pinned for a paired node.
 type NodeKey struct {
@@ -19,11 +22,26 @@ func (db *DB) GetNodeKey(ctx context.Context, nodeID string) (NodeKey, error) {
 	return k, notFound(err)
 }
 
+// ErrUnpaired: the node id was removed here (DELETE /nodes/{id}) and has not been paired again by hand.
+var ErrUnpaired = errors.New("node was removed")
+
 // PinNodeKey stores the key of a node the first time it is seen. The caller compares against an existing pin first.
+// A removed node id is refused (ErrUnpaired) by the same statement, so a poll or a registration that raced the removal
+// cannot pin the key back.
 func (db *DB) PinNodeKey(ctx context.Context, k NodeKey) error {
-	_, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO node_key(node_id,ed25519,x25519,sig,pinned_at) VALUES(?,?,?,?,?)`,
-		k.NodeID, k.Ed25519, k.X25519, k.Sig, Now())
-	return err
+	res, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO node_key(node_id,ed25519,x25519,sig,pinned_at)
+		SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM node_unpaired WHERE node_id=?)`,
+		k.NodeID, k.Ed25519, k.X25519, k.Sig, Now(), k.NodeID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		var one int
+		if db.QueryRowContext(ctx, `SELECT 1 FROM node_unpaired WHERE node_id=?`, k.NodeID).Scan(&one) == nil {
+			return ErrUnpaired
+		}
+	}
+	return nil
 }
 
 func (db *DB) SetNodeKeyRegSent(ctx context.Context, nodeID string) error {

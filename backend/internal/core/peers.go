@@ -57,8 +57,10 @@ func (m *Manager) pollPeers() {
 				continue
 			}
 		}
-		n.Capabilities, n.LastSeenAt = info.Node.Capabilities, store.Now()
-		m.DB.UpsertNode(ctx, n)
+		// update only: n was listed before the calls above, and a DELETE /nodes/{id} meanwhile is final
+		if found, err := m.DB.TouchNode(ctx, n.ID, info.Node.Capabilities, store.Now()); err != nil || !found {
+			continue
+		}
 		if was != "online" {
 			m.Bus.Publish("node.status", "", "", events.NodeStatus{NodeID: n.ID, Status: "online"})
 		}

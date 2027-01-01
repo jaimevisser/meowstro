@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 )
 
 func rawOr(b []byte, def string) json.RawMessage {
@@ -81,16 +82,47 @@ func (db *DB) SelfNode(ctx context.Context) (Node, error) {
 	return n, notFound(err)
 }
 
+// TouchNode records a successful poll of peer id: its capabilities and last_seen_at. It only updates (false when the
+// row is gone): a poll that listed the node before DELETE /nodes/{id} must not create it again.
+func (db *DB) TouchNode(ctx context.Context, id string, caps json.RawMessage, seen int64) (bool, error) {
+	res, err := db.ExecContext(ctx, `UPDATE node SET capabilities=?, last_seen_at=? WHERE id=? AND is_self=0`, string(rawOr(caps, "{}")), seen, id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// DeleteNode unpairs a peer in one transaction: its row, sync peer state and pinned key go, and the id is recorded in
+// node_unpaired so that no background path pins its key again (PinNodeKey refuses it). Only pairing by hand lifts that
+// (ClearNodeUnpaired). The self row is never deleted.
 func (db *DB) DeleteNode(ctx context.Context, id string) error {
-	res, err := db.ExecContext(ctx, `DELETE FROM node WHERE id=? AND is_self=0`, id)
-	if err == nil {
-		if n, _ := res.RowsAffected(); n > 0 {
-			_, err = db.ExecContext(ctx, `DELETE FROM sync_peer WHERE node_id=?`, id)
-			if err == nil {
-				_, err = db.ExecContext(ctx, `DELETE FROM node_key WHERE node_id=?`, id)
-			}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var self bool
+	if err := tx.QueryRowContext(ctx, `SELECT is_self FROM node WHERE id=?`, id).Scan(&self); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if self {
+		return nil
+	}
+	for _, q := range []string{`DELETE FROM node WHERE id=?`, `DELETE FROM sync_peer WHERE node_id=?`, `DELETE FROM node_key WHERE node_id=?`} {
+		if _, err := tx.ExecContext(ctx, q, id); err != nil {
+			return err
 		}
 	}
+	if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO node_unpaired(node_id,unpaired_at) VALUES(?,?)`, id, Now()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ClearNodeUnpaired accepts a removed node id again. Only pairing by hand (POST /nodes) calls it.
+func (db *DB) ClearNodeUnpaired(ctx context.Context, id string) error {
+	_, err := db.ExecContext(ctx, `DELETE FROM node_unpaired WHERE node_id=?`, id)
 	return err
 }
 

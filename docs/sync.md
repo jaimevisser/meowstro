@@ -86,6 +86,7 @@ Not synced:
 | `knowledge_entry` | rebuilt locally from the memory repo |
 | `node` | local: holds pairing keys (receivers create stubs) |
 | `node_key` | local: pinned peer identities (4b) |
+| `node_unpaired` | local: node ids the user removed here (no background re-pin) |
 | `oplog` | local |
 | `oplog_horizon` | local |
 | `schema_migrations` | local: which migration files this node's binary applied |
@@ -309,7 +310,7 @@ Which rows: `account_secret` and `git_credential_secret` (by id of the owning sh
 
 **5. Late / new node and re-sealing.** A node can only seal what it holds in plaintext. When node C is registered (or comes back with a new pinned key), each online peer that holds a secret enqueues envelopes for C at the next pull round (`secret_envelope` rows for recipient C; idempotent, same version = no-op). If the only holder is offline, C gets the secret when that node returns (its pull round notices C lacks version >= its own: `GET /mesh/secrets/have?for=C` lists `(kind, owner_id, env_name, version)` without values). A secret entered on node A after C joined is sealed to every registered peer at write time (in the same transaction as the at-rest write; offline recipients pick it up from `GET /mesh/secrets`). A secret nobody currently holds online simply waits; nothing is ever sent unsealed or to an unregistered node.
 
-**6. Revocation / what a node never gets.** Removing a peer (`DELETE /nodes/{id}`) deletes its pinned key, all pending `secret_envelope` rows for it, and its signed calls are refused from then on. Honest limit: it keeps whatever it already opened, so removing a compromised node also means rotating the secrets (UI: "rotate" = re-enter token; envelopes are re-sealed to the remaining nodes with a higher version; a new *rotate secrets* hint in the unpair confirmation). Never sent to: unregistered/pairing-key-only peers, relay stubs, an id whose pinned key changed, a node whose `/mesh/secrets` call is unsigned. Never synced at all: `node.key`, `node-identity` private keys, pairing key, local token, `account_node` login homes.
+**6. Revocation / what a node never gets.** Removing a peer (`DELETE /nodes/{id}`) deletes its pinned key, all pending `secret_envelope` rows for it, and its signed calls are refused from then on; the removal is final until the user pairs the node again by hand (`node_unpaired`, see [auth.md](auth.md)). Honest limit: it keeps whatever it already opened, so removing a compromised node also means rotating the secrets (UI: "rotate" = re-enter token; envelopes are re-sealed to the remaining nodes with a higher version; a new *rotate secrets* hint in the unpair confirmation). Never sent to: unregistered/pairing-key-only peers, relay stubs, an id whose pinned key changed, a node whose `/mesh/secrets` call is unsigned. Never synced at all: `node.key`, `node-identity` private keys, pairing key, local token, `account_node` login homes.
 
 **7. Commits (each gated).**
 1. Identity: keypair generation + `/info.node_pubkey`, `node.pubkey/sealkey` columns (migration 0022), fingerprint helper. Tests: stable across restarts, 0600.

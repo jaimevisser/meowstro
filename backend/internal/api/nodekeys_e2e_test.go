@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -166,5 +167,39 @@ func TestPairingKeyOnlyIntroduces(t *testing.T) {
 	syncBoth(a, b)
 	if _, code := b.projectJSON(p.ID); code != 200 {
 		t.Fatalf("sync broke after the pairing key rotated: %d", code)
+	}
+}
+
+// Unpairing is final: the removed node still holds our pairing key, but registering itself again with it is refused,
+// so its signed calls stay refused. Pairing it again by hand (POST /nodes) is the one way back and works.
+func TestUnpairIsFinalUntilPairedAgainByHand(t *testing.T) {
+	t.Parallel()
+	ns := startNodes(t, 2)
+	a, b := ns[0], ns[1]
+	const path = "/mesh/cursors"
+	var ib infoDoc
+	b.must("GET", "/info", nil, &ib)
+	reg, _ := json.Marshal(map[string]any{"node_id": b.m.NodeID, "identity": ib.Identity})
+
+	a.must("DELETE", "/nodes/"+b.m.NodeID, nil, nil)
+	if code, body := a.raw("POST", "/api/v1/mesh/register", "Bearer "+a.tok, reg); code != 403 {
+		t.Fatalf("the removed node registered itself again: %d %s", code, body)
+	}
+	if n := a.count(`SELECT COUNT(*) FROM node_key WHERE node_id=?`, b.m.NodeID); n != 0 {
+		t.Fatalf("the removed node's key is pinned again: %d", n)
+	}
+	if code, _ := a.peerCall(b, "GET", path, nil); code != 401 {
+		t.Fatalf("the removed node still passes: %d", code)
+	}
+
+	a.must("POST", "/nodes", map[string]string{"url": b.url, "key": b.tok}, nil)
+	if n := a.count(`SELECT COUNT(*) FROM node_key WHERE node_id=?`, b.m.NodeID); n != 1 {
+		t.Fatalf("pairing by hand did not pin the key: %d", n)
+	}
+	if code, body := a.peerCall(b, "GET", path, nil); code != 200 {
+		t.Fatalf("the node paired again by hand is refused: %d %s", code, body)
+	}
+	if code, body := a.raw("POST", "/api/v1/mesh/register", "Bearer "+a.tok, reg); code != 200 {
+		t.Fatalf("register after pairing again by hand: %d %s", code, body)
 	}
 }
