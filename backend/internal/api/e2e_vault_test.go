@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -266,7 +267,8 @@ func TestVaultOnDemandRunAndScope(t *testing.T) {
 func TestVaultAskApprovedAndTimedOut(t *testing.T) {
 	slowTest(t)
 	t.Parallel()
-	e := newEnv(t)
+	clk := clock.NewFake(time.Now()) // the ask timeout is on the node clock: the test says when it is over
+	e := newEnvClock(t, clk)
 	e.withSecretHelper()
 	var acc store.Account
 	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
@@ -315,10 +317,16 @@ func TestVaultAskApprovedAndTimedOut(t *testing.T) {
 	}
 
 	// nobody answers: denied after the timeout and the Hairball is closed
-	e.m.Vault.SetAskTimeout(700 * time.Millisecond)
+	const askTimeout = 700 * time.Millisecond
+	e.m.Vault.SetAskTimeout(askTimeout)
 	e.waitIdle(ag.ID)
 	e.must("POST", "/agents/"+ag.ID+"/messages", map[string]string{"text": taskScript("ask2", `meowstro secret get ASK_KEY; echo rc=$?`)}, nil)
 	f2 := openApproval()
+	// the ask waits on its timer: advance once it is armed, however long the helper took to get here
+	if err := clk.WaitTimer(askTimeout, waitLimit); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(askTimeout)
 	_, out = e.endedTask(ag.ID, "ask2")
 	if !strings.Contains(out, "rc=125") || !strings.Contains(out, "timeout") || !strings.Contains(out, "6+ min") {
 		t.Fatalf("timed-out ask: %q", out)
@@ -352,20 +360,11 @@ func TestVaultAskApprovedAndTimedOut(t *testing.T) {
 			e.must("POST", "/tasks/"+tk.ID+"/stop", nil, nil)
 		}
 	}
-	deadline := time.Now().Add(20 * time.Second)
-	for {
+	e.waitOn("abandoned ask logged and its Hairball closed", func() bool {
 		a := e.secretAccess(s.ID)
 		fi, _ := e.m.DB.GetFeedItem(context.Background(), f4.ID)
-		if len(a) == 4 && a[0].Why == "abandoned" && a[0].Asked && fi.State != "open" {
-			break
-		}
-		if time.Now().After(deadline) {
-			var tk []store.Task
-			e.must("GET", "/agents/"+ag.ID+"/tasks", nil, &tk)
-			t.Fatalf("abandoned ask not logged/closed: access=%+v feed=%s tasks=%+v", a, fi.State, tk)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		return len(a) == 4 && a[0].Why == "abandoned" && a[0].Asked && fi.State != "open"
+	})
 	if hits := e.dbHasText(vAsk); len(hits) != 0 {
 		t.Errorf("value in the database: %v", hits)
 	}
