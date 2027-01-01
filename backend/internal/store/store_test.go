@@ -272,6 +272,11 @@ func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
 		`INSERT INTO wakeup(id,agent_id,at,note,done) VALUES('W1','` + ag.ID + `',4102444800000,'check CI',0)`,
 		`INSERT INTO wakeup(id,agent_id,at,note,done) VALUES('W2','` + ag.ID + `',1000,'overdue',0)`,
 		`INSERT INTO wakeup(id,agent_id,at,note,done) VALUES('W3','` + ag.ID + `',2000,'already fired',1)`,
+		`ALTER TABLE attachment DROP COLUMN orig_size`,
+		`ALTER TABLE attachment DROP COLUMN orig_height`,
+		`ALTER TABLE attachment DROP COLUMN orig_width`,
+		`ALTER TABLE attachment DROP COLUMN height`,
+		`ALTER TABLE attachment DROP COLUMN width`,
 		`DROP TABLE deploy_request`, // 202701011200_deploy_requests ran at Open and runs again
 		`DROP TABLE deploy`,
 		`ALTER TABLE message DROP COLUMN delivery`, // 0036 ran at Open and runs again
