@@ -132,6 +132,11 @@ Each slice lands alone, with its tests. Backend slices include the migration, th
 | 7 | Cat handover | `agent_handover` table (owned), `POST /agents/{id}/move`, quiesce/preflight/fence/activate, late-op ownership rule, apply-order rule, `agent.moved` event, UI "Move to…" | e2e: move a Purrvisor with a queue, an active assignment and a backlog claim from A to B; B dispatches the next item; A can no longer write; a third node C that gets A's last ops after the handover converges; parked old-owner op accepted, post-fence op rejected |
 | 8 | Docs and handoff | sync.md status line and table, data-model.md, api.md behaviour, `docs/handoff/backend-to-frontend-…` for lost claims, replica queue and move | |
 
+**Slice 0 as built** (sync.md "Engine rules added for the node-local tables"): composite keys in LWW mode, `AfterApply`, and the applying guard on `backlog_work_*` (migration `202701011500_backlog_work_applying_guard`). What it means for later slices:
+- A composite key's values must not contain `/`; the applier parks such inserts. `backlog_dep` (ULIDs) and `account_usage` (`account_id`, `window` such as `5h`) are fine.
+- `AfterApply` runs once per apply *transaction*. When a page fails and is retried op by op, it runs once per op, so a materialiser must be idempotent and cheap for a single pk (slice 2).
+- Before a slice makes a table sync, check every app trigger it fires for the guard. Today only `backlog_work_*` needed one.
+
 ## Open questions for the user
 
 1. **Which node does the MBP app talk to?** Recommendation: the app talks to **deneb directly** as its primary node, and falls back to the local MBP node (read-only replicas) when deneb is unreachable. Then every write is local to the cats' owner, and slice 6 (forwarding) is a nice-to-have. If the app must keep talking to the MBP node, slice 6 is required before the move, or every cat action from the UI gets `409 replica`.

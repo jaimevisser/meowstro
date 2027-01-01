@@ -302,6 +302,9 @@ func (db *DB) applySnapOps(ctx context.Context, ops []Op) ([]Change, error) {
 				changes = append(changes, *ch)
 			}
 		}
+		if err := runAfterApply(ctx, conn, changes); err != nil {
+			return err
+		}
 		if _, err := conn.ExecContext(ctx, `UPDATE sync_state SET applying=0`); err != nil {
 			return err
 		}

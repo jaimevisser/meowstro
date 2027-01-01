@@ -37,6 +37,13 @@ type syncTable struct {
 	OwnerArg string
 	NodeCols []string // columns that reference node(id): a stub node row is created when unknown
 	HistCol  string   // timestamp column that sync.history_days applies to
+
+	// AfterApply runs inside the apply transaction, once per applied page (ApplyOps batch, parked retry or snapshot
+	// page), after every op of the page and while sync_state.applying is still 1 (capture and guarded app triggers
+	// stay silent). pks are the rows of this table the page changed (deduplicated, in first-change order; a deleted
+	// row is included and no longer exists). An error rolls the page back like a failing op. Not part of the
+	// registry hash: it changes no trigger.
+	AfterApply func(ctx context.Context, c *sql.Conn, pks []string) error
 }
 
 func (t *syncTable) pkCols() []string {
@@ -215,7 +222,10 @@ func stripURLSecrets(u string) string {
 }
 
 func (t *syncTable) rowJSON(alias string) string {
-	parts := []string{"'" + t.PK + "'," + alias + "." + t.PK}
+	var parts []string
+	for _, c := range t.pkCols() {
+		parts = append(parts, "'"+c+"',"+alias+"."+c)
+	}
 	for _, c := range t.Cols {
 		parts = append(parts, "'"+c+"',"+t.val(alias, c))
 	}
@@ -234,14 +244,33 @@ func (t *syncTable) triggers() []string {
 	}
 	guard := "(SELECT applying FROM sync_state)=0"
 	n := t.Name
-	return []string{
-		fmt.Sprintf(`CREATE TRIGGER sync_%s_i AFTER INSERT ON %s WHEN %s AND %s BEGIN %s %s'%s',NEW.%s,'put',1,%s FROM sync_state s; END`,
-			n, n, guard, t.filter("NEW"), hlcBump, opInsertHead, n, t.PK, t.rowJSON("NEW")),
-		fmt.Sprintf(`CREATE TRIGGER sync_%s_u AFTER UPDATE ON %s WHEN %s AND %s AND (%s) BEGIN %s %s'%s',NEW.%s,'put',0,(SELECT json_group_object(k,v) FROM (%s)) FROM sync_state s; END`,
-			n, n, guard, t.filter("NEW"), strings.Join(changed, " OR "), hlcBump, opInsertHead, n, t.PK, strings.Join(selects, " UNION ALL ")),
-		fmt.Sprintf(`CREATE TRIGGER sync_%s_d AFTER DELETE ON %s WHEN %s AND %s BEGIN %s %s'%s',OLD.%s,'del',0,NULL FROM sync_state s; END`,
-			n, n, guard, t.filter("OLD"), hlcBump, opInsertHead, n, t.PK),
+	out := []string{
+		fmt.Sprintf(`CREATE TRIGGER sync_%s_i AFTER INSERT ON %s WHEN %s AND %s BEGIN %s %s'%s',%s,'put',1,%s FROM sync_state s; END`,
+			n, n, guard, t.filter("NEW"), hlcBump, opInsertHead, n, t.pkExpr("NEW"), t.rowJSON("NEW")),
+		fmt.Sprintf(`CREATE TRIGGER sync_%s_d AFTER DELETE ON %s WHEN %s AND %s BEGIN %s %s'%s',%s,'del',0,NULL FROM sync_state s; END`,
+			n, n, guard, t.filter("OLD"), hlcBump, opInsertHead, n, t.pkExpr("OLD")),
 	}
+	if len(t.PKCols) == 0 { // single-column key: the statements every existing node already has
+		return append(out, fmt.Sprintf(`CREATE TRIGGER sync_%s_u AFTER UPDATE ON %s WHEN %s AND %s AND (%s) BEGIN %s %s'%s',%s,'put',0,(SELECT json_group_object(k,v) FROM (%s)) FROM sync_state s; END`,
+			n, n, guard, t.filter("NEW"), strings.Join(changed, " OR "), hlcBump, opInsertHead, n, t.pkExpr("NEW"), strings.Join(selects, " UNION ALL ")))
+	}
+	// Composite key: an update that changes a key column moves the row to another pk, so it is sent as a delete of
+	// the old pk and an insert of the new one (two ops, one hlc bump each); other updates send the changed columns.
+	var keyChanged []string
+	for _, c := range t.PKCols {
+		keyChanged = append(keyChanged, "OLD."+c+" IS NOT NEW."+c)
+	}
+	moved := "(" + strings.Join(keyChanged, " OR ") + ")"
+	// (a composite table's Filter is expected to hold for both versions; none has one today)
+	out = append(out, fmt.Sprintf(`CREATE TRIGGER sync_%s_k AFTER UPDATE ON %s WHEN %s AND %s AND %s AND %s BEGIN `+
+		`%s %s'%s',%s,'del',0,NULL FROM sync_state s; %s %s'%s',%s,'put',1,%s FROM sync_state s; END`,
+		n, n, guard, moved, t.filter("OLD"), t.filter("NEW"),
+		hlcBump, opInsertHead, n, t.pkExpr("OLD"), hlcBump, opInsertHead, n, t.pkExpr("NEW"), t.rowJSON("NEW")))
+	if len(t.Cols) > 0 {
+		out = append(out, fmt.Sprintf(`CREATE TRIGGER sync_%s_u AFTER UPDATE ON %s WHEN %s AND %s AND NOT %s AND (%s) BEGIN %s %s'%s',%s,'put',0,(SELECT json_group_object(k,v) FROM (%s)) FROM sync_state s; END`,
+			n, n, guard, t.filter("NEW"), moved, strings.Join(changed, " OR "), hlcBump, opInsertHead, n, t.pkExpr("NEW"), strings.Join(selects, " UNION ALL ")))
+	}
+	return out
 }
 
 // clockTriggers record the winning hlc of every column of a *local* op (remote ops are recorded by the applier).
@@ -721,6 +750,9 @@ func (db *DB) applyBatch(ctx context.Context, ops []Op, moveCursor bool) ([]Chan
 				changes = append(changes, *ch)
 			}
 		}
+		if err := runAfterApply(ctx, conn, changes); err != nil {
+			return err
+		}
 		if moveCursor {
 			last := ops[0]
 			for _, o := range ops {
@@ -819,7 +851,7 @@ func projectOf(ctx context.Context, c *sql.Conn, t *syncTable, pk string) string
 		return ""
 	}
 	var p string
-	c.QueryRowContext(ctx, fmt.Sprintf(`SELECT project_id FROM %s WHERE %s=?`, t.Name, t.PK), pk).Scan(&p)
+	c.QueryRowContext(ctx, fmt.Sprintf(`SELECT project_id FROM %s WHERE %s=?`, t.Name, t.pkExpr("")), pk).Scan(&p)
 	return p
 }
 
@@ -864,14 +896,18 @@ func applyPut(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (*Change, er
 		win, vals = append(win, col), append(vals, v)
 	}
 	var one int
-	exists := c.QueryRowContext(ctx, fmt.Sprintf(`SELECT 1 FROM %s WHERE %s=?`, t.Name, t.PK), o.PK).Scan(&one) == nil
+	exists := c.QueryRowContext(ctx, fmt.Sprintf(`SELECT 1 FROM %s WHERE %s=?`, t.Name, t.pkExpr("")), o.PK).Scan(&one) == nil
 	kind := "upd"
 	switch {
 	case !exists && !o.Ins:
 		return nil, nil // an edit of a row this node does not have
 	case !exists:
-		q := fmt.Sprintf(`INSERT INTO %s(%s) VALUES(?%s)`, t.Name, strings.Join(append([]string{t.PK}, win...), ","), strings.Repeat(",?", len(win)))
-		if _, err := c.ExecContext(ctx, q, append([]any{o.PK}, vals...)...); err != nil {
+		keyCols, keyVals, err := t.insertKey(o)
+		if err != nil {
+			return nil, err
+		}
+		q := fmt.Sprintf(`INSERT INTO %s(%s) VALUES(%s)`, t.Name, strings.Join(append(keyCols, win...), ","), strings.TrimSuffix(strings.Repeat("?,", len(keyCols)+len(win)), ","))
+		if _, err := c.ExecContext(ctx, q, append(keyVals, vals...)...); err != nil {
 			return nil, err
 		}
 		kind = "ins"
@@ -880,7 +916,7 @@ func applyPut(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (*Change, er
 		for i, col := range win {
 			set[i] = col + "=?"
 		}
-		if _, err := c.ExecContext(ctx, fmt.Sprintf(`UPDATE %s SET %s WHERE %s=?`, t.Name, strings.Join(set, ","), t.PK), append(vals, o.PK)...); err != nil {
+		if _, err := c.ExecContext(ctx, fmt.Sprintf(`UPDATE %s SET %s WHERE %s=?`, t.Name, strings.Join(set, ","), t.pkExpr("")), append(vals, o.PK)...); err != nil {
 			return nil, err
 		}
 	}
@@ -902,6 +938,40 @@ func applyPut(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (*Change, er
 	return &Change{Table: t.Name, PK: o.PK, Kind: kind, ProjectID: projectOf(ctx, c, t, o.PK)}, nil
 }
 
+// insertKey is the key columns and values of an LWW insert. A single-column key is the op's pk; a composite key
+// comes from the op's columns (the insert carries the whole row) and must join back to exactly the op's pk, so a
+// key value containing the '/' separator, or an op whose pk disagrees with its row, is refused instead of stored.
+func (t *syncTable) insertKey(o Op) ([]string, []any, error) {
+	if len(t.PKCols) == 0 {
+		return []string{t.PK}, []any{o.PK}, nil
+	}
+	vals := make([]any, len(t.PKCols))
+	parts := make([]string, len(t.PKCols))
+	for i, c := range t.PKCols {
+		raw, ok := o.Cols[c]
+		if !ok {
+			return nil, nil, fmt.Errorf("op has no %s", c)
+		}
+		v, err := goValue(raw)
+		if err != nil {
+			return nil, nil, err
+		}
+		if v == nil {
+			return nil, nil, fmt.Errorf("op has a null %s", c)
+		}
+		vals[i], parts[i] = v, fmt.Sprint(v)
+	}
+	if strings.Join(parts, "/") != o.PK {
+		return nil, nil, fmt.Errorf("key columns do not match pk %q", o.PK)
+	}
+	for _, p := range parts {
+		if strings.Contains(p, "/") {
+			return nil, nil, fmt.Errorf("key value %q contains the pk separator", p)
+		}
+	}
+	return append([]string{}, t.PKCols...), vals, nil
+}
+
 func applyDel(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (*Change, error) {
 	born, err := clockOf(ctx, c, t.Name, o.PK, "_born")
 	if err != nil {
@@ -915,7 +985,7 @@ func applyDel(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (*Change, er
 		return nil, err
 	}
 	proj := projectOf(ctx, c, t, o.PK)
-	res, err := c.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %s WHERE %s=?`, t.Name, t.PK), o.PK)
+	res, err := c.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %s WHERE %s=?`, t.Name, t.pkExpr("")), o.PK)
 	if err != nil {
 		return nil, err
 	}
@@ -932,6 +1002,32 @@ func applyDel(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (*Change, er
 		return nil, nil
 	}
 	return &Change{Table: t.Name, PK: o.PK, Kind: "del", ProjectID: proj}, nil
+}
+
+// runAfterApply calls each table's AfterApply hook once with the pks the page changed, in registry order.
+func runAfterApply(ctx context.Context, c *sql.Conn, changes []Change) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	byTable := map[string][]string{}
+	seen := map[string]bool{}
+	for _, ch := range changes {
+		k := ch.Table + "\x00" + ch.PK
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		byTable[ch.Table] = append(byTable[ch.Table], ch.PK)
+	}
+	for i := range syncTables {
+		t := &syncTables[i]
+		if pks := byTable[t.Name]; t.AfterApply != nil && len(pks) > 0 {
+			if err := t.AfterApply(ctx, c, pks); err != nil {
+				return fmt.Errorf("%s after apply: %w", t.Name, err)
+			}
+		}
+	}
+	return nil
 }
 
 // SyncCompact drops oplog rows nobody needs any more (docs/data-model.md "oplog and clocks"). It does nothing for
