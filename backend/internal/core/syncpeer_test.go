@@ -31,6 +31,9 @@ func TestSyncRunWaitsForItsOwnRoundAfterAFailedOne(t *testing.T) {
 	defer srv.Close()
 	n := store.Node{ID: "PEER01", Name: "peer", URL: srv.URL}
 	ctx := context.Background()
+	if err := m.DB.UpsertNode(ctx, n); err != nil { // peer calls route by node id (internal/mesh)
+		t.Fatal(err)
+	}
 
 	go m.SyncMemoryPeer(ctx, n) // a background pull (a nudge, a poll)
 	<-entered

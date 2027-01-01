@@ -97,7 +97,7 @@ func (m *Manager) downloadBundle(ctx context.Context, n store.Node, projectID st
 	if len(have) > 0 {
 		path += "?have=" + url.QueryEscape(strings.Join(have, ","))
 	}
-	resp, err := m.peerReq(ctx, n, "GET", path, nil)
+	resp, err := m.peerReq(ctx, n.ID, "GET", path, nil)
 	if err != nil {
 		return "", err
 	}

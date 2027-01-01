@@ -6,11 +6,17 @@ import (
 
 	"github.com/jaimevisser/meowstro/backend/internal/core/issuesync"
 	"github.com/jaimevisser/meowstro/backend/internal/core/vault"
+	"github.com/jaimevisser/meowstro/backend/internal/mesh"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
 // Wiring of the service subpackages (internal/core/vault, internal/core/issuesync): what they need from the node.
 // Manager constructs them in New and holds them as fields; their own state and locks stay inside them.
+
+func (m *Manager) newMesh() *mesh.Client {
+	return mesh.New(mesh.Deps{NodeID: m.NodeID, Node: m.DB.GetNode, Sign: m.signCall, Dialer: m.Cfg.MeshDialer,
+		WrapTransport: m.Cfg.MeshWrapTransport})
+}
 
 func (m *Manager) newIssueSync() *issuesync.Service {
 	return issuesync.New(issuesync.Deps{
