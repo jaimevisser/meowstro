@@ -847,6 +847,13 @@
           "reply_to": {
             "type": "string",
             "description": "id of the cat message you are replying to"
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "image attachment ids"
           }
         },
         "required": [
@@ -2248,6 +2255,13 @@
           "reply_to": {
             "type": "string",
             "description": "id of the cat message you are replying to"
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "image attachment ids"
           }
         },
         "required": [
@@ -2566,7 +2580,7 @@ merge_agent_work true true {"type":"object","properties":{"agent":{"type":"strin
 land_work true false {"type":"object","properties":{"agents":{"type":"array","items":{"type":"string"}},"check":{"type":"string"}}}
 add_project true false {"type":"object","properties":{"name":{"type":"string"},"upstream_url":{"type":"string"}},"required":["upstream_url"]}
 local_llm false false {"type":"object","properties":{"prompt":{"type":"string"},"system":{"type":"string"},"max_tokens":{"type":"integer","description":"default 512, max 2048"}},"required":["prompt"]}
-send_message false false {"type":"object","properties":{"to":{"type":"string","description":"cat name or id"},"text":{"type":"string"},"kind":{"type":"string","enum":["note","answer","prompt"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"}},"required":["to","text"]}
+send_message false false {"type":"object","properties":{"to":{"type":"string","description":"cat name or id"},"text":{"type":"string"},"kind":{"type":"string","enum":["note","answer","prompt"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"},"attachments":{"type":"array","items":{"type":"string"},"description":"image attachment ids"}},"required":["to","text"]}
 find_cats false false {"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"}}}
 work_add true false {"type":"object","properties":{"text":{"type":"string"},"intent":{"type":"string","enum":["do","investigate","discuss","review","note"]},"mode":{"type":"string","enum":["now","next","queue","later"]},"source_ref":{"type":"object"},"assignment":{"type":"string","description":"Assignment id gating completion."}},"required":["text"]}
 work_list true false {"type":"object","properties":{}}
