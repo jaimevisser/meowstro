@@ -214,6 +214,11 @@ type keepAwakeResponse struct {
 	KeepingAwake bool `json:"keeping_awake"`
 }
 
+// meshSettingsResponse is the node's mesh settings (node-local).
+type meshSettingsResponse struct {
+	AcceptV1 bool `json:"accept_v1"` // signature v1 accepted from peers that do not advertise capabilities.mesh = 2
+}
+
 type toysResponse struct {
 	Defaults map[string][]string `json:"defaults"`
 	Toys     []mcp.Toy           `json:"toys"`

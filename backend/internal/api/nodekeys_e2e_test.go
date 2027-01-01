@@ -16,9 +16,17 @@ import (
 // raw sends a request with exactly the given Authorization header.
 func (e *env) raw(method, path, authz string, body []byte) (int, string) {
 	e.t.Helper()
+	return e.rawHeaders(method, path, map[string]string{"Authorization": authz}, body)
+}
+
+// rawHeaders sends a request with exactly the given headers (an empty value is left out).
+func (e *env) rawHeaders(method, path string, h map[string]string, body []byte) (int, string) {
+	e.t.Helper()
 	req, _ := http.NewRequest(method, e.url+path, bytes.NewReader(body))
-	if authz != "" {
-		req.Header.Set("Authorization", authz)
+	for k, v := range h {
+		if v != "" {
+			req.Header.Set(k, v)
+		}
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -97,7 +105,7 @@ func TestNodeKeyImpersonationAndChangeAreRefused(t *testing.T) {
 		}
 	}
 	// signed calls of a node whose key changed are refused
-	if code, _ := a.raw("GET", "/api/v1/mesh/cursors", auth.SignHeader(b.identity(), b.m.NodeID, "GET", "/api/v1/mesh/cursors", nil, time.Now().UnixMilli()), nil); code != 401 {
+	if code, _ := a.raw("GET", "/api/v1/mesh/cursors", auth.SignHeaderV2(b.identity(), b.m.NodeID, a.m.NodeID, "GET", "/api/v1/mesh/cursors", nil, time.Now().UnixMilli()), nil); code != 401 {
 		t.Fatalf("signed call with changed key: %d", code)
 	}
 	// re-pairing (remove, add) pins the key anew
@@ -116,22 +124,22 @@ func TestSignedPeerCalls(t *testing.T) {
 	if code, _ := a.raw("GET", path, "", nil); code != 401 {
 		t.Fatalf("no credentials: %d", code)
 	}
-	if code, body := a.raw("GET", path, auth.SignHeader(b.identity(), b.m.NodeID, "GET", path, nil, now), nil); code != 200 {
+	if code, body := a.raw("GET", path, auth.SignHeaderV2(b.identity(), b.m.NodeID, a.m.NodeID, "GET", path, nil, now), nil); code != 200 {
 		t.Fatalf("valid signature: %d %s", code, body)
 	}
-	if code, _ := a.raw("GET", path, auth.SignHeader(b.identity(), b.m.NodeID, "GET", path, nil, now-10*60*1000), nil); code != 401 {
+	if code, _ := a.raw("GET", path, auth.SignHeaderV2(b.identity(), b.m.NodeID, a.m.NodeID, "GET", path, nil, now-10*60*1000), nil); code != 401 {
 		t.Fatalf("stale timestamp: %d", code)
 	}
-	if code, _ := a.raw("GET", path, auth.SignHeader(b.identity(), b.m.NodeID, "GET", "/api/v1/mesh/ops", nil, now), nil); code != 401 {
+	if code, _ := a.raw("GET", path, auth.SignHeaderV2(b.identity(), b.m.NodeID, a.m.NodeID, "GET", "/api/v1/mesh/ops", nil, now), nil); code != 401 {
 		t.Fatalf("signature for another path: %d", code)
 	}
-	if code, _ := a.raw("GET", path, auth.SignHeader(b.identity(), "01UNKNOWNNODE", "GET", path, nil, now), nil); code != 401 {
+	if code, _ := a.raw("GET", path, auth.SignHeaderV2(b.identity(), "01UNKNOWNNODE", a.m.NodeID, "GET", path, nil, now), nil); code != 401 {
 		t.Fatalf("unregistered caller: %d", code)
 	}
-	if code, _ := a.raw("GET", path, auth.SignHeader(a.identity(), b.m.NodeID, "GET", path, nil, now), nil); code != 401 {
+	if code, _ := a.raw("GET", path, auth.SignHeaderV2(a.identity(), b.m.NodeID, a.m.NodeID, "GET", path, nil, now), nil); code != 401 {
 		t.Fatalf("signed with another node's key: %d", code)
 	}
-	if code, _ := a.raw("GET", "/api/v1/agents", auth.SignHeader(b.identity(), b.m.NodeID, "GET", "/api/v1/agents", nil, now), nil); code != 403 {
+	if code, _ := a.raw("GET", "/api/v1/agents", auth.SignHeaderV2(b.identity(), b.m.NodeID, a.m.NodeID, "GET", "/api/v1/agents", nil, now), nil); code != 403 {
 		t.Fatalf("a node key must only open peer routes: %d", code)
 	}
 }
