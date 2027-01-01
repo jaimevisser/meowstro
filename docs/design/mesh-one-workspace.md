@@ -1,0 +1,271 @@
+# Design: one workspace across the mesh (forwarding and routing)
+
+Status: **proposal**, not built, 2027-01-01. Covers two backlog items together: `01MB8P419HBEMQSYQ8SMSYVDZC` "one workspace across the mesh" and `01MB8PE4GHBBPHAK314R9FXB6C` "mesh reachability and routing". It also answers the exposure part of `01MB8P4A4GC265ZNCS6A40STVM` "remote access from offsite" and changes one point of it (see [Exposure](#7-exposure-and-listeners)). It extends [sync.md](../sync.md) (4b node keys, signed calls, sealed envelopes) and replaces slice 6 ("write forwarding") of [sync-node-local-state.md](sync-node-local-state.md#build-plan). It is also what the cat-move slices M4/M5 in [work-nodes.md](../work-nodes.md#move-a-cat-between-nodes) rely on for cross-node calls.
+
+**Goal (user).** The machines (MBP, deneb 24/7, the Altair homelab, Android later, possibly something offsite) feel like one workspace. The user should not have to think about which node runs what. Every node is equal: whatever node the UI is connected to can manage everything, and nodes find routes to each other by themselves, with a little help from the user where needed. A VPN (Tailscale) was considered and rejected: the user prefers exposed, protected nodes plus Meowstro's own reverse connection and relay.
+
+## Summary
+
+- **The UI talks to one node, its entry node.** On the Mac that is the local node. A UI without a local node (Android later) talks to any exposed node. Reads come from the entry node's replicas, which sync already fills. A write to a resource another node owns is **forwarded** by the entry node to the owner, which authorises it again and runs it. This replaces "the app connects to several nodes and merges views", and later also the current "talk to the primary node directly, fall back to the local node read-only" path.
+- **One mesh transport for every peer call.** `mesh.Client.Do(ctx, peer, req)` (new package `internal/mesh`) keeps a route table per peer. Every existing peer call (sync pulls, blobs, repo and memory bundles, `/mesh/secrets`, placement jobs, nudges, registration) goes through it, so all of them get routing without changes of their own.
+- **Three route kinds**, in order of preference: **direct** (the peer's advertised addresses, probed and ranked), **reverse** (a node that cannot be dialled keeps one outbound link to a peer that can, and receives that peer's calls over it as HTTP/2), and **relayed** (one hop through a third node, as an opaque pipe). Streams are supported from the first slice: the link is HTTP/2, so each call, event stream or PTY is its own stream.
+- **End-to-end security does not depend on the route.** Every `/mesh/*` call is signed (signature v2) over sender, **target**, method, path, body hash, timestamp and **nonce**. The target rejects a call addressed to another node and a nonce it has already seen. A relayed session runs **TLS 1.3 inside the pipe, pinned to both node keys**, so the relay sees only ciphertext and cannot redirect a session to another node. Direct and reverse routes rely on the outer TLS (traefik) or the LAN, with the same signatures.
+- **Forwarding** is `POST /mesh/forward` (and `GET /mesh/forward/stream` for WebSockets). It carries the original request, the caller's identity at the entry node and an idempotency key. Every API route declares an **ownership class** in `routeIO`, which generalises today's `ownerKind`. A test fails on a route without one. When the owner has no route, the answer stays `409 replica`, now with `owner_offline: true` and a reason. **A user's write is never queued.**
+- **Live data**: persistent facts keep arriving through sync (the owner nudges right after a forwarded write). Only the transient events (`message.delta`, `task.output`, see `events.Transient`) are relayed live, from the owners to an entry node that has UI clients. `/ws/pty` and `/ws/task` are proxied as streams. Node-specific settings get a node picker. Everything else is location-transparent.
+- **Exposure**: a new, separate `--external-listen` listener, meant to sit behind traefik, serves only signed `/mesh/*` calls (and later device tokens for a UI without a local node). Everything else, and every unauthenticated request, gets an empty `404`.
+
+## Current state this must fit
+
+- The MBP app talks to deneb directly: it reads `primary_node_id` from `GET /info` (synced setting, `PUT /settings/primary-node`) and gets deneb's URL and pairing key from `GET /nodes/{id}/credential` (local token only). When deneb is unreachable it falls back to the local MBP node, where replicated cats are read-only.
+- A write to a replica answers `409 {code:"replica", owner_node, owner_name}` (`core.ReplicaError`, `Manager.RequireOwner`, `ownerKind` in `api/api.go` for `/agents/{id}`, `/boops/{id}`, `/feed/{id}/`, `/work/{id}`, `/tasks/{id}`; core paths check the owner too).
+- Peer calls: `Manager.peerReq` (`core/memsync.go`, 60 s per call) and `peerCall` (`core/placement.go`) dial `node.url`, the single URL stored at pairing, and sign with `Manager.signCall`. `RegisterWithPeer` and `POST /nodes` call `http.DefaultClient` directly. There is no event relay and no WebSocket between nodes.
+- Signature v1 (`seal.CallMsg`): `meowstro-call-v1|method|path?query|sha256(body)|ts`, 5 minute skew window, no target and no nonce. So a signed call can be replayed within the window, and a call captured on its way to one node verifies on any other node that has pinned the sender. sync.md already lists the replay caveat. `/mesh/*` accepts only signed calls from registered peers (`peerAllowed`); the pairing key only reaches `/mesh/register` and non-mesh routes (`pairingAllowed`).
+- Listening: one listener (`--listen`, default `127.0.0.1:7777`). A non-loopback listener needs a credential. It serves the whole API plus `/mcp/`, `/cat/secrets` and `/healthz`.
+
+**Near-term path stays.** Nothing here breaks the direct-to-deneb app path: it keeps working until slice F5 switches the app to its local node. [Migration of the app](#9-migration-of-the-app-connection) describes the switch.
+
+## Decisions
+
+### 1. One transport: `mesh.Client.Do`
+
+A new service package `internal/mesh` (the architecture's planned package; it follows the [service pattern](../architecture.md#core-services-and-lock-order): `Deps` with the node id, the identity, the pinned-key lookup, the node and address store, the clock and a `Dialer` seam).
+
+```go
+// Do sends req to peer over the best route, signs it (v2) and retries on another route when it is safe to.
+func (c *Client) Do(ctx context.Context, peer string, req *http.Request) (*http.Response, error)
+// Stream opens a full-duplex stream to peer (WebSocket proxying, event streams, relay pipes).
+func (c *Client) Stream(ctx context.Context, peer string, req *http.Request) (io.ReadWriteCloser, *http.Response, error)
+```
+
+- `peerReq`, `peerCall`, `RegisterWithPeer`, the move calls and the pairing probe in `POST /nodes` all move onto it. A test in the style of `TestOutboundOnlyThroughSink` fails on an `http.DefaultClient` or `http.NewRequest` to a peer URL outside `internal/mesh` (allowlist: the upstream and provider HTTP clients).
+- Callers name a **node id**, never a URL. The route table picks the address.
+- **Retry rule.** A failure before the request was written (dial, TLS, link gone) tries the next route at once. After the request was written, `Do` retries only a `GET`/`HEAD` or a request with an `Idempotency-Key` header (forwarding always sets one). Everything else returns the error, which is what sync's idempotent applies and the move protocol's `move_id` already expect.
+- Timeouts stay with the caller (`peerCallTimeout`). `Do` adds no deadline of its own.
+
+**Alternatives considered.**
+- *A VPN (Tailscale/WireGuard) for routes.* Routes for free, but the user rejected it: another system to run on every device, and Android/offsite depend on a third-party coordinator.
+- *Routing only in a gateway node.* The first backlog item had a fixed gateway (Altair). The routing item makes every node equal. A fixed gateway is a single point of failure, and the MBP offsite would lose everything when Altair is down.
+- *Give each caller its own reachability logic.* Sync, placement, moves and forwarding would each need to learn about reverse links and relays. One transport keeps them unchanged.
+
+### 2. Routes: direct, reverse, relayed
+
+**Addresses.** Each node advertises a list of addresses in `GET /info` and `GET /mesh/routes`:
+
+| Source | Where it comes from | Example |
+|---|---|---|
+| `lan` | automatic: interface addresses plus the port of a non-loopback `--listen` (none when it listens on loopback only) | `http://192.168.1.20:7777` |
+| `public` | node setting `mesh.public_url` (the traefik URL of the external listener) | `https://deneb.example.net` |
+| `manual` | node setting `mesh.addresses` (extra URLs the user types) | `https://altair.example.net:8443` |
+
+A peer stores what it learns in a new node-local table `node_address(node_id, url, source, pinned, last_ok_at, last_error, rtt_ms)` (source `advertised`, `intro` (from another node, see open question 1) or `user`). In Cat Trees the user can **add** an address for a peer (source `user`) and **pin** one. A pinned address is always tried first. The pairing URL becomes the first `user` address, and `node.url` stays as a cache of the current direct address for old code paths until R0 has moved them all.
+
+**Probing.** Every 30 s (on the node clock), and at once after a failure, a node sends `GET /mesh/ping` to each address of each peer. It records the round-trip time and ranks: pinned, then `lan`, then `public`/`manual`, then the lowest RTT. The route changes only when the current one fails or another is at least 30 % faster three times in a row (hysteresis), and every change publishes `node.route`.
+
+**Reverse link.** A node learns from a peer's `GET /mesh/routes` whether that peer can reach it. If peer B cannot reach node A directly but A can reach B, **A opens a link to B**: `GET /mesh/link` (WebSocket, subprotocol `meowstro-link.v1`, upgrade request signed v2). Over the WebSocket (`websocket.NetConn`), A runs an HTTP/2 server with prior knowledge (stdlib `http.Server` with `Protocols.SetUnencryptedHTTP2`, Go 1.27) and B runs an HTTP/2 client. A serves its normal handler on it, so B's calls to A look exactly like direct calls, authentication included. Each call, event stream and PTY is an HTTP/2 stream with its own flow control. A sends no calls over the link: it can dial B directly.
+- One link per ordered pair. It is kept alive with WebSocket pings every 25 s, and reconnects with backoff from 1 s up to 60 s, on the clock.
+- A node behind NAT with several reachable peers keeps a link to each of them (with 3 to 5 nodes this is cheap), so one reachable peer going down does not cut it off.
+- B's route table lists A as `reverse`.
+
+**Relay.** When A has neither a direct nor a reverse route to C, it reads the route tables of its other peers. It picks a B that has a direct or reverse route to C, with cost `rtt(A,B) + rtt(B,C) + 20 ms`, and opens a pipe:
+- A → B: `GET /mesh/relay?to=C` (WebSocket, subprotocol `meowstro-relay.v1`, signed v2 with `to = B`). If B is reached over a link, the pipe is a full-duplex HTTP/2 request on the link instead.
+- B → C: `GET /mesh/relay/in?from=A` over B's own route to C (WebSocket when direct, a full-duplex HTTP/2 stream when C is on a reverse link to B). B checks that A and C are pinned peers and that it has relay capacity (setting `mesh.relay`, on by default, at most 8 pipes per pair, token bucket `mesh.relay_rate`, default 10 MiB/s per pair). Then it copies bytes in both directions. It never parses them.
+- **Inside the pipe**, A and C run **TLS 1.3** with self-signed certificates made from their Ed25519 node keys (SAN URI `meowstro:node:<id>`, verified in `VerifyPeerCertificate` against the pinned key; ALPN `h2`). A then runs an HTTP/2 client over it, and C its normal handler. The calls inside are signed v2 as usual. A keeps the session open and reuses it for further calls to C, closing it after 5 minutes idle.
+- **One hop only** in v1: `relay/in` refuses to open another relay. Multi-hop is open question 4.
+
+**Route table and status.** This lives in memory (`mesh.Router`) and is derived from probes, links and peer route tables. `GET /nodes` gains `route: {kind: direct|reverse|relayed|unreachable, via?, url?, rtt_ms, since, error?}` per peer, and the event `node.route` carries the same shape. `node.status` stays: a peer is `online` when any route works.
+
+**Alternatives considered for the reverse link.** A custom frame format over WebSocket (stream ids, windows): more code and a second flow-control implementation. yamux: a new dependency for what HTTP/2 in the standard library already gives. Long-polling: no streams. HTTP/2 over the WebSocket also keeps the handler path identical for direct and reverse calls. If the h2 setup over one `net.Conn` turns out awkward in R3, the fallback is a small stream framing of our own. The wire contract (`/mesh/link`, one TCP flow, signed upgrade) does not change either way.
+
+**Alternative considered for relay confidentiality.** Sealing each request body to the target's X25519 key (the brief's starting point). That works for one-shot bodies, but not for streams (PTY, event streams, bundle streams), and it needs a separate replay and ordering scheme. TLS 1.3 with pinned node keys is in the standard library, gives forward secrecy, covers streams and responses, and its handshake already proves to A that it is talking to C. So a relay cannot redirect a session.
+
+### 3. Signatures v2 and sealing
+
+```
+Authorization: Meowstro-Sig v=2, from=<node id>, to=<node id>, ts=<unix ms>, nonce=<16 random bytes, base64url>, sig=<base64url>
+sig = Ed25519(sender key, "meowstro-call-v2|" from "|" to "|" METHOD "|" path?query "|" hex(sha256(body)) "|" ts "|" nonce)
+```
+
+- The target refuses `to != self` (`401 wrong_target`), an unknown or revoked `from`, a skew over 5 minutes, and a `(from, nonce)` seen within the last 10 minutes (an in-memory set, `401 replayed`).
+- **After a restart** the nonce set is empty, so a call captured in the 5 minutes before the restart could be replayed once. That is acceptable, because every write that reaches `/mesh/*` is already idempotent: forwarded writes dedupe on their idempotency key in a table that survives restarts, moves on `move_id`, jobs on the task id, and sync applies are upserts.
+- **Streamed bodies** (the WebSocket upgrade of a link, relay or forward stream, a bundle upload) sign the hash of an empty body and set `Meowstro-Body: stream`. Their integrity comes from the outer TLS, or from the inner TLS on a relay.
+- **Upgrade**: nodes advertise `capabilities.mesh = 2`. A v2 node signs v2 towards peers that advertise it and v1 otherwise. It accepts v1 from peers that do not advertise 2. Once every pinned peer advertises 2, it refuses v1 (the setting `mesh.accept_v1` is off by default after slice R1 has been deployed on every node).
+- **Sealing.** *Decision: direct calls are not sealed separately.* On the LAN they are in the same trust zone as today. Over the internet they go through the external listener, which requires TLS (traefik). Relayed calls get confidentiality from the inner pinned TLS. Secret envelopes (`/mesh/secrets`) stay sealed to the recipient as in 4b, whatever the route. So a relay, or traefik, never sees a secret in the clear.
+- **No plaintext address leak**: `/mesh/routes` lists only pinned peers' ids and route kinds, never tokens.
+
+### 4. Forwarding
+
+**Where the decision is made.** `Server.handle` (today `ownerKind` → `RequireOwner` → `409`) becomes:
+
+```
+class := routeIO[pattern].Owner          // declared per route
+owner := resolve(class, r)               // self, another node, or "shared"/"local"
+if owner is self or the class is shared/local: handle locally (today's path)
+else if the route is forwardable and mesh has a route to owner: forward, write the owner's answer
+else: 409 replica {owner_node, owner_name, owner_offline: true, reason}
+```
+
+**Ownership classes** (a new `Owner` field on `routeIO`, with `TestEveryRouteDeclaresOwnership` next to the contract test):
+
+| Class | Resolves to | Routes (examples) |
+|---|---|---|
+| `agent(path id, kind)` | `agent.node_id` of the agent the id belongs to (`store.OwnerNode` kinds `agent`, `boop`, `feed`, `work`, `task`, plus new `assignment`) | `POST /agents/{id}/messages`, `cancel`, `PATCH /agents/{id}`, `POST /feed/{id}/answer`, `/work/{id}`, `/tasks/{id}/stop`, `/assignments/{id}/…`, `POST /agents/{id}/move` |
+| `agentBody(field)` | the node of the agent named in the body | `POST /work` (`agent_id`), backlog claim (the claiming Purrvisor, sync-node-local §1) |
+| `spawn` | the body's `node_id`, else `primary_node_id` (see [migration](#9-migration-of-the-app-connection)), else self | `POST /agents` |
+| `node` | `?node=<id>` (default: the entry node) | `/settings/keep-awake`, `/settings/task-limits`, `/storage`, local model, account login and `account_node` actions, `/sync/run`, `request_deploy`, terminals that are not a cat's |
+| `ownerRead(…)` | like `agent`, but for a `GET` of data that lives only on the owner | `GET /agents/{id}/changes`, `/diff` (today `400` on a replica), task output beyond the synced metadata, worktree file views |
+| `shared` | none: written locally, sync carries it | projects, canvas, backlog content, vault metadata and values (sealed to each peer by 4b), settings in the sync whitelist |
+| `local` | never forwarded: about the node you are talking to, or would hand out its credentials | `GET /pairing`, `POST /pairing/rotate`, `GET /nodes/{id}/credential`, `POST /nodes`, `DELETE /nodes/{id}`, `GET /info`, `GET /ws/events` |
+| `mesh` | peer routes, never forwarded | `/mesh/*` |
+
+Reads of every other `GET` are served from local rows. So reads work while the owner is down, as they do today.
+
+**Wire format.**
+
+```
+POST /api/v1/mesh/forward            (signed v2 by the entry node, to = owner)
+Idempotency-Key: <ULID>              (same as body.id)
+{
+  "id": "01MB…",                     // idempotency key: from the client's Idempotency-Key header, else made by the entry node
+  "caller": {
+    "kind": "local|oidc|device|pairing|agent",
+    "subject": "…",                   // oidc sub, device id, agent id; "" for local
+    "entry_node": "01M…"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/agents/01MB…/messages",
+    "query": "",
+    "headers": {"Content-Type": "application/json"},   // allowlist: Content-Type, Accept, Accept-Language
+    "body": "<base64>"                                  // ≤ 8 MiB, like every signed body
+  },
+  "owner_epoch": 3                   // the entry node's view of agent.epoch (0 when not agent-owned)
+}
+
+200 {"status": 201, "headers": {"Content-Type": "application/json"}, "body": "<base64>", "replayed": false}
+409 {"error": {"code": "not_owner", "owner_node": "01M…", "owner_name": "deneb", "epoch": 4}}
+403 {"error": {"code": "forbidden", …}}       // the caller kind may not use this route on the owner
+```
+
+- The owner's answer, including its own errors (`400`, `404`, `409 conflict`), travels inside the `200` envelope. The entry node writes `status`, `headers` and `body` to the UI unchanged. So the UI sees the same answer it would get from the owner.
+- `not_owner`: ownership moved (a cat move, or a stale replica on the entry node). The entry node pulls from the named owner once and tries again at most once. If it still fails, it answers `409 replica` with the current owner.
+- **Streams**: `GET /api/v1/mesh/forward/stream` is a WebSocket. The upgrade request carries the same envelope, base64 JSON in the header `Meowstro-Forward` (no body), and after the upgrade the owner serves the original WebSocket route (`/ws/pty/{id}`, `/ws/task/{id}`) on it. The entry node copies frames between the UI's WebSocket and this one.
+- **Idempotency**: a new node-local table `forward_request(id PK, from_node, caller_kind, caller_subject, method, path, body_sha256, status, response BLOB, created_at)`. A repeated id with the same `body_sha256` returns the stored response (`replayed: true`). A different hash answers `409 conflict`. Responses over 64 KiB are stored as status only. The response is dropped after 24 h and the row after 30 days, when it has served as the audit trail of forwarded writes. It is listed in `syncNotSynced`. The UI sends an `Idempotency-Key` per user action and reuses it on Retry, so a Retry after an ambiguous timeout never applies twice.
+
+**Re-authorisation at the owner.** The owner trusts the entry node's statement of who the caller is only because the entry node is a pinned peer (decision 7 in sync.md: a paired node is trusted). It maps the caller to its own auth context and then runs the normal handler, with its normal checks:
+
+| Caller at the entry node | Becomes at the owner | Notes |
+|---|---|---|
+| local token | `KindForwardedUser{via}`: the same rights as the local token | except the `local` class, which is never forwarded anyway. So the user's pairing key and credentials never leave a node by forwarding. |
+| OIDC user | the same, subject kept | the owner does not check the JWT again (it may not know the issuer). The entry node did. |
+| device token (later, exposed node) | the same as OIDC, subject = device id | see open question 3 |
+| pairing key (a peer using the normal API with the pairing key) | `KindPairing` | the same limits a pairing caller has on the owner today: it can never escalate to user rights by forwarding |
+| a cat's MCP token (a Purrvisor toy on a remote kitten, M5) | `KindAgent{agent_id}` | the owner checks the toy's rule against the replicated agent rows (is the caller the kitten's parent, which scopes, is the toy enabled) |
+| the entry node itself (core actions: pokes, outbox) | refused on `/mesh/forward` | node-originated calls use their own `/mesh/*` routes (F6) |
+
+Every forwarded write is logged by the owner (`slog` at info with from node, caller kind, route and status) and kept in `forward_request`.
+
+**When the owner is unreachable**: `409 {code:"replica", owner_node, owner_name, owner_offline: true, reason: "no_route"|"timeout"|"key_changed"|"revoked", since}`. Nothing was applied, and nothing is queued. `timeout` after the request was written is the one ambiguous case. The message says "may have been applied; Retry is safe", because Retry reuses the key.
+
+**Alternatives considered.**
+- *Send the original request to the owner's normal route with a signature plus an "on behalf of" header.* This needs no envelope, but the owner's normal routes would then accept peer signatures. Today `peerAllowed` confines peer credentials to `/mesh/*`, and that rule is worth keeping: one route where a peer may speak for a user is easier to audit than every route.
+- *A durable queue for writes while the owner is offline* (sync.md open question 2, proposal). The user decided "never queue silently". A user action either happens now or is refused with the reason. Only node-originated messages (a kitten's `report_done` to a Purrvisor on another node) get a durable, visible outbox (F6), because dropping them loses information and nobody is waiting on them in a dialog.
+- *Forward reads too, for freshness.* Replicas are the point of sync, and reads must work while the owner is down. Only `ownerRead` routes, for data that never syncs, are forwarded.
+
+### 5. Live data
+
+- **Persistent facts come through sync.** Every applied page already publishes the local `*.changed`/`*.updated` events. After a forwarded write, the owner nudges the entry node at once (`POST /mesh/nudge`), and slice F4 builds the `wait=` long-poll on `/mesh/ops` that sync.md lists as not built. So the replica row follows the forward response within about one round trip. The UI also has the forward response itself right away.
+- **Transient events are relayed.** The owner serves `GET /mesh/events?types=transient` (WebSocket over any route): its `events.Transient` events (`message.delta`, `task.output`) and any type the contract marks `relay: true`. The entry node subscribes to a peer while it has at least one UI client on `/ws/events` **and** that peer owns at least one non-retired agent. It republishes the events to its own subscribers without storing them (they are transient, so `?after=` resume is unaffected). There is no relay of persistent events, so the UI never gets a fact twice.
+- **PTY and task terminals**: `/ws/pty/{id}` and `/ws/task/{id}` of a remote cat are `agent`/`ownerRead` class and go through `/mesh/forward/stream`. Masking stays on the owner (`PTYOut`, the per-viewer `vault.Stream`), so secret values are masked before the bytes leave the owner. On a relayed route the stream is inside the pinned TLS.
+- **Node picker**: routes of class `node` take `?node=`. In the UI the node-specific settings (keep awake, task limits, storage, local model, janitor and deploy, account logins, worker mode, docker mode) show a node picker, defaulting to the node the UI talks to. Everything else has no node in the UI, beyond the owner badge the agent list already shows.
+
+### 6. Reachability UX
+
+Settings → Cat Trees, per peer:
+- A route badge: `direct · LAN · 3 ms`, `direct · public · 41 ms`, `reverse · deneb keeps a link`, `relayed via altair · 58 ms`, or `unreachable since 12:04`, with the last error of each address (`connection refused at https://…`, `TLS: certificate expired`, `401 wrong_target`, `key_changed`).
+- The address list with source and last result. **Add address** (typed URL, probed at once, shows the result), **Pin** and **Remove** (user addresses only).
+- For this node: **Addresses** (the advertised `lan` ones shown read-only, plus `public` URL and manual extras editable: node settings `mesh.public_url`, `mesh.addresses` through `PUT /settings/mesh`, class `node`), **Relay for other nodes** (`mesh.relay`), and whether the external listener is on (read-only, it is process config).
+- A cat's owner badge shows the route when it is not direct ("deneb · relayed via altair"), so slowness has a visible cause.
+
+Errors in the UI (toast or inline, always with the node name):
+- Owner offline: "Whiskers runs on deneb, which is unreachable (no route since 12:04). Nothing was sent." [Retry] [Cat Trees].
+- Ambiguous timeout: "deneb did not answer in time; the message may have arrived. Retry is safe." [Retry].
+- Key changed or revoked: "deneb's key changed; calls to it are refused until you re-pair it." [Cat Trees].
+- A PTY over a route that drops: the terminal shows "reconnecting to deneb…", and the UI reattaches through whatever route comes up (PTY output is not replayed, as today).
+
+### 7. Exposure and listeners
+
+- **Process config, not settings**: `--external-listen` / `MEOWSTRO_EXTERNAL_LISTEN` (e.g. `0.0.0.0:7443`, behind traefik, which terminates TLS with Let's Encrypt). It is deployment config that lives next to the compose file and the traefik labels, and it must be known before the API starts. A wrong database setting should not lock a headless node out. `deploy/` gets a compose example with traefik labels (slice X).
+- **What it serves**: `/api/v1/mesh/*` with signature v2 only; `/api/v1/info` signed only (the pinned-peer view); with `--external-pairing` (off by default) also the pairing key on `/api/v1/info` and `/api/v1/mesh/register`, for pairing a node from outside the LAN. Later the device-token API (open question 3).
+- **What it does not serve**: everything else. No `/healthz` (traefik checks the internal listener), no `/mcp/`, no `/cat/secrets`, no `/git/`, no local token, no OIDC unless open question 3 says so. An unauthenticated or non-allowed request gets `404` with an empty body, the same as an unknown path, so a scanner cannot tell it is Meowstro. Failed credentials count towards the existing rate limit (`429`).
+- **The internal listener** (`--listen`) is unchanged: loopback for the Mac app, the LAN address on deneb.
+- **Change to the remote-access item (flagged).** That item said "`/mesh/*` is not routed externally; only the client API and websockets". The routing item reverses it: peers need `/mesh/*` on an exposed node for direct calls, reverse links and relays. So `/mesh/*` (signed only) is the **only** thing routed externally by default, and the client API is not. The rest of that item still stands: TLS at traefik, rate limits, the pairing key and local token never sent over the internet (pairing from outside is opt-in), and per-device tokens for a UI without a local node.
+- Any node may be exposed, not only Altair. With deneb exposed (the 24/7 node), the MBP offsite reaches it directly. Altair is a second way in and a relay for LAN-only nodes.
+
+### 8. Threat model
+
+Assets: shell on every machine (cats run code), provider logins, vault and git secrets, the transcripts. The trust model stays "a pinned peer is trusted" (sync.md decision 7). This design adds routes, so the questions are what a route, a relay or a stolen node can do.
+
+| Threat | What it can do | Mitigation |
+|---|---|---|
+| **Internet scanner** on an exposed node | probe, brute force | external listener: `404` to everything unauthenticated, no fingerprintable route, rate limit on failed credentials, pairing key not accepted by default, TLS at traefik. Verifying a signature for an unknown `from` is a map lookup (no crypto), so it is cheap to reject. |
+| **Malicious relay** (a compromised paired node on the path) | see who talks to whom, when and how much; drop or delay | cannot read (inner TLS pinned to both keys), cannot redirect (the TLS handshake proves the target's key; v2 `to`), cannot replay (TLS; v2 nonce), cannot change a call (TLS, signature). Dropping is a failure: `Do` fails over to another route, and the badge shows the relay. |
+| **Route poisoning** (a peer claims routes it does not have) | attract traffic, black-hole it | it only ever gets ciphertext. Routes are scored by results: a relay whose pipes fail is skipped for 10 minutes. |
+| **Network attacker on the LAN** | sniff, inject on plain HTTP | as today (direct LAN calls are signed but not encrypted, so a LAN sniffer sees mesh bodies, not secrets: envelopes are sealed). v2 adds target and nonce, so an injected replay or a call captured for one node fails at another. Recommendation in the Cat Trees help: HTTPS on the LAN listener too. |
+| **Compromised peer** (its node identity and disk in an attacker's hands) | everything a pinned peer may do: forward as the user, write shared rows, receive sealed secrets, run cats it owns | unchanged trust model, but it **cannot impersonate another node** (signatures), cannot forge owned rows of other origins (sync ownership rule), cannot get pairing keys or credentials through forwarding (the `local` class), and its forwarded writes are on record at the owner (`forward_request`, logs). Response: revoke it (mesh-wide, see open question 1) and rotate secrets, as 4b already says. |
+| **Replay** | repeat a captured signed call | v2 `to` and nonce (10 minute set). Writes are idempotent on durable keys, which covers the restart gap. Inside a relay: TLS. |
+| **Stolen device** (MBP or Android) | the node identity, local token, pinned keys and opened secrets are on its disk. An attacker with the disk unlocked can act as that node and as the user through forwarding. | FileVault and the login password are the first layer (say so in the docs). Revoke the node on any node: with open question 1's recommendation a revocation is a synced, add-only row, so every node refuses its key from the next sync round, even the nodes the user cannot reach right now. Rotate the provider and vault secrets it held. Device tokens (Android) are revoked the same way, and the OIDC session in Authentik. Later: keep the Mac node's identity in the keychain. |
+| **Exhaustion through links or relays** | many streams, large pipes | per pair: 1 link, at most 100 h2 streams, 8 relay pipes, the relay token bucket. Relaying can be turned off per node. |
+
+What this design does **not** protect against: a malicious paired node using its full rights (that is trust model decision 7, unchanged), and metadata (traffic patterns) visible to a relay.
+
+### 9. Migration of the app connection
+
+1. **Now to F4**: the app keeps talking to `primary_node_id` directly, with the read-only local fallback. Every node still answers `409 replica` for remote-owned writes, because the app normally talks to the owner (deneb).
+2. **F2 and F4 deployed on all nodes**: the local MBP node forwards. The app's fallback stops being read-only: when deneb is not directly reachable, writes through the local node are forwarded along whatever route exists.
+3. **F5 (frontend)**: the app always talks to its local node (the entry node). The direct path, with its credential fetch and fallback logic, is removed. `GET /nodes/{id}/credential` is deprecated, and then removed one release later. So the pairing key no longer goes to the app at all, which is a security gain.
+4. `primary_node_id` stays, with a new meaning: the **home node**, the default node for new cats (`spawn` class) and the node a UI without a local node connects to first. The setting keeps its name, key and API, so no migration is needed.
+
+### 10. Fit with the sync slices and the cat move
+
+| Slice | Effect |
+|---|---|
+| sync-node-local 2 (backlog and claim log) | A claim for a Purrvisor on another node is `agentBody` class and is forwarded to the claimer's owner (F3). Until then, `409 replica` as today. The claim log itself is unaffected. |
+| 3 (issue sync) | "Run now" is forwarded to the poller node (`node` class, `?node=` = `issue_sync.node_id`). Choosing the poller node is a shared column. |
+| 4 (usage and deploy history) | Read locally as designed. `request_deploy` for another node becomes possible through the `node` class (the Linux deploy integration is still separate). |
+| 5 (fencing) | The owner's forward handler resolves ownership with the same `RequireOwner` (plus `epoch` after slice 5). A forward that arrives after a move gets `not_owner` with the new owner and epoch, and the entry node follows once. |
+| 6 (write forwarding) | **Replaced** by this note's slices F1–F3 and F6. |
+| 7 / cat move M0–M7 | The move calls (`/mesh/agents/{id}/move/*`) go through `Do`, so a move to or from a node behind NAT or on a relay works. B pulls the bundle from A over whatever route there is. Activation through sync already works transitively. Move precondition 1 (`replica`) goes away with F2: `POST /agents/{id}/move` is `agent` class, so *Move to…* works from any node. Precondition 4 "B online" becomes "B has a route". **M5** needs F6 (the poke outbox) and F2 with `KindAgent` (supervise tools across nodes). |
+| sync stages 1–4b | Unchanged protocols. Pulls run over routes, so a node behind NAT is pulled by others through its reverse link, and two nodes that only share a relay sync directly instead of through op relay. "Pull, never push" stays: a reverse link changes who dials, not who pulls. |
+
+## Slice plan
+
+Each slice lands alone, with its tests. e2e tests run two or three in-process nodes (`startNodes`, `provider.Fake`, the fake clock) on a **test network**: a new `meshtest.Net`, injected through `core.Config.MeshDialer`. Every node's `mesh.Client` dials through it. It has a reachability matrix (`net.Block(a, b)`, `net.NAT(a)`: nobody can dial a, a can dial out) and can wrap any node's relay pipes with a recorder or a tamperer. The nodes' advertised addresses are their `httptest` URLs plus unreachable fake ones. Waits use `node.route` and the existing event helpers, never sleeps. Tests that set a process global stay serial, as AGENTS.md says.
+
+Order: R0 → R1 → {R2, X} → R3 → R4 → R5; F1 after R0; F2 after R1 and F1; F3, F4 after F2; F5 after F4; F6 after F2. Routing (R) and forwarding (F) are independent enough to build in parallel after R1.
+
+| # | Slice | Contents | e2e tests |
+|---|---|---|---|
+| R0 | Transport seam | `internal/mesh` with `Client.Do`/`Stream`, one direct route per peer (= `node.url`). `peerReq`, `peerCall`, `RegisterWithPeer`, `POST /nodes` probe moved onto it. `Config.MeshDialer`, `meshtest.Net`. A lint test against raw peer HTTP. No behaviour change. | All existing sync, secrets, placement and pairing e2e tests pass unchanged over `meshtest.Net`. A blocked pair in the net marks the peer offline. |
+| R1 | Signature v2 | `to`, `from`, nonce, replay set, `Meowstro-Body: stream`, `capabilities.mesh = 2`, v1 accepted from old peers, `mesh.accept_v1` | A call signed for C and sent to B is refused `wrong_target`. The same nonce twice is refused. A node on v1 (capability absent) still syncs with a v2 node. The A-B-C secrets plaintext test still passes. |
+| X | External listener | `--external-listen`, `--external-pairing`, the allowlist, `404` for the rest, `deploy/` traefik example, auth.md section | Through the external server: every non-mesh route and every unauthenticated request → empty `404` (the test walks the registered routes); `/mcp/`, `/healthz` absent; a signed mesh call works; the pairing key is refused unless `--external-pairing`. |
+| R2 | Addresses, probing, direct ranking | `addresses` in `/info` and `/mesh/routes`, `GET /mesh/ping`, `node_address` (migration), settings `mesh.public_url`/`mesh.addresses`, `PUT /settings/mesh`, pin/add/remove routes, route table, `GET /nodes` `route`, event `node.route` | A peer with two addresses, the first blocked, syncs over the second. A pinned address wins over a faster one. Blocking every address → `unreachable`, then unblocking → `direct` (fake clock advances the probe). |
+| R3 | Reverse link | `GET /mesh/link`, HTTP/2 over the WebSocket, detection from `/mesh/routes`, keepalive and backoff, the link as a route | `net.NAT(A)`: B pulls A's ops, a blob and a repo bundle from A through the link. A placement job from B runs on A. Killing the link: B shows `unreachable`, A reconnects, sync resumes. |
+| R4 | Relay, one hop | `/mesh/relay`, `/mesh/relay/in`, inner pinned TLS, route choice via peers' route tables, relay limits and `mesh.relay` | `net.Block(A, C)` both ways, both reach B: A and C sync directly through B (cursors show the route is not op relay), a forwarded call works (after F2). **The recorder on B sees no plaintext marker** from A's or C's bodies. A tampering pipe (one flipped byte) → TLS failure and failover. B pointing A's pipe at D → handshake fails (wrong key). `net.NAT(C)` plus relay: A → B → C over B's link to C. |
+| R5 | Introductions and mesh-wide revocation (after open question 1) | a peer's `/mesh/routes` carries its pinned peers' identity docs, signed by it; introduced keys pinned as `intro`; a shared add-only `node_revocation(node_id, fingerprint, at, by)` table honoured by the signature check and by secret sealing | A paired with B only learns C from B and forwards to C. Revoking C on A → B and (after sync) every node refuses C's signature and stops sealing to it. A revoked key cannot be reintroduced. |
+| F1 | Ownership classes | `routeIO.Owner`, the class table above, `TestEveryRouteDeclaresOwnership`, `assignment` owner kind, `409 replica` gains `owner_offline`/`reason` (contract regenerated). Still refuses instead of forwarding. | Every route has a class. The existing replica 409 tests pass. New: `/assignments/{id}` writes on a replica → `409 replica`. |
+| F2 | Forwarding of agent-owned writes | `POST /mesh/forward`, `forward_request` (migration), caller mapping, `not_owner` follow-up, `Idempotency-Key`, nudge after a forwarded write | From B on A's cat: send a message (Fake turn runs on A), answer a Hairball, add a work item, approve an assignment, all with the same result as calling A. The result appears on B through sync. The same key twice → one write (`replayed`). A blocked → `409 replica owner_offline`, nothing applied. A pairing-key caller's forward cannot reach a user-only route. **3 nodes with `net.NAT(A)` and with a relay: the same calls work.** A moved cat → `not_owner` and one follow-up. |
+| F3 | Node-scoped and owner reads, claims, spawn | `node` class with `?node=`, `ownerRead` (diff, changes, task output), `agentBody` for claims and `POST /work`, `spawn` with `node_id` | From B: set A's keep-awake and task limits; read the diff of A's cat; claim a backlog item for A's Purrvisor (after sync-node-local slice 2); spawn a cat on A. `local` routes are never forwarded (the test walks them). |
+| F4 | Live data | `GET /mesh/events?types=transient`, demand-driven subscription, contract flag `relay`, `GET /mesh/forward/stream` for `/ws/pty` and `/ws/task`, `wait=` long-poll on `/mesh/ops` | A UI WebSocket on B receives `message.delta` of a Fake turn on A, also with A behind NAT and via a relay, and nothing twice. A PTY on A echoes through B. A vault value typed in A's shell arrives masked on B. No UI client on B → no subscription. |
+| F5 | App on its local node | The frontend talks only to its entry node: route badges and address editing in Cat Trees, node picker on node-scoped settings, error texts above, `Idempotency-Key` per action, removal of the direct path, storyboard and prototype, contract test lines | Flutter tests: route badge states, picker, owner-offline toast with Retry reusing the key. Backend: `GET /nodes/{id}/credential` marked deprecated in api.md. |
+| F6 | Node-originated outbox | A durable `mesh_outbox(id, to_node, route, body, attempts, next_at, created_at)` for pokes, kitten reports and toy notifications to a remote agent's owner. `POST /mesh/poke`. Visible in `/sync/status` (count, oldest). Never used for user writes. | A kitten on A reports done to its Purrvisor on B. With B blocked, the poke waits in A's outbox and is delivered once when B returns (idempotent by id). This is the cat-move M5 prerequisite. |
+
+Docs per slice: api.md (the routes and their behaviour; the contract is generated), data-model.md (new tables, generated sections by `gendocs`), sync.md (status line), auth.md (X, R1, R5), architecture.md (status of the Node mesh section), the storyboard (F5). Roadmap and features boxes as each lands.
+
+## Open questions for the user
+
+1. **Pair once, join the mesh?** Today every pair of nodes must be paired by hand (sync.md decision 8: no auto-discovery). For "every node equal, multi-node invisible", a node paired with any one node would get the others introduced: their keys, vouched for by the node you paired with, and their addresses. *Recommendation: yes, introductions (R5), together with mesh-wide revocation (removing a node anywhere revokes it everywhere, an add-only synced row).* Without it, the MBP must also be paired with Altair by hand before Altair can relay for it.
+2. **How much may a forwarded user do on another node?** *Recommendation: everything the local user can do there (including node settings, storage and shutdown, with a confirm dialog that names the node), except the `local` class, which hands out credentials (pairing key, node credentials) or changes pairings.* The alternative is a narrower "remote user" role, at the cost of "manage everything from anywhere".
+3. **A UI without a local node (Android, a borrowed laptop).** It connects to an exposed node's external listener. *Recommendation: per-device tokens (issued from a trusted session, listed and revocable in Settings, never the local token or the pairing key over the internet), with traefik forward-auth / OIDC (Authentik) as an optional extra layer. Build it with the Android work, not now.* The alternative is Android running its own node, which is heavier (background limits) and gives it a full node identity.
+4. **Relay depth.** *Recommendation: one hop in v1.* Every topology named so far needs at most one (MBP offsite → Altair → deneb on the LAN, or deneb exposed and reached directly). Multi-hop means route loops and hop limits. Add it when a real topology needs it.
+5. **Which nodes to expose.** *Recommendation: expose deneb (24/7, and where the cats live) and Altair (already runs traefik), both through `--external-listen` behind traefik with TLS; the MBP is never exposed and uses reverse links.* With only Altair exposed, deneb is reached through a relay from offsite, which works but adds a hop to every cat action.
+6. **Retiring the direct-to-primary path.** *Recommendation: after F5, the app talks only to its local node; remove `GET /nodes/{id}/credential` one release later; `primary_node_id` stays as the "home node" (default for new cats, first choice for a UI without a local node).* The alternative is keeping the direct path as a second way in, which keeps the pairing key in the app and two code paths for every failure.

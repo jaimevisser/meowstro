@@ -10,7 +10,9 @@
                      agent processes (ACP / claude headless)         agent processes
 ```
 
-A **node** is one backend instance. The UI connects to one or more nodes; nodes also connect to each other. Each node owns its own SQLite file and is authoritative for the agents, worktrees and sessions it runs. Connected nodes converge on shared state (projects, canvas, feed, agent metadata) and agents can fail over when a node disappears; see [sync.md](sync.md).
+A **node** is one backend instance. Each node owns its own SQLite file and is authoritative for the agents, worktrees and sessions it runs. Connected nodes converge on shared state (projects, canvas, feed, agent metadata) and agents can fail over when a node disappears; see [sync.md](sync.md).
+
+**One workspace (design, not built: [design/mesh-one-workspace.md](design/mesh-one-workspace.md)).** The UI talks to one node, its *entry node* (the local node on the Mac, any exposed node for a UI without one). Reads come from that node's replicas. A write to something another node owns is forwarded by the entry node to the owner (`POST /mesh/forward`), which authorises it again. Nodes reach each other directly, over a reverse link (a node behind NAT dials out), or through a one-hop relay, all through one mesh transport. This replaces the earlier plan of an app that connects to several nodes and merges their views. Until it ships, the Mac app talks to the primary node (`primary_node_id`) directly and falls back to the local node, where replicated cats are read-only (`409 replica`).
 
 ## Backend packages (planned)
 
@@ -19,7 +21,7 @@ A **node** is one backend instance. The UI connects to one or more nodes; nodes 
 | `internal/store` | SQLite access (modernc.org/sqlite, WAL), migrations, FTS search |
 | `internal/api` | HTTP + WebSocket server for UI and peers; auth; `routeIO` declares each route's bodies |
 | `internal/contract` | the generated API and event contract (`docs/contract/api.json`): JSON schemas by reflection from the Go types, the event catalog, payload checks ([api.md](api.md#contract)) |
-| `internal/mesh` | peer registry, pairing, capability exchange, remote calls, event relay |
+| `internal/mesh` | (planned, [design/mesh-one-workspace.md](design/mesh-one-workspace.md)) the one transport for peer calls: `Client.Do(peer, req)`, route table (direct, reverse link, relay), signature v2, forwarding client, transient event relay. Peer calls live in `core` (`peerReq`, `peerCall`) until then |
 | `internal/git` | clone/fetch/push, worktrees, diffs; upstream drivers |
 | `internal/upstream` | `github` (via `gh`), `mesh` (peer node), later gitlab/gitea |
 | `internal/provider` | provider accounts, home dirs, login flows, ACP + claude-headless adapters |
@@ -119,7 +121,7 @@ macOS idle-sleeps a node that is only waiting on its cats: on 2026-12-31 the Mac
 
 ## Node mesh
 
-- **Auth**: a local token for the local app, a **pairing key** for node↔node (headless nodes need no identity provider; planned upgrade to signed calls with swapped node keys), optional OIDC (Authentik) for humans on network listeners. See [auth.md](auth.md).
+- **Auth**: a local token for the local app, a **pairing key** to introduce a node (headless nodes need no identity provider), then calls signed with the pinned Ed25519 node keys (stage 4b, built; `/mesh/*` accepts only those), optional OIDC (Authentik) for humans on network listeners. See [auth.md](auth.md). Planned: signature v2 with the target node and a nonce, so a call cannot be redirected or replayed ([design/mesh-one-workspace.md](design/mesh-one-workspace.md#3-signatures-v2-and-sealing)).
 - **Capabilities** are advertised and refreshed on connect (`node.capabilities` JSON):
   ```json
   { "os": "linux", "arch": "arm64", "in_container": true,
@@ -127,8 +129,10 @@ macOS idle-sleeps a node that is only waiting on its cats: on 2026-12-31 the Mac
     "git": true, "gh": true, "accounts": ["acct_01H…"], "max_agents": 8 }
   ```
 - **Offloading**: a Purrvisor (or the user) chooses a target node when spawning an agent. The scheduler filters by capability (needs docker? has the provider account? has the repo or can fetch it?) and load, otherwise the user's explicit choice wins. The spawning node keeps the parent/child link; the executing node runs the process and streams events back.
-- **Event relay**: each node exposes one WebSocket event stream. A node subscribes to peers it has remote agents on and mirrors events into its own `event` table, so the UI only needs one node connection (it can also connect to several).
-- **Failure**: a peer going offline marks its agents `unreachable` (not failed); they resume streaming on reconnect since the executing node keeps running.
+- **Routing** (design, not built): every peer call (sync pulls, blobs, bundles, `/mesh/secrets`, placement, moves, forwarding) goes through one transport, `mesh.Client.Do(peer, req)`, which picks the best route per peer: **direct** (the peer's advertised LAN, public and manual addresses, probed and ranked; the user can add or pin one in Cat Trees), **reverse** (a node that cannot be dialled keeps an outbound WebSocket link to a reachable peer and serves that peer's calls over it as HTTP/2 streams), or **relayed** (one hop through a third node, with TLS 1.3 pinned to both node keys inside the pipe, so the relay reads nothing and cannot redirect). Each peer shows its route in Cat Trees. No VPN: exposed nodes listen on a separate `--external-listen` (behind traefik) that answers only signed `/mesh/*` calls and `404` to everything else.
+- **Forwarding** (design, not built): every API route declares an ownership class (agent-owned, node-scoped, shared, local-only; generalises `ownerKind`). A write whose owner is another node is sent to it as `POST /mesh/forward` with the caller's identity at the entry node and an idempotency key; the owner authorises it again and its answer is returned unchanged. Owner unreachable: `409 replica` with `owner_offline: true` and a reason, never queued.
+- **Event relay**: each node exposes one WebSocket event stream, and persistent facts reach other nodes through sync (each node publishes its own events when it applies a peer's rows). Planned: the entry node subscribes to the transient events (`message.delta`, `task.output`) of the peers that own agents while it has UI clients, and proxies `/ws/pty` and `/ws/task` of remote cats as streams, so the UI needs only one node connection.
+- **Failure**: a peer with no working route marks its agents `unreachable` (not failed); they resume streaming on reconnect since the executing node keeps running. Reads keep working from replicas.
 
 ## Git model
 
@@ -224,6 +228,8 @@ Flutter, Riverpod, three resizable panes (`multi_split_view`). Canvas via a cust
 ## Security notes
 
 Agents execute code. Mitigations: worktree-scoped cwd, per-account homes, docker modes above, per-agent MCP tokens, node tokens stored hashed on the receiving side, permission requests (ACP) surfaced as feed items instead of auto-approved by default.
+
+**Exposed nodes** (design, not built): a node reachable from the internet does so only through `--external-listen` behind TLS (traefik), which serves signed `/mesh/*` calls and nothing else (no local token, no MCP, no `/healthz`; `404` to anything unauthenticated). Threat model (malicious relay, compromised peer, replay, stolen device): [design/mesh-one-workspace.md](design/mesh-one-workspace.md#8-threat-model).
 
 **Vault secrets on demand.** Vault secrets are not in a cat's env by default (mode `on_demand`; `auto` is the opt-in old behaviour). Every cat process gets `MEOWSTRO_NODE_URL` and `MEOWSTRO_CAT_TOKEN` (a per-cat token that can only fetch secrets, separate from the MCP token) and a `meowstro` wrapper in `<data>/hooks-bin` (first on its `PATH`) that execs the node binary's `secret` subcommand. `meowstro secret run NAME -- cmd` asks the node (`POST /cat/secrets`) and starts `cmd` with the values in its env only. The node checks scope, `expose`, `kittens` and the mode on every fetch (so revocation is immediate), asks the user for `ask` secrets through an approval Hairball, and logs each decision in `vault_access` (an ask whose helper went away is closed and logged `abandoned`). Existing secrets became `on_demand` too (migration 0035 default). Masking covers every value the cat could fetch, on every outbound path ([outbound sink](#core-services-and-lock-order)). Honest limit: the token is in the env of every process the cat starts, so a child process can fetch the secrets the cat can (logged, and `ask` still needs the user); the point is that values are no longer inherited silently, a revoke applies at once, and who fetched what is on record.
 
