@@ -277,6 +277,11 @@ func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
 		`ALTER TABLE attachment DROP COLUMN orig_width`,
 		`ALTER TABLE attachment DROP COLUMN height`,
 		`ALTER TABLE attachment DROP COLUMN width`,
+		`DROP TRIGGER backlog_work_done`, // 202701011600_backlog_claim ran at Open and runs again (claim_head goes with backlog_item)
+		`DROP TRIGGER backlog_work_cancelled`,
+		`DROP TRIGGER backlog_work_deleted`,
+		`DROP VIEW backlog_claim_newid`,
+		`DROP TABLE backlog_claim`,
 		`DROP TABLE deploy_request`, // 202701011200_deploy_requests ran at Open and runs again
 		`DROP TABLE deploy`,
 		`ALTER TABLE message DROP COLUMN delivery`, // 0036 ran at Open and runs again

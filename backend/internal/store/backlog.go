@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -32,6 +33,12 @@ type BacklogItem struct {
 	BlockedBy       []string `json:"blocked_by"`
 	// Issue is set for items imported from a tracker issue (issue sync); additive.
 	Issue *IssueLink `json:"issue,omitempty"`
+	// LostClaims are claims made on another node while the nodes could not see each other, that lost to the
+	// earlier claim the item shows (read from the claim log; the board can say "also claimed by X (lost)").
+	LostClaims []LostClaim `json:"lost_claims"`
+	// DepConflict: the item is on a dependency cycle that two nodes closed concurrently. The cycle's newest edge is
+	// ignored (it does not block), none is deleted: the user removes one.
+	DepConflict bool `json:"dep_conflict"`
 }
 
 // Backlog errors the core maps to HTTP statuses.
@@ -62,38 +69,124 @@ func scanBacklog(r interface{ Scan(...any) error }) (BacklogItem, error) {
 	if json.Unmarshal([]byte(labels), &b.Labels) != nil || b.Labels == nil {
 		b.Labels = []string{}
 	}
-	b.DependsOn, b.BlockedBy = []string{}, []string{}
+	b.DependsOn, b.BlockedBy, b.LostClaims = []string{}, []string{}, []LostClaim{}
 	return b, err
 }
 
-// fillDeps sets DependsOn, Blocked and BlockedBy of the items (all of one scope given by `where` on item i).
-func fillDeps(ctx context.Context, q queryer, items []BacklogItem, where string, args ...any) error {
-	rows, err := q.QueryContext(ctx, `SELECT d.item_id, d.depends_on_id, x.status FROM backlog_dep d
-		JOIN backlog_item x ON x.id=d.depends_on_id JOIN backlog_item i ON i.id=d.item_id WHERE `+where+` ORDER BY d.depends_on_id`, args...)
+// fillDeps sets DependsOn, Blocked, BlockedBy and DepConflict of the items (all of one project). Each node refuses a
+// cycle against the edges it sees, but two nodes can close one concurrently (x->y on one, y->x on the other). The
+// edges are therefore taken in the order they were born (the _born hlc of backlog_dep, then the key) and an edge that
+// would close a cycle is ignored: it does not block, and every item on that cycle is flagged DepConflict. The rule
+// depends only on the synced edges and their clocks, so every node reads the same result.
+func fillDeps(ctx context.Context, q queryer, items []BacklogItem, projectID string) error {
+	rows, err := q.QueryContext(ctx, `SELECT d.item_id, d.depends_on_id, x.status, COALESCE(c.hlc,'') FROM backlog_dep d
+		JOIN backlog_item x ON x.id=d.depends_on_id JOIN backlog_item i ON i.id=d.item_id
+		LEFT JOIN crdt_clock c ON c.tbl='backlog_dep' AND c.pk=d.item_id||'/'||d.depends_on_id AND c.col='_born'
+		WHERE i.project_id=?`, projectID)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	idx := map[string]int{}
-	for i := range items {
-		idx[items[i].ID] = i
-	}
+	type edge struct{ item, dep, status, born string }
+	var edges []edge
 	for rows.Next() {
-		var item, dep, st string
-		if err := rows.Scan(&item, &dep, &st); err != nil {
+		var e edge
+		if err := rows.Scan(&e.item, &e.dep, &e.status, &e.born); err != nil {
+			rows.Close()
 			return err
 		}
-		if i, ok := idx[item]; ok {
-			items[i].DependsOn = append(items[i].DependsOn, dep)
-			if st != "done" {
-				items[i].BlockedBy = append(items[i].BlockedBy, dep)
+		edges = append(edges, e)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	sort.Slice(edges, func(i, j int) bool {
+		a, b := edges[i], edges[j]
+		if a.born != b.born {
+			return a.born < b.born
+		}
+		if a.item != b.item {
+			return a.item < b.item
+		}
+		return a.dep < b.dep
+	})
+	adj := map[string][]string{}
+	// pathFrom returns the nodes of a path from -> to over the kept edges (nil when there is none)
+	pathFrom := func(from, to string) []string {
+		prev := map[string]string{from: ""}
+		queue := []string{from}
+		for len(queue) > 0 {
+			n := queue[0]
+			queue = queue[1:]
+			if n == to {
+				var p []string
+				for x := to; x != ""; x = prev[x] {
+					p = append(p, x)
+				}
+				return p
+			}
+			for _, m := range adj[n] {
+				if _, ok := prev[m]; !ok {
+					prev[m] = n
+					queue = append(queue, m)
+				}
+			}
+		}
+		return nil
+	}
+	conflict := map[string]bool{}
+	kept := map[string][]edge{}
+	all := map[string][]string{}
+	for _, e := range edges {
+		all[e.item] = append(all[e.item], e.dep)
+		if cyc := pathFrom(e.dep, e.item); cyc != nil {
+			for _, n := range cyc {
+				conflict[n] = true
+			}
+			continue
+		}
+		adj[e.item] = append(adj[e.item], e.dep)
+		kept[e.item] = append(kept[e.item], e)
+	}
+	for i := range items {
+		it := &items[i]
+		it.DependsOn = append([]string{}, all[it.ID]...)
+		sort.Strings(it.DependsOn)
+		it.BlockedBy = []string{}
+		for _, e := range kept[it.ID] {
+			if e.status != "done" {
+				it.BlockedBy = append(it.BlockedBy, e.dep)
+			}
+		}
+		sort.Strings(it.BlockedBy)
+		it.DepConflict = conflict[it.ID]
+		it.Blocked = it.Status == "open" && len(it.BlockedBy) > 0
+	}
+	return nil
+}
+
+// fillLostClaims sets LostClaims of the items from their claim logs.
+func fillLostClaims(ctx context.Context, q queryer, items []BacklogItem, projectID string) error {
+	rows, err := q.QueryContext(ctx, `SELECT `+claimCols+` FROM backlog_claim WHERE item_id IN (SELECT id FROM backlog_item WHERE project_id=?)`, projectID)
+	if err != nil {
+		return err
+	}
+	all, err := scanClaims(rows)
+	if err != nil {
+		return err
+	}
+	byItem := map[string][]ClaimEntry{}
+	for _, e := range all {
+		byItem[e.ItemID] = append(byItem[e.ItemID], e)
+	}
+	for i := range items {
+		if es := byItem[items[i].ID]; len(es) > 0 {
+			if items[i].LostClaims, err = lostClaimsOf(ctx, q, es); err != nil {
+				return err
 			}
 		}
 	}
-	for i := range items {
-		items[i].Blocked = items[i].Status == "open" && len(items[i].BlockedBy) > 0
-	}
-	return rows.Err()
+	return nil
 }
 
 func getBacklog(ctx context.Context, q queryer, id string) (BacklogItem, error) {
@@ -102,7 +195,10 @@ func getBacklog(ctx context.Context, q queryer, id string) (BacklogItem, error) 
 		return b, notFound(err)
 	}
 	items := []BacklogItem{b}
-	if err := fillDeps(ctx, q, items, `d.item_id=?`, id); err != nil {
+	if err := fillDeps(ctx, q, items, b.ProjectID); err != nil {
+		return b, err
+	}
+	if err := fillLostClaims(ctx, q, items, b.ProjectID); err != nil {
 		return b, err
 	}
 	if l, ok, err := issueLinkOfItem(ctx, q, id); err != nil {
@@ -193,7 +289,10 @@ func (db *DB) ListBacklog(ctx context.Context, projectID string, statuses []stri
 		items = []BacklogItem{}
 		return items, nil
 	}
-	if err := fillDeps(ctx, db, items, `i.project_id=?`, projectID); err != nil {
+	if err := fillDeps(ctx, db, items, projectID); err != nil {
+		return nil, err
+	}
+	if err := fillLostClaims(ctx, db, items, projectID); err != nil {
 		return nil, err
 	}
 	if links, err := db.ListIssueLinks(ctx, projectID); err == nil && len(links) > 0 {
@@ -259,23 +358,32 @@ func (db *DB) UpdateBacklog(ctx context.Context, id string, fn func(*BacklogItem
 	if err := fn(&b); err != nil {
 		return b, err
 	}
-	if b.Status == "done" && prev != "done" {
-		b.DoneAt = Now()
-	}
 	labels, _ := json.Marshal(nonNil(b.Labels))
-	res, err := tx.ExecContext(ctx, `UPDATE backlog_item SET title=?,text=?,intent=?,assignee_agent_id=?,priority=?,labels=?,status=?,done_at=? WHERE id=? AND status=?`,
-		b.Title, b.Text, b.Intent, nullStr(b.AssigneeAgentID), b.Priority, string(labels), b.Status, b.DoneAt, id, prev)
+	res, err := tx.ExecContext(ctx, `UPDATE backlog_item SET title=?,text=?,intent=?,assignee_agent_id=?,priority=?,labels=? WHERE id=? AND status=?`,
+		b.Title, b.Text, b.Intent, nullStr(b.AssigneeAgentID), b.Priority, string(labels), id, prev)
 	if err != nil {
 		return b, err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
 		return b, ErrBacklogState
 	}
+	if b.Status != prev { // the claim status changes only through the claim log
+		kind, ok := userClaimKind[b.Status]
+		if !ok || prev == "claimed" {
+			return b, ErrBacklogState
+		}
+		if _, err := appendClaimTx(ctx, tx, id, kind, "", ""); err != nil {
+			return b, err
+		}
+	}
 	if b, err = getBacklog(ctx, tx, id); err != nil {
 		return b, err
 	}
 	return b, tx.Commit()
 }
+
+// userClaimKind is the log entry of a status the user (or issue sync) sets on an item that is not claimed.
+var userClaimKind = map[string]string{"open": "reopen", "cancelled": "cancel", "done": "done"}
 
 // BacklogReleaseReason is the blocked_reason of a work item whose backlog item was released.
 const BacklogReleaseReason = "released: the backlog item went back to the backlog"
@@ -500,8 +608,6 @@ func (db *DB) AgentHasProject(ctx context.Context, agentID, projectID string) (b
 	return agentHasProject(ctx, db, agentID, projectID)
 }
 
-const unmetDep = `EXISTS (SELECT 1 FROM backlog_dep d JOIN backlog_item x ON x.id=d.depends_on_id WHERE d.item_id=i.id AND x.status<>'done')`
-
 // ClaimBacklog atomically moves an open item into the claimer's work queue, in ONE transaction: eligibility is judged
 // in it (access, addressee, pause/hold, unmet dependencies; NOT whether the Purrvisor is busy: a Purrvisor may hold
 // many claims, which queue behind its one active item) and the conditional UPDATE ... WHERE status='open' is the
@@ -566,14 +672,10 @@ func (db *DB) ClaimBacklog(ctx context.Context, itemID, agentID string) (Backlog
 	}
 	ref, _ := json.Marshal(refMap)
 	w := WorkItem{ID: NewID(), AgentID: agentID, Text: BacklogWorkText(it.Title, it.Text), Intent: it.Intent, State: "queued", SourceRef: ref}
-	now := Now()
-	res, err := tx.ExecContext(ctx, `UPDATE backlog_item AS i SET status='claimed', claimed_by=?, work_item_id=?, claimed_at=? WHERE i.id=? AND i.status='open' AND (i.assignee_agent_id IS NULL OR i.assignee_agent_id=?) AND NOT `+unmetDep,
-		agentID, w.ID, now, itemID, agentID)
-	if err != nil {
+	// the claim is a log entry (the child of the current head); the transaction holds the database, so the
+	// status read above is still the one the entry follows
+	if _, err := appendClaimTx(ctx, tx, itemID, "claim", agentID, w.ID); err != nil {
 		return it, zw, err
-	}
-	if n, _ := res.RowsAffected(); n != 1 {
-		return it, zw, &ClaimError{"conflict", "the item was taken or changed meanwhile"}
 	}
 	if w, err = addWorkTx(ctx, tx, w, "back"); err != nil {
 		return it, zw, err
@@ -606,17 +708,35 @@ func firstNonEmpty(a, b string) string {
 }
 
 // NextBacklog suggests the highest-priority open, unblocked item the agent may claim in the projects it can access.
+// Blocked is judged by fillDeps (which breaks a cycle closed across nodes), not in SQL.
 func (db *DB) NextBacklog(ctx context.Context, agentID string) (BacklogItem, bool, error) {
-	var id string
-	err := db.QueryRowContext(ctx, `SELECT i.id FROM backlog_item i WHERE i.status='open' AND (i.assignee_agent_id IS NULL OR i.assignee_agent_id=?1)
+	rows, err := db.QueryContext(ctx, `SELECT i.id FROM backlog_item i WHERE i.status='open' AND (i.assignee_agent_id IS NULL OR i.assignee_agent_id=?1)
 		AND (i.project_id IN (SELECT project_id FROM agent_project WHERE agent_id=?1) OR i.project_id IN (SELECT project_id FROM agent WHERE id=?1 AND project_id IS NOT NULL))
-		AND NOT `+unmetDep+` ORDER BY i.priority DESC, i.rank, i.created_at, i.id LIMIT 1`, agentID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return BacklogItem{}, false, nil
-	}
+		ORDER BY i.priority DESC, i.rank, i.created_at, i.id`, agentID)
 	if err != nil {
 		return BacklogItem{}, false, err
 	}
-	b, err := db.GetBacklog(ctx, id)
-	return b, err == nil, err
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return BacklogItem{}, false, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return BacklogItem{}, false, err
+	}
+	for _, id := range ids {
+		b, err := db.GetBacklog(ctx, id)
+		if err != nil {
+			return BacklogItem{}, false, err
+		}
+		if !b.Blocked {
+			return b, true, nil
+		}
+	}
+	return BacklogItem{}, false, nil
 }

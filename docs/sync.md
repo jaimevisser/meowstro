@@ -61,6 +61,9 @@ Synced (oplog registry, apply order):
 | `work_item` | owned (pointer) | `id` |  |
 | `task` | owned (pointer) | `id` | not synced: `remote_seq`; redacted: `cwd`; history: `started_at` |
 | `account_node` | owned (pointer) | `account_id`, `node_id` | redacted: `home_path` |
+| `backlog_item` | shared (LWW) | `id` | not synced: `status`, `claimed_by`, `work_item_id`, `claimed_at`, `done_at`, `claim_head` |
+| `backlog_dep` | shared (LWW) | `item_id`, `depends_on_id` |  |
+| `backlog_claim` | owned (pointer) | `id` | not synced: `lost` |
 
 Not synced:
 
@@ -68,8 +71,6 @@ Not synced:
 |---|---|
 | `account_secret` | secret: travels only as an envelope sealed to each node (4b) |
 | `account_usage` | per node |
-| `backlog_dep` | node-local (belongs to backlog_item) |
-| `backlog_item` | node-local (claims land in node-local work queues) |
 | `crdt_clock` | local |
 | `deploy` | node-local (a restart of this machine's app) |
 | `deploy_request` | node-local (belongs to deploy) |

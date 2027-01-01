@@ -44,8 +44,10 @@ func (t *syncTable) ownedTriggers() []string {
 	out := []string{
 		fmt.Sprintf(`CREATE TRIGGER sync_%s_i AFTER INSERT ON %s WHEN %s BEGIN %s %s'%s',%s,'put',1,NULL FROM sync_state s; %s END`,
 			n, n, guard, hlcBump, opInsertHead, n, t.pkExpr("NEW"), tail("NEW")),
-		fmt.Sprintf(`CREATE TRIGGER sync_%s_d AFTER DELETE ON %s WHEN %s BEGIN %s %s'%s',%s,'del',0,NULL FROM sync_state s; %s END`,
-			n, n, guard, hlcBump, opInsertHead, n, t.pkExpr("OLD"), tail("OLD")),
+	}
+	if !t.AppendOnly {
+		out = append(out, fmt.Sprintf(`CREATE TRIGGER sync_%s_d AFTER DELETE ON %s WHEN %s BEGIN %s %s'%s',%s,'del',0,NULL FROM sync_state s; %s END`,
+			n, n, guard, hlcBump, opInsertHead, n, t.pkExpr("OLD"), tail("OLD")))
 	}
 	var changed []string
 	for _, c := range t.Cols {
@@ -138,6 +140,14 @@ func historyCutoff(ctx context.Context, c *sql.Conn, nowMS int64) int64 {
 	return nowMS - d*24*3600*1000
 }
 
+// rejectOp parks an op as rejected (kept for the record, never retried).
+func rejectOp(ctx context.Context, c *sql.Conn, o Op, msg string) error {
+	b, _ := json.Marshal(o)
+	_, err := c.ExecContext(ctx, `INSERT OR REPLACE INTO sync_parked(origin,seq,tbl,pk,op,error,at,rejected) VALUES(?,?,?,?,?,?,?,1)`,
+		o.Origin, o.Seq, o.Table, o.PK, string(b), msg, Now())
+	return err
+}
+
 func applyOwned(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (*Change, error) {
 	if o.Op == "put" && o.Cols == nil {
 		return nil, nil // the row was gone when the peer served this op
@@ -150,11 +160,7 @@ func applyOwned(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (*Change, 
 		owner = o.Origin
 	}
 	if owner != "" && owner != o.Origin {
-		b, _ := json.Marshal(o)
-		msg := fmt.Sprintf("rejected: %s is not the owner of %s %s (%s is)", o.Origin, t.Name, o.PK, owner)
-		_, err := c.ExecContext(ctx, `INSERT OR REPLACE INTO sync_parked(origin,seq,tbl,pk,op,error,at,rejected) VALUES(?,?,?,?,?,?,?,1)`,
-			o.Origin, o.Seq, o.Table, o.PK, string(b), msg, Now())
-		return nil, err
+		return nil, rejectOp(ctx, c, o, fmt.Sprintf("rejected: %s is not the owner of %s %s (%s is)", o.Origin, t.Name, o.PK, owner))
 	}
 	if o.Op == "del" {
 		agent := agentOf(ctx, c, t, o.PK)
@@ -218,7 +224,9 @@ func applyOwned(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (*Change, 
 		for i, col := range cols {
 			m[col] = vals[i]
 		}
-		if err := t.BeforePut(ctx, c, o.PK, m); err != nil {
+		if err := t.BeforePut(ctx, c, o.PK, m); errors.Is(err, errNotOwner) {
+			return nil, rejectOp(ctx, c, o, "rejected: "+err.Error())
+		} else if err != nil {
 			return nil, err
 		}
 	}

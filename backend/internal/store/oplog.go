@@ -40,9 +40,13 @@ type syncTable struct {
 	// Sweep: a late-joiner snapshot deletes the rows the serving owner no longer has (tables with OwnerCol always
 	// are; with OwnerSQL=ownerOfAgent this opts in, matched through agent.node_id).
 	Sweep bool
+	// AppendOnly (owned): rows are deleted only by the cascade of a parent whose own delete op carries them, so no
+	// delete op is captured (a cascade on one node would otherwise send deletes of rows other nodes own).
+	AppendOnly bool
 	// BeforePut runs in the apply transaction before a replica upserts a received row (cols = its decoded columns).
 	// It clears a stale local row that would clash with a unique index the owner keeps (the clashing row's own later
-	// op then restores it). Not part of the registry hash.
+	// op then restores it), or refuses the row: an error wrapping errNotOwner parks the op as rejected (never
+	// retried), any other error fails it (retried). Not part of the registry hash.
 	BeforePut func(ctx context.Context, c *sql.Conn, pk string, cols map[string]any) error
 
 	// AfterApply runs inside the apply transaction, once per applied page (ApplyOps batch, parked retry or snapshot
@@ -151,18 +155,31 @@ var syncTables = []syncTable{
 	// login itself and the secrets never leave the node
 	{Name: "account_node", PK: "account_id", PKCols: []string{"account_id", "node_id"}, Owned: true, OwnerCol: "node_id", NodeCols: []string{"node_id"},
 		Cols: []string{"home_path", "status"}, Redact: map[string]string{"home_path": "''"}},
+
+	// ---- shared backlog (docs/design/sync-node-local-state.md slice 2) ----
+	// content columns merge per column; the claim columns are node-local, materialised from backlog_claim
+	{Name: "backlog_item", PK: "id", Cols: []string{"project_id", "text", "title", "intent", "assignee_agent_id", "priority", "labels", "rank", "created_by", "created_at"}, hasProject: true,
+		AfterApply: claimAfterApply("backlog_item")},
+	// a set of edges; a cycle two nodes close concurrently is broken when it is read (fillDeps)
+	{Name: "backlog_dep", PK: "item_id", PKCols: []string{"item_id", "depends_on_id"}},
+	// the claim log: append-only, each entry owned by the node that wrote it; checked on receipt (checkClaimEntry)
+	{Name: "backlog_claim", PK: "id", Owned: true, OwnerCol: "node_id", AppendOnly: true,
+		Cols:      []string{"item_id", "parent_id", "kind", "agent_id", "work_item_id", "node_id", "hlc", "at"},
+		BeforePut: checkClaimEntry, AfterApply: claimAfterApply("backlog_claim")},
 }
 
 const ownerOfAgent = `SELECT node_id FROM agent WHERE id=?`
 
 // syncExcluded lists the columns of synced tables that deliberately do not sync (none yet).
 var syncExcluded = map[string][]string{"attachment": {"data", "blob_state"}, "message": {"delivery", "delivered_at"} /* node-local delivery state of the queue (0036) */, "provider_account": {"env"}, "mcp_server": {"env", "headers"},
-	"task": {"remote_seq"} /* the owner's read cursor into a placed task's job output */}
+	"task": {"remote_seq"} /* the owner's read cursor into a placed task's job output */,
+	"backlog_item":  {"status", "claimed_by", "work_item_id", "claimed_at", "done_at", "claim_head"} /* materialised on each node from backlog_claim */,
+	"backlog_claim": {"lost"} /* node-local: whether this node handled its own lost claim */}
 
 // syncNotSynced classifies every other table, with the reason (checked by the drift test).
 var syncNotSynced = map[string]string{
 	"node": "local: holds pairing keys (receivers create stubs)", "account_secret": "secret: travels only as an envelope sealed to each node (4b)",
-	"account_usage": "per node", "task_output": "node-local", "job": "node-local (worker side of a placed task)", "job_output": "node-local", "backlog_item": "node-local (claims land in node-local work queues)", "backlog_dep": "node-local (belongs to backlog_item)", "issue_sync": "node-local (the poller runs on the node that owns the project)", "issue_link": "node-local (belongs to backlog_item)", "event": "node-local (decision 5)", "wakeup": "gone (boops)",
+	"account_usage": "per node", "task_output": "node-local", "job": "node-local (worker side of a placed task)", "job_output": "node-local", "issue_sync": "node-local (the poller runs on the node that owns the project)", "issue_link": "node-local (belongs to backlog_item)", "event": "node-local (decision 5)", "wakeup": "gone (boops)",
 	"git_credential_secret": "secret: travels only as an envelope sealed to each node (4b)", "vault_secret_value": "secret: sealed per node, travels only as a vault_secret envelope (4b)", "vault_access": "node-local (the access log of the node the cat fetched on)", "secret_envelope": "local: ciphertext sealed to one peer (4b)", "secret_version": "local", "knowledge_entry": "rebuilt locally from the memory repo",
 	"node_key": "local: pinned peer identities (4b)", "sync_peer": "local", "sync_state": "local", "oplog": "local", "crdt_clock": "local", "sync_cursor": "local", "sync_ack": "local", "sync_parked": "local", "sync_snapshot": "local", "sync_backfill": "local", "oplog_horizon": "local",
 	"schema_migrations": "local: which migration files this node's binary applied",
@@ -335,6 +352,9 @@ func registryHash() string {
 	h := sha256.New()
 	for _, t := range syncTables {
 		fmt.Fprint(h, t.Name, t.PK, t.Cols, t.Filter, t.hasProject, t.Owned, t.PKCols, t.Redact)
+		if t.AppendOnly {
+			fmt.Fprint(h, "append-only")
+		}
 	}
 	fmt.Fprint(h, hlcBump, "v2")
 	return hex.EncodeToString(h.Sum(nil))[:16]
@@ -358,6 +378,10 @@ func (db *DB) SyncInstall(ctx context.Context, origin string) error {
 		return fail(err)
 	}
 	if _, err := conn.ExecContext(ctx, `UPDATE sync_state SET origin=? WHERE id=1`, origin); err != nil {
+		return fail(err)
+	}
+	// claim log entries written before this node knew its id (no origin, no self node row) become its own
+	if _, err := conn.ExecContext(ctx, `UPDATE backlog_claim SET node_id=?1, hlc=hlc||?1 WHERE node_id=''`, origin); err != nil {
 		return fail(err)
 	}
 	want := registryHash()
