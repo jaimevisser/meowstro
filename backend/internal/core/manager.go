@@ -261,6 +261,8 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 	m.firstPoll.Add(1)
 	go m.usagePoller()
 	go m.balanceLoop()
+	// the node started cleanly on this version (migrations applied): old pre-migration backups can go
+	m.Deploy.PruneBackups(ctx)
 	return m, nil
 }
 
