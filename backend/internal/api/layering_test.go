@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"fmt"
 	"go/ast"
+	"go/importer"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"sort"
@@ -17,7 +19,7 @@ import (
 
 // Layering rule (docs/architecture.md "Service pattern"): api and mcp do not write to the store; writes go through
 // core (a Manager method or a service), where the outbound sink, events and invariants live. This test fails on a
-// call to a store write method on the store handle (x.DB, DB or db) in a non-test file of internal/api or
+// call to a store write method on a value of type store.DB (any variable, type-checked) in a non-test file of internal/api or
 // internal/mcp that testdata/store_writes_allowlist.txt does not list. The allowlist holds the violations that
 // existed when the rule was added; it may only shrink (an entry whose count went down must be lowered or removed).
 
@@ -45,14 +47,36 @@ func isStoreWrite(name string) bool {
 	return false
 }
 
-func isStoreHandle(x ast.Expr) bool {
-	switch v := x.(type) {
-	case *ast.SelectorExpr:
-		return v.Sel.Name == "DB"
-	case *ast.Ident:
-		return v.Name == "DB" || v.Name == "db"
+// isStoreDB: t is store.DB or *store.DB (whatever the variable is called, so `db := s.M.DB; db.X()` is caught too).
+func isStoreDB(t types.Type) bool {
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
 	}
-	return false
+	n, ok := t.(*types.Named)
+	return ok && n.Obj().Name() == "DB" && n.Obj().Pkg() != nil && strings.HasSuffix(n.Obj().Pkg().Path(), "/internal/store")
+}
+
+// typeCheck parses and type-checks the non-test files of dir (imports come from source).
+func typeCheck(t *testing.T, fset *token.FileSet, imp types.Importer, dir string) ([]*ast.File, *types.Info) {
+	t.Helper()
+	paths, _ := filepath.Glob(filepath.Join(dir, "*.go"))
+	var files []*ast.File
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, f)
+	}
+	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
+	conf := types.Config{Importer: imp}
+	if _, err := conf.Check(dir, fset, files, info); err != nil {
+		t.Fatalf("type-check %s: %v", dir, err)
+	}
+	return files, info
 }
 
 const allowlistFile = "testdata/store_writes_allowlist.txt"
@@ -62,21 +86,16 @@ const allowlistFile = "testdata/store_writes_allowlist.txt"
 func storeWrites(t *testing.T) map[string]int {
 	t.Helper()
 	got := map[string]int{}
+	fset := token.NewFileSet()
+	imp := importer.ForCompiler(fset, "source", nil)
 	for _, dir := range []string{".", "../mcp"} {
-		files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
-		for _, path := range files {
-			if strings.HasSuffix(path, "_test.go") {
-				continue
-			}
-			fset := token.NewFileSet()
-			f, err := parser.ParseFile(fset, path, nil, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			pkg := "api"
-			if dir != "." {
-				pkg = "mcp"
-			}
+		pkg := "api"
+		if dir != "." {
+			pkg = "mcp"
+		}
+		files, info := typeCheck(t, fset, imp, dir)
+		for _, f := range files {
+			base := filepath.Base(fset.File(f.Pos()).Name())
 			for _, decl := range f.Decls {
 				fn := "(file scope)"
 				if fd, ok := decl.(*ast.FuncDecl); ok {
@@ -96,8 +115,8 @@ func storeWrites(t *testing.T) map[string]int {
 					if !ok {
 						return true
 					}
-					if sel, ok := call.Fun.(*ast.SelectorExpr); ok && isStoreHandle(sel.X) && isStoreWrite(sel.Sel.Name) {
-						got[pkg+"/"+filepath.Base(path)+"\t"+fn+"\t"+sel.Sel.Name]++
+					if sel, ok := call.Fun.(*ast.SelectorExpr); ok && isStoreWrite(sel.Sel.Name) && isStoreDB(info.TypeOf(sel.X)) {
+						got[pkg+"/"+base+"\t"+fn+"\t"+sel.Sel.Name]++
 					}
 					return true
 				})
@@ -166,17 +185,39 @@ func TestStoreWriteDetection(t *testing.T) {
 			t.Errorf("isStoreWrite(%s) = %v", name, !want)
 		}
 	}
+	// the typed rule: an alias of the store handle is caught, a non-store receiver with the same method is not.
+	dir := t.TempDir()
 	src := `package x
-func f() { s.M.DB.SetSetting(1); s.M.Bus.SetX(); db.DeleteNode(); s.M.DB.GetAgent() }`
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "x.go", src, 0)
-	if err != nil {
+
+import "github.com/jaimevisser/meowstro/backend/internal/store"
+
+type bus struct{}
+
+func (bus) SetX() {}
+
+type m struct {
+	DB  *store.DB
+	Bus bus
+}
+
+func f(s m) {
+	db := s.DB
+	alias := db
+	alias.SetSetting(nil, "", "")
+	s.Bus.SetX()
+	s.DB.GetSetting(nil, "")
+	(*s.DB).DeleteNode(nil, "")
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	fset := token.NewFileSet()
+	files, info := typeCheck(t, fset, importer.ForCompiler(fset, "source", nil), dir)
 	var hits []string
-	ast.Inspect(f, func(n ast.Node) bool {
+	ast.Inspect(files[0], func(n ast.Node) bool {
 		if call, ok := n.(*ast.CallExpr); ok {
-			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && isStoreHandle(sel.X) && isStoreWrite(sel.Sel.Name) {
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && isStoreWrite(sel.Sel.Name) && isStoreDB(info.TypeOf(sel.X)) {
 				hits = append(hits, sel.Sel.Name)
 			}
 		}

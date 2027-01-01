@@ -265,7 +265,7 @@ func (s *Server) addNode(w http.ResponseWriter, r *http.Request) error {
 	} else if err != nil {
 		slog.Warn("node keys", "peer", n.Name, "err", err) // the poll loop retries
 	}
-	if err := s.M.DB.UpsertNode(r.Context(), n); err != nil {
+	if err := s.M.AddNode(r.Context(), n); err != nil {
 		return err
 	}
 	n, _ = s.M.DB.GetNode(r.Context(), n.ID)

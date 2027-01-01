@@ -26,11 +26,11 @@ func statusTools() []Tool {
 				if st == "" {
 					return nil, bad("state must be working, waiting or blocked")
 				}
-				c.M.DB.SetAgentStatus(ctx, c.Agent.ID, st, a.Text)
+				c.M.SetAgentStatus(c.Agent, st, a.Text)
 			} else {
-				c.M.DB.SetAgentStatusText(ctx, c.Agent.ID, a.Text)
+				c.M.SetAgentStatusText(ctx, c.Agent.ID, a.Text)
+				c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, events.AgentPatch{StatusText: events.Ptr(a.Text)})
 			}
-			c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, events.AgentPatch{StatusText: events.Ptr(a.Text)})
 			return "ok", nil
 		}},
 		{Name: "report_done", Description: "Declare work finished (your Purrvisor is told, or the feed gets the summary). evidence: refs you claim, never checked; meets evidence requirements only.", Schema: `{"type":"object","properties":{"summary":{"type":"string"},"needs_review":{"type":"boolean"},"evidence":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["file","link","commit","note"]},"ref":{"type":"string"},"note":{"type":"string"}},"required":["kind","ref"]}}},"required":["summary"]}`, Run: toolReportDone},
@@ -136,8 +136,7 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 		evidence += "\n" + cl
 	}
 	if sup, ok := supervisor(ctx, c); ok {
-		c.M.DB.SetAgentStatus(ctx, c.Agent.ID, "done", firstLine(a.Summary))
-		c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, events.AgentPatch{Status: events.Ptr("done")})
+		c.M.SetAgentStatus(c.Agent, "done", firstLine(a.Summary))
 		text := fmt.Sprintf("%s finished: %s\n%s", c.Agent.Name, a.Summary, evidence)
 		summary := strings.TrimSpace(a.Summary)
 		if summary == "" {
@@ -157,8 +156,7 @@ func toolReportDone(ctx context.Context, c *Call) (any, error) {
 			return nil, err
 		}
 	}
-	c.M.DB.SetAgentStatus(ctx, c.Agent.ID, "done", firstLine(a.Summary))
-	c.M.Bus.Publish("agent.updated", c.Agent.ID, c.Agent.ProjectID, events.AgentPatch{Status: events.Ptr("done")})
+	c.M.SetAgentStatus(c.Agent, "done", firstLine(a.Summary))
 	c.M.NotifyParent(ctx, c.Agent, "done", fmt.Sprintf("%s finished: %s", c.Agent.Name, a.Summary))
 	return map[string]any{"feed_id": f.ID, "reported": reported, "observed": ev, "verification": ver}, nil
 }

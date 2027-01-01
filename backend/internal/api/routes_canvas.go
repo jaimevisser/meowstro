@@ -30,7 +30,7 @@ func (s *Server) canvasRoutes(p string) {
 		if it.Type == "" {
 			return core.ErrBadRequest
 		}
-		it, err := s.M.DB.CreateCanvasItem(r.Context(), it)
+		it, err := s.M.CreateCanvasItem(r.Context(), it)
 		if err != nil {
 			return err
 		}
@@ -51,7 +51,7 @@ func (s *Server) canvasRoutes(p string) {
 			return err
 		}
 		id := r.PathValue("id")
-		if err := s.M.DB.UpdateCanvasItem(r.Context(), id, in.X, in.Y, in.W, in.H, in.Z, in.Data); err != nil {
+		if err := s.M.UpdateCanvasItem(r.Context(), id, in.X, in.Y, in.W, in.H, in.Z, in.Data); err != nil {
 			return err
 		}
 		it, err := s.M.DB.GetCanvasItem(r.Context(), id)
@@ -66,7 +66,7 @@ func (s *Server) canvasRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		if err := s.M.DB.DeleteCanvasItem(r.Context(), r.PathValue("id")); err != nil {
+		if err := s.M.DeleteCanvasItem(r.Context(), r.PathValue("id")); err != nil {
 			return err
 		}
 		s.M.Bus.Publish("canvas.changed", "", pid, events.CanvasChanged{})
@@ -78,7 +78,7 @@ func (s *Server) canvasRoutes(p string) {
 			return err
 		}
 		e.ProjectID = r.PathValue("id")
-		e, err := s.M.DB.CreateCanvasEdge(r.Context(), e)
+		e, err := s.M.CreateCanvasEdge(r.Context(), e)
 		if err != nil {
 			return core.ErrBadRequest
 		}
@@ -90,7 +90,7 @@ func (s *Server) canvasRoutes(p string) {
 		if err != nil {
 			return err
 		}
-		if err := s.M.DB.DeleteCanvasEdge(r.Context(), r.PathValue("id")); err != nil {
+		if err := s.M.DeleteCanvasEdge(r.Context(), r.PathValue("id")); err != nil {
 			return err
 		}
 		s.M.Bus.Publish("canvas.changed", "", pid, events.CanvasChanged{})
