@@ -18,10 +18,13 @@ type BalanceConfig struct {
 	NearPct        float64 `json:"near_pct"`         // any window at or above this = near exhausted (default 90)
 	HorizonHours   float64 `json:"horizon_hours"`    // a short window resetting within this counts as use-it-or-lose-it (default 6)
 	MinHeadroomPct float64 `json:"min_headroom_pct"` // ... when it has more headroom than this (default 50)
+	// SpawnMinFreePct is the free share of the shortest window an account needs to be picked automatically for a new
+	// cat (default 25); below it an account is only a fallback.
+	SpawnMinFreePct float64 `json:"spawn_min_free_pct"`
 }
 
 func DefaultBalanceConfig() BalanceConfig {
-	return BalanceConfig{ExhaustedPct: 95, NearPct: 90, HorizonHours: 6, MinHeadroomPct: 50}
+	return BalanceConfig{ExhaustedPct: 95, NearPct: 90, HorizonHours: 6, MinHeadroomPct: 50, SpawnMinFreePct: 25}
 }
 
 // Validate checks the thresholds.
@@ -33,6 +36,8 @@ func (c BalanceConfig) Validate() error {
 		return badf("horizon_hours must be between 0 and 168")
 	case c.MinHeadroomPct < 0 || c.MinHeadroomPct >= 100:
 		return badf("min_headroom_pct must be between 0 and 100")
+	case c.SpawnMinFreePct < 0 || c.SpawnMinFreePct >= 100:
+		return badf("spawn_min_free_pct must be between 0 and 100")
 	}
 	return nil
 }
@@ -321,4 +326,108 @@ func sortedKeys(m map[string]balState) []string {
 	}
 	sort.Strings(k)
 	return k
+}
+
+// SpawnChoice is the account picked for a new cat.
+type SpawnChoice struct {
+	AccountID string `json:"account_id"`
+	Provider  string `json:"provider,omitempty"`
+	Model     string `json:"model,omitempty"` // wantModel as the chosen provider serves it ("" = provider default)
+	Reason    string `json:"reason"`
+}
+
+// PickSpawnAccount chooses the account for a new cat that was given none. Candidates are ready accounts that can
+// serve wantModel (wantProvider is the provider wantModel is named for; "" when unknown). Order: accounts with enough
+// room (the shortest window has at least SpawnMinFreePct free, no window near exhausted) by nearest shortest-window
+// reset (use it or lose it, then `better`); else measured accounts that are not exhausted, most headroom first; else
+// accounts without usable meters; else the least spent exhausted one. ok is false only when nothing is a candidate.
+func PickSpawnAccount(now int64, cfg BalanceConfig, accounts []BalAccount, usage []store.Usage, wantProvider, wantModel string) (SpawnChoice, bool) {
+	byUsage := map[string]store.Usage{}
+	for _, u := range usage {
+		byUsage[u.AccountID] = u
+	}
+	type cand struct {
+		st    balState
+		model string
+		why   string // why it is unmeasured
+	}
+	var roomy, measured, blind, spent []cand
+	for _, a := range accounts {
+		if !a.Ready {
+			continue
+		}
+		model := ""
+		if wantModel != "" {
+			ok := false
+			if wantProvider == "" {
+				for _, m := range a.Models {
+					if m == wantModel {
+						model, ok = m, true
+					}
+				}
+			} else {
+				model, ok = EquivalentModel(wantProvider, wantModel, a.Provider, a.Models)
+			}
+			if !ok {
+				continue
+			}
+		}
+		st, why := digest(a, byUsage[a.ID], cfg)
+		c := cand{st, model, why}
+		switch {
+		case !st.known:
+			blind = append(blind, c)
+		case st.exhausted:
+			spent = append(spent, c)
+		case !st.near && 100-st.short().Percent >= cfg.SpawnMinFreePct:
+			roomy = append(roomy, c)
+		default:
+			measured = append(measured, c)
+		}
+	}
+	out := func(c cand, reason string) (SpawnChoice, bool) {
+		return SpawnChoice{AccountID: c.st.acc.ID, Provider: c.st.acc.Provider, Model: c.model, Reason: reason}, true
+	}
+	total := len(roomy) + len(measured) + len(blind) + len(spent)
+	if total == 0 {
+		return SpawnChoice{}, false
+	}
+	if len(roomy) > 0 {
+		sort.SliceStable(roomy, func(i, j int) bool { return better(roomy[i].st, roomy[j].st, wantProvider) })
+		st := roomy[0].st
+		sw := st.short()
+		when := "no reset time known"
+		if sw.ResetsAt > now {
+			when = "resetting in " + inHours(sw.ResetsAt, now)
+		}
+		why := fmt.Sprintf("%s has %s free on %s, %s", st.acc.Label, pct(100-sw.Percent), sw.Window, when)
+		if len(roomy) > 1 {
+			why += fmt.Sprintf(" (soonest of %d accounts with room)", len(roomy))
+		}
+		return out(roomy[0], why)
+	}
+	if len(measured) > 0 {
+		sort.SliceStable(measured, func(i, j int) bool {
+			a, b := measured[i].st, measured[j].st
+			if a.maxPct != b.maxPct {
+				return a.maxPct < b.maxPct
+			}
+			return better(a, b, wantProvider)
+		})
+		st := measured[0].st
+		return out(measured[0], fmt.Sprintf("no account has %s free; %s has the most room (%s used on %s)",
+			pct(cfg.SpawnMinFreePct), st.acc.Label, pct(st.maxPct), worst(st).Window))
+	}
+	if len(blind) > 0 {
+		sort.SliceStable(blind, func(i, j int) bool { return blind[i].st.acc.ID < blind[j].st.acc.ID })
+		return out(blind[0], fmt.Sprintf("%s: %s, so the first ready account was used", blind[0].st.acc.Label, blind[0].why))
+	}
+	sort.SliceStable(spent, func(i, j int) bool {
+		if spent[i].st.maxPct != spent[j].st.maxPct {
+			return spent[i].st.maxPct < spent[j].st.maxPct
+		}
+		return spent[i].st.acc.ID < spent[j].st.acc.ID
+	})
+	st := spent[0].st
+	return out(spent[0], fmt.Sprintf("every account is exhausted; %s is the least spent (%s used on %s)", st.acc.Label, pct(st.maxPct), worst(st).Window))
 }

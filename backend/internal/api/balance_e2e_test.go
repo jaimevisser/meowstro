@@ -203,3 +203,54 @@ func TestBalancingMCPTools(t *testing.T) {
 		t.Fatal("someone else's kitten moved")
 	}
 }
+
+// POST /agents without account_id picks the account whose shortest window resets first among those with room; an
+// explicit account is used as given. The choice is in the response and in a purr feed item.
+func TestSpawnPicksAccountAutomatically(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.m.WaitFirstUsagePollForTest()
+	ctx := context.Background()
+	mk := func(label string) store.Account {
+		a, err := e.m.DB.CreateAccount(ctx, store.Account{Provider: "claude", Protocol: "fake", Label: label, Command: "true"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.m.DB.SetAccountNode(ctx, a.ID, e.m.NodeID, t.TempDir(), "ready"); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	late, soon, full := mk("late"), mk("soon"), mk("full")
+	now := store.Now()
+	put := func(a store.Account, used float64, resets int64) {
+		if err := e.m.DB.PutUsage(ctx, a.ID, "5h", used, 100, resets); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(late, 10, now+4*3600_000)
+	put(soon, 50, now+1*3600_000)
+	put(full, 96, now+30*60_000) // resets first but is nearly spent
+
+	var a store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Auto"}, &a)
+	if a.AccountID != soon.ID || a.AccountChoice == nil || a.AccountChoice.AccountID != soon.ID || !strings.Contains(a.AccountChoice.Reason, "soon") {
+		t.Fatalf("auto pick: %+v", a)
+	}
+	items, _ := e.m.DB.ListFeed(ctx, "open")
+	found := false
+	for _, f := range items {
+		if f.AgentID == a.ID && f.Kind == "purr" && strings.Contains(f.Body, a.AccountChoice.Reason) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no purr feed item with the reason: %+v", items)
+	}
+
+	var b store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "agent", "name": "Pinned", "account_id": late.ID}, &b)
+	if b.AccountID != late.ID || b.AccountChoice != nil {
+		t.Fatalf("explicit account changed: %+v", b)
+	}
+}
