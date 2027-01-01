@@ -350,7 +350,7 @@ Stages 1 and 2 are independent and can be built in parallel; roadmap M3's "oplog
 
 *Superseded (design, not built): [design/mesh-one-workspace.md](design/mesh-one-workspace.md).* The app talks to **one** node, its entry node (the local node on the Mac). Reads come from that node's replicas; writes to resources another node owns are forwarded to the owner along the best route (direct, reverse link, or one relay hop); transient events and terminals of remote cats are relayed through the entry node. When an owner has no route its agents show an *unreachable* badge (transcripts still readable) and writes are refused with the reason, never queued; *moved* if failed over. Each peer shows its route in Cat Trees (direct, relayed via X, unreachable).
 
-**Until then** (built): the Mac app talks to the node named by the synced setting `primary_node_id` directly (URL and key from `GET /nodes/{id}/credential`) and falls back to the local node, where cats owned elsewhere are read-only (`409 replica`). The earlier plan of an app that connects to several nodes and merges their views is dropped.
+**Until then** (built): the Mac app talks to the node named by the synced setting `primary_node_id` directly (URL and key from `GET /nodes/{id}/credential`) and falls back to the local node, where cats owned elsewhere are read-only (`409 replica`). The "Log in on: <node>" wizard uses the same credential route. Both stay until slice F5 is installed on the user's app and are removed one release later. The earlier plan of an app that connects to several nodes and merges their views is dropped.
 
 ## Vault secrets (credential vault)
 
