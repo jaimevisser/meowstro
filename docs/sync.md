@@ -68,6 +68,8 @@ Not synced:
 | `backlog_dep` | node-local (belongs to backlog_item) |
 | `backlog_item` | node-local (claims land in node-local work queues) |
 | `crdt_clock` | local |
+| `deploy` | node-local (a restart of this machine's app) |
+| `deploy_request` | node-local (belongs to deploy) |
 | `event` | node-local (decision 5) |
 | `git_credential_secret` | secret: travels only as an envelope sealed to each node (4b) |
 | `issue_link` | node-local (belongs to backlog_item) |

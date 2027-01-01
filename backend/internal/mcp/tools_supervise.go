@@ -42,6 +42,13 @@ func superviseTools() []Tool {
 			c.M.ScheduleShutdown(a.Restart)
 			return map[string]any{"status": "shutting_down", "restart": a.Restart, "note": "The UI and the node stop in about a second; your own turn ends with them."}, nil
 		}},
+		{Name: "request_deploy", PurrvisorOnly: true, Description: "Queue a rebuild+restart of this app from local main. Batched; the user approves when idle; you get the verified result.", Schema: `{"type":"object","properties":{"reason":{"type":"string"}},"required":["reason"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct{ Reason string }
+			if err := c.Bind(&a); err != nil {
+				return nil, err
+			}
+			return c.M.Deploy.Request(ctx, c.Agent.ID, a.Reason)
+		}},
 		{Name: "list_toys", PurrvisorOnly: true, Description: "Toys and presets you may give a kitten via spawn_agent.", Schema: noArgs, Run: toolListToys},
 		{Name: "list_models", PurrvisorOnly: true, Description: "Models, efforts and context sizes on an account (default: yours), with the node's kitten defaults.", Schema: `{"type":"object","properties":{"account":{"type":"string"}}}`, Run: toolListModels},
 		{Name: "usage_suggestions", PurrvisorOnly: true, Description: "Account moves suggested for your idle kittens (no LLM): {suggestions, skipped}.", Schema: noArgs, Run: toolUsageSuggestions},
