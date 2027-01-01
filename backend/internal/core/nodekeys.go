@@ -46,7 +46,8 @@ func decodeIdentity(nodeID string, d IdentityDoc) (store.NodeKey, error) {
 }
 
 // PinNodeKey is trust on first use: the first key seen for a node id is pinned; a different one later is refused
-// (ErrKeyChanged) until the user removes the node and pairs again.
+// (ErrKeyChanged) until the user removes the node and pairs again. A removed node id is refused (ErrForbidden) until
+// it is paired again by hand.
 func (m *Manager) PinNodeKey(ctx context.Context, nodeID string, d IdentityDoc) error {
 	k, err := decodeIdentity(nodeID, d)
 	if err != nil {
@@ -55,7 +56,12 @@ func (m *Manager) PinNodeKey(ctx context.Context, nodeID string, d IdentityDoc) 
 	old, err := m.DB.GetNodeKey(ctx, nodeID)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return m.DB.PinNodeKey(ctx, k)
+		if err := m.DB.PinNodeKey(ctx, k); errors.Is(err, store.ErrUnpaired) {
+			return fmt.Errorf("%w: node %s was removed here; pair it again from this node to accept it", ErrForbidden, nodeID)
+		} else if err != nil {
+			return err
+		}
+		return nil
 	case err != nil:
 		return err
 	case bytes.Equal(old.Ed25519, k.Ed25519) && bytes.Equal(old.X25519, k.X25519):
