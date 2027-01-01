@@ -12,6 +12,15 @@ class IssueRef {
   String get label => '$repo#$number';
 }
 
+/// A claim made on another node while the nodes could not reach each other, that lost to the claim the item shows.
+class LostClaim {
+  final String agentId, agentName, nodeId;
+  final int at;
+  const LostClaim({this.agentId = '', this.agentName = '', this.nodeId = '', this.at = 0});
+  factory LostClaim.fromJson(Json j) => LostClaim(agentId: jStr(j['agent_id']), agentName: jStr(j['agent_name']), nodeId: jStr(j['node_id']), at: jInt(j['at']));
+  Json toJson() => {'agent_id': agentId, 'agent_name': agentName, 'node_id': nodeId, 'at': at};
+}
+
 /// One item of a project's shared backlog (docs/api.md "Shared backlog").
 class BacklogItem {
   final String id,
@@ -30,6 +39,12 @@ class BacklogItem {
 
   /// Derived by the node: an open item is blocked while a dependency is not done.
   final bool blocked;
+
+  /// Claims that lost to the one shown (made on another node while the nodes were apart).
+  final List<LostClaim> lostClaims;
+
+  /// The item is on a dependency cycle two nodes made at the same time; one edge is ignored for `blocked`.
+  final bool depConflict;
   const BacklogItem({
     required this.id,
     this.projectId = '',
@@ -51,6 +66,8 @@ class BacklogItem {
     this.blocked = false,
     this.blockedBy = const [],
     this.issue,
+    this.lostClaims = const [],
+    this.depConflict = false,
   });
   factory BacklogItem.fromJson(Json j) => BacklogItem(
     id: jStr(j['id']),
@@ -73,6 +90,8 @@ class BacklogItem {
     blocked: j['blocked'] == true,
     blockedBy: jStrs(j['blocked_by']),
     issue: j['issue'] is Map ? IssueRef.fromJson(jMap(j['issue'])) : null,
+    lostClaims: jList(j['lost_claims'], LostClaim.fromJson),
+    depConflict: j['dep_conflict'] == true,
   );
   Json toJson() => {
     'id': id,
@@ -95,6 +114,8 @@ class BacklogItem {
     'blocked': blocked,
     'blocked_by': blockedBy,
     if (issue != null) 'issue': issue!.toJson(),
+    'lost_claims': [for (final c in lostClaims) c.toJson()],
+    'dep_conflict': depConflict,
   };
   bool get isOpen => status == 'open';
   bool get isClaimed => status == 'claimed';
