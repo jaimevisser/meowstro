@@ -7,7 +7,7 @@ The cat, its conversation and its provider account stay on the node it lives on 
 ## W-A: node-wide heavy-task limits (local)
 
 - `task_start {heavy}`; a command equal to a check of the cat's active assignment is heavy too. Non-heavy tasks, terminals and shells are never queued or counted.
-- Node setting `task_limits {heavy_slots}` (node-local, not synced; default `max(1, NumCPU/4)`).
+- Node setting `task_limits {heavy_slots}` (node-local, not synced; default `1`).
 - Queue: FIFO with round-robin across cats. Task state `queued` (no process yet), `queue_position`; wake_on timers start when the task really starts; stop cancels it; archiving a cat cancels its queued tasks.
 - Visibility: `GET /tasks?state=`, `GET /node/task-slots`, `task.updated` events, MCP `task_list`/`task_status`.
 - Contract: [api.md](api.md), [mcp-tools.md](mcp-tools.md), migration `0030_task_queue`.
