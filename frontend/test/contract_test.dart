@@ -25,6 +25,7 @@ class Model {
 final models = <String, Model>{
   'Account': const Model(['store.Account'], Account.fromJson),
   'AccountNode': const Model(['store.AccountNode'], AccountNode.fromJson),
+  'NodeCredential': const Model(['api.nodeCredentialResponse'], NodeCredential.fromJson),
   'LoginMethod': const Model(['core.LoginMethod'], LoginMethod.fromJson),
   'ModelOption': const Model(['core.ModelInfo'], ModelOption.fromJson),
   'ProviderInfo': const Model(['core.ProviderInfo'], ProviderInfo.fromJson),

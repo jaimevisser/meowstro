@@ -51,3 +51,13 @@ class KeepAwakeSettings {
   factory KeepAwakeSettings.fromJson(Json j) => KeepAwakeSettings(keepAwake: j['keep_awake'] != false, keepingAwake: j['keeping_awake'] == true);
   Json toJson() => {'keep_awake': keepAwake};
 }
+
+/// `GET /nodes/{id}/credential`: how the app talks to a paired peer directly. [token] is the peer's pairing key: keep it
+/// in memory only, never log or store it ([toString] leaves it out).
+class NodeCredential {
+  final String url, token;
+  const NodeCredential({required this.url, required this.token});
+  factory NodeCredential.fromJson(Json j) => NodeCredential(url: jStr(j['url']), token: jStr(j['token']));
+  @override
+  String toString() => 'NodeCredential($url)';
+}

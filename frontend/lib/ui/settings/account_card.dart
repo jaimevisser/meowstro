@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
+import 'package:meowstro/state/login_node_logic.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/local_model_state_row.dart';
@@ -40,9 +41,18 @@ class _AccountCardState extends ConsumerState<AccountCard> {
     ref.invalidate(usageProvider);
   }
 
+  void _login(BuildContext context, String? nodeId) => showDialog<void>(
+      context: context, builder: (_) => LoginWizardDialog(accountId: widget.a.id, provider: widget.a.provider, accountLabel: widget.a.label, nodeId: nodeId));
+
   @override
   Widget build(BuildContext context) {
     final a = widget.a;
+    // each paired peer's own view of this account (account_node never syncs); a peer we cannot ask adds nothing
+    final peers = ref.watch(loginPeersProvider);
+    final nodes = mergedAccountNodes(a, {for (final p in peers) p.id: (p.name, ref.watch(nodeAccountsProvider(p.id)).asData?.value)});
+    final selfId = ref.watch(nodesProvider).asData?.value.where((n) => n.isSelf).firstOrNull?.id ?? '';
+    final target = loginTargetNode(nodes, selfId);
+    final canLogin = a.provider != 'ollama' && a.protocol != 'local-llm';
     return Card(
       child: Column(children: [
         ListTile(
@@ -51,13 +61,13 @@ class _AccountCardState extends ConsumerState<AccountCard> {
           subtitle: Wrap(spacing: 6, children: [
             Pill(a.protocol),
             Pill(a.credentialKind == 'token' ? 'portable token' : 'interactive login'),
-            for (final n in a.nodes) Pill('${n.nodeName}: ${n.status}', dot: n.status == 'ready' ? C.ok : (n.status == 'error' ? C.bad : C.warn)),
+            for (final n in nodes) Pill('${n.nodeName}: ${n.status}', dot: n.status == 'ready' ? C.ok : (n.status == 'error' ? C.bad : C.warn)),
           ]),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (a.nodes.any((n) => n.status == 'logged_out'))
-              OutlinedButton(
-                  onPressed: () => showDialog<void>(context: context, builder: (_) => LoginWizardDialog(accountId: a.id, provider: a.provider, accountLabel: a.label)),
-                  child: const Text('Log in')),
+            if (target != null && canLogin)
+              OutlinedButton(key: ValueKey('login-${a.id}'), onPressed: () => _login(context, target == selfId ? null : target), child: const Text('Log in'))
+            else if (peers.isNotEmpty && canLogin)
+              TinyIcon(Icons.login, 'Log in on another node', () => _login(context, peers.first.id)),
             TinyIcon(Icons.edit_outlined, 'Rename', () => _rename(context)),
             TinyIcon(Icons.delete_outline, 'Remove', () async {
               await guarded(context, () => ref.read(apiProvider).deleteAccount(a.id));

@@ -103,6 +103,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 
 ### Local models (see [local-models.md](local-models.md))
 - [~] Phase 1: `ollama` provider account (protocol `local-llm`, added by the user, not a default); on-demand `ollama serve` with fixed memory settings (lease counting, idle stop, stop on quit), `GET/POST /local-model`, MCP tool `local_llm` that never falls back to a cloud model
+- [~] Log in on a paired headless node from the app: "Log in on: node" in the wizard talks to the peer directly with a client built from `GET /nodes/{id}/credential` (memory only), shows its device code / paste-back field and install, falls back to this node with the reason (403/404/409); account cards show each peer's own `account_node` status. Widget-tested with fake nodes; not yet run against a real peer (deneb)
 - [~] Add-account wizard installs a missing provider CLI: shows the exact `brew` command (macOS with Homebrew; grok, claude, copilot; agy has none), **Install** runs it via `POST /providers/{id}/install` from a fixed server table, then restarts the login. Tested with a fake runner; real brew runs untried
 - [~] Add flow: pick "Local model" and a model; detects the binary (copyable `brew install ollama` hint + Check again), lists installed models, offers a confirmed download with progress, then adds the account; state chip, start/stop
 - [ ] Later: provider/protocol for cats that run on the local model; credit-saving routing

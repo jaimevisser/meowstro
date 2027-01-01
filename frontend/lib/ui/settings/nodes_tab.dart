@@ -85,6 +85,7 @@ Future<void> _removeNode(BuildContext context, WidgetRef ref, MNode n) async {
   if (ok != true || !context.mounted) return;
   await guarded(context, () => ref.read(apiProvider).removeNode(n.id), ok: '${n.name} removed');
   ref.invalidate(nodesProvider);
+  ref.invalidate(nodeClientProvider(n.id)); // its pairing key is gone
   ref.invalidate(syncStatusProvider);
   ref.invalidate(agentsProvider);
   ref.invalidate(projectsProvider);
