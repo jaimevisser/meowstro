@@ -54,6 +54,8 @@ var routeIO = map[string]IO{
 	"PUT /api/v1/settings/sync":                          {In: putSettingsSyncRequest{}, Out: syncSettingsResponse{}, Owner: ownNode, Settings: []string{"sync.history_days"}},
 	"GET /api/v1/settings/keep-awake":                    {Out: keepAwakeResponse{}, Owner: ownNode, Settings: []string{"keep_awake"}},
 	"PUT /api/v1/settings/keep-awake":                    {In: putSettingsKeepAwakeRequest{}, Out: keepAwakeResponse{}, Owner: ownNode, Settings: []string{"keep_awake"}},
+	"GET /api/v1/settings/mesh":                          {Out: meshSettingsResponse{}, Owner: ownNode, Settings: []string{"mesh.accept_v1"}},
+	"PUT /api/v1/settings/mesh":                          {In: putSettingsMeshRequest{}, Out: meshSettingsResponse{}, Owner: ownLocal, Settings: []string{"mesh.accept_v1"}},
 	"POST /api/v1/pairing/rotate":                        {Out: pairingResponse{}, Owner: ownLocal},
 	"PATCH /api/v1/nodes/{id}":                           {In: patchNodesRequest{}, Out: store.Node{}, Owner: ownLocal},
 	"GET /api/v1/nodes/{id}/credential":                  {Out: nodeCredentialResponse{}, Owner: ownLocal},

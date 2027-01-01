@@ -1,7 +1,8 @@
 // Package mesh is the one transport for calls between paired nodes (design/mesh-one-workspace.md §1). Every peer
 // HTTP call of the node goes through a Client: callers name the peer by node id, the Client picks the route, signs
 // the call and sends it. Slice R0: one direct route per peer (the node's stored URL), signature v1 (done by the node
-// through Deps.Sign), no reverse links or relays yet.
+// through Deps.Sign), no reverse links or relays yet. Slice R1: Deps.Sign signs v2 (target, nonce) towards peers that
+// advertise capabilities.mesh = 2, v1 towards older ones.
 //
 // It is a service in the sense of docs/architecture.md#core-services-and-lock-order: it never imports core and gets
 // what it needs through Deps. It holds no locks.
@@ -21,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jaimevisser/meowstro/backend/internal/auth"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -135,8 +137,10 @@ func (c *Client) DoPairing(ctx context.Context, baseURL string, req *http.Reques
 
 // Stream opens a full-duplex stream to peer (WebSocket proxying, event streams, relay pipes): req is sent like Do,
 // with the caller's Upgrade and Connection headers, and a 101 Switching Protocols answer yields the connection. Any
-// other answer is returned with a nil stream and an error (its body is closed).
+// other answer is returned with a nil stream and an error (its body is closed). The request is marked
+// Meowstro-Body: stream (design §3): its integrity comes from the outer (or, relayed, the inner) TLS.
 func (c *Client) Stream(ctx context.Context, peer string, req *http.Request) (io.ReadWriteCloser, *http.Response, error) {
+	req.Header.Set(auth.BodyHeader, auth.BodyStream) // signature v2 covers an empty body; the stream is not signed
 	resp, err := c.Do(ctx, peer, req)
 	if err != nil {
 		return nil, nil, err

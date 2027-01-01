@@ -84,6 +84,9 @@ type Config struct {
 	// MeshWrapTransport, if set, wraps the transport of every peer call (mesh.Deps.WrapTransport); tests record or
 	// fault-inject peer calls with it.
 	MeshWrapTransport func(http.RoundTripper) http.RoundTripper
+	// MeshLegacyV1 is a test seam: the node behaves like one built before mesh slice R1 (no capabilities.mesh, signs
+	// v1 only, refuses v2), for the mixed-version e2e tests.
+	MeshLegacyV1 bool
 }
 
 // catLoopLimit is Config.CatLoopLimit, or the CatLoopLimit default when it is 0.
@@ -356,6 +359,9 @@ func (m *Manager) RefreshCapabilities() {
 	c.Git = has("git")
 	c.GH = has("gh")
 	c.Browser = findBrowser() != ""
+	if !m.Cfg.MeshLegacyV1 {
+		c.Mesh = MeshVersion
+	}
 	mode := m.Cfg.DockerMode
 	if mode == "" || mode == "auto" {
 		mode = "none"

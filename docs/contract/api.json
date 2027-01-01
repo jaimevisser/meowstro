@@ -2246,6 +2246,37 @@
       ]
     },
     {
+      "method": "GET",
+      "path": "/api/v1/settings/mesh",
+      "file": "routes_nodes.go",
+      "response": {
+        "$ref": "#/$defs/api.meshSettingsResponse"
+      },
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "mesh.accept_v1"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/settings/mesh",
+      "file": "routes_nodes.go",
+      "request": {
+        "$ref": "#/$defs/api.putSettingsMeshRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/api.meshSettingsResponse"
+      },
+      "owner": {
+        "class": "local"
+      },
+      "settings": [
+        "mesh.accept_v1"
+      ]
+    },
+    {
       "method": "PUT",
       "path": "/api/v1/settings/primary-node",
       "file": "routes_nodes.go",
@@ -3137,6 +3168,17 @@
         "node_id"
       ]
     },
+    "api.meshSettingsResponse": {
+      "type": "object",
+      "properties": {
+        "accept_v1": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "accept_v1"
+      ]
+    },
     "api.meshSnapshotPage": {
       "type": "object",
       "properties": {
@@ -3898,6 +3940,14 @@
       "required": [
         "keep_awake"
       ]
+    },
+    "api.putSettingsMeshRequest": {
+      "type": "object",
+      "properties": {
+        "accept_v1": {
+          "type": "boolean"
+        }
+      }
     },
     "api.putSettingsPrimaryNodeRequest": {
       "type": "object",
@@ -5242,6 +5292,9 @@
         },
         "browser": {
           "type": "boolean"
+        },
+        "mesh": {
+          "type": "integer"
         },
         "worker": {
           "$ref": "#/$defs/core.WorkerAdvert"

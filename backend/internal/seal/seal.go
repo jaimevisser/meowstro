@@ -164,8 +164,17 @@ func EnvelopeMsg(sender string, ad, ct []byte) []byte {
 	return []byte(fmt.Sprintf("meowstro-envelope-v1|%s|%x|%x", sender, ad, h))
 }
 
-// CallMsg is the signed part of a node-to-node request.
+// CallMsg is the signed part of a node-to-node request, signature v1 (no target, no nonce; accepted from old peers
+// only, see CallMsgV2).
 func CallMsg(method, pathQuery string, body []byte, ts int64) []byte {
 	h := sha256.Sum256(body)
 	return []byte(fmt.Sprintf("meowstro-call-v1|%s|%s|%x|%d", method, pathQuery, h, ts))
+}
+
+// CallMsgV2 is the signed part of a node-to-node request, signature v2 (design/mesh-one-workspace.md §3): it binds
+// the sender, the target node and a nonce, so a call is refused by any other node and cannot be replayed. A streamed
+// body (Meowstro-Body: stream) is signed as an empty body.
+func CallMsgV2(from, to, method, pathQuery string, body []byte, ts int64, nonce string) []byte {
+	h := sha256.Sum256(body)
+	return []byte(fmt.Sprintf("meowstro-call-v2|%s|%s|%s|%s|%x|%d|%s", from, to, method, pathQuery, h, ts, nonce))
 }

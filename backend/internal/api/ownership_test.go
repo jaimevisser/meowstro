@@ -15,7 +15,7 @@ import (
 // store.SyncedSettingKeys, each with its reason (docs/design/mesh-one-workspace.md §4). Nothing else may be.
 var localSettingRoutes = map[string]string{
 	"PUT /api/v1/settings/primary-node": "primary_node_id syncs, but it decides which node the app and new cats start from: it is written on the node the user talks to and reaches the others through sync, never through a forward",
-	"PUT /api/v1/settings/mesh":         "mesh.public_url and mesh.addresses decide how peers reach this node: a forwarded edit could cut the route it travels on, so they are edited on the node itself",
+	"PUT /api/v1/settings/mesh":         "mesh.accept_v1 decides which peer signatures this node accepts: a mesh request must never be able to weaken that node's own verification, so it is edited only on the node itself",
 }
 
 // localRoutes are `local` by design (§4 class table): they describe the node you talk to, hand out its credentials
