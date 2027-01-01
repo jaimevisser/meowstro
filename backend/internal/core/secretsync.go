@@ -165,7 +165,7 @@ func (m *Manager) fetchSecrets(ctx context.Context, n store.Node, st *SecretsSta
 	if err != nil || !k.RegSent {
 		return errors.New("peer not registered yet")
 	}
-	resp, err := m.peerReq(ctx, n, "GET", "/mesh/secrets", nil)
+	resp, err := m.peerReq(ctx, n.ID, "GET", "/mesh/secrets", nil)
 	if err != nil {
 		return err
 	}

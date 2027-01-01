@@ -79,44 +79,100 @@ func (db *DB) inlineOwned(ctx context.Context, o *Op) {
 	o.Ins = true
 }
 
-// ownerOf resolves the node that owns an op's row; "" with a nil error = anyone (the origin owns it).
-func ownerOf(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (string, error) {
-	var arg string
-	col := t.OwnerArg
+// ownerColumn is the column whose value names (OwnerCol) or resolves (OwnerArg through OwnerSQL) a row's owner; ""
+// for a table the origin of each op owns (attachment).
+func (t *syncTable) ownerColumn() string {
 	if t.OwnerCol != "" {
-		col = t.OwnerCol
+		return t.OwnerCol
 	}
-	if col == "" {
-		return "", nil
-	}
-	if o.Op == "put" {
-		raw, ok := o.Cols[col]
-		if !ok {
-			return "", fmt.Errorf("op has no %s", col)
-		}
-		v, err := goValue(raw)
-		if err != nil {
-			return "", err
-		}
-		arg, _ = v.(string)
-	} else {
-		err := c.QueryRowContext(ctx, fmt.Sprintf(`SELECT %s FROM %s WHERE %s=?`, col, t.Name, t.pkExpr("")), o.PK).Scan(&arg)
-		if errors.Is(err, sql.ErrNoRows) {
-			return "", nil // nothing to delete
-		}
-		if err != nil {
-			return "", err
-		}
+	return t.OwnerArg
+}
+
+// resolveOwner maps the value of a row's owner column to the node that owns the row. Incoming ops are untrusted, so
+// every doubt fails closed: an empty value is refused (errNotOwner, parked as rejected: such a row can never have a
+// valid owner), and an owner that cannot be resolved yet (the cat's agent row has not arrived) is an ordinary error:
+// nothing is written and the op is parked and retried.
+func resolveOwner(ctx context.Context, c *sql.Conn, t *syncTable, pk, arg string) (string, error) {
+	if arg == "" {
+		return "", fmt.Errorf("%w: %s %s names no owner (%s is empty)", errNotOwner, t.Name, pk, t.ownerColumn())
 	}
 	if t.OwnerCol != "" {
 		return arg, nil
 	}
-	var owner string
+	var owner sql.NullString
 	err := c.QueryRowContext(ctx, t.OwnerSQL, arg).Scan(&owner)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("owner of %s %s not known yet", t.Name, o.PK) // the parent row has not arrived: retried
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && owner.String == "") {
+		return "", fmt.Errorf("owner of %s %s not known yet", t.Name, pk) // the parent row has not arrived: retried
 	}
-	return owner, err
+	return owner.String, err
+}
+
+// storedOwner resolves the owner of the row as this node holds it; exists is false when there is no such row.
+func storedOwner(ctx context.Context, c *sql.Conn, t *syncTable, pk string) (owner string, exists bool, err error) {
+	var arg sql.NullString
+	err = c.QueryRowContext(ctx, fmt.Sprintf(`SELECT %s FROM %s WHERE %s=?`, t.ownerColumn(), t.Name, t.pkExpr("")), pk).Scan(&arg)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", true, err
+	}
+	owner, err = resolveOwner(ctx, c, t, pk, arg.String)
+	return owner, true, err
+}
+
+// putOwner resolves the owner the incoming row names (its own owner column as sent).
+func putOwner(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (string, error) {
+	col := t.ownerColumn()
+	raw, ok := o.Cols[col]
+	if !ok {
+		return "", fmt.Errorf("%w: %s %s: op has no %s", errNotOwner, t.Name, o.PK, col)
+	}
+	v, err := goValue(raw)
+	if err != nil {
+		return "", fmt.Errorf("%w: %s %s: bad %s: %v", errNotOwner, t.Name, o.PK, col, err)
+	}
+	arg, ok := v.(string)
+	if !ok && v != nil {
+		return "", fmt.Errorf("%w: %s %s: %s is not a string", errNotOwner, t.Name, o.PK, col)
+	}
+	return resolveOwner(ctx, c, t, o.PK, arg)
+}
+
+// checkOwner is the ownership rule of an owned op (docs/sync.md "Ownership of owned rows"): the op's origin must own
+// the row it writes, both as this node holds it (a put or delete of an existing row) and as the put names it (the
+// new owner column). So a peer can neither write a row in another node's name nor take over an existing row by
+// sending it with an owner column that names itself. A change of owner of an existing row (a re-home) is accepted
+// only through the table's explicit Rehome hook; no table has one yet. An error wrapping errNotOwner rejects the
+// op (parked, never retried), any other error fails it (retried).
+func checkOwner(ctx context.Context, c *sql.Conn, t *syncTable, o Op) error {
+	if t.ownerColumn() == "" {
+		return nil // the origin owns the row
+	}
+	stored, exists, err := storedOwner(ctx, c, t, o.PK)
+	if err != nil {
+		return err
+	}
+	if o.Op == "del" {
+		if exists && stored != o.Origin {
+			return fmt.Errorf("%w: %s is not the owner of %s %s (%s is)", errNotOwner, o.Origin, t.Name, o.PK, stored)
+		}
+		return nil
+	}
+	named, err := putOwner(ctx, c, t, o)
+	if err != nil {
+		return err
+	}
+	if named != o.Origin {
+		return fmt.Errorf("%w: %s is not the owner of %s %s (%s is)", errNotOwner, o.Origin, t.Name, o.PK, named)
+	}
+	if exists && stored != o.Origin {
+		if t.Rehome == nil {
+			return fmt.Errorf("%w: %s cannot re-home %s %s: %s owns it here (a move needs an explicit handover)", errNotOwner, o.Origin, t.Name, o.PK, stored)
+		}
+		return t.Rehome(ctx, c, o, stored, named)
+	}
+	return nil
 }
 
 func ensureNode(ctx context.Context, c *sql.Conn, id string) error {
@@ -152,15 +208,10 @@ func applyOwned(ctx context.Context, c *sql.Conn, t *syncTable, o Op) (*Change, 
 	if o.Op == "put" && o.Cols == nil {
 		return nil, nil // the row was gone when the peer served this op
 	}
-	owner, err := ownerOf(ctx, c, t, o)
-	if err != nil {
+	if err := checkOwner(ctx, c, t, o); errors.Is(err, errNotOwner) {
+		return nil, rejectOp(ctx, c, o, "rejected: "+err.Error())
+	} else if err != nil {
 		return nil, err
-	}
-	if owner == "" && t.OwnerCol == "" && t.OwnerSQL == "" {
-		owner = o.Origin
-	}
-	if owner != "" && owner != o.Origin {
-		return nil, rejectOp(ctx, c, o, fmt.Sprintf("rejected: %s is not the owner of %s %s (%s is)", o.Origin, t.Name, o.PK, owner))
 	}
 	if o.Op == "del" {
 		agent := agentOf(ctx, c, t, o.PK)

@@ -17,13 +17,13 @@ class BalanceSection extends ConsumerStatefulWidget {
 }
 
 class _BalanceSectionState extends ConsumerState<BalanceSection> {
-  final _exhausted = TextEditingController(), _near = TextEditingController(), _horizon = TextEditingController(), _headroom = TextEditingController();
+  final _exhausted = TextEditingController(), _near = TextEditingController(), _horizon = TextEditingController(), _headroom = TextEditingController(), _spawnFree = TextEditingController();
   bool _seeded = false, _saving = false;
   String? _error, _saved;
 
   @override
   void dispose() {
-    for (final c in [_exhausted, _near, _horizon, _headroom]) {
+    for (final c in [_exhausted, _near, _horizon, _headroom, _spawnFree]) {
       c.dispose();
     }
     super.dispose();
@@ -37,13 +37,14 @@ class _BalanceSectionState extends ConsumerState<BalanceSection> {
     _near.text = numText(s.nearPct);
     _horizon.text = numText(s.horizonHours);
     _headroom.text = numText(s.minHeadroomPct);
+    _spawnFree.text = numText(s.spawnMinFreePct);
   }
 
   /// The form as numbers, or null when a field is not a number.
   BalanceSettings? _parsed() {
-    final e = double.tryParse(_exhausted.text.trim()), n = double.tryParse(_near.text.trim()), h = double.tryParse(_horizon.text.trim()), m = double.tryParse(_headroom.text.trim());
-    if (e == null || n == null || h == null || m == null) return null;
-    return BalanceSettings(exhaustedPct: e, nearPct: n, horizonHours: h, minHeadroomPct: m);
+    final e = double.tryParse(_exhausted.text.trim()), n = double.tryParse(_near.text.trim()), h = double.tryParse(_horizon.text.trim()), m = double.tryParse(_headroom.text.trim()), f = double.tryParse(_spawnFree.text.trim());
+    if (e == null || n == null || h == null || m == null || f == null) return null;
+    return BalanceSettings(exhaustedPct: e, nearPct: n, horizonHours: h, minHeadroomPct: m, spawnMinFreePct: f);
   }
 
   Future<void> _save() async {
@@ -73,6 +74,7 @@ class _BalanceSectionState extends ConsumerState<BalanceSection> {
         _near.text = numText(out.nearPct);
         _horizon.text = numText(out.horizonHours);
         _headroom.text = numText(out.minHeadroomPct);
+        _spawnFree.text = numText(out.spawnMinFreePct);
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -90,7 +92,7 @@ class _BalanceSectionState extends ConsumerState<BalanceSection> {
       const Text('Balancing', style: TextStyle(fontWeight: FontWeight.w600)),
       const SizedBox(height: 4),
       const Text(
-        'When an account is running out, idle cats are suggested a move to one with room. Thresholds are per node. Percentages are of a usage window.',
+        'When an account is running out, idle cats are suggested a move to one with room. A new cat without a chosen account gets the account that resets soonest and has at least "New cat min free" left. Thresholds are per node. Percentages are of a usage window.',
         style: TextStyle(color: C.dim, fontSize: 12),
       ),
       const SizedBox(height: 12),
@@ -105,6 +107,7 @@ class _BalanceSectionState extends ConsumerState<BalanceSection> {
               _field('balance-near', 'Near at %', _near),
               _field('balance-horizon', 'Horizon (hours)', _horizon),
               _field('balance-headroom', 'Min headroom %', _headroom),
+              _field('balance-spawn-free', 'New cat min free %', _spawnFree),
             ]),
             const SizedBox(height: 12),
             Row(children: [

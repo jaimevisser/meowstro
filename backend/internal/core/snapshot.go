@@ -98,7 +98,7 @@ func (m *Manager) snapshotTable(ctx context.Context, n store.Node, st *store.Sna
 	var failed []store.SnapRow
 	for {
 		q := url.Values{"table": {table}, "after": {after}, "limit": {fmt.Sprint(snapBatch)}}
-		resp, err := m.peerReq(ctx, n, "GET", "/mesh/snapshot?"+q.Encode(), nil)
+		resp, err := m.peerReq(ctx, n.ID, "GET", "/mesh/snapshot?"+q.Encode(), nil)
 		if err != nil {
 			return err
 		}

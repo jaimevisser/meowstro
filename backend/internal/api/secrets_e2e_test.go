@@ -38,35 +38,37 @@ const (
 var allMarkers = []string{mkAcct, mkEnv, mkGit, mkMcpE, mkMcpH, mkVltG, mkVltP}
 
 // recorder keeps every response body of a /mesh/ call that any node makes (the nodes call each other through
-// http.DefaultClient).
+// their mesh.Client, whose transport newEnvOpts wraps in meshTap).
 type recorder struct {
 	mu     sync.Mutex
 	bodies map[string][]string // route -> response bodies
 }
 
-// meshTap is installed once in TestMain; it feeds the active recorder, if a test has one.
+// meshTap wraps every node's mesh transport (core.Config.MeshWrapTransport); it feeds the active recorder, if a
+// test has one.
 type meshTap struct{ next http.RoundTripper }
 
 var activeRec atomic.Pointer[recorder]
 
-type rtBox struct{ rt http.RoundTripper }
+type rtBox struct {
+	wrap func(next http.RoundTripper) http.RoundTripper
+}
 
 // transportOverride, when set, replaces meshTap.next (see overrideTransport).
 var transportOverride atomic.Pointer[rtBox]
 
-// overrideTransport routes every node's outgoing HTTP through rt for the rest of the test. Tests must not
-// assign http.DefaultClient.Transport themselves: background goroutines (sync nudges, of this test or an
-// earlier one) read it concurrently, which the race detector reports.
-func overrideTransport(t *testing.T, rt http.RoundTripper) {
+// overrideTransport routes every node's peer calls through wrap(next) for the rest of the test, next being the
+// node's own mesh transport. It is process-wide: a test that uses it stays serial.
+func overrideTransport(t *testing.T, wrap func(next http.RoundTripper) http.RoundTripper) {
 	t.Helper()
-	transportOverride.Store(&rtBox{rt})
+	transportOverride.Store(&rtBox{wrap})
 	t.Cleanup(func() { transportOverride.Store(nil) })
 }
 
 func (m meshTap) RoundTrip(req *http.Request) (*http.Response, error) {
 	next := m.next
 	if o := transportOverride.Load(); o != nil {
-		next = o.rt
+		next = o.wrap(next)
 	}
 	resp, err := next.RoundTrip(req)
 	r := activeRec.Load()
