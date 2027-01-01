@@ -2982,6 +2982,9 @@
         "code": {
           "type": "string"
         },
+        "epoch": {
+          "type": "integer"
+        },
         "message": {
           "type": "string"
         },
@@ -3057,8 +3060,8 @@
     "api.forwardResponse": {
       "type": "object",
       "properties": {
-        "status": {
-          "type": "integer"
+        "body": {
+          "type": "string"
         },
         "headers": {
           "type": "object",
@@ -3066,18 +3069,18 @@
             "type": "string"
           }
         },
-        "body": {
-          "type": "string"
-        },
         "replayed": {
           "type": "boolean"
+        },
+        "status": {
+          "type": "integer"
         }
       },
       "required": [
-        "status",
-        "headers",
         "body",
-        "replayed"
+        "headers",
+        "replayed",
+        "status"
       ]
     },
     "api.forwardedRequest": {
@@ -4126,6 +4129,9 @@
         "code": {
           "type": "string"
         },
+        "epoch": {
+          "type": "integer"
+        },
         "message": {
           "type": "string"
         },
@@ -4142,9 +4148,6 @@
           "type": "string"
         },
         "since": {
-          "type": "integer"
-        },
-        "epoch": {
           "type": "integer"
         }
       },

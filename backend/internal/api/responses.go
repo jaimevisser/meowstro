@@ -21,7 +21,10 @@ type errorResponse struct {
 }
 
 type errorDetail struct {
-	Code    string `json:"code"`
+	Code string `json:"code"`
+	// Epoch is the owning agent's epoch on the answering node, in a not_owner answer of POST /mesh/forward (which
+	// uses this same body with code "not_owner").
+	Epoch   int    `json:"epoch,omitempty"`
 	Message string `json:"message"`
 	Name    string `json:"name,omitempty"` // the secret a cat was refused (/cat/secrets)
 }
@@ -32,7 +35,10 @@ type replicaErrorResponse struct {
 }
 
 type replicaError struct {
-	Code    string `json:"code"`
+	Code string `json:"code"`
+	// Epoch is the owning agent's epoch on the answering node, in a not_owner answer of POST /mesh/forward (which
+	// uses this same body with code "not_owner").
+	Epoch   int    `json:"epoch,omitempty"`
 	Message string `json:"message"`
 	// OwnerName and OwnerNode name the node the request belongs to.
 	OwnerName string `json:"owner_name"`
@@ -45,9 +51,6 @@ type replicaError struct {
 	Reason string `json:"reason,omitempty"`
 	// Since is when the owner last answered this node (unix ms), with OwnerOffline.
 	Since int64 `json:"since,omitempty"`
-	// Epoch is the owning agent's epoch on the answering node, in a not_owner answer of POST /mesh/forward (which
-	// uses this same body with code "not_owner").
-	Epoch int `json:"epoch,omitempty"`
 }
 
 type infoResponse struct {

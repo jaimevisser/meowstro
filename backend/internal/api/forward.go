@@ -67,10 +67,10 @@ type forwardedRequest struct {
 // (base64). Replayed: the answer is the stored one of an earlier request with the same key; its headers and body are
 // empty when the answer was over 64 KiB or is older than 24 h.
 type forwardResponse struct {
-	Status   int               `json:"status"`
-	Headers  map[string]string `json:"headers"`
 	Body     string            `json:"body"`
+	Headers  map[string]string `json:"headers"`
 	Replayed bool              `json:"replayed"`
+	Status   int               `json:"status"`
 }
 
 const (
