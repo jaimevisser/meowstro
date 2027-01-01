@@ -30,6 +30,10 @@ type Route struct {
 	Method, Path, File string
 	In, Out, Alt       any
 	Note               string
+	// Owner is the route's ownership class (api.Owner: class plus its arguments), written as is.
+	Owner any
+	// Settings are the setting keys a settings route reads or writes.
+	Settings []string
 }
 
 type docEvent struct {
@@ -40,13 +44,15 @@ type docEvent struct {
 }
 
 type docRoute struct {
-	Method   string  `json:"method"`
-	Path     string  `json:"path"`
-	File     string  `json:"file"`
-	Request  *Schema `json:"request,omitempty"`
-	Response *Schema `json:"response,omitempty"`
-	Alt      *Schema `json:"alt_response,omitempty"`
-	Note     string  `json:"note,omitempty"`
+	Method   string   `json:"method"`
+	Path     string   `json:"path"`
+	File     string   `json:"file"`
+	Request  *Schema  `json:"request,omitempty"`
+	Response *Schema  `json:"response,omitempty"`
+	Alt      *Schema  `json:"alt_response,omitempty"`
+	Note     string   `json:"note,omitempty"`
+	Owner    any      `json:"owner,omitempty"`
+	Settings []string `json:"settings,omitempty"`
 }
 
 type document struct {
@@ -54,21 +60,24 @@ type document struct {
 	Schema   string             `json:"$schema"`
 	Envelope *Schema            `json:"envelope"`
 	Error    *Schema            `json:"error"`
+	Replica  *Schema            `json:"replica_error"`
 	Raw      map[string]any     `json:"raw_fields"`
 	Events   []docEvent         `json:"events"`
 	Routes   []docRoute         `json:"routes"`
 	Defs     map[string]*Schema `json:"$defs"`
 }
 
-// Document renders docs/contract/api.json: the WS event envelope and the error body, every event type with its
-// payload schemas, every route with its request and response schemas, and the named schemas they refer to.
-func Document(routes []Route, errorBody any) []byte {
+// Document renders docs/contract/api.json: the WS event envelope, the error body and the 409 replica body (a
+// request another node owns), every event type with its payload schemas, every route with its request and response
+// schemas and its ownership class, and the named schemas they refer to.
+func Document(routes []Route, errorBody, replicaBody any) []byte {
 	r := NewRegistry()
 	d := document{
 		Comment:  "Generated from the Go types by `" + docgen.Command + "`: edit the code, not this file. Dialect: internal/contract/schema.go.",
 		Schema:   "https://json-schema.org/draft/2020-12/schema",
 		Envelope: r.Of(store.Event{}),
 		Error:    r.Of(errorBody),
+		Replica:  r.Of(replicaBody),
 		Raw:      map[string]any{},
 		Defs:     r.Defs,
 	}
@@ -93,7 +102,7 @@ func Document(routes []Route, errorBody any) []byte {
 		return routes[i].Method < routes[j].Method
 	})
 	for _, rt := range routes {
-		dr := docRoute{Method: rt.Method, Path: rt.Path, File: rt.File, Note: rt.Note}
+		dr := docRoute{Method: rt.Method, Path: rt.Path, File: rt.File, Note: rt.Note, Owner: rt.Owner, Settings: rt.Settings}
 		if rt.In != nil {
 			dr.Request = r.Of(rt.In)
 		}

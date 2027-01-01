@@ -39,9 +39,12 @@ func (e *env) messageIDs(agentID string) []string {
 
 type apiErr struct {
 	Error struct {
-		Code      string `json:"code"`
-		Message   string `json:"message"`
-		OwnerNode string `json:"owner_node"`
+		Code         string `json:"code"`
+		Message      string `json:"message"`
+		OwnerNode    string `json:"owner_node"`
+		OwnerName    string `json:"owner_name"`
+		OwnerOffline bool   `json:"owner_offline"`
+		Reason       string `json:"reason"`
 	}
 }
 

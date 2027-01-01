@@ -26,16 +26,22 @@ type errorDetail struct {
 	Name    string `json:"name,omitempty"` // the secret a cat was refused (/cat/secrets)
 }
 
-// replicaErrorResponse is the 409 for a write to a thing another node owns.
+// replicaErrorResponse is the 409 for a request another node owns (docs/api.md "Ownership classes").
 type replicaErrorResponse struct {
 	Error replicaError `json:"error"`
 }
 
 type replicaError struct {
-	Code      string `json:"code"`
-	Message   string `json:"message"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	// OwnerName and OwnerNode name the node the request belongs to.
 	OwnerName string `json:"owner_name"`
 	OwnerNode string `json:"owner_node"`
+	// OwnerOffline: the owner could not be reached, so nothing was sent or applied (set once writes are forwarded).
+	OwnerOffline bool `json:"owner_offline,omitempty"`
+	// Reason says why, with OwnerOffline: no_route, timeout (the one ambiguous case: it may have been applied, and
+	// a retry with the same Idempotency-Key is safe), key_changed or revoked.
+	Reason string `json:"reason,omitempty"`
 }
 
 type infoResponse struct {

@@ -7,6 +7,9 @@
   "error": {
     "$ref": "#/$defs/api.errorResponse"
   },
+  "replica_error": {
+    "$ref": "#/$defs/api.replicaErrorResponse"
+  },
   "raw_fields": {
     "store.Event.payload": {
       "$comment": "one of the event's payload schemas (events)"
@@ -344,6 +347,9 @@
         "items": {
           "$ref": "#/$defs/store.Account"
         }
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -355,6 +361,9 @@
       },
       "response": {
         "$ref": "#/$defs/store.Account"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -363,6 +372,9 @@
       "file": "routes_accounts.go",
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -374,6 +386,9 @@
       },
       "response": {
         "$ref": "#/$defs/store.Account"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -382,6 +397,9 @@
       "file": "routes_accounts.go",
       "response": {
         "$ref": "#/$defs/api.terminalResponse"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -393,6 +411,9 @@
       },
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -405,7 +426,10 @@
       "response": {
         "$ref": "#/$defs/api.shutdownResponse"
       },
-      "note": "202"
+      "note": "202",
+      "owner": {
+        "class": "node"
+      }
     },
     {
       "method": "GET",
@@ -416,6 +440,9 @@
         "items": {
           "$ref": "#/$defs/store.Agent"
         }
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -427,6 +454,9 @@
       },
       "response": {
         "$ref": "#/$defs/store.Agent"
+      },
+      "owner": {
+        "class": "spawn"
       }
     },
     {
@@ -435,6 +465,9 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/api.nameResponse"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -443,6 +476,10 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -451,6 +488,10 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/store.Agent"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -462,6 +503,10 @@
       },
       "response": {
         "$ref": "#/$defs/store.Agent"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -470,6 +515,10 @@
       "file": "assignments.go",
       "response": {
         "$ref": "#/$defs/api.assignmentsResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -481,6 +530,11 @@
       },
       "response": {
         "$ref": "#/$defs/store.Assignment"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "assignment",
+        "param": "aid"
       }
     },
     {
@@ -492,6 +546,11 @@
       },
       "response": {
         "$ref": "#/$defs/core.ReviewResult"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "assignment",
+        "param": "aid"
       }
     },
     {
@@ -503,6 +562,11 @@
       },
       "response": {
         "$ref": "#/$defs/core.ReviewResult"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "assignment",
+        "param": "aid"
       }
     },
     {
@@ -511,6 +575,10 @@
       "file": "routes_backlog.go",
       "response": {
         "$ref": "#/$defs/api.backlogNextResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -519,6 +587,10 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -527,6 +599,10 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/api.catMessagesPage"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -535,6 +611,10 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/core.AgentChangeLayers"
+      },
+      "owner": {
+        "class": "ownerRead",
+        "kind": "agent"
       }
     },
     {
@@ -546,6 +626,10 @@
       },
       "response": {
         "$ref": "#/$defs/api.commitResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -554,6 +638,10 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/core.ContextView"
+      },
+      "owner": {
+        "class": "ownerRead",
+        "kind": "agent"
       }
     },
     {
@@ -562,6 +650,10 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/api.diffResponse"
+      },
+      "owner": {
+        "class": "ownerRead",
+        "kind": "agent"
       }
     },
     {
@@ -570,6 +662,10 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/api.mergeResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -581,6 +677,10 @@
         "items": {
           "$ref": "#/$defs/store.Message"
         }
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -592,6 +692,10 @@
       },
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -603,6 +707,10 @@
       },
       "response": {
         "$ref": "#/$defs/api.urlResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -614,6 +722,10 @@
       },
       "response": {
         "$ref": "#/$defs/store.Agent"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -625,6 +737,10 @@
         "items": {
           "$ref": "#/$defs/store.Task"
         }
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -633,6 +749,10 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/api.terminalResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -641,6 +761,10 @@
       "file": "assignments.go",
       "response": {
         "$ref": "#/$defs/core.Verification"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -649,6 +773,10 @@
       "file": "routes_work.go",
       "response": {
         "$ref": "#/$defs/core.WorkQueue"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -660,6 +788,10 @@
       },
       "response": {
         "$ref": "#/$defs/store.WorkItem"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -668,6 +800,10 @@
       "file": "routes_work.go",
       "response": {
         "$ref": "#/$defs/api.workNextResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -676,6 +812,10 @@
       "file": "routes_work.go",
       "response": {
         "$ref": "#/$defs/core.WorkQueue"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -687,6 +827,10 @@
       },
       "response": {
         "$ref": "#/$defs/core.WorkQueue"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -695,6 +839,10 @@
       "file": "routes_work.go",
       "response": {
         "$ref": "#/$defs/core.WorkQueue"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "agent"
       }
     },
     {
@@ -703,13 +851,19 @@
       "file": "routes_feed.go",
       "response": {
         "$ref": "#/$defs/api.idResponse"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
       "method": "GET",
       "path": "/api/v1/attachments/{id}",
       "file": "routes_feed.go",
-      "note": "the attachment bytes, with their MIME type"
+      "note": "the attachment bytes, with their MIME type",
+      "owner": {
+        "class": "shared"
+      }
     },
     {
       "method": "GET",
@@ -717,7 +871,13 @@
       "file": "routes_nodes.go",
       "response": {
         "$ref": "#/$defs/api.attributionResponse"
-      }
+      },
+      "owner": {
+        "class": "shared"
+      },
+      "settings": [
+        "attribution_email"
+      ]
     },
     {
       "method": "PUT",
@@ -728,7 +888,13 @@
       },
       "response": {
         "$ref": "#/$defs/api.attributionResponse"
-      }
+      },
+      "owner": {
+        "class": "shared"
+      },
+      "settings": [
+        "attribution_email"
+      ]
     },
     {
       "method": "DELETE",
@@ -736,6 +902,9 @@
       "file": "routes_backlog.go",
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -744,6 +913,9 @@
       "file": "routes_backlog.go",
       "response": {
         "$ref": "#/$defs/store.BacklogItem"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -755,6 +927,9 @@
       },
       "response": {
         "$ref": "#/$defs/store.BacklogItem"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -766,6 +941,10 @@
       },
       "response": {
         "$ref": "#/$defs/api.backlogClaimResponse"
+      },
+      "owner": {
+        "class": "agentBody",
+        "field": "agent_id"
       }
     },
     {
@@ -777,6 +956,9 @@
       },
       "response": {
         "$ref": "#/$defs/store.BacklogItem"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -785,6 +967,9 @@
       "file": "routes_backlog.go",
       "response": {
         "$ref": "#/$defs/store.BacklogItem"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -796,6 +981,9 @@
       },
       "response": {
         "$ref": "#/$defs/store.BacklogItem"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -807,6 +995,10 @@
       },
       "response": {
         "$ref": "#/$defs/store.BacklogItem"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "backlog"
       }
     },
     {
@@ -818,6 +1010,9 @@
         "items": {
           "$ref": "#/$defs/store.Boop"
         }
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -829,6 +1024,10 @@
       },
       "response": {
         "$ref": "#/$defs/store.Boop"
+      },
+      "owner": {
+        "class": "agentBody",
+        "field": "agent_id"
       }
     },
     {
@@ -837,6 +1036,10 @@
       "file": "routes_boops.go",
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "boop"
       }
     },
     {
@@ -848,6 +1051,10 @@
       },
       "response": {
         "$ref": "#/$defs/store.Boop"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "boop"
       }
     },
     {
@@ -856,6 +1063,10 @@
       "file": "routes_boops.go",
       "response": {
         "$ref": "#/$defs/store.Boop"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "boop"
       }
     },
     {
@@ -864,6 +1075,9 @@
       "file": "routes_canvas.go",
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -872,6 +1086,9 @@
       "file": "routes_canvas.go",
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -883,6 +1100,9 @@
       },
       "response": {
         "$ref": "#/$defs/store.CanvasItem"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -891,6 +1111,9 @@
       "file": "routes_canvas.go",
       "response": {
         "$ref": "#/$defs/api.terminalResponse"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -902,6 +1125,9 @@
         "items": {
           "$ref": "#/$defs/core.Command"
         }
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -913,6 +1139,9 @@
         "items": {
           "$ref": "#/$defs/store.FeedItem"
         }
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -924,6 +1153,10 @@
       },
       "response": {
         "$ref": "#/$defs/store.FeedItem"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "feed"
       }
     },
     {
@@ -932,6 +1165,10 @@
       "file": "routes_feed.go",
       "response": {
         "$ref": "#/$defs/store.FeedItem"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "feed"
       }
     },
     {
@@ -943,6 +1180,9 @@
         "items": {
           "$ref": "#/$defs/store.GitCredential"
         }
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -954,13 +1194,19 @@
       },
       "response": {
         "$ref": "#/$defs/store.GitCredential"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
       "method": "DELETE",
       "path": "/api/v1/git-credentials/{id}",
       "file": "routes_projects.go",
-      "note": "204, no body"
+      "note": "204, no body",
+      "owner": {
+        "class": "shared"
+      }
     },
     {
       "method": "PATCH",
@@ -971,6 +1217,9 @@
       },
       "response": {
         "$ref": "#/$defs/store.GitCredential"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -982,6 +1231,9 @@
         "items": {
           "$ref": "#/$defs/core.GHRepo"
         }
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -993,6 +1245,9 @@
         "items": {
           "$ref": "#/$defs/core.GHRepo"
         }
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1001,6 +1256,9 @@
       "file": "api.go",
       "response": {
         "$ref": "#/$defs/api.infoResponse"
+      },
+      "owner": {
+        "class": "local"
       }
     },
     {
@@ -1012,6 +1270,9 @@
         "items": {
           "type": "string"
         }
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1020,6 +1281,9 @@
       "file": "routes_knowledge.go",
       "response": {
         "$ref": "#/$defs/api.knowledgeLogsPage"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1031,6 +1295,9 @@
       },
       "response": {
         "$ref": "#/$defs/api.knowledgeLogCreated"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1042,13 +1309,19 @@
         "items": {
           "$ref": "#/$defs/core.ManualInfo"
         }
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
       "method": "DELETE",
       "path": "/api/v1/knowledge/manuals/{name}",
       "file": "routes_knowledge.go",
-      "note": "204, no body"
+      "note": "204, no body",
+      "owner": {
+        "class": "shared"
+      }
     },
     {
       "method": "GET",
@@ -1056,6 +1329,9 @@
       "file": "routes_knowledge.go",
       "response": {
         "$ref": "#/$defs/core.ManualInfo"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1067,6 +1343,9 @@
       },
       "response": {
         "$ref": "#/$defs/core.ManualInfo"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1075,6 +1354,9 @@
       "file": "routes_accounts.go",
       "response": {
         "$ref": "#/$defs/localmodel.Status"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1083,6 +1365,9 @@
       "file": "routes_accounts.go",
       "response": {
         "$ref": "#/$defs/localmodel.PullStatus"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1095,7 +1380,10 @@
       "response": {
         "$ref": "#/$defs/localmodel.PullStatus"
       },
-      "note": "202; progress follows as local_model.pull events"
+      "note": "202; progress follows as local_model.pull events",
+      "owner": {
+        "class": "node"
+      }
     },
     {
       "method": "GET",
@@ -1103,6 +1391,9 @@
       "file": "routes_accounts.go",
       "response": {
         "$ref": "#/$defs/localmodel.SetupInfo"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1111,6 +1402,9 @@
       "file": "routes_accounts.go",
       "response": {
         "$ref": "#/$defs/localmodel.Status"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1119,6 +1413,9 @@
       "file": "routes_accounts.go",
       "response": {
         "$ref": "#/$defs/localmodel.Status"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1130,6 +1427,9 @@
       },
       "response": {
         "$ref": "#/$defs/core.Login"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1138,6 +1438,9 @@
       "file": "routes_accounts.go",
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1146,6 +1449,9 @@
       "file": "routes_accounts.go",
       "response": {
         "$ref": "#/$defs/core.Login"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1157,6 +1463,9 @@
       },
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1168,13 +1477,19 @@
         "items": {
           "$ref": "#/$defs/core.McpServerView"
         }
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
       "method": "DELETE",
       "path": "/api/v1/mcp-servers/{name}",
       "file": "routes_toys.go",
-      "note": "204, no body"
+      "note": "204, no body",
+      "owner": {
+        "class": "shared"
+      }
     },
     {
       "method": "GET",
@@ -1182,6 +1497,9 @@
       "file": "routes_toys.go",
       "response": {
         "$ref": "#/$defs/core.McpServerView"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1193,13 +1511,19 @@
       },
       "response": {
         "$ref": "#/$defs/core.McpServerView"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
       "method": "GET",
       "path": "/api/v1/mesh/blob/{sha}",
       "file": "routes_mesh.go",
-      "note": "the blob bytes, with their MIME type"
+      "note": "the blob bytes, with their MIME type",
+      "owner": {
+        "class": "mesh"
+      }
     },
     {
       "method": "GET",
@@ -1207,6 +1531,9 @@
       "file": "routes_mesh.go",
       "response": {
         "$ref": "#/$defs/api.meshCursorsResponse"
+      },
+      "owner": {
+        "class": "mesh"
       }
     },
     {
@@ -1219,7 +1546,10 @@
       "response": {
         "$ref": "#/$defs/store.Job"
       },
-      "note": "202"
+      "note": "202",
+      "owner": {
+        "class": "mesh"
+      }
     },
     {
       "method": "GET",
@@ -1227,6 +1557,9 @@
       "file": "routes_mesh.go",
       "response": {
         "$ref": "#/$defs/core.JobView"
+      },
+      "owner": {
+        "class": "mesh"
       }
     },
     {
@@ -1235,13 +1568,19 @@
       "file": "routes_mesh.go",
       "response": {
         "$ref": "#/$defs/store.Job"
+      },
+      "owner": {
+        "class": "mesh"
       }
     },
     {
       "method": "GET",
       "path": "/api/v1/mesh/memory/bundle",
       "file": "routes_mesh.go",
-      "note": "a git bundle (application/x-git-bundle); 204 when up to date, 413 when too large"
+      "note": "a git bundle (application/x-git-bundle); 204 when up to date, 413 when too large",
+      "owner": {
+        "class": "mesh"
+      }
     },
     {
       "method": "POST",
@@ -1250,7 +1589,10 @@
       "request": {
         "$ref": "#/$defs/api.postMeshNudgeRequest"
       },
-      "note": "202, no body"
+      "note": "202, no body",
+      "owner": {
+        "class": "mesh"
+      }
     },
     {
       "method": "GET",
@@ -1258,6 +1600,9 @@
       "file": "routes_mesh.go",
       "response": {
         "$ref": "#/$defs/api.meshOpsPage"
+      },
+      "owner": {
+        "class": "mesh"
       }
     },
     {
@@ -1269,13 +1614,19 @@
       },
       "response": {
         "$ref": "#/$defs/api.meshRegisterResponse"
+      },
+      "owner": {
+        "class": "mesh"
       }
     },
     {
       "method": "GET",
       "path": "/api/v1/mesh/repo/{id}/bundle",
       "file": "routes_mesh.go",
-      "note": "a git bundle (application/x-git-bundle); 204 when up to date, 413 when too large"
+      "note": "a git bundle (application/x-git-bundle); 204 when up to date, 413 when too large",
+      "owner": {
+        "class": "mesh"
+      }
     },
     {
       "method": "GET",
@@ -1283,6 +1634,9 @@
       "file": "routes_mesh.go",
       "response": {
         "$ref": "#/$defs/api.meshSecretsResponse"
+      },
+      "owner": {
+        "class": "mesh"
       }
     },
     {
@@ -1291,6 +1645,9 @@
       "file": "routes_mesh.go",
       "response": {
         "$ref": "#/$defs/api.meshSnapshotPage"
+      },
+      "owner": {
+        "class": "mesh"
       }
     },
     {
@@ -1299,6 +1656,9 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/core.TaskSlots"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1310,6 +1670,9 @@
         "items": {
           "$ref": "#/$defs/store.Node"
         }
+      },
+      "owner": {
+        "class": "local"
       }
     },
     {
@@ -1321,6 +1684,9 @@
       },
       "response": {
         "$ref": "#/$defs/store.Node"
+      },
+      "owner": {
+        "class": "local"
       }
     },
     {
@@ -1329,6 +1695,9 @@
       "file": "routes_nodes.go",
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "local"
       }
     },
     {
@@ -1340,6 +1709,9 @@
       },
       "response": {
         "$ref": "#/$defs/store.Node"
+      },
+      "owner": {
+        "class": "local"
       }
     },
     {
@@ -1348,6 +1720,9 @@
       "file": "routes_nodes.go",
       "response": {
         "$ref": "#/$defs/api.nodeCredentialResponse"
+      },
+      "owner": {
+        "class": "local"
       }
     },
     {
@@ -1356,6 +1731,9 @@
       "file": "routes_nodes.go",
       "response": {
         "$ref": "#/$defs/api.pairingResponse"
+      },
+      "owner": {
+        "class": "local"
       }
     },
     {
@@ -1364,6 +1742,9 @@
       "file": "routes_nodes.go",
       "response": {
         "$ref": "#/$defs/api.pairingResponse"
+      },
+      "owner": {
+        "class": "local"
       }
     },
     {
@@ -1375,6 +1756,9 @@
         "items": {
           "$ref": "#/$defs/store.Project"
         }
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1386,13 +1770,19 @@
       },
       "response": {
         "$ref": "#/$defs/store.Project"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
       "method": "DELETE",
       "path": "/api/v1/projects/{id}",
       "file": "routes_projects.go",
-      "note": "204, no body"
+      "note": "204, no body",
+      "owner": {
+        "class": "shared"
+      }
     },
     {
       "method": "GET",
@@ -1400,6 +1790,9 @@
       "file": "routes_projects.go",
       "response": {
         "$ref": "#/$defs/store.Project"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1411,6 +1804,9 @@
       },
       "response": {
         "$ref": "#/$defs/store.Project"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1419,6 +1815,9 @@
       "file": "routes_backlog.go",
       "response": {
         "$ref": "#/$defs/core.Backlog"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1430,6 +1829,9 @@
       },
       "response": {
         "$ref": "#/$defs/store.BacklogItem"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1438,6 +1840,9 @@
       "file": "routes_canvas.go",
       "response": {
         "$ref": "#/$defs/api.canvasResponse"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1449,6 +1854,9 @@
       },
       "response": {
         "$ref": "#/$defs/store.CanvasEdge"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1460,6 +1868,9 @@
       },
       "response": {
         "$ref": "#/$defs/store.CanvasItem"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1468,6 +1879,9 @@
       "file": "routes_projects.go",
       "response": {
         "$ref": "#/$defs/gitx.FileContent"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1476,6 +1890,9 @@
       "file": "routes_projects.go",
       "response": {
         "$ref": "#/$defs/gitx.CommitDetail"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1484,6 +1901,9 @@
       "file": "routes_projects.go",
       "response": {
         "$ref": "#/$defs/core.ProjectCommitDiffResult"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1492,6 +1912,9 @@
       "file": "routes_projects.go",
       "response": {
         "$ref": "#/$defs/core.ProjectGraphResult"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1500,6 +1923,9 @@
       "file": "routes_projects.go",
       "response": {
         "$ref": "#/$defs/core.ProjectRefsResult"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1508,6 +1934,9 @@
       "file": "routes_backlog.go",
       "response": {
         "$ref": "#/$defs/issuesync.Status"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1519,6 +1948,9 @@
       },
       "response": {
         "$ref": "#/$defs/issuesync.Status"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1527,6 +1959,9 @@
       "file": "routes_backlog.go",
       "response": {
         "$ref": "#/$defs/issuesync.Status"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1535,6 +1970,9 @@
       "file": "routes_projects.go",
       "response": {
         "$ref": "#/$defs/core.ProjectSearchResult"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1543,7 +1981,13 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/api.snapshotExcludeResponse"
-      }
+      },
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "snapshot_exclude.*"
+      ]
     },
     {
       "method": "PUT",
@@ -1554,7 +1998,13 @@
       },
       "response": {
         "$ref": "#/$defs/api.snapshotExcludeResponse"
-      }
+      },
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "snapshot_exclude.*"
+      ]
     },
     {
       "method": "POST",
@@ -1562,6 +2012,9 @@
       "file": "routes_projects.go",
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1570,6 +2023,9 @@
       "file": "routes_projects.go",
       "response": {
         "$ref": "#/$defs/core.ProjectTreeResult"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1581,6 +2037,9 @@
         "items": {
           "$ref": "#/$defs/core.ProviderInfo"
         }
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1595,7 +2054,13 @@
         "additionalProperties": {
           "$ref": "#/$defs/core.AgentDefaults"
         }
-      }
+      },
+      "owner": {
+        "class": "shared"
+      },
+      "settings": [
+        "agent_defaults"
+      ]
     },
     {
       "method": "POST",
@@ -1603,6 +2068,9 @@
       "file": "routes_accounts.go",
       "response": {
         "$ref": "#/$defs/core.InstallResult"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1614,6 +2082,9 @@
         "items": {
           "$ref": "#/$defs/store.SearchHit"
         }
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1625,6 +2096,9 @@
         "items": {
           "$ref": "#/$defs/store.VaultSecret"
         }
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1636,13 +2110,19 @@
       },
       "response": {
         "$ref": "#/$defs/store.VaultSecret"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
       "method": "DELETE",
       "path": "/api/v1/secrets/{id}",
       "file": "routes_projects.go",
-      "note": "204, no body"
+      "note": "204, no body",
+      "owner": {
+        "class": "shared"
+      }
     },
     {
       "method": "PUT",
@@ -1653,6 +2133,9 @@
       },
       "response": {
         "$ref": "#/$defs/store.VaultSecret"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1664,6 +2147,9 @@
         "items": {
           "$ref": "#/$defs/store.VaultAccess"
         }
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1672,7 +2158,13 @@
       "file": "routes_accounts.go",
       "response": {
         "$ref": "#/$defs/core.BalanceConfig"
-      }
+      },
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "balance.config"
+      ]
     },
     {
       "method": "PUT",
@@ -1683,7 +2175,13 @@
       },
       "response": {
         "$ref": "#/$defs/core.BalanceConfig"
-      }
+      },
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "balance.config"
+      ]
     },
     {
       "method": "GET",
@@ -1691,7 +2189,13 @@
       "file": "routes_nodes.go",
       "response": {
         "$ref": "#/$defs/api.textResponse"
-      }
+      },
+      "owner": {
+        "class": "shared"
+      },
+      "settings": [
+        "general_context"
+      ]
     },
     {
       "method": "PUT",
@@ -1702,7 +2206,13 @@
       },
       "response": {
         "$ref": "#/$defs/api.textResponse"
-      }
+      },
+      "owner": {
+        "class": "shared"
+      },
+      "settings": [
+        "general_context"
+      ]
     },
     {
       "method": "GET",
@@ -1710,7 +2220,13 @@
       "file": "routes_nodes.go",
       "response": {
         "$ref": "#/$defs/api.keepAwakeResponse"
-      }
+      },
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "keep_awake"
+      ]
     },
     {
       "method": "PUT",
@@ -1721,7 +2237,13 @@
       },
       "response": {
         "$ref": "#/$defs/api.keepAwakeResponse"
-      }
+      },
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "keep_awake"
+      ]
     },
     {
       "method": "PUT",
@@ -1732,7 +2254,13 @@
       },
       "response": {
         "$ref": "#/$defs/api.primaryNodeResponse"
-      }
+      },
+      "owner": {
+        "class": "local"
+      },
+      "settings": [
+        "primary_node_id"
+      ]
     },
     {
       "method": "GET",
@@ -1740,7 +2268,13 @@
       "file": "routes_nodes.go",
       "response": {
         "$ref": "#/$defs/api.syncSettingsResponse"
-      }
+      },
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "sync.history_days"
+      ]
     },
     {
       "method": "PUT",
@@ -1751,7 +2285,13 @@
       },
       "response": {
         "$ref": "#/$defs/api.syncSettingsResponse"
-      }
+      },
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "sync.history_days"
+      ]
     },
     {
       "method": "GET",
@@ -1759,7 +2299,13 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/api.taskLimitsResponse"
-      }
+      },
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "task_limits"
+      ]
     },
     {
       "method": "PUT",
@@ -1770,7 +2316,13 @@
       },
       "response": {
         "$ref": "#/$defs/api.taskLimitsResponse"
-      }
+      },
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "task_limits"
+      ]
     },
     {
       "method": "GET",
@@ -1778,7 +2330,13 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/core.WorkerConfig"
-      }
+      },
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "worker"
+      ]
     },
     {
       "method": "PUT",
@@ -1789,7 +2347,13 @@
       },
       "response": {
         "$ref": "#/$defs/core.WorkerConfig"
-      }
+      },
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "worker"
+      ]
     },
     {
       "method": "GET",
@@ -1797,6 +2361,9 @@
       "file": "routes_stats.go",
       "response": {
         "$ref": "#/$defs/api.toolStatsResponse"
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1805,6 +2372,9 @@
       "file": "storage.go",
       "response": {
         "$ref": "#/$defs/api.storageResponse"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1816,6 +2386,9 @@
       },
       "response": {
         "$ref": "#/$defs/api.restartingResponse"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1824,6 +2397,9 @@
       "file": "storage.go",
       "response": {
         "$ref": "#/$defs/core.StorageCleanup"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1835,7 +2411,14 @@
       },
       "response": {
         "$ref": "#/$defs/core.StorageSettings"
-      }
+      },
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "deploy.backups_keep",
+        "storage.worktree_grace_hours"
+      ]
     },
     {
       "method": "GET",
@@ -1843,7 +2426,14 @@
       "file": "storage.go",
       "response": {
         "$ref": "#/$defs/core.StorageUsage"
-      }
+      },
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "deploy.backups_keep",
+        "storage.worktree_grace_hours"
+      ]
     },
     {
       "method": "GET",
@@ -1851,6 +2441,9 @@
       "file": "storage.go",
       "response": {
         "$ref": "#/$defs/core.WorktreeReport"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1859,6 +2452,9 @@
       "file": "routes_mesh.go",
       "response": {
         "$ref": "#/$defs/core.SyncStatusView"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1867,6 +2463,9 @@
       "file": "routes_mesh.go",
       "response": {
         "$ref": "#/$defs/core.SyncStatusView"
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1878,6 +2477,9 @@
         "items": {
           "$ref": "#/$defs/store.Task"
         }
+      },
+      "owner": {
+        "class": "shared"
       }
     },
     {
@@ -1886,6 +2488,10 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/store.Task"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "task"
       }
     },
     {
@@ -1897,6 +2503,10 @@
       },
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "task"
       }
     },
     {
@@ -1905,6 +2515,10 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/api.taskOutputResponse"
+      },
+      "owner": {
+        "class": "ownerRead",
+        "kind": "task"
       }
     },
     {
@@ -1913,6 +2527,10 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/store.Task"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "task"
       }
     },
     {
@@ -1921,6 +2539,10 @@
       "file": "agents.go",
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "task"
       }
     },
     {
@@ -1929,7 +2551,13 @@
       "file": "routes_toys.go",
       "response": {
         "$ref": "#/$defs/api.toysResponse"
-      }
+      },
+      "owner": {
+        "class": "shared"
+      },
+      "settings": [
+        "toy_defaults"
+      ]
     },
     {
       "method": "PUT",
@@ -1946,7 +2574,13 @@
             "type": "string"
           }
         }
-      }
+      },
+      "owner": {
+        "class": "shared"
+      },
+      "settings": [
+        "toy_defaults"
+      ]
     },
     {
       "method": "GET",
@@ -1957,6 +2591,9 @@
         "items": {
           "$ref": "#/$defs/store.Usage"
         }
+      },
+      "owner": {
+        "class": "node"
       }
     },
     {
@@ -1972,7 +2609,13 @@
       "alt_response": {
         "$ref": "#/$defs/api.suggestionsExplainResponse"
       },
-      "note": "?explain=1 answers alt_response"
+      "note": "?explain=1 answers alt_response",
+      "owner": {
+        "class": "node"
+      },
+      "settings": [
+        "balance.config"
+      ]
     },
     {
       "method": "DELETE",
@@ -1980,6 +2623,10 @@
       "file": "routes_work.go",
       "response": {
         "$ref": "#/$defs/api.okResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "work"
       }
     },
     {
@@ -1988,6 +2635,10 @@
       "file": "routes_work.go",
       "response": {
         "$ref": "#/$defs/store.WorkItem"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "work"
       }
     },
     {
@@ -1999,6 +2650,10 @@
       },
       "response": {
         "$ref": "#/$defs/store.WorkItem"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "work"
       }
     },
     {
@@ -2010,6 +2665,10 @@
       },
       "response": {
         "$ref": "#/$defs/store.WorkItem"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "work"
       }
     },
     {
@@ -2021,6 +2680,10 @@
       },
       "response": {
         "$ref": "#/$defs/api.workCompleteResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "work"
       }
     },
     {
@@ -2029,6 +2692,10 @@
       "file": "routes_work.go",
       "response": {
         "$ref": "#/$defs/api.workRedeliverResponse"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "work"
       }
     },
     {
@@ -2040,6 +2707,10 @@
       },
       "response": {
         "$ref": "#/$defs/store.WorkItem"
+      },
+      "owner": {
+        "class": "agent",
+        "kind": "work"
       }
     },
     {
@@ -2055,37 +2726,56 @@
       "alt_response": {
         "$ref": "#/$defs/api.secretAskResponse"
       },
-      "note": "the per-cat secrets endpoint (docs/api.md \"On-demand secrets\"); probe answers alt_response; a refusal's error carries name"
+      "note": "the per-cat secrets endpoint (docs/api.md \"On-demand secrets\"); probe answers alt_response; a refusal's error carries name",
+      "owner": {
+        "class": "local"
+      }
     },
     {
       "method": "GET",
       "path": "/healthz",
       "file": "api.go",
-      "note": "plain text ok"
+      "note": "plain text ok",
+      "owner": {
+        "class": "local"
+      }
     },
     {
       "method": "any",
       "path": "/mcp/",
       "file": "api.go",
-      "note": "the per-cat MCP server (JSON-RPC, docs/mcp-tools.md); authenticated by the cat's token"
+      "note": "the per-cat MCP server (JSON-RPC, docs/mcp-tools.md); authenticated by the cat's token",
+      "owner": {
+        "class": "local"
+      }
     },
     {
       "method": "GET",
       "path": "/ws/events",
       "file": "api.go",
-      "note": "WebSocket: a stream of event envelopes (see events and envelope); ?after=<id> resumes"
+      "note": "WebSocket: a stream of event envelopes (see events and envelope); ?after=<id> resumes",
+      "owner": {
+        "class": "local"
+      }
     },
     {
       "method": "GET",
       "path": "/ws/pty/{id}",
       "file": "api.go",
-      "note": "WebSocket: raw terminal bytes both ways"
+      "note": "WebSocket: raw terminal bytes both ways",
+      "owner": {
+        "class": "node"
+      }
     },
     {
       "method": "GET",
       "path": "/ws/task/{id}",
       "file": "api.go",
-      "note": "WebSocket: a background task's output stream"
+      "note": "WebSocket: a background task's output stream",
+      "owner": {
+        "class": "ownerRead",
+        "kind": "task"
+      }
     }
   ],
   "$defs": {
@@ -3258,6 +3948,46 @@
       "required": [
         "kind",
         "disabled"
+      ]
+    },
+    "api.replicaError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "owner_name": {
+          "type": "string"
+        },
+        "owner_node": {
+          "type": "string"
+        },
+        "owner_offline": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "owner_name",
+        "owner_node"
+      ]
+    },
+    "api.replicaErrorResponse": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/api.replicaError"
+        }
+      },
+      "required": [
+        "error"
       ]
     },
     "api.restartingResponse": {

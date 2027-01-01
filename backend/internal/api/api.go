@@ -81,40 +81,20 @@ func cors(next http.Handler) http.Handler {
 
 type handler func(w http.ResponseWriter, r *http.Request) error
 
-// ownerKind says which path id names a thing owned by an agent: a write to it on a replica is refused (409 replica).
-func ownerKind(pattern string) string {
-	if strings.HasPrefix(pattern, "GET ") || strings.HasPrefix(pattern, "HEAD ") {
-		return ""
-	}
-	switch {
-	case strings.Contains(pattern, "/agents/{id}"):
-		return "agent"
-	case strings.Contains(pattern, "/boops/{id}"):
-		return "boop"
-	case strings.Contains(pattern, "/feed/{id}/"):
-		return "feed"
-	case strings.Contains(pattern, "/work/{id}"):
-		return "work"
-	case strings.Contains(pattern, "/tasks/{id}"):
-		return "task"
-	}
-	return ""
-}
-
+// handle registers a route. Before the handler runs, the request's owner is resolved from the route's ownership
+// class (routeIO Owner): a request another node owns is refused with 409 replica (requireOwner).
 func (s *Server) handle(pattern string, h handler) {
 	_, file, _, _ := runtime.Caller(1)
 	s.routeLog = append(s.routeLog, Route{Pattern: pattern, File: filepath.Base(file)})
-	kind := ownerKind(pattern)
+	owner := routeIO[pattern].Owner // every route declares one (TestEveryRouteDeclaresOwnership)
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		if observeIO != nil {
 			observedWriters.Store(w, pattern)
 			defer observedWriters.Delete(w)
 		}
-		if kind != "" {
-			if err := s.M.RequireOwner(r.Context(), kind, r.PathValue("id")); err != nil {
-				writeErr(w, err)
-				return
-			}
+		if err := s.requireOwner(r, owner); err != nil {
+			writeErr(w, err)
+			return
 		}
 		if err := h(w, r); err != nil {
 			writeErr(w, err)
@@ -128,7 +108,8 @@ func writeErr(w http.ResponseWriter, err error) {
 	if errors.As(err, &rep) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
-		json.NewEncoder(w).Encode(replicaErrorResponse{Error: replicaError{Code: "replica", Message: rep.Error(), OwnerNode: rep.OwnerID, OwnerName: rep.OwnerName}})
+		json.NewEncoder(w).Encode(replicaErrorResponse{Error: replicaError{Code: "replica", Message: rep.Error(), OwnerNode: rep.OwnerID, OwnerName: rep.OwnerName,
+			OwnerOffline: rep.Offline, Reason: rep.Reason}})
 		return
 	}
 	switch {

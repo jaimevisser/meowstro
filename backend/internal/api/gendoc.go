@@ -60,10 +60,13 @@ func ContractRoutes() []contract.Route {
 			method, path = "any", r.Pattern
 		}
 		io := routeIO[r.Pattern]
-		out = append(out, contract.Route{Method: method, Path: path, File: r.File, In: io.In, Out: io.Out, Alt: io.Alt, Note: io.Note})
+		out = append(out, contract.Route{Method: method, Path: path, File: r.File, In: io.In, Out: io.Out, Alt: io.Alt, Note: io.Note,
+			Owner: io.Owner, Settings: io.Settings})
 	}
 	return out
 }
 
 // ContractDoc renders docs/contract/api.json.
-func ContractDoc() []byte { return contract.Document(ContractRoutes(), errorResponse{}) }
+func ContractDoc() []byte {
+	return contract.Document(ContractRoutes(), errorResponse{}, replicaErrorResponse{})
+}

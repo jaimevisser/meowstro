@@ -7,16 +7,27 @@ import (
 	"strings"
 )
 
-// ReplicaError: the agent is owned by another node, so this node's copy is read-only (HTTP 409, code "replica").
-type ReplicaError struct{ OwnerID, OwnerName string }
+// ReplicaError: the request belongs to another node (the agent runs there, or the route names that node), so this
+// node does not apply it (HTTP 409, code "replica"). Offline and Reason say that the owner could not be reached
+// (docs/design/mesh-one-workspace.md §4: reason "no_route", "timeout", "key_changed" or "revoked"); they are set once
+// writes are forwarded (slice F2). Msg replaces the default message.
+type ReplicaError struct {
+	OwnerID, OwnerName string
+	Offline            bool
+	Reason             string
+	Msg                string
+}
 
 func (e *ReplicaError) Error() string {
+	if e.Msg != "" {
+		return e.Msg
+	}
 	return fmt.Sprintf("this cat is a read-only replica: it runs on %s", e.OwnerName)
 }
 
 // RequireOwner fails with a *ReplicaError when the agent (kind "agent"), or the agent a boop ("boop"), feed item
-// ("feed"), work item ("work") or task ("task") belongs to, runs on another node. Unknown ids pass (the caller
-// answers 404 itself).
+// ("feed"), work item ("work"), task ("task"), assignment ("assignment") or claimed backlog item ("backlog") belongs
+// to, runs on another node (store.OwnerNode). Unknown ids pass (the caller answers 404 itself).
 func (m *Manager) RequireOwner(ctx context.Context, kind, id string) error {
 	owner, name, err := m.DB.OwnerNode(ctx, kind, id)
 	if err != nil || owner == "" || owner == m.NodeID {
