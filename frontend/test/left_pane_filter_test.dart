@@ -189,6 +189,49 @@ void main() {
     },
   );
 
+  testWidgets(
+    'double-clicking a project pins it: the filter icon shows, it wins over the automatic filter, and a second double-click unpins',
+    (t) async {
+      await _pump(t, prefs: {filterCatsKey: true});
+      _containerOf(t)
+          .read(selectionProvider.notifier)
+          .go(AppView.project, id: 'p2');
+      await t.pumpAndSettle();
+      expect(find.text('Biscuit'), findsNothing, reason: 'automatic filter on p2');
+
+      Future<void> dbl(String name) async {
+        await t.tap(find.text(name));
+        await t.pump(const Duration(milliseconds: 50));
+        await t.tap(find.text(name));
+        await t.pumpAndSettle();
+      }
+
+      await dbl('meow');
+      expect(find.byKey(const ValueKey('pinned-filter')), findsOneWidget);
+      expect(find.text('Biscuit'), findsOneWidget);
+      expect(find.text('Nori'), findsNothing, reason: 'pinned p1 replaces the automatic p2 filter');
+
+      await dbl('meow');
+      expect(find.byKey(const ValueKey('pinned-filter')), findsNothing);
+      expect(find.text('Biscuit'), findsNothing, reason: 'automatic filter is back');
+    },
+  );
+
+  testWidgets(
+    'double-clicking a Purrvisor pins it to its kittens, even with the setting off',
+    (t) async {
+      await _pump(t);
+      await t.tap(find.text('Whiskers'));
+      await t.pump(const Duration(milliseconds: 50));
+      await t.tap(find.text('Whiskers'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pinned-filter')), findsOneWidget);
+      expect(find.text('Biscuit'), findsOneWidget);
+      expect(find.text('Nori'), findsNothing);
+      expect(find.text('Pickles'), findsOneWidget);
+    },
+  );
+
   testWidgets('the Settings UI tab stores both switches', (t) async {
     await _pump(t, child: const SettingsScreen());
     ProviderScope.containerOf(t.element(find.byType(SettingsScreen)))

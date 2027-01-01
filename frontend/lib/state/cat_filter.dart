@@ -108,3 +108,16 @@ List<Agent> applyCatFilter(List<Agent> agents, CatFilter? filter) =>
     filter == null
     ? agents
     : agents.where((a) => filter.ids.contains(a.id)).toList();
+
+/// The filter pinned on [pinnedId] (a project or a Purrvisor), or null when nothing is pinned or the pinned project or
+/// Purrvisor is gone. A pinned filter replaces the automatic one.
+CatFilter? pinnedCatFilter({
+  required String pinnedId,
+  required List<Agent> agents,
+  required List<Project> projects,
+}) {
+  if (pinnedId.isEmpty) return null;
+  if (projects.any((p) => p.id == pinnedId)) return _projectFilter(pinnedId, agents, projects);
+  final cat = agents.where((a) => a.id == pinnedId && a.isPurrvisor).firstOrNull;
+  return cat == null ? null : _catFilter(cat.id, agents);
+}
