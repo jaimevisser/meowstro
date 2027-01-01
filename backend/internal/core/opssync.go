@@ -43,7 +43,7 @@ func (m *Manager) pullOps(ctx context.Context, n store.Node) (behind int64, resy
 	if applied, ch, _ := m.DB.RetryParked(ctx); applied > 0 {
 		m.publishChanges(ctx, ch)
 	}
-	resp, err := m.peerReq(ctx, n, "GET", "/mesh/cursors", nil)
+	resp, err := m.peerReq(ctx, n.ID, "GET", "/mesh/cursors", nil)
 	if err != nil {
 		return 0, false, err
 	}
@@ -97,7 +97,7 @@ func (m *Manager) pullOps(ctx context.Context, n store.Node) (behind int64, resy
 func (m *Manager) pullOrigin(ctx context.Context, n store.Node, origin string, max, have int64) (behind int64, err error) {
 	for have < max {
 		q := url.Values{"origin": {origin}, "after": {fmt.Sprint(have)}, "limit": {fmt.Sprint(opsBatch)}, "peer": {m.NodeID}}
-		resp, err := m.peerReq(ctx, n, "GET", "/mesh/ops?"+q.Encode(), nil)
+		resp, err := m.peerReq(ctx, n.ID, "GET", "/mesh/ops?"+q.Encode(), nil)
 		if err != nil {
 			return max - have, err
 		}
