@@ -150,3 +150,36 @@ func TestSignedCallVersions(t *testing.T) {
 		t.Fatalf("a legacy node takes v1: %d", c)
 	}
 }
+
+// A replay must not slip through at the edge of the skew window: a call whose ts is maxSkew in the future is accepted
+// at t0, and the same header replayed at t0+2*maxSkew still passes the (inclusive) skew check, so its nonce must still
+// be remembered. With replayWindow == 2*maxSkew it had just expired and the replay got in.
+func TestReplayAtSkewBoundary(t *testing.T) {
+	idA, err := seal.LoadIdentity(filepath.Join(t.TempDir(), "a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubA := idA.Public("A")
+	t0 := time.Unix(1_800_000_000, 0)
+	clk := clock.NewFake(t0)
+	a := New(Config{})
+	a.SetPeers(Peers{Self: "B", Clock: clk,
+		Key: func(context.Context, string) ed25519.PublicKey { return pubA.Ed },
+		V1:  func(context.Context, string) V1Policy { return V1Refuse }})
+	const p = "/api/v1/mesh/ops"
+	hdr := SignHeaderV2(idA, "A", "B", "GET", p, nil, t0.Add(maxSkew).UnixMilli())
+	verify := func(at time.Time) *sigError {
+		r := httptest.NewRequest("GET", p, nil)
+		r.Header.Set("Authorization", hdr)
+		_, e := a.verifySigned(r, at.UnixMilli())
+		return e
+	}
+	if e := verify(t0); e != nil {
+		t.Fatalf("first call at t0: %+v", e)
+	}
+	replay := t0.Add(2 * maxSkew)
+	clk.Set(replay)
+	if e := verify(replay); e == nil || e.code != "replayed" {
+		t.Fatalf("replay at t0+2*maxSkew must be refused as replayed, got %+v", e)
+	}
+}

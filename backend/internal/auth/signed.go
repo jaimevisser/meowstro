@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"github.com/jaimevisser/meowstro/backend/internal/seal"
@@ -20,7 +21,8 @@ const KindPeer Kind = "peer"
 
 const (
 	sigScheme     = "Meowstro-Sig "
-	maxSkewMS     = 5 * 60 * 1000
+	maxSkew       = 5 * time.Minute
+	maxSkewMS     = int64(maxSkew / time.Millisecond)
 	maxSignedBody = 8 << 20
 	meshPrefix    = "/api/v1/mesh/"
 	registerPath  = "/api/v1/mesh/register"

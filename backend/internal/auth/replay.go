@@ -9,10 +9,15 @@ import (
 )
 
 // The replay set of signature v2 (design/mesh-one-workspace.md §3): every (node, nonce) is remembered for
-// replayWindow, which covers the ±5 minute skew window a signed timestamp is accepted in. It is in memory only (empty
-// after a restart, which the design accepts: every write that reaches /mesh/* is idempotent).
+// replayWindow. It is in memory only (empty after a restart, which the design accepts: every write that reaches
+// /mesh/* is idempotent).
+//
+// The window must outlast every arrival at which the same signed ts still passes the skew check. A call first accepted
+// at arrival a has ts in [a-maxSkew, a+maxSkew], and a replay at b passes the skew check only while b is in
+// [ts-maxSkew, ts+maxSkew], so b-a <= 2*maxSkew. Both checks are inclusive at that edge, so the window is strictly
+// longer: it is derived from maxSkew rather than written down, and cannot drift below it.
 const (
-	replayWindow     = 10 * time.Minute
+	replayWindow     = 2*maxSkew + time.Minute
 	replayMaxPerPeer = 100_000
 )
 
