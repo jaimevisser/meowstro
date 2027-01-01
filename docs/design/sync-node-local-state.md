@@ -81,7 +81,7 @@ There is one dispatcher by construction. Only the node where `agent.node_id = se
 
 ### 2. Cat handover (a cat moves between nodes)
 
-This is not needed for concurrency, but it is needed for "all cats move to deneb" (see open question 2).
+This is not needed for concurrency, but it is needed for "all cats move to deneb" (see open question 2). The full move design (prepare/commit/activate protocol, worktree and session handover, failure rules, API, slices M0-M7) is in [work-nodes.md](../work-nodes.md#move-a-cat-between-nodes). It adds one rule to the list below: an `agent` row with a higher `epoch` wins.
 
 1. **Quiesce** on the old owner A: no turn running, queued prompts drained or refused, heavy tasks ended or cancelled, memory flushed. Handover to node B is refused with `409` while the cat is busy; an option retries when idle.
 2. **Preflight**: B is online, B has a `ready` `account_node` for the cat's account (visible once slice 1 replicates `account_node`), B has a replica of every project in the cat's `agent_project`, and the worktree branch plus a WIP commit (`refs/meowstro/wip/<agent>`) have been fetched into B's replica through `/mesh/repo/{id}/bundle`.
