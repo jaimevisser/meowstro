@@ -351,7 +351,7 @@ func (m *Manager) SetWorkPaused(ctx context.Context, agentID string, paused bool
 	return m.Queue(ctx, agentID)
 }
 
-// CompleteWork marks an active, waiting or queued item done with its receipt. It is explicit and idempotent: completing a done item changes
+// CompleteWork marks an active, waiting, queued or saved item done with its receipt. It is explicit and idempotent: completing a done item changes
 // nothing and returns it. When the item is linked to an assignment whose requirements are not met, completion is
 // refused with the reason. A real completion dispatches the next ready item (unless paused) and, when nothing is
 // left, fires queue_drained boops. changed reports whether this call did the completing.
@@ -365,8 +365,8 @@ func (m *Manager) CompleteWork(ctx context.Context, id string, r WorkReceipt) (w
 	if w.State == "done" {
 		return w, false, nil
 	}
-	if w.State != "active" && w.State != "waiting" && w.State != "queued" {
-		return w, false, badf("only an active, waiting or queued item can be completed (this one is %s)", w.State)
+	if w.State != "active" && w.State != "waiting" && w.State != "queued" && w.State != "saved" {
+		return w, false, badf("only an active, waiting, queued or saved item can be completed (this one is %s)", w.State)
 	}
 	if err := m.workGate(ctx, w); err != nil {
 		return w, false, err
@@ -382,7 +382,7 @@ func (m *Manager) CompleteWork(ctx context.Context, id string, r WorkReceipt) (w
 	raw, _ := json.Marshal(r)
 	// a waiting or queued item can be finished too (e.g. the blocker cleared while another item is active): the
 	// transition touches only this row, and advanceWork never disturbs another active item
-	w, changed, err = m.DB.WorkTransition(ctx, id, "done", []string{"active", "waiting", "queued"}, func(x *store.WorkItem, _ string) {
+	w, changed, err = m.DB.WorkTransition(ctx, id, "done", []string{"active", "waiting", "queued", "saved"}, func(x *store.WorkItem, _ string) {
 		x.Receipt, x.BlockedReason = raw, ""
 	})
 	if err != nil || !changed {

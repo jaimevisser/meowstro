@@ -929,3 +929,25 @@ func TestWorkParkedItemFinishAndResume(t *testing.T) {
 		t.Fatalf("next on an empty queue: %d", code)
 	}
 }
+
+// A saved item (kept for later) can be finished by work_complete with its receipt, e.g. when a kitten already did it.
+func TestWorkCompleteSavedItem(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	var acc store.Account
+	e.must("POST", "/accounts", map[string]any{"provider": "fake", "label": "fake"}, &acc)
+	var proj store.Project
+	e.must("POST", "/projects", map[string]any{"name": "saved-home"}, &proj)
+	var pv store.Agent
+	e.must("POST", "/agents", map[string]any{"kind": "purrvisor", "project_ids": []string{proj.ID}, "name": "Boss", "account_id": acc.ID}, &pv)
+	var w store.WorkItem
+	e.must("POST", "/agents/"+pv.ID+"/work", map[string]any{"text": "later thing", "mode": "later"}, &w)
+	if w.State != "saved" {
+		t.Fatalf("want saved, got %s", w.State)
+	}
+	e.must("POST", "/work/"+w.ID+"/complete", map[string]any{"receipt": map[string]any{"outcome": "a kitten did it"}}, nil)
+	e.must("GET", "/work/"+w.ID, nil, &w)
+	if w.State != "done" || !strings.Contains(string(w.Receipt), "a kitten did it") {
+		t.Fatalf("saved item not completed: %+v", w)
+	}
+}

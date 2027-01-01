@@ -77,7 +77,7 @@ Every tool the server registers, in `tools/list` order, with its registry area (
 | `review_assignment` | P | kittens | Approve or return (note required) a child's current submission for a supervisor_review requirement. Name assignment id and submission from list_agents; stale pairs are refused. |
 | `peer_review_assignment` | A | kittens | Decide a peer review that names you: approve, or return with a note. |
 | `read_agent_transcript` | P | kittens | A child's chat, oldest first; last 30 by default. Page with before (seq). Tool results cut to 500 chars unless full. |
-| `stop_agent` | P | kittens | Cancel a child agent's current work (archive=true ends it). |
+| `stop_agent` | P | kittens | Retire a child once merged (archive=true frees its cap slot); without it only cancels current work. |
 | `merge_agent_work` | P | kittens | (hidden) Ungated merge of a child's (or your own) branch into the default branch (asks the user unless can_merge); prefer land_work. |
 | `land_work` | P | kittens | Merge agents/branches into local main if check (default scripts/gate.sh) passes. Never pushes. |
 | `add_project` | P | kittens | Propose adding a project (always asks the user first). |
@@ -86,7 +86,7 @@ Every tool the server registers, in `tools/list` order, with its registry area (
 | `find_cats` | A | cats | Live cats on this node with status, parent, projects, branch and relation to you. Filter by project or name. |
 | `work_add` | P | work | Add to your work queue. mode: queue (default), next, now, later (saved). intent: do (default), investigate, discuss, review, note (never run). |
 | `work_list` | P | work | Your work queue. |
-| `work_complete` | P | work | Mark a queue item (active or parked) really finished, not just waiting on kittens, checks or approval. Idempotent; refused while its assignment is unmet. |
+| `work_complete` | P | work | Mark a queue item (active, parked or saved) really finished, not just waiting on kittens, checks or approval. Idempotent; refused while its assignment is unmet. |
 | `work_block` | P | work | Park a queue item as waiting (with reason); starts the next one. work_next resumes it. |
 | `work_next` | P | work | Your active queue item, else start the next ready one, else resume a parked one (item: that one). Null when nothing is left. |
 | `backlog_add` | P | backlog | Capture a shared backlog item: title (one line) and/or text (no title = text's first line). assignee: Purrvisor name/id, omit = Anyone. |

@@ -35,7 +35,7 @@ func workTools() []Tool {
 		{Name: "work_list", PurrvisorOnly: true, Description: "Your work queue.", Schema: noArgs, Run: func(ctx context.Context, c *Call) (any, error) {
 			return c.M.Queue(ctx, c.Agent.ID)
 		}},
-		{Name: "work_complete", PurrvisorOnly: true, Description: "Mark a queue item (active or parked) really finished, not just waiting on kittens, checks or approval. Idempotent; refused while its assignment is unmet.", Schema: `{"type":"object","properties":{"item":{"type":"string"},"receipt":{"type":"object","properties":{"outcome":{"type":"string"},"commits":{"type":"array","items":{"type":"string"}},"verification":{"type":"string"},"decisions":{"type":"array","items":{"type":"string"}},"conversation":{"type":"string"}}}},"required":["item"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "work_complete", PurrvisorOnly: true, Description: "Mark a queue item (active, parked or saved) really finished, not just waiting on kittens, checks or approval. Idempotent; refused while its assignment is unmet.", Schema: `{"type":"object","properties":{"item":{"type":"string"},"receipt":{"type":"object","properties":{"outcome":{"type":"string"},"commits":{"type":"array","items":{"type":"string"}},"verification":{"type":"string"},"decisions":{"type":"array","items":{"type":"string"}},"conversation":{"type":"string"}}}},"required":["item"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Item    string
 				Receipt core.WorkReceipt
