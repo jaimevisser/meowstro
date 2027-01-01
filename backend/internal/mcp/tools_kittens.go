@@ -151,7 +151,7 @@ func kittenTools() []Tool {
 			}
 			return rows, nil
 		}},
-		{Name: "stop_agent", PurrvisorOnly: true, Description: "Retire a child once merged (archive=true frees its cap slot); without it only cancels current work.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"archive":{"type":"boolean"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "stop_agent", PurrvisorOnly: true, Description: "archive=true retires a child (frees its cap slot); else only cancels its current work.", Schema: `{"type":"object","properties":{"agent":{"type":"string"},"archive":{"type":"boolean"}},"required":["agent"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Agent   string
 				Archive bool
