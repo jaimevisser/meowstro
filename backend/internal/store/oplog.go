@@ -48,6 +48,13 @@ type syncTable struct {
 	// op then restores it), or refuses the row: an error wrapping errNotOwner parks the op as rejected (never
 	// retried), any other error fails it (retried). Not part of the registry hash.
 	BeforePut func(ctx context.Context, c *sql.Conn, pk string, cols map[string]any) error
+	// Rehome (owned) is the only way a put may change the owner of a row this node already holds (stored owner !=
+	// op origin = the owner the put names). nil, the default for every table today, rejects such a put: a peer that
+	// sends a row naming itself as owner cannot take it over. Cat move (docs/work-nodes.md#move-a-cat-between-nodes,
+	// slice M0) will set it on `agent`, checking the epoch and an `agent_handover` row written by the old owner;
+	// child rows never need it, they follow agent.node_id. Same error rule as BeforePut (from, to = old and new
+	// owner). Not part of the registry hash.
+	Rehome func(ctx context.Context, c *sql.Conn, o Op, from, to string) error
 
 	// AfterApply runs inside the apply transaction, once per applied page (ApplyOps batch, parked retry or snapshot
 	// page), after every op of the page and while sync_state.applying is still 1 (capture and guarded app triggers
@@ -774,7 +781,12 @@ func (db *DB) RetryParked(ctx context.Context) (applied int, changes []Change, e
 			db.ExecContext(ctx, `UPDATE sync_parked SET error=? WHERE origin=? AND seq=?`, e.Error(), o.Origin, o.Seq)
 			continue
 		}
-		db.ExecContext(ctx, `DELETE FROM sync_parked WHERE origin=? AND seq=?`, o.Origin, o.Seq)
+		// an op the retry rejected (its owner is known now and is not the origin) stays parked, as rejected
+		if res, err := db.ExecContext(ctx, `DELETE FROM sync_parked WHERE origin=? AND seq=? AND rejected=0`, o.Origin, o.Seq); err == nil {
+			if n, _ := res.RowsAffected(); n == 0 {
+				continue
+			}
+		}
 		applied++
 		changes = append(changes, ch...)
 	}
