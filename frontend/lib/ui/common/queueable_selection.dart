@@ -14,7 +14,7 @@ class QueueableSelection extends StatefulWidget {
   final void Function(String selection) onQueue;
 
   /// false keeps the selection's own context menu away, for a parent that owns right-click (the feed card menu);
-  /// the chip under the content is then the way to queue a selection.
+  /// the chip is then the way to queue a selection.
   final bool contextMenu;
   const QueueableSelection({
     super.key,
