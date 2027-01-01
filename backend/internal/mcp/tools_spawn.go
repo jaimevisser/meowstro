@@ -178,9 +178,26 @@ func toolSpawnAgent(ctx context.Context, c *Call) (any, error) {
 	if pid == "" {
 		return nil, bad("unknown project %q", a.Project)
 	}
-	acc, err := accountArg(ctx, c, a.Account)
-	if err != nil {
-		return nil, err
+	var acc store.Account
+	accountReason, accountQuiet := "", false
+	if a.Account == "" { // automatic: nearest usage reset among the accounts with room (core.PickSpawnAccount)
+		from := ""
+		if pa, err := c.M.DB.GetAccount(ctx, c.Agent.AccountID); err == nil {
+			from = pa.Provider // a model id is named for the caller's provider
+		}
+		ch, err := c.M.PickAccount(ctx, from, a.Model)
+		if err != nil {
+			return nil, err
+		}
+		if acc, err = c.M.DB.GetAccount(ctx, ch.AccountID); err != nil {
+			return nil, err
+		}
+		a.Model, accountReason, accountQuiet = ch.Model, ch.Reason, ch.Candidates < 2
+	} else {
+		var err error
+		if acc, err = accountArg(ctx, c, a.Account); err != nil {
+			return nil, err
+		}
 	}
 	if err := c.M.ValidateModelChoice(acc.Provider, a.Model, a.Effort, a.ContextSize); err != nil {
 		return nil, err
@@ -249,13 +266,16 @@ func toolSpawnAgent(ctx context.Context, c *Call) (any, error) {
 		return nil, err
 	}
 	defaultCheck := c.M.DefaultCodeChecks(ctx, pid, a.Assignment)
-	na, err := c.M.SpawnChild(ctx, c.Agent, core.SpawnSpec{Kind: "agent", ProjectID: pid, Task: a.Task, TaskFrom: c.Agent.ID, Name: a.Name, AccountID: acc.ID, NodeID: a.Node, Branch: a.Branch, Settings: settings, Assignment: a.Assignment, Attachments: a.Attachments})
+	na, err := c.M.SpawnChild(ctx, c.Agent, core.SpawnSpec{Kind: "agent", ProjectID: pid, Task: a.Task, TaskFrom: c.Agent.ID, Name: a.Name, AccountID: acc.ID, AccountReason: accountReason, AccountQuiet: accountQuiet, NodeID: a.Node, Branch: a.Branch, Settings: settings, Assignment: a.Assignment, Attachments: a.Attachments})
 	if err != nil {
 		return nil, err
 	}
 	sort.Strings(dropped)
 	out := map[string]any{"agent_id": na.ID, "name": na.Name, "branch": na.Branch, "preset": a.Preset, "enabled_toys": enabled, "dropped_by_policy": dropped,
 		"always_on": lockedToyNames(), "model": c.M.AgentModel(ctx, na), "model_reason": modelReason}
+	if accountReason != "" {
+		out["account_choice"] = map[string]string{"account_id": acc.ID, "account": acc.Label, "reason": accountReason}
+	}
 	if defaultCheck != "" {
 		out["default_check"] = defaultCheck + " (the code assignment declared no checks; pass checks to choose others)"
 	}

@@ -351,6 +351,24 @@ class _DetailState extends ConsumerState<_Detail> {
               style: const TextStyle(color: C.warn, fontSize: 12.5),
             ),
           ),
+        for (final c in it.lostClaims)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Also claimed by ${c.agentName.isEmpty ? 'another cat' : c.agentName} (lost)',
+              key: const ValueKey('detail-lost-claim'),
+              style: const TextStyle(color: C.dim, fontSize: 12.5),
+            ),
+          ),
+        if (it.depConflict)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(
+              'Dependency cycle: two nodes added dependencies at the same time. One is ignored; remove one of them.',
+              key: ValueKey('detail-dep-conflict'),
+              style: TextStyle(color: C.warn, fontSize: 12.5),
+            ),
+          ),
         const SizedBox(height: 14),
         SelectableText(
           it.text.isEmpty ? 'No further details.' : it.text,

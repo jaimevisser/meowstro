@@ -43,6 +43,7 @@ final models = <String, Model>{
   'VerificationCheck': const Model(['core.CheckStatus'], VerificationCheck.fromJson),
   'Verification': const Model(['core.Verification'], Verification.fromJson),
   'IssueRef': Model(['store.IssueLink'], IssueRef.fromJson, toJson: (o) => (o as IssueRef).toJson()),
+  'LostClaim': Model(['store.LostClaim'], LostClaim.fromJson, toJson: (o) => (o as LostClaim).toJson()),
   'BacklogItem': Model(['store.BacklogItem'], BacklogItem.fromJson, toJson: (o) => (o as BacklogItem).toJson()),
   'Backlog': Model(['core.Backlog'], Backlog.fromJson, toJson: (o) => (o as Backlog).toJson()),
   'BacklogClaim': const Model(['api.backlogClaimResponse'], BacklogClaim.fromJson),

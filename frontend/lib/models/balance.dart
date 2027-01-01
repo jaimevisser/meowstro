@@ -50,20 +50,22 @@ class BalanceExplain {
       );
 }
 
-/// The node-local balancing thresholds (`GET/PUT /settings/balance`). Defaults 95 / 90 / 6 / 50.
+/// The node-local balancing thresholds (`GET/PUT /settings/balance`). Defaults 95 / 90 / 6 / 50 / 25.
 class BalanceSettings {
-  final double exhaustedPct, nearPct, horizonHours, minHeadroomPct;
-  const BalanceSettings({this.exhaustedPct = 95, this.nearPct = 90, this.horizonHours = 6, this.minHeadroomPct = 50});
+  final double exhaustedPct, nearPct, horizonHours, minHeadroomPct, spawnMinFreePct;
+  const BalanceSettings({this.exhaustedPct = 95, this.nearPct = 90, this.horizonHours = 6, this.minHeadroomPct = 50, this.spawnMinFreePct = 25});
   factory BalanceSettings.fromJson(Json j) => BalanceSettings(
         exhaustedPct: jDouble(j['exhausted_pct'], 95),
         nearPct: jDouble(j['near_pct'], 90),
         horizonHours: jDouble(j['horizon_hours'], 6),
         minHeadroomPct: jDouble(j['min_headroom_pct'], 50),
+        spawnMinFreePct: jDouble(j['spawn_min_free_pct'], 25),
       );
   Json toJson() => {
         'exhausted_pct': exhaustedPct,
         'near_pct': nearPct,
         'horizon_hours': horizonHours,
         'min_headroom_pct': minHeadroomPct,
+        'spawn_min_free_pct': spawnMinFreePct,
       };
 }

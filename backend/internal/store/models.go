@@ -133,7 +133,8 @@ type Agent struct {
 	TasksRunning   int             `json:"tasks_running"` // running + queued: a cat with only queued tasks is not idle
 	TasksQueued    int             `json:"tasks_queued"`
 	Epoch          int             `json:"epoch"`
-	ReadyToLand    bool            `json:"ready_to_land,omitempty"` // set by AgentView: done with unlanded commits for long enough (janitor)
+	AccountChoice  *AccountChoice  `json:"account_choice,omitempty"` // set only on a spawn that picked the account automatically
+	ReadyToLand    bool            `json:"ready_to_land,omitempty"`  // set by AgentView: done with unlanded commits for long enough (janitor)
 	CreatedAt      int64           `json:"created_at"`
 	EndedAt        int64           `json:"ended_at,omitempty"`
 	ContextTokens  int64           `json:"context_tokens"`          // last call's total input of the current session; 0 unknown
@@ -401,4 +402,10 @@ type SearchHit struct {
 	RefID   string `json:"ref_id"`
 	Title   string `json:"title"`
 	Snippet string `json:"snippet"`
+}
+
+// AccountChoice is the account an automatic spawn picked and why.
+type AccountChoice struct {
+	AccountID string `json:"account_id"`
+	Reason    string `json:"reason"`
 }

@@ -3871,13 +3871,17 @@
         },
         "min_headroom_pct": {
           "type": "number"
+        },
+        "spawn_min_free_pct": {
+          "type": "number"
         }
       },
       "required": [
         "exhausted_pct",
         "near_pct",
         "horizon_hours",
-        "min_headroom_pct"
+        "min_headroom_pct",
+        "spawn_min_free_pct"
       ]
     },
     "core.BoopSpec": {
@@ -6393,6 +6397,21 @@
         "created_at"
       ]
     },
+    "store.AccountChoice": {
+      "type": "object",
+      "properties": {
+        "account_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "account_id",
+        "reason"
+      ]
+    },
     "store.AccountNode": {
       "type": "object",
       "properties": {
@@ -6487,6 +6506,9 @@
         },
         "epoch": {
           "type": "integer"
+        },
+        "account_choice": {
+          "$ref": "#/$defs/store.AccountChoice"
         },
         "ready_to_land": {
           "type": "boolean"
