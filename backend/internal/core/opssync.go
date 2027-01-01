@@ -137,6 +137,8 @@ func (m *Manager) pullOrigin(ctx context.Context, n store.Node, origin string, m
 func (m *Manager) publishChanges(ctx context.Context, chs []store.Change) {
 	seen := map[string]bool{}
 	messages := 0
+	backlog := false
+	var backlogProjects []string
 	for _, c := range chs {
 		switch c.Table {
 		case "project":
@@ -237,6 +239,16 @@ func (m *Manager) publishChanges(ctx context.Context, chs []store.Change) {
 				seen["n"+accID] = true
 				m.Bus.Publish("account.updated", "", "", events.AccountUpdated{ID: accID})
 			}
+		case "backlog_item", "backlog_dep", "backlog_claim": // the board is re-read once per project
+			backlog = true
+			pid := c.ProjectID
+			if pid == "" {
+				pid = m.DB.BacklogProjectOf(ctx, c.Table, c.PK)
+			}
+			if pid != "" && !seen["b"+pid] {
+				seen["b"+pid] = true
+				backlogProjects = append(backlogProjects, pid)
+			}
 		case "project_replica", "worktree":
 			if c.ProjectID != "" && !seen["p"+c.ProjectID] {
 				seen["p"+c.ProjectID] = true
@@ -244,6 +256,12 @@ func (m *Manager) publishChanges(ctx context.Context, chs []store.Change) {
 					m.Bus.Publish("project.updated", "", p.ID, p)
 				}
 			}
+		}
+	}
+	if backlog {
+		m.handleLostClaims(ctx) // the log may say one of this node's claims lost
+		for _, pid := range backlogProjects {
+			m.publishBacklog(ctx, pid)
 		}
 	}
 	if len(chs) > 0 {

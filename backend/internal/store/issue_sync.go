@@ -206,14 +206,31 @@ func (db *DB) EditOpenBacklogText(ctx context.Context, id, title, text string) (
 	return n == 1, nil
 }
 
-// SetBacklogStatusIf moves an item between two statuses (open <-> cancelled) compare-and-set; false when it was not in `from`.
+// SetBacklogStatusIf moves an item between two statuses (open <-> cancelled) compare-and-set; false when it was not in
+// `from`. The change is a claim log entry (cancel / reopen).
 func (db *DB) SetBacklogStatusIf(ctx context.Context, id, from, to string) (bool, error) {
-	res, err := db.ExecContext(ctx, `UPDATE backlog_item SET status=? WHERE id=? AND status=?`, to, id, from)
+	kind, ok := userClaimKind[to]
+	if !ok || from == "claimed" {
+		return false, ErrBacklogState
+	}
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
-	n, _ := res.RowsAffected()
-	return n == 1, nil
+	defer tx.Rollback()
+	var st string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM backlog_item WHERE id=?`, id).Scan(&st); errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if st != from {
+		return false, nil
+	}
+	if _, err := appendClaimTx(ctx, tx, id, kind, "", ""); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
 
 // IssueLinkCounts counts a project's links by state.

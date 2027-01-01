@@ -6797,6 +6797,15 @@
         },
         "issue": {
           "$ref": "#/$defs/store.IssueLink"
+        },
+        "lost_claims": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/store.LostClaim"
+          }
+        },
+        "dep_conflict": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -6818,7 +6827,9 @@
         "done_at",
         "depends_on",
         "blocked",
-        "blocked_by"
+        "blocked_by",
+        "lost_claims",
+        "dep_conflict"
       ]
     },
     "store.Boop": {
@@ -7312,6 +7323,29 @@
       "required": [
         "seq",
         "data"
+      ]
+    },
+    "store.LostClaim": {
+      "type": "object",
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "agent_name": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "agent_id",
+        "agent_name",
+        "node_id",
+        "at"
       ]
     },
     "store.McpServer": {

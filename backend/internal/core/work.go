@@ -768,6 +768,7 @@ func describeSourceRef(raw json.RawMessage) string {
 // everything from the database, so a restart never dispatches an item twice.
 func (m *Manager) ResumeQueues() {
 	ctx := context.Background()
+	m.handleLostClaims(ctx) // a lost claim marked before the node stopped is handled once
 	if ws, err := m.DB.UndispatchedWork(ctx); err == nil {
 		for _, w := range ws {
 			if a, err := m.DB.GetAgent(ctx, w.AgentID); err == nil && a.NodeID == m.NodeID && a.EndedAt == 0 {

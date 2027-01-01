@@ -21,7 +21,8 @@
 | Shared, multi-writer | `project`, `canvas_item`, `canvas_edge`, `agent` (metadata cols), `agent_project`, `feed_item` (state/answer), `boop`, `git_credential` (no secret), `vault_secret` (no value), whitelisted `setting` keys | any node/UI | oplog, per-column LWW (HLC) | 2 |
 | Owned, append-mostly | `session`, `message`, `turn_usage`, `cat_message`, `cat_message_cc`, `cat_pair`, `feed_attachment`, `project_replica` (no `repo_path`), `worktree` (no `path`), `agent` runtime cols (`status`, `context_tokens`, `ended_at` ...), a cat's `work_queue`, `work_item`, `assignment`, `assignment_review`, `task` (metadata), and `account_node` (login status, no `home_path`) | the agent's owner node (`agent.node_id`) | same oplog in *pointer* mode, apply only from the owner, no clock | 3 |
 | Blobs | `attachment` by sha256 | owner | on-demand + background fetch | 3 |
-| Not synced | see stage 4; plan to sync the backlog, issue sync, usage and deploys: [design/sync-node-local-state.md](design/sync-node-local-state.md) | | | 4 |
+| Shared backlog | `backlog_item` (content), `backlog_dep`, `backlog_claim` (the claim log, owned per entry) | any node; a claim on the claimer's node | LWW for content and edges; the claim status is materialised from the log on each node | slice 2 |
+| Not synced | see stage 4; plan to sync issue sync, usage and deploys: [design/sync-node-local-state.md](design/sync-node-local-state.md) | | | 4 |
 
 ## Table registry
 
@@ -62,6 +63,9 @@ Synced (oplog registry, apply order):
 | `work_item` | owned (pointer) | `id` |  |
 | `task` | owned (pointer) | `id` | not synced: `remote_seq`; redacted: `cwd`; history: `started_at` |
 | `account_node` | owned (pointer) | `account_id`, `node_id` | redacted: `home_path` |
+| `backlog_item` | shared (LWW) | `id` | not synced: `status`, `claimed_by`, `work_item_id`, `claimed_at`, `done_at`, `claim_head` |
+| `backlog_dep` | shared (LWW) | `item_id`, `depends_on_id` |  |
+| `backlog_claim` | owned (pointer) | `id` | not synced: `lost` |
 
 Not synced:
 
@@ -69,8 +73,6 @@ Not synced:
 |---|---|
 | `account_secret` | secret: travels only as an envelope sealed to each node (4b) |
 | `account_usage` | per node |
-| `backlog_dep` | node-local (belongs to backlog_item) |
-| `backlog_item` | node-local (claims land in node-local work queues) |
 | `crdt_clock` | local |
 | `deploy` | node-local (a restart of this machine's app) |
 | `deploy_request` | node-local (belongs to deploy) |
@@ -103,7 +105,7 @@ Not synced:
 
 ## Engine rules added for the node-local tables (slice 0)
 
-Built for [design/sync-node-local-state.md](design/sync-node-local-state.md). Slice 1 (below) uses composite keys in owned mode; `AfterApply` has no user yet.
+Built for [design/sync-node-local-state.md](design/sync-node-local-state.md). Slice 1 (below) uses composite keys in owned mode; slice 2 uses composite keys in LWW mode (`backlog_dep`) and `AfterApply` (the claim materialiser).
 
 - **Composite keys in LWW mode.** A shared table may set `PKCols`. The op's pk is the key columns joined with `/` (as in pointer mode), the insert op carries every key column, and the applier refuses (parks) an insert whose key columns do not join back to its pk or contain `/` (ULIDs and ids never do). An update that changes a key column is sent as a `del` of the old pk plus an `ins` of the new one (trigger `sync_<t>_k`); a key-only table (a set of edges) has no update trigger otherwise. Single-column tables keep exactly the triggers they had.
 - **AfterApply hook.** `syncTable.AfterApply(ctx, conn, pks)` runs inside the apply transaction, once per applied page (an `ApplyOps` batch, a single-op retry or a parked retry, a snapshot page), after all of its ops and while `applying` is still 1, with the pks of that table the page changed (deduplicated; deleted rows included). A replayed page changes nothing and does not call it. An error rolls the page back like a failing op (it is then retried op by op and parked). It is how a node will rebuild local, derived columns from synced rows (the backlog claim materialiser).
@@ -121,6 +123,21 @@ A cat's work queue (`work_queue`, `work_item`), its assignments (`assignment`, `
 - **Events.** Applied rows publish what the local write paths publish: `work.updated` (the queue, once per Purrvisor and page), `assignment.updated`, `task.updated` and `account.updated`. `store.Change.AgentID` names the cat (read before a delete).
 - **App triggers.** Only `backlog_work_*` fire on these tables, guarded since slice 0.
 - **Primary node.** The synced setting `primary_node_id` (`PUT /settings/primary-node`, shown in `GET /info`) names the node the app should talk to first.
+
+## Shared backlog and the claim log (slice 2)
+
+The backlog syncs: `backlog_item` content merges per column (LWW), `backlog_dep` is a key-only LWW set of edges, and a backlog item's claim status lives in an append-only **claim log**, `backlog_claim`, whose entries are owned rows (the node that wrote an entry owns it, so the log itself never conflicts). Migration `202701011600_backlog_claim`.
+
+- **Local, materialised claim columns.** `backlog_item.status`, `claimed_by`, `work_item_id`, `claimed_at`, `done_at` (and the new `claim_head`) are in `syncExcluded`: every node computes them from the log (`store.materialiseClaims`). It runs in the apply transaction (the `AfterApply` of `backlog_item` and `backlog_claim`, so a page's entries and their item are seen together) and after every local append. It writes only those columns and emits no op.
+- **Appending.** Every change of claim status appends an entry `{kind: claim|release|done|cancel|reopen, parent_id: the item's current head, agent_id, work_item_id, node_id, hlc: this node's clock, at}`. A claim (`ClaimBacklog`) and a user status (`PATCH status`, issue sync's cancel/reopen) append in Go; the `backlog_work_*` triggers append `done` (the claimed work item finished) or `release` (it was cancelled or deleted) in SQL. A local append always becomes the head (the head has no children), so the trigger writes the new head's columns itself; a test checks that this equals what the materialiser computes.
+- **Resolution** (`store.ResolveClaims`, pure): from the roots (`parent_id` NULL), follow the child with the lowest `(hlc, node_id)` until there are no children; the last entry is the head. Its kind gives the status: claim = claimed by its agent, done = done (claimer kept from the claim it follows), cancel = cancelled, release/reopen/none = open. A release hangs off its own claim, so it can never overtake a later claim, and an entry on a losing branch never moves the head. The same set of entries gives the same head whatever order they arrived in; an entry whose parent has not arrived hangs off nothing until it does. **Earliest wins**, including a user's `cancel` against a claim from the same parent.
+- **The loser.** The materialiser marks this node's claim entries that are off the winning path (`lost = 1`; node-local, excluded). Once off the path an entry never returns (siblings only accumulate). After an apply (and at start, `ResumeQueues`), the core handles each marked entry once (`HandleLostClaim`, then `lost = 2`): a `queued` or `saved` work item is cancelled **without the queue hold** and with `blocked_reason = "claim lost to <winner> on <node>"`, appending no release (the claim is already off the path); an `active` or `waiting` one is left alone and simply stops being linked (`WorkItem.backlog_id` reads `backlog_item.work_item_id`, which now names the winner), so finishing or cancelling it touches nothing. The claimer gets one notification and a purr on its feed. The winner is told nothing. `BacklogItem.lost_claims` lists every claim off the path (`{agent_id, agent_name, node_id, at}`), the same on every node.
+- **Received entries are untrusted** (`checkClaimEntry`, a `BeforePut` whose `errNotOwner` parks the op as rejected): the entry's `node_id` must be the op's origin (the owner rule), its hlc must end in that node id, its kind must be known, it may not rewrite an existing entry (entries never change), and a `claim`, or the `release`/`done` of a claimer's work item, must come from the node that runs that Purrvisor (`agent.node_id`). An unknown Purrvisor is an ordinary error, retried once its agent row arrives. The user's `cancel`/`reopen`/`done` (no agent) may come from any node.
+- **Append-only.** `AppendOnly` tables capture no delete op: an entry goes only by the cascade of its item, whose own (LWW) delete carries it. Otherwise deleting an item on one node would send deletes of entries other nodes own.
+- **Dependency cycles.** Each node refuses a cycle against the edges it sees, but two nodes can close one concurrently. `fillDeps` takes a project's edges in `_born` order (the `crdt_clock` insert hlc of the edge, then the key) and ignores an edge that would close a cycle: it stays in `depends_on` but does not block, and every item on that cycle gets `dep_conflict: true`. No edge is deleted automatically. `NextBacklog` and the claim check use the same rule.
+- **Writes stay where they belong.** A claim runs on the node of the claiming Purrvisor (`workAgent` answers `409 replica` otherwise, until forwarding in slice 6); content edits, moves, deps and user status changes work on any node.
+- **Seeding.** The migration seeds the log from the existing columns: a `claim` entry per claimed or done item with a claimer (`<item>-claim`), a `done` entry per done item (`<item>-done`, the claim's child when there is one) and a `cancel` root per cancelled item (`<item>-cancel`), with this node's id and hlcs built from `claimed_at` / `done_at` / `created_at`. `SyncInstall` gives entries written before the node knew its id (no origin, no self node) that id. The existing rows reach peers through the usual `sync_backfill`.
+- **Events.** Applied backlog rows publish `backlog.updated` once per project and page.
 
 ## Wire protocol shared by stages 2-4
 
