@@ -63,6 +63,7 @@ frontend/           Flutter app (macOS first; web/Android targets compile)
 deploy/             docker-compose example
 ci/                 packaging scripts (macOS app assembly)
 scripts/            install-mac.sh (build, install and restart the local app; exits non-zero if the old node/UI survived)
+                    install-linux.sh [host] (build for linux/amd64 and reinstall the remote node, default deneb: backup, swap, restart, verify, rollback; --dry-run)
 docs/
   architecture.md   components, node mesh, git, docker, providers
   features.md       planned features with status checkboxes
