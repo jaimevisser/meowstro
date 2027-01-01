@@ -68,8 +68,12 @@ func (m *Manager) tellLostClaim(ctx context.Context, p store.PendingLostClaim) {
 	default:
 		fate = fmt.Sprintf("Your item %s had already ended.", p.WorkItemID)
 	}
-	text := fmt.Sprintf("Your claim of backlog item %q (%s) lost to %s (claimed first on %s while the nodes could not reach each other). %s Coordinate with %s.",
-		title, p.ItemID, winner, node, fate, winner)
+	next := "Coordinate with " + winner + "."
+	if p.WinnerAgentID == "" {
+		next = "Do not work on it unless the user reopens it."
+	}
+	text := fmt.Sprintf("Your claim of backlog item %q (%s) lost to %s (made first on %s while the nodes could not reach each other). %s %s",
+		title, p.ItemID, winner, node, fate, next)
 	m.Poke(p.AgentID, text)
 	if _, err := m.PostFeed(ctx, FeedSpec{AgentID: p.AgentID, Kind: "purr", Title: "Backlog claim lost: " + title, Body: text}); err != nil {
 		slog.Warn("lost claim purr", "err", err)
