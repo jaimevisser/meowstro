@@ -100,6 +100,14 @@ Not synced:
 | `work_queue` | node-local |
 <!-- END GENERATED -->
 
+## Engine rules added for the node-local tables (slice 0)
+
+Built for [design/sync-node-local-state.md](design/sync-node-local-state.md); no table uses them yet.
+
+- **Composite keys in LWW mode.** A shared table may set `PKCols`. The op's pk is the key columns joined with `/` (as in pointer mode), the insert op carries every key column, and the applier refuses (parks) an insert whose key columns do not join back to its pk or contain `/` (ULIDs and ids never do). An update that changes a key column is sent as a `del` of the old pk plus an `ins` of the new one (trigger `sync_<t>_k`); a key-only table (a set of edges) has no update trigger otherwise. Single-column tables keep exactly the triggers they had.
+- **AfterApply hook.** `syncTable.AfterApply(ctx, conn, pks)` runs inside the apply transaction, once per applied page (an `ApplyOps` batch, a single-op retry or a parked retry, a snapshot page), after all of its ops and while `applying` is still 1, with the pks of that table the page changed (deduplicated; deleted rows included). A replayed page changes nothing and does not call it. An error rolls the page back like a failing op (it is then retried op by op and parked). It is how a node will rebuild local, derived columns from synced rows (the backlog claim materialiser).
+- **App triggers.** Application triggers (not the generated `sync_*` ones) must not fire while the applier writes a peer's rows: the peer's own trigger already had its effect, and the rows are its history. Each carries `COALESCE((SELECT applying FROM sync_state),0)=0` in its `WHEN`. The `backlog_work_*` triggers got it in migration `202701011500_backlog_work_applying_guard`; `attachment_set_size` needs none (a replicated attachment arrives `remote`, which its `WHEN` excludes). A new app trigger on a table that syncs, or on a table another trigger touches from one, needs the guard.
+
 ## Wire protocol shared by stages 2-4
 
 Auth: `Authorization: Bearer <pairing key>` today. All routes are peer-only (`403` for OIDC users is not needed: they have the same rights). Base `/api/v1/mesh`.
