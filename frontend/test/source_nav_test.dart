@@ -158,6 +158,26 @@ void main() {
   });
 
   group('Queue this selection', () {
+    testWidgets('the chip floats: the text does not move or resize and the selection is kept', (t) async {
+      final node = FakeNode();
+      await _pumpApp(t, node, home: Align(alignment: Alignment.topLeft, child: MessageBubble(Message(id: 'MF', role: 'user', content: [ContentPart(type: 'text', text: 'select me please')]), const Agent(id: 'pv', name: 'Taco', kind: 'purrvisor'))));
+      final bubble = find.byType(MessageBubble);
+      final region = find.descendant(of: bubble, matching: find.byType(SelectableRegion)).first;
+      final sizeBefore = t.getSize(bubble);
+      final posBefore = t.getTopLeft(region);
+      final stateBefore = t.state<SelectableRegionState>(region);
+      expect(find.byKey(const ValueKey('queue-selection')), findsNothing);
+      _selectAll(t, bubble);
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('queue-selection')), findsOneWidget);
+      expect(t.getSize(bubble), sizeBefore, reason: 'the chip must not change the layout');
+      expect(t.getTopLeft(region), posBefore);
+      // same SelectionArea state (not rebuilt from scratch) and the chip, which follows the live selection, stays
+      expect(t.state<SelectableRegionState>(find.descendant(of: bubble, matching: find.byType(SelectableRegion)).first), same(stateBefore));
+      await t.pump(const Duration(seconds: 1));
+      expect(find.byKey(const ValueKey('queue-selection')), findsOneWidget);
+    });
+
     testWidgets('a long selection in a chat message is the editable brief, untouched, with a quote ref', (t) async {
       final node = FakeNode();
       final long = '  ${List.generate(400, (i) => 'line $i of a long selection').join('\n')}\nONLY if the tests pass  ';
