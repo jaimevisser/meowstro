@@ -118,7 +118,8 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 - [x] Automatic account at spawn: a new cat/kitten without an explicit account gets the account with the nearest usage reset that still has `spawn_min_free_pct` (default 25) free; the reason is returned (`account_choice`) and posted to the feed; the spawn dialog defaults to Automatic
 - [x] Purrvisor tools `usage_suggestions` and `switch_account` for its own kittens
 - [x] Weighted token cost per cat (`weighted_tokens`: input 1, output 5, cache read 0.1, cache write 1.25) as a dim "wtk" label in the kitten row; `spawn_agent` defaults code kittens to Sonnet (Opus for design/concurrency/flaky) and reports `model_reason`
-- [ ] Later: keep the exact history when switching between two accounts of the same provider (copy the session file); switch automatically (never without the user's say-so)
+- [x] Automatic switch on a usage limit: a turn that fails with `account_limit` (detected per provider, reset time parsed for Claude) moves the cat to the best other account (spawn ranking, same provider first) and runs the turn again; one switch per turn, never back onto a limited account, with no room the cat waits for the reset; purr + Purrvisor poke; opt-out `auto_switch` in `settings/balance` ([providers.md](providers.md#usage-limits); tests: `TestAutoSwitchOnAccountLimit`, `TestAutoSwitchNoHeadroomWaits`, `TestAutoSwitchOncePerTurn`)
+- [ ] Later: keep the exact history when switching between two accounts of the same provider (copy the session file)
 
 ### Sandbox
 - [~] Docker capability probe (`none` / `host` / `isolated`) (M3)

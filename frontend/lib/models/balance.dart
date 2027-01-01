@@ -50,16 +50,19 @@ class BalanceExplain {
       );
 }
 
-/// The node-local balancing thresholds (`GET/PUT /settings/balance`). Defaults 95 / 90 / 6 / 50 / 25.
+/// The node-local balancing thresholds (`GET/PUT /settings/balance`). Defaults 95 / 90 / 6 / 50 / 25, and
+/// [autoSwitch] on: a cat whose account hits its usage limit moves to another account and carries on.
 class BalanceSettings {
   final double exhaustedPct, nearPct, horizonHours, minHeadroomPct, spawnMinFreePct;
-  const BalanceSettings({this.exhaustedPct = 95, this.nearPct = 90, this.horizonHours = 6, this.minHeadroomPct = 50, this.spawnMinFreePct = 25});
+  final bool autoSwitch;
+  const BalanceSettings({this.exhaustedPct = 95, this.nearPct = 90, this.horizonHours = 6, this.minHeadroomPct = 50, this.spawnMinFreePct = 25, this.autoSwitch = true});
   factory BalanceSettings.fromJson(Json j) => BalanceSettings(
         exhaustedPct: jDouble(j['exhausted_pct'], 95),
         nearPct: jDouble(j['near_pct'], 90),
         horizonHours: jDouble(j['horizon_hours'], 6),
         minHeadroomPct: jDouble(j['min_headroom_pct'], 50),
         spawnMinFreePct: jDouble(j['spawn_min_free_pct'], 25),
+        autoSwitch: j['auto_switch'] != false,
       );
   Json toJson() => {
         'exhausted_pct': exhaustedPct,
@@ -67,5 +70,6 @@ class BalanceSettings {
         'horizon_hours': horizonHours,
         'min_headroom_pct': minHeadroomPct,
         'spawn_min_free_pct': spawnMinFreePct,
+        'auto_switch': autoSwitch,
       };
 }
