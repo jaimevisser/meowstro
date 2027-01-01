@@ -52,15 +52,21 @@ func (db *DB) FillBlob(ctx context.Context, id string, data []byte) error {
 	return err
 }
 
+// OwnerNodeKinds are the kinds OwnerNode resolves (the api's agent ownership class names one per route).
+var OwnerNodeKinds = []string{"agent", "boop", "feed", "work", "task", "assignment", "backlog"}
+
 // OwnerNode returns the node that owns an agent ("agent"), or the agent a boop ("boop"), feed item ("feed"), work
-// item ("work") or task ("task") belongs to. "" = unknown id.
+// item ("work"), task ("task") or assignment ("assignment") belongs to, or the Purrvisor that holds a claimed
+// backlog item ("backlog"). "" = unknown id (or a backlog item nobody holds).
 func (db *DB) OwnerNode(ctx context.Context, kind, id string) (nodeID, nodeName string, err error) {
 	q := map[string]string{
-		"agent": `SELECT a.node_id,n.name FROM agent a JOIN node n ON n.id=a.node_id WHERE a.id=?`,
-		"boop":  `SELECT a.node_id,n.name FROM boop b JOIN agent a ON a.id=b.agent_id JOIN node n ON n.id=a.node_id WHERE b.id=?`,
-		"feed":  `SELECT a.node_id,n.name FROM feed_item f JOIN agent a ON a.id=f.agent_id JOIN node n ON n.id=a.node_id WHERE f.id=?`,
-		"work":  `SELECT a.node_id,n.name FROM work_item w JOIN agent a ON a.id=w.agent_id JOIN node n ON n.id=a.node_id WHERE w.id=?`,
-		"task":  `SELECT a.node_id,n.name FROM task t JOIN agent a ON a.id=t.agent_id JOIN node n ON n.id=a.node_id WHERE t.id=?`,
+		"agent":      `SELECT a.node_id,n.name FROM agent a JOIN node n ON n.id=a.node_id WHERE a.id=?`,
+		"boop":       `SELECT a.node_id,n.name FROM boop b JOIN agent a ON a.id=b.agent_id JOIN node n ON n.id=a.node_id WHERE b.id=?`,
+		"feed":       `SELECT a.node_id,n.name FROM feed_item f JOIN agent a ON a.id=f.agent_id JOIN node n ON n.id=a.node_id WHERE f.id=?`,
+		"work":       `SELECT a.node_id,n.name FROM work_item w JOIN agent a ON a.id=w.agent_id JOIN node n ON n.id=a.node_id WHERE w.id=?`,
+		"task":       `SELECT a.node_id,n.name FROM task t JOIN agent a ON a.id=t.agent_id JOIN node n ON n.id=a.node_id WHERE t.id=?`,
+		"assignment": `SELECT a.node_id,n.name FROM assignment s JOIN agent a ON a.id=s.agent_id JOIN node n ON n.id=a.node_id WHERE s.id=?`,
+		"backlog":    `SELECT a.node_id,n.name FROM backlog_item b JOIN agent a ON a.id=b.claimed_by JOIN node n ON n.id=a.node_id WHERE b.id=? AND b.status='claimed'`,
 	}[kind]
 	if q == "" {
 		return "", "", errors.New("unknown owner kind")
