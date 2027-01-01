@@ -39,6 +39,9 @@ type SpawnSpec struct {
 	Branch     string          `json:"branch"`
 	AvatarSeed string          `json:"avatar_seed"`
 	Model      string          `json:"model"`
+	// AccountReason is why AccountID was chosen automatically (PickAccount run by the caller); it is shown with the spawn.
+	AccountReason string `json:"-"`
+	AccountQuiet  bool   `json:"-"` // the pick had no alternative: no feed item
 	// Assignment, when set, is opened before the task is delivered; its goal defaults to Task.
 	Assignment *AssignmentSpec `json:"assignment"`
 	// Attachments are image attachment ids (POST /attachments) the first prompt carries, like a chat message's images.
@@ -81,21 +84,19 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 	if s.NodeID != "" && s.NodeID != m.NodeID {
 		return store.Agent{}, badf("node %s is not this node; remote spawn is not available yet", s.NodeID)
 	}
+	var choice *store.AccountChoice
+	quiet := false
 	if s.AccountID == "" {
-		accs, _ := m.DB.ListAccounts(ctx)
-		for _, a := range accs {
-			for _, n := range a.Nodes {
-				if n.NodeID == m.NodeID && n.Status == "ready" && notAHarness(a) == nil {
-					s.AccountID = a.ID
-				}
-			}
-			if s.AccountID != "" {
-				break
-			}
+		c, err := m.PickAccount(ctx, "", s.Model)
+		if err != nil {
+			return store.Agent{}, err
 		}
-		if s.AccountID == "" {
-			return store.Agent{}, badf("no ready provider account on this node; add one in Settings")
-		}
+		s.AccountID, s.Model = c.AccountID, c.Model
+		choice = &store.AccountChoice{AccountID: c.AccountID, Reason: c.Reason}
+		quiet = c.Candidates < 2 // nothing was chosen between: no feed item
+	} else if s.AccountReason != "" {
+		choice = &store.AccountChoice{AccountID: s.AccountID, Reason: s.AccountReason}
+		quiet = s.AccountQuiet
 	}
 	acc, err := m.DB.GetAccount(ctx, s.AccountID)
 	if err != nil {
@@ -177,6 +178,12 @@ func (m *Manager) SpawnAgent(ctx context.Context, s SpawnSpec) (store.Agent, err
 	a, _ = m.DB.GetAgent(ctx, a.ID)
 	m.index(ctx, a, "agent", a.ID, a.Name, a.Kind+" "+s.Task+" "+s.Context)
 	m.Bus.Publish("agent.created", a.ID, a.ProjectID, a)
+	if choice != nil {
+		if !quiet {
+			_, _ = m.PostFeed(ctx, FeedSpec{AgentID: a.ID, Kind: "purr", Title: a.Name + " runs on " + acc.Label, Body: "Account chosen automatically: " + choice.Reason})
+		}
+		a.AccountChoice = choice
+	}
 	task := strings.TrimSpace(s.Task)
 	if opening != nil && task == "" {
 		if _, err := m.OpenAssignment(ctx, a, *opening); err != nil {

@@ -43,7 +43,7 @@ func (m *Manager) fetchBlob(ctx context.Context, a store.Attachment) error {
 			continue
 		}
 		rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		resp, err := m.peerReq(rctx, n, "GET", "/mesh/blob/"+a.SHA256, nil)
+		resp, err := m.peerReq(rctx, n.ID, "GET", "/mesh/blob/"+a.SHA256, nil)
 		if err != nil {
 			cancel()
 			last = err

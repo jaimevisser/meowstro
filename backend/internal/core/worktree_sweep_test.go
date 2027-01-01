@@ -63,7 +63,7 @@ func newSweepFixture(t *testing.T) *sweepFixture {
 	gitT(t, data, "init", "-q", "--bare", "-b", "main", f.repo)
 	seed := filepath.Join(t.TempDir(), "seed")
 	gitT(t, data, "init", "-q", "-b", "main", seed)
-	os.WriteFile(filepath.Join(seed, ".gitignore"), []byte("build/\n"), 0o644)
+	os.WriteFile(filepath.Join(seed, ".gitignore"), []byte("build/\n.dart_tool/\n.env\n"), 0o644)
 	gitT(t, seed, "add", "-A")
 	gitT(t, seed, "commit", "-q", "-m", "init")
 	gitT(t, seed, "push", "-q", f.repo, "main")
@@ -144,7 +144,16 @@ func TestWorktreeSweepRemovesOnlyMergedCleanArchivedIdle(t *testing.T) {
 	f.land(mergedWT)
 	os.MkdirAll(filepath.Join(mergedWT, "build"), 0o755)
 	os.WriteFile(filepath.Join(mergedWT, "build", "out.bin"), make([]byte, 4096), 0o644)
+	os.MkdirAll(filepath.Join(mergedWT, "frontend", ".dart_tool"), 0o755)
+	os.WriteFile(filepath.Join(mergedWT, "frontend", ".dart_tool", "cache"), []byte("c"), 0o644)
+	os.WriteFile(filepath.Join(mergedWT, ".DS_Store"), []byte("c"), 0o644)
 	f.archive(merged)
+
+	secret, secretWT := f.cat("Secret", "agent") // merged and clean, but an ignored .env that git would delete
+	f.commit(secretWT, "secret.txt")
+	f.land(secretWT)
+	os.WriteFile(filepath.Join(secretWT, ".env"), []byte("TOKEN=keep"), 0o600)
+	f.archive(secret)
 
 	nothing, nothingWT := f.cat("Nothing", "agent") // never committed: its branch is main's tip
 	f.archive(nothing)
@@ -213,7 +222,7 @@ func TestWorktreeSweepRemovesOnlyMergedCleanArchivedIdle(t *testing.T) {
 	want := map[string]string{
 		mergedWT: WorktreeEligible, nothingWT: WorktreeEligible, unmergedWT: WorktreeUnmerged, dirtyWT: WorktreeDirty,
 		modifiedWT: WorktreeDirty, detachedWT: WorktreeUnmerged, activeWT: WorktreeActiveCat, pvWT: WorktreePurrvisor,
-		stray: WorktreeOrphan, outside: WorktreeOutsideWork,
+		stray: WorktreeOrphan, outside: WorktreeOutsideWork, secretWT: WorktreeIgnored,
 	}
 	for p, reason := range want {
 		if r[p].Reason != reason {
@@ -236,7 +245,10 @@ func TestWorktreeSweepRemovesOnlyMergedCleanArchivedIdle(t *testing.T) {
 			t.Errorf("%s should be gone", p)
 		}
 	}
-	for _, p := range []string{unmergedWT, dirtyWT, modifiedWT, detachedWT, activeWT, pvWT, stray, outside} {
+	if !strings.Contains(r[secretWT].Detail, ".env") {
+		t.Errorf("ignored detail names the file: %q", r[secretWT].Detail)
+	}
+	for _, p := range []string{unmergedWT, dirtyWT, modifiedWT, detachedWT, activeWT, pvWT, stray, outside, secretWT} {
 		if !exists(p) {
 			t.Errorf("%s must be kept", p)
 		}
@@ -313,5 +325,20 @@ func TestWorktreeSweepOrphanRowAndInsideDir(t *testing.T) {
 	}
 	if !insideDir(work, filepath.Join(work, "p", "x")) || !insideDir(work, filepath.Join(work, "p", "missing", "deeper")) {
 		t.Error("paths inside work")
+	}
+}
+
+func TestIsBuildCache(t *testing.T) {
+	for p, want := range map[string]bool{
+		"frontend/build/": true, "frontend/.dart_tool/": true, "a/node_modules/": true, ".DS_Store": true, "x/y.log": true,
+		"macos/Flutter/ephemeral/": true, ".env": false, "data/m.db": false, ".claude/settings.local.json": false,
+		"build": false, // a file named build is not the cache folder
+	} {
+		if got := isBuildCache(p); got != want {
+			t.Errorf("%s: %v, want %v", p, got, want)
+		}
+	}
+	if got := nonCacheIgnored("!! frontend/build/\n!! .env\n?? x"); len(got) != 1 || got[0] != ".env" {
+		t.Errorf("%v", got)
 	}
 }

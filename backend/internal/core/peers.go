@@ -30,7 +30,7 @@ func (m *Manager) pollPeers() {
 				slog.Warn("node keys", "peer", n.Name, "err", err)
 			}
 		}
-		resp, err := m.peerReq(ctx, n, "GET", "/info", nil)
+		resp, err := m.peerReq(ctx, n.ID, "GET", "/info", nil)
 		if err == nil && resp.StatusCode == http.StatusUnauthorized {
 			resp.Body.Close()
 			m.DB.ClearNodeKeyRegSent(ctx, n.ID) // the peer forgot us (reinstalled?): introduce ourselves again
@@ -67,3 +67,6 @@ func (m *Manager) pollPeers() {
 }
 
 var errUnauthorizedPeer = errors.New("peer rejected our credentials")
+
+// PollPeersForTest runs one peer poll (the scheduler runs it every 30 s).
+func (m *Manager) PollPeersForTest() { m.pollPeers() }

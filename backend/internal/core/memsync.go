@@ -363,20 +363,17 @@ func (m *Manager) maybePull(n store.Node, cameOnline bool) {
 // (applying a page of ops, which is slow on a loaded machine) never counts against it.
 const peerCallTimeout = 60 * time.Second
 
-// peerReq makes one signed call to a peer. The caller closes the body, which also ends the call's deadline.
-func (m *Manager) peerReq(ctx context.Context, n store.Node, method, path string, body []byte) (*http.Response, error) {
+// peerReq makes one signed call to a peer, through the mesh transport. The caller closes the body, which also ends
+// the call's deadline.
+func (m *Manager) peerReq(ctx context.Context, peer, method, path string, body []byte) (*http.Response, error) {
 	ctx, cancel := context.WithTimeout(ctx, peerCallTimeout)
-	req, err := http.NewRequestWithContext(ctx, method, n.URL+"/api/v1"+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, "/api/v1"+path, bytes.NewReader(body))
 	if err != nil {
 		cancel()
 		return nil, err
 	}
-	if err := m.signCall(ctx, req, n, body); err != nil {
-		cancel()
-		return nil, err
-	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := m.Mesh.Do(ctx, peer, req)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -414,7 +411,7 @@ func (m *Manager) nudgePeers() {
 		go func(n store.Node) {
 			ctx, cancel := context.WithTimeout(m.ctx, 3*time.Second)
 			defer cancel()
-			if resp, err := m.peerReq(ctx, n, "POST", "/mesh/nudge", body); err == nil {
+			if resp, err := m.peerReq(ctx, n.ID, "POST", "/mesh/nudge", body); err == nil {
 				resp.Body.Close()
 			}
 		}(n)
@@ -427,7 +424,7 @@ func (m *Manager) pullMemory(ctx context.Context, n store.Node) (changed bool, t
 	if !nodeIDRE.MatchString(n.ID) {
 		return false, "", errors.New("bad node id")
 	}
-	resp, err := m.peerReq(ctx, n, "GET", "/mesh/cursors", nil)
+	resp, err := m.peerReq(ctx, n.ID, "GET", "/mesh/cursors", nil)
 	if err != nil {
 		return false, "", err
 	}
@@ -457,7 +454,7 @@ func (m *Manager) pullMemory(ctx context.Context, n store.Node) (changed bool, t
 	if h := m.MemoryHead(); h != "" {
 		haves = append(haves, h)
 	}
-	resp, err = m.peerReq(ctx, n, "GET", "/mesh/memory/bundle?have="+url.QueryEscape(strings.Join(haves, ",")), nil)
+	resp, err = m.peerReq(ctx, n.ID, "GET", "/mesh/memory/bundle?have="+url.QueryEscape(strings.Join(haves, ",")), nil)
 	if err != nil {
 		return false, "", err
 	}

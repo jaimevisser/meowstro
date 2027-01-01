@@ -659,9 +659,15 @@ type dropOnce struct {
 	after func()
 }
 
-func (d *dropOnce) RoundTrip(req *http.Request) (*http.Response, error) {
+// dropVia is one node's transport with the dropOnce fault in front of it (next = the node's mesh transport).
+type dropVia struct {
+	*dropOnce
+	next http.RoundTripper
+}
+
+func (d dropVia) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Method == "POST" && strings.HasSuffix(req.URL.Path, "/api/v1/mesh/jobs") && d.fired.CompareAndSwap(false, true) {
-		resp, err := http.DefaultTransport.RoundTrip(req)
+		resp, err := d.next.RoundTrip(req)
 		if err == nil {
 			io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
@@ -669,7 +675,7 @@ func (d *dropOnce) RoundTrip(req *http.Request) (*http.Response, error) {
 		d.after()
 		return nil, io.ErrUnexpectedEOF
 	}
-	return http.DefaultTransport.RoundTrip(req)
+	return d.next.RoundTrip(req)
 }
 
 // A submit whose response was lost may have started the job: even when the worker is then refused connections, the
@@ -678,7 +684,9 @@ func TestPlacedLostSubmitResponseThenOfflineIsUnknown(t *testing.T) {
 	r := newPlacementRig(t)
 	r.a.m.SetPlacedGrace(1500 * time.Millisecond)
 	d := &dropOnce{after: func() { go r.b.stop() }}
-	overrideTransport(t, d)
+	overrideTransport(t, func(next http.RoundTripper) http.RoundTripper {
+		return dropVia{d, next}
+	})
 	tk := r.place("echo maybe-ran")
 	got := r.a.waitTask(tk.ID, "ends", func(x store.Task) bool { return x.State != "running" })
 	if got.State != "unknown" || strings.Contains(got.Reason, "Nothing ran") || !strings.Contains(got.Reason, "may have run") {
@@ -886,7 +894,7 @@ func TestDelayedOriginalSubmitNeverRunsAlongsideTheReplacement(t *testing.T) {
 // 404 answers (a worker without tombstones) never count as confirmation: no retry, no "killed".
 func TestBareNotFoundOnCancelFailsClosed(t *testing.T) {
 	r := newPlacementRig(t)
-	overrideTransport(t, notFoundOnCancel{})
+	overrideTransport(t, func(next http.RoundTripper) http.RoundTripper { return notFoundOnCancel{next} })
 	tk := r.seedUnknown("echo never")
 	if code := r.a.do("POST", "/tasks/"+tk.ID+"/retry", nil, nil); code != 409 {
 		t.Fatalf("retry on a bare 404: %d", code)
@@ -903,11 +911,11 @@ func TestBareNotFoundOnCancelFailsClosed(t *testing.T) {
 	}
 }
 
-type notFoundOnCancel struct{}
+type notFoundOnCancel struct{ next http.RoundTripper }
 
-func (notFoundOnCancel) RoundTrip(req *http.Request) (*http.Response, error) {
+func (n notFoundOnCancel) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Method == "POST" && strings.HasSuffix(req.URL.Path, "/cancel") {
 		return &http.Response{StatusCode: 404, Status: "404 Not Found", Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":{"code":"not_found","message":"not found"}}`)), Request: req}, nil
 	}
-	return http.DefaultTransport.RoundTrip(req)
+	return n.next.RoundTrip(req)
 }

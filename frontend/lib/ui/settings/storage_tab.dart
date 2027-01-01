@@ -5,6 +5,7 @@ import 'package:meowstro/models/models.dart';
 import 'package:meowstro/state/connection.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/common/widgets.dart';
+import 'package:meowstro/ui/settings/storage_cleanup_section.dart';
 import 'package:meowstro/ui/theme.dart';
 
 class StorageTab extends ConsumerStatefulWidget {
@@ -107,6 +108,10 @@ class _StorageTabState extends ConsumerState<StorageTab> {
         if (moving) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator(minHeight: 2)),
       ],
       if (error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: const TextStyle(color: C.bad))),
+      const SizedBox(height: 20),
+      const Divider(height: 1, color: C.line),
+      const SizedBox(height: 16),
+      const StorageCleanupSection(),
     ]);
   }
 }
