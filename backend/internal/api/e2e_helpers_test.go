@@ -20,6 +20,7 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/contract"
 	"github.com/jaimevisser/meowstro/backend/internal/core"
 	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
+	"github.com/jaimevisser/meowstro/backend/internal/core/deploy"
 	"github.com/jaimevisser/meowstro/backend/internal/core/keepawake"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"github.com/jaimevisser/meowstro/backend/internal/localmodel/fakeollama"
@@ -85,12 +86,21 @@ type envOpts struct {
 	installRunner core.InstallRunner
 	// catLoopLimit is core.Config.CatLoopLimit (0 = the default of 12): a small one keeps loop-guard chains short.
 	catLoopLimit int
+	// deployHooks is core.Config.DeployHooks: the fake installer, backup, gh check and pid probe of the restart coordinator.
+	deployHooks deploy.Hooks
+	// dataDir reuses a data dir (a "restarted" node on the same DB, with seed writing it); "" = a fresh temp dir.
+	dataDir string
+	// version is core.Config.Version ("" = "test").
+	version string
 }
 
 func newEnvOpts(t *testing.T, o envOpts) *env {
 	t.Helper()
 	cfg, seed := o.auth, o.seed
-	dir := t.TempDir()
+	dir := o.dataDir
+	if dir == "" {
+		dir = t.TempDir()
+	}
 	db, err := storetest.Open(filepath.Join(dir, "m.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -111,6 +121,10 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 	ccfg.KeepAwake = o.keepAwake
 	ccfg.InstallRunner = o.installRunner
 	ccfg.CatLoopLimit = o.catLoopLimit
+	ccfg.DeployHooks = o.deployHooks
+	if o.version != "" {
+		ccfg.Version = o.version
+	}
 	m, err := core.New(ccfg, db, events.New(db))
 	if err != nil {
 		t.Fatal(err)
