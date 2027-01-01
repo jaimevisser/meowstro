@@ -91,7 +91,9 @@ func (m *Manager) sendCatMessage(ctx context.Context, s CatSpec, asgID string) (
 	}
 	m.catMu.Lock()
 	defer m.catMu.Unlock()
-	if n, _ := m.DB.CountCatMessagesFrom(ctx, s.From.ID, store.Now()-CatRateWindow); n >= CatRateLimit {
+	// the window and the stamp of the new record are on the node clock (tests move it), not the wall clock
+	now := m.clk.Now().UnixMilli()
+	if n, _ := m.DB.CountCatMessagesFrom(ctx, s.From.ID, now-CatRateWindow); n >= CatRateLimit {
 		return store.CatMessage{}, badf("slow down: at most %d cat messages per minute", CatRateLimit)
 	}
 	peers := !IsHierarchy(s.From, to)
@@ -110,7 +112,7 @@ func (m *Manager) sendCatMessage(ctx context.Context, s CatSpec, asgID string) (
 	// the recipient sees the id, so it can reply_to it; the stored text stays clean
 	id := store.NewID()
 	deliver += "\n\n[message id: " + id + "]"
-	rec := store.CatMessage{ID: id, From: store.CatRef{ID: s.From.ID}, To: store.CatRef{ID: to.ID}, Kind: s.Kind, Text: s.Text, ReplyTo: s.ReplyTo}
+	rec := store.CatMessage{ID: id, From: store.CatRef{ID: s.From.ID}, To: store.CatRef{ID: to.ID}, Kind: s.Kind, Text: s.Text, ReplyTo: s.ReplyTo, CreatedAt: now}
 	if !s.RecordOnly {
 		role := "system"
 		if asUser {

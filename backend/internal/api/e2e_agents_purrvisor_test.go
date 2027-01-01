@@ -264,6 +264,9 @@ func TestPurrvisorCompactToolOutputs(t *testing.T) {
 	os.WriteFile(filepath.Join(kidNow.WorktreePath, "dir", "a.txt"), []byte("hi\n"), 0o644)
 	eventually(t, "kid changes seen", func() bool { e.must("GET", "/agents/"+kid.ID, nil, &kidNow); return kidNow.Changes.Files > 0 })
 
+	// the spawn_agent call of the Purrvisor's first turn has a result of its own, and it can land after the kid exists:
+	// without this wait, call would take it for the result of its own tool call
+	eventually(t, "spawn result", func() bool { return len(e.toolResults(pv.ID)) == 1 })
 	call := func(text string) string {
 		n := len(e.toolResults(pv.ID))
 		e.must("POST", "/agents/"+pv.ID+"/messages", map[string]string{"text": text}, nil)

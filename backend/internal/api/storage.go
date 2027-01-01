@@ -23,6 +23,26 @@ func (s *Server) storageRoutes(p string) {
 	s.handle("GET "+p+"/storage/worktrees", func(w http.ResponseWriter, r *http.Request) error {
 		return writeJSON(w, s.M.WorktreeReport(r.Context()))
 	})
+	// Usage per category plus the clean-up plan: what POST /storage/cleanup would remove and why the rest stays.
+	// Nothing is deleted here.
+	s.handle("GET "+p+"/storage/usage", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, s.M.StorageUsage(r.Context()))
+	})
+	// Runs the backup prune and the worktree sweep now, with their usual safety rules.
+	s.handle("POST "+p+"/storage/cleanup", func(w http.ResponseWriter, r *http.Request) error {
+		return writeJSON(w, s.M.CleanupStorage(r.Context()))
+	})
+	s.handle("PUT "+p+"/storage/settings", func(w http.ResponseWriter, r *http.Request) error {
+		var in core.StorageSettings
+		if err := bind(r, &in); err != nil {
+			return err
+		}
+		out, err := s.M.SetStorageSettings(r.Context(), in)
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, out)
+	})
 	// Schedules the move and restarts the node; the files move before anything is opened.
 	s.handle("POST "+p+"/storage", func(w http.ResponseWriter, r *http.Request) error {
 		c := s.M.Cfg

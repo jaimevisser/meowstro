@@ -21,27 +21,37 @@ func (m *Manager) nodeName(id string) string {
 	return id
 }
 
-// handleLostClaims handles every claim of this node that the log says lost (safe to call any time).
+// handleLostClaims handles every claim of this node that the log says lost, and every claim of this node whose
+// backlog item was deleted (docs/sync.md "Deleted while claimed"). Safe to call any time.
 func (m *Manager) handleLostClaims(ctx context.Context) {
-	ids, err := m.DB.LostClaimsToHandle(ctx)
-	if err != nil {
-		slog.Warn("lost backlog claims", "err", err)
-		return
-	}
-	for _, id := range ids {
-		p, ok, err := m.DB.HandleLostClaim(ctx, id)
+	for _, kind := range []struct {
+		name   string
+		list   func(context.Context) ([]string, error)
+		handle func(context.Context, string) (store.PendingLostClaim, bool, error)
+	}{{"lost", m.DB.LostClaimsToHandle, m.DB.HandleLostClaim}, {"deleted", m.DB.GoneClaimsToHandle, m.DB.HandleGoneClaim}} {
+		ids, err := kind.list(ctx)
 		if err != nil {
-			slog.Warn("lost backlog claim", "entry", id, "err", err)
+			slog.Warn("backlog claims to handle", "kind", kind.name, "err", err)
 			continue
 		}
-		if !ok {
-			continue
+		for _, id := range ids {
+			p, ok, err := kind.handle(ctx, id)
+			if err != nil {
+				slog.Warn("backlog claim to handle", "kind", kind.name, "entry", id, "err", err)
+				continue
+			}
+			if ok {
+				m.tellLostClaim(ctx, p)
+			}
 		}
-		m.tellLostClaim(ctx, p)
 	}
 }
 
 func (m *Manager) tellLostClaim(ctx context.Context, p store.PendingLostClaim) {
+	if p.ItemDeleted {
+		m.tellGoneClaim(ctx, p)
+		return
+	}
 	winner := p.WinnerAgentName
 	switch {
 	case winner == "" && p.WinnerAgentID != "":
@@ -77,6 +87,36 @@ func (m *Manager) tellLostClaim(ctx context.Context, p store.PendingLostClaim) {
 	m.Poke(p.AgentID, text)
 	if _, err := m.PostFeed(ctx, FeedSpec{AgentID: p.AgentID, Kind: "purr", Title: "Backlog claim lost: " + title, Body: text}); err != nil {
 		slog.Warn("lost claim purr", "err", err)
+	}
+	m.publishWork(ctx, p.AgentID)
+	if p.ProjectID != "" {
+		m.publishBacklog(ctx, p.ProjectID)
+	}
+}
+
+// tellGoneClaim tells a claimer that the backlog item it held was deleted (on this node or another one).
+func (m *Manager) tellGoneClaim(ctx context.Context, p store.PendingLostClaim) {
+	node := "this node"
+	if p.WinnerNodeID != "" && p.WinnerNodeID != m.NodeID {
+		node = m.nodeName(p.WinnerNodeID)
+	}
+	title := p.Title
+	if title == "" {
+		title = p.ItemID
+	}
+	var fate string
+	switch p.Outcome {
+	case "cancelled":
+		fate = fmt.Sprintf("Your item %s was cancelled (the queue is not on hold).", p.WorkItemID)
+	case "unlinked":
+		fate = fmt.Sprintf("Your item %s is no longer linked to a backlog item: finishing it completes nothing.", p.WorkItemID)
+	default:
+		fate = fmt.Sprintf("Your item %s had already ended.", p.WorkItemID)
+	}
+	text := fmt.Sprintf("Backlog item %q (%s) that you claimed was deleted on %s. %s Do not work on it unless the user asks you to.", title, p.ItemID, node, fate)
+	m.Poke(p.AgentID, text)
+	if _, err := m.PostFeed(ctx, FeedSpec{AgentID: p.AgentID, Kind: "purr", Title: "Backlog item deleted: " + title, Body: text}); err != nil {
+		slog.Warn("deleted claim purr", "err", err)
 	}
 	m.publishWork(ctx, p.AgentID)
 	if p.ProjectID != "" {
