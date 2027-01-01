@@ -266,7 +266,7 @@ func (s *Server) addNode(w http.ResponseWriter, r *http.Request) error {
 		return errors.Join(core.ErrBadRequest, errors.New("that is this node"))
 	}
 	// pairing by hand is the one way a removed node id is accepted again
-	if err := s.M.DB.ClearNodeUnpaired(r.Context(), n.ID); err != nil {
+	if err := s.M.ReacceptNode(r.Context(), n.ID); err != nil {
 		return err
 	}
 	if err := s.M.RegisterWithPeer(r.Context(), n); errors.Is(err, core.ErrKeyChanged) {

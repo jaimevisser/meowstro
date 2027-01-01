@@ -52,6 +52,12 @@ func (m *Manager) UpdateAgent(ctx context.Context, id string, name, context, see
 // AddNode stores or refreshes a paired node row.
 func (m *Manager) AddNode(ctx context.Context, n store.Node) error { return m.DB.UpsertNode(ctx, n) }
 
+// ReacceptNode lifts the removal of a node id (DELETE /nodes/{id}) so its key can be pinned again. Only pairing by
+// hand (POST /nodes) calls it; no background path does.
+func (m *Manager) ReacceptNode(ctx context.Context, id string) error {
+	return m.DB.ClearNodeUnpaired(ctx, id)
+}
+
 // RenameNode renames a node; the own node's name also goes to the node_name setting.
 func (m *Manager) RenameNode(ctx context.Context, id, name string) error {
 	if err := m.DB.RenameNode(ctx, id, name); err != nil {
