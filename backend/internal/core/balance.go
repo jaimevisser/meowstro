@@ -21,10 +21,13 @@ type BalanceConfig struct {
 	// SpawnMinFreePct is the free share of the shortest window an account needs to be picked automatically for a new
 	// cat (default 25); below it an account is only a fallback.
 	SpawnMinFreePct float64 `json:"spawn_min_free_pct"`
+	// AutoSwitch moves a cat whose turn failed on an account usage limit to another account and runs the turn again
+	// (default on; see autoswitch.go).
+	AutoSwitch bool `json:"auto_switch"`
 }
 
 func DefaultBalanceConfig() BalanceConfig {
-	return BalanceConfig{ExhaustedPct: 95, NearPct: 90, HorizonHours: 6, MinHeadroomPct: 50, SpawnMinFreePct: 25}
+	return BalanceConfig{ExhaustedPct: 95, NearPct: 90, HorizonHours: 6, MinHeadroomPct: 50, SpawnMinFreePct: 25, AutoSwitch: true}
 }
 
 // Validate checks the thresholds.
@@ -432,4 +435,44 @@ func PickSpawnAccount(now int64, cfg BalanceConfig, accounts []BalAccount, usage
 	})
 	st := spent[0].st
 	return out(spent[0], fmt.Sprintf("every account is exhausted; %s is the least spent (%s used on %s)", st.acc.Label, pct(st.maxPct), worst(st).Window))
+}
+
+// PickSwitchAccount chooses the account a cat moves to when its account (from) hit a usage limit. It is
+// PickSpawnAccount's ranking, not a second one, over the ready accounts other than from and those in limited (still
+// at their limit): first the accounts of from's provider, then the other providers' accounts that serve the cat's
+// model (EquivalentModel, as a suggested move; a cat on the provider default model stays on its provider). A choice
+// that is exhausted is no choice: ok is false when no candidate has headroom, so the cat waits instead of moving
+// onto a spent account.
+func PickSwitchAccount(now int64, cfg BalanceConfig, accounts []BalAccount, usage []store.Usage, from BalAccount, model string, limited map[string]bool) (SpawnChoice, bool) {
+	byUsage := map[string]store.Usage{}
+	for _, u := range usage {
+		byUsage[u.AccountID] = u
+	}
+	for _, same := range []bool{true, false} {
+		var cands []BalAccount
+		for _, a := range accounts {
+			if a.ID == from.ID || limited[a.ID] || (a.Provider == from.Provider) != same {
+				continue
+			}
+			if _, ok := EquivalentModel(from.Provider, model, a.Provider, a.Models); !ok {
+				continue
+			}
+			cands = append(cands, a)
+		}
+		c, ok := PickSpawnAccount(now, cfg, cands, usage, from.Provider, model)
+		if !ok {
+			continue
+		}
+		for _, a := range cands {
+			if a.ID == c.AccountID {
+				if st, _ := digest(a, byUsage[a.ID], cfg); st.known && st.exhausted {
+					ok = false // PickSpawnAccount falls back to the least spent one; here that means: no room
+				}
+			}
+		}
+		if ok {
+			return c, true
+		}
+	}
+	return SpawnChoice{}, false
 }

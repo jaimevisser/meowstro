@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"github.com/jaimevisser/meowstro/backend/internal/dirname"
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
@@ -58,6 +59,10 @@ type runner struct {
 	cancel    context.CancelFunc
 	compact   bool   // the running turn is a /compact: nothing rides along (TakeMidTurn)
 	after     string // slash command to run once the turn loop is idle (QueueSelfCommand)
+	// held are turns stopped by an account usage limit with no account to switch to; holdTimer runs them again
+	// when the limit resets (autoswitch.go)
+	held      []queuedPrompt
+	holdTimer clock.Timer
 }
 
 // SpawnAgent creates an agent (with a worktree for project agents) and optionally starts its first task.
@@ -627,6 +632,8 @@ type queuedPrompt struct {
 	// result of the cat's next Meowstro tool call (see TakeMidTurn). Only an answer to the cat's own question and
 	// a plain prompt from its live supervisor get one.
 	midTurn string
+	// switched marks the re-run of a turn after an automatic account switch: it never switches again (autoswitch.go)
+	switched bool
 }
 
 func (m *Manager) enqueue(agentID, prompt string) { m.enqueueWith(agentID, prompt, nil, "") }
@@ -816,7 +823,14 @@ func (m *Manager) loop(agentID string, r *runner) {
 			m.publishWork(m.ctx, agentID) // the item is no longer dispatch_pending
 		}
 		m.markDelivered(m.ctx, delivered, "turn")
-		m.runTurn(ctx, agentID, prompt, images, batch[0].asgID)
+		hit := m.runTurn(ctx, agentID, prompt, images, batch[0].asgID)
+		if hit != nil && ctx.Err() == nil { // between turns: the provider process is gone, running stays true
+			switched := false
+			for _, q := range batch {
+				switched = switched || q.switched
+			}
+			m.onAccountLimit(agentID, r, *hit, queuedPrompt{text: prompt, images: images, asgID: batch[0].asgID}, switched)
+		}
 		cancel()
 		r.mu.Lock()
 		r.compact = false
@@ -837,6 +851,8 @@ func (m *Manager) Cancel(agentID string) {
 	}
 	r.queue = nil
 	r.after = ""
+	held := len(r.held) > 0
+	r.dropHeld()
 	if r.cancel != nil {
 		r.cancel()
 	}
@@ -856,10 +872,15 @@ func (m *Manager) Cancel(agentID string) {
 		r.running, r.cancel = false, nil // abandon the stuck turn
 		r.mu.Unlock()
 	}
-	if a, err := m.DB.GetAgent(m.ctx, agentID); err == nil && a.EndedAt == 0 && a.Status == "working" {
+	if a, err := m.DB.GetAgent(m.ctx, agentID); err == nil && a.EndedAt == 0 && (a.Status == "working" || (held && limitWaiting(a))) {
 		m.SystemNote(m.ctx, a, "Turn cancelled.")
 		m.setStatus(a, "idle", "cancelled")
 	}
+}
+
+// limitWaiting: the cat waits for an account usage limit to reset (autoswitch.go).
+func limitWaiting(a store.Agent) bool {
+	return a.Status == "waiting" && strings.HasPrefix(a.StatusText, LimitStatusPrefix)
 }
 
 const cancelWaitSteps = 60 // x 50 ms
@@ -871,8 +892,8 @@ func (m *Manager) reconcileInterrupted(ctx context.Context) {
 		return
 	}
 	for _, a := range as {
-		if a.Status == "working" && !a.Replica && a.NodeID == m.NodeID {
-			m.SystemNote(ctx, a, "Interrupted by a restart.")
+		if (a.Status == "working" || limitWaiting(a)) && !a.Replica && a.NodeID == m.NodeID {
+			m.SystemNote(ctx, a, "Interrupted by a restart.") // a turn held for an account limit is lost with it
 			m.setStatus(a, "idle", "interrupted")
 		}
 	}
@@ -904,11 +925,11 @@ func takeBatch(queue []queuedPrompt) (batch, rest []queuedPrompt) {
 
 // runTurn runs one turn. asgID is the structured assignment the turn carries ("" for plain work): the turn binds to
 // it, and a fresh provider session is first given the active brief (see activeBrief).
-func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs []string, asgID string) {
+func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs []string, asgID string) *limitHit {
 	bg := context.Background()
 	a, err := m.DB.GetAgent(bg, agentID)
 	if err != nil || a.EndedAt != 0 || a.NodeID != m.NodeID {
-		return
+		return nil
 	}
 	if asgID != "" {
 		m.turnAsg.Store(a.ID, asgID)
@@ -919,12 +940,12 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 	acc, err := m.DB.GetAccount(bg, a.AccountID)
 	if err != nil {
 		m.fail(a, "account missing: "+err.Error())
-		return
+		return nil
 	}
 	ad, err := provider.ForProtocol(acc.Protocol)
 	if err != nil {
 		m.fail(a, err.Error())
-		return
+		return nil
 	}
 	if a.Kind == "purrvisor" { // primary project worktree (also for Purrvisors that predate it); never fails the turn
 		if na, err := m.ensurePrimaryWorktree(bg, a); err != nil {
@@ -936,12 +957,12 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 	env, err := m.AccountEnv(bg, a.AccountID, true)
 	if err != nil {
 		m.fail(a, err.Error())
-		return
+		return nil
 	}
 	sess, err := m.session(bg, agentID)
 	if err != nil {
 		m.fail(a, err.Error())
-		return
+		return nil
 	}
 	var images []provider.Image
 	for _, id := range imageIDs {
@@ -1040,10 +1061,15 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 	case ctx.Err() != nil:
 		m.SystemNote(bg, a, "Turn cancelled.")
 		m.setStatus(a, "idle", "cancelled")
-	case err != nil:
-		m.fail(a, err.Error())
-	case isErr:
-		m.fail(a, final)
+	case err != nil || isErr:
+		msg := final
+		if err != nil {
+			msg = err.Error()
+		}
+		if l, ok := provider.DetectLimit(acc.Provider, msg, m.clk.Now()); ok && !isCompact(prompt) {
+			return &limitHit{acc: acc, lim: l} // the loop switches or waits (autoswitch.go), no "failed"
+		}
+		m.fail(a, msg)
 	default:
 		cur, _ := m.DB.GetAgent(bg, a.ID)
 		if cur.Status == "done" {
@@ -1055,6 +1081,7 @@ func (m *Manager) runTurn(ctx context.Context, agentID, prompt string, imageIDs 
 		}
 		m.setStatus(a, st, "")
 	}
+	return nil
 }
 
 // setContextAfterCompact stores the post-compact context size (the turn itself reports none) and tells clients, so the

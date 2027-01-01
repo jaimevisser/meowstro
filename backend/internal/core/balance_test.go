@@ -260,3 +260,41 @@ func TestBalanceConfigSpawnMinFree(t *testing.T) {
 		}
 	}
 }
+
+func TestPickSwitchAccount(t *testing.T) {
+	const now = int64(1_000_000_000)
+	cfg := DefaultBalanceConfig()
+	cl := []string{"opus", "sonnet", "haiku"}
+	cp := []string{"claude-haiku-4.5", "gpt-5"}
+	from := acct("a", "claude", cl...)
+	tests := []struct {
+		name     string
+		accounts []BalAccount
+		usage    []store.Usage
+		model    string
+		limited  map[string]bool
+		wantID   string
+		ok       bool
+	}{
+		{"same provider first even when the other resets sooner", []BalAccount{from, acct("b", "claude", cl...), acct("c", "copilot", cp...)},
+			[]store.Usage{use("b", win("5h", 40, now+4*hr)), use("c", win("5h", 0, now+hr))}, "haiku", nil, "b", true},
+		{"same provider ranked like spawn", []BalAccount{from, acct("b", "claude", cl...), acct("d", "claude", cl...)},
+			[]store.Usage{use("b", win("5h", 10, now+4*hr)), use("d", win("5h", 60, now+1*hr))}, "", nil, "d", true},
+		{"exhausted same provider falls to a mapped one", []BalAccount{from, acct("b", "claude", cl...), acct("c", "copilot", cp...)},
+			[]store.Usage{use("b", win("5h", 99, now+hr)), use("c", win("5h", 10, now+hr))}, "haiku", nil, "c", true},
+		{"default model stays on its provider", []BalAccount{from, acct("b", "claude", cl...), acct("c", "copilot", cp...)},
+			[]store.Usage{use("b", win("5h", 99, now+hr)), use("c", win("5h", 10, now+hr))}, "", nil, "", false},
+		{"limited accounts are skipped", []BalAccount{from, acct("b", "claude", cl...)},
+			[]store.Usage{use("b", win("5h", 0, now+hr))}, "", map[string]bool{"b": true}, "", false},
+		{"never the account itself", []BalAccount{from}, []store.Usage{use("a", win("5h", 0, now+hr))}, "", nil, "", false},
+		{"unmeasured is usable", []BalAccount{from, acct("b", "claude", cl...)}, nil, "", nil, "b", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := PickSwitchAccount(now, cfg, tc.accounts, tc.usage, from, tc.model, tc.limited)
+			if ok != tc.ok || got.AccountID != tc.wantID {
+				t.Fatalf("got %+v ok=%v, want %q %v", got, ok, tc.wantID, tc.ok)
+			}
+		})
+	}
+}

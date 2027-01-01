@@ -3863,6 +3863,9 @@
         },
         "spawn_min_free_pct": {
           "type": "number"
+        },
+        "auto_switch": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -3870,7 +3873,8 @@
         "near_pct",
         "horizon_hours",
         "min_headroom_pct",
-        "spawn_min_free_pct"
+        "spawn_min_free_pct",
+        "auto_switch"
       ]
     },
     "core.BoopSpec": {
