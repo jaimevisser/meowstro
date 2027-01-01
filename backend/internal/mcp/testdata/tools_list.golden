@@ -2164,7 +2164,7 @@
       "name": "read_agent_transcript"
     },
     {
-      "description": "Cancel a child agent's current work (archive=true ends it).",
+      "description": "archive=true retires a child (frees its cap slot); else only cancels its current work.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2343,7 +2343,7 @@
       "name": "work_list"
     },
     {
-      "description": "Mark a queue item (active or parked) really finished, not just waiting on kittens, checks or approval. Idempotent; refused while its assignment is unmet.",
+      "description": "Mark a queue item (active, parked or saved) really finished, not just waiting. Idempotent; refused while its assignment is unmet.",
       "inputSchema": {
         "type": "object",
         "properties": {

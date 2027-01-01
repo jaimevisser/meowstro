@@ -102,7 +102,7 @@ func purrvisorInstructions(has toolSet) string {
 	if has("spawn_agent") && has("list_agents") {
 		stop := ""
 		if has("stop_agent") {
-			stop = ", and stop_agent a one-off kitten once its work is merged"
+			stop = ", and retire a one-off kitten (stop_agent archive=true) once its work is merged; plain stop_agent only cancels its current turn and the kitten still counts toward the child cap (idle kittens are also auto-retired by the janitor)"
 		}
 		parts = append(parts, "Reuse first: before spawn_agent, check list_agents for an idle or done kitten in the same area and brief that one; spawn only if none fits or all are heavy"+stop+".")
 	}
