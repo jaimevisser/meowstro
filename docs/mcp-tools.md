@@ -94,6 +94,8 @@ Every tool the server registers, in `tools/list` order, with its registry area (
 | `backlog_claim` | P | backlog | Take a backlog item into your own work queue (explicit; queued behind your active item, you may hold many). Errors if someone else got it, it is blocked, addressed to another Purrvisor, or your queue is paused/held. |
 | `backlog_release` | P | backlog | Give back a backlog item you claimed (its work item is cancelled, no hold; the item is open again). intent: move it to that column too. |
 | `backlog_next` | P | backlog | Suggest the highest-priority unblocked backlog item you may claim (never claims). |
+| `backlog_update` | P | backlog | Edit an existing backlog item; only the fields you pass change. Claimed/done items accept only priority and labels (conflict otherwise). status: open\|cancelled\|done. assignee: Purrvisor name/id, "" or "anyone" = Anyone. |
+| `backlog_deps` | P | backlog | Add and/or remove dependencies of a backlog item (ids of items of the same project; cycles are refused). Returns the item. |
 <!-- END GENERATED -->
 
 ## Notifications ("pokes")
@@ -194,6 +196,8 @@ Agents use plain `git` in their worktree for everyday work. These tools cover wh
 | `backlog_list(project?, status?)` | **P**. The project backlog (open and claimed items by priority; `blocked_by` shows unmet dependencies) |
 | `backlog_claim(item)` | **P**. Take an item into my own work queue (explicit; it is then dispatched like any queue item). Conflict error when someone else got it, it is blocked, addressed to another Purrvisor, or my queue is paused/held |
 | `backlog_next()` | **P**. Suggest (never claims) the highest-priority unblocked item I may claim |
+| `backlog_update(item, title?, text?, intent?, assignee?, priority?, labels?, status?)` | **P**. Edit an existing item like `PATCH /backlog/{id}` (only passed fields change; claimed/done items accept only priority/labels, else conflict; `status` open\|cancelled\|done; `assignee` = Purrvisor name or id, `""`/`anyone` = Anyone). Needs access to the item's project |
+| `backlog_deps(item, add?, remove?)` | **P**. Remove then add dependencies like the REST deps routes (same-project and cycle checks apply); returns the item |
 
 ## Orchestration (P)
 

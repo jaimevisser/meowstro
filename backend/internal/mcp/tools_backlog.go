@@ -78,5 +78,72 @@ func backlogTools() []Tool {
 			}
 			return map[string]any{"item": b}, nil
 		}},
+		{Name: "backlog_update", PurrvisorOnly: true, Description: "Edit an existing backlog item; only the fields you pass change. Claimed/done items accept only priority and labels (conflict otherwise). status: open|cancelled|done. assignee: Purrvisor name/id, \"\" or \"anyone\" = Anyone.", Schema: `{"type":"object","properties":{"item":{"type":"string"},"title":{"type":"string"},"text":{"type":"string"},"intent":{"type":"string","enum":["do","investigate","discuss","review"]},"assignee":{"type":"string"},"priority":{"type":"integer","description":"higher first"},"labels":{"type":"array","items":{"type":"string"}},"status":{"type":"string","enum":["open","cancelled","done"]}},"required":["item"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct {
+				Item                          string
+				Title, Text, Intent, Assignee *string
+				Priority                      *int
+				Labels                        *[]string
+				Status                        *string
+			}
+			if err := c.Bind(&a); err != nil {
+				return nil, err
+			}
+			if err := backlogAccess(ctx, c, a.Item); err != nil {
+				return nil, err
+			}
+			p := core.BacklogPatch{Title: a.Title, Text: a.Text, Intent: a.Intent, Priority: a.Priority, Labels: a.Labels, Status: a.Status}
+			if a.Assignee != nil {
+				id := ""
+				if ref := strings.TrimSpace(*a.Assignee); ref != "" && !strings.EqualFold(ref, "anyone") {
+					x, err := findCat(ctx, c, ref)
+					if err != nil {
+						return nil, err
+					}
+					id = x.ID
+				}
+				p.AssigneeAgentID = &id
+			}
+			return c.M.PatchBacklog(ctx, a.Item, p)
+		}},
+		{Name: "backlog_deps", PurrvisorOnly: true, Description: "Add and/or remove dependencies of a backlog item (ids of items of the same project; cycles are refused). Returns the item.", Schema: `{"type":"object","properties":{"item":{"type":"string"},"add":{"type":"array","items":{"type":"string"},"description":"backlog item ids it now depends on"},"remove":{"type":"array","items":{"type":"string"}}},"required":["item"]}`, Run: func(ctx context.Context, c *Call) (any, error) {
+			var a struct {
+				Item        string
+				Add, Remove []string
+			}
+			if err := c.Bind(&a); err != nil {
+				return nil, err
+			}
+			if err := backlogAccess(ctx, c, a.Item); err != nil {
+				return nil, err
+			}
+			b, err := c.M.DB.GetBacklog(ctx, a.Item)
+			if err != nil {
+				return nil, err
+			}
+			for _, d := range a.Remove {
+				if b, err = c.M.RemoveBacklogDep(ctx, a.Item, d); err != nil {
+					return nil, err
+				}
+			}
+			for _, d := range a.Add {
+				if b, err = c.M.AddBacklogDep(ctx, a.Item, d); err != nil {
+					return nil, err
+				}
+			}
+			return b, nil
+		}},
 	}
+}
+
+// backlogAccess refuses an item of a project the calling Purrvisor has no access to.
+func backlogAccess(ctx context.Context, c *Call, id string) error {
+	b, err := c.M.DB.GetBacklog(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !canAccess(c.Agent, b.ProjectID) {
+		return bad("backlog item %q not found or not accessible", id)
+	}
+	return nil
 }
