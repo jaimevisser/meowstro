@@ -43,6 +43,9 @@ type syncTable struct {
 	// AppendOnly (owned): rows are deleted only by the cascade of a parent whose own delete op carries them, so no
 	// delete op is captured (a cascade on one node would otherwise send deletes of rows other nodes own).
 	AppendOnly bool
+	// WholeRow (LWW, composite key): an update sends every column, not only the changed ones, so concurrent writes
+	// are never mixed: the newest row wins as a whole.
+	WholeRow bool
 	// BeforePut runs in the apply transaction before a replica upserts a received row (cols = its decoded columns).
 	// It clears a stale local row that would clash with a unique index the owner keeps (the clashing row's own later
 	// op then restores it), or refuses the row: an error wrapping errNotOwner parks the op as rejected (never
@@ -102,6 +105,10 @@ var syncTables = []syncTable{
 	{Name: "setting", PK: "key", Cols: []string{"value"}, Filter: "%s.key IN (" + quoteList(SyncedSettingKeys) + ")"},
 	// the non-secret half of an account: replica agents point at it (the login stays in account_node, secrets never sync)
 	{Name: "provider_account", PK: "id", Cols: []string{"provider", "protocol", "label", "credential_kind", "command", "created_at", "settings"}}, // env never syncs: it is free-form and may hold a secret (decision 6)
+
+	// quota belongs to the provider account, so every node shows the newest sample; the per-account limit marker
+	// (a setting) stays local
+	{Name: "account_usage", PK: "account_id", PKCols: []string{"account_id", "window"}, Cols: []string{"used", "quota", "resets_at", "sampled_at"}, WholeRow: true},
 
 	// the non-secret half of an MCP server; env and headers travel as sealed envelopes (stage 4b)
 	{Name: "mcp_server", PK: "name", Cols: []string{"type", "command", "args", "url", "description", "updated_at"},
@@ -195,7 +202,6 @@ var syncNotSynced = map[string]string{
 	"vault_secret_value":    "secret: sealed per node, travels only as a vault_secret envelope (4b)",
 	"secret_envelope":       "secret: ciphertext sealed to one peer (4b)",
 	"secret_version":        "local: which sealed envelope versions this node has",
-	"account_usage":         "local: each node samples its own (shared in slice N2)",
 	"task_output":           "local: high-volume live buffer read by cursor on the task's node",
 	"job":                   "local: worker side of a placed task (the origin mirrors it into task)",
 	"job_output":            "local: worker side of a placed task (the origin mirrors it into task_output)",
@@ -327,7 +333,10 @@ func (t *syncTable) triggers() []string {
 	selects := make([]string, len(t.Cols))
 	for i, c := range t.Cols {
 		changed[i] = "OLD." + c + " IS NOT NEW." + c
-		selects[i] = "SELECT '" + c + "' k, " + t.val("NEW", c) + " v WHERE OLD." + c + " IS NOT NEW." + c
+		selects[i] = "SELECT '" + c + "' k, " + t.val("NEW", c) + " v"
+		if !t.WholeRow {
+			selects[i] += " WHERE OLD." + c + " IS NOT NEW." + c
+		}
 	}
 	guard := "(SELECT applying FROM sync_state)=0"
 	n := t.Name
@@ -390,6 +399,9 @@ func registryHash() string {
 		fmt.Fprint(h, t.Name, t.PK, t.Cols, t.Filter, t.hasProject, t.Owned, t.PKCols, t.Redact)
 		if t.AppendOnly {
 			fmt.Fprint(h, "append-only")
+		}
+		if t.WholeRow {
+			fmt.Fprint(h, "whole-row")
 		}
 	}
 	fmt.Fprint(h, hlcBump, "v2")

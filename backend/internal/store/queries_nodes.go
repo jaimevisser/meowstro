@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
+
+	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 )
 
 func rawOr(b []byte, def string) json.RawMessage {
@@ -305,10 +308,17 @@ func (db *DB) Secrets(ctx context.Context, accountID, nodeID string) (map[string
 	return out, rows.Err()
 }
 
+// usageRefresh is how old an unchanged usage sample must be before it is written (and synced) again.
+const usageRefresh = 5 * time.Minute
+
+// PutUsage stores a usage sample. An unchanged one (same used, quota and reset) is skipped while the stored sample is
+// younger than usageRefresh, to keep the oplog small.
 func (db *DB) PutUsage(ctx context.Context, accountID, window string, used, quota float64, resetsAt int64) error {
+	now := clock.Or(db.Clock).Now().UnixMilli()
 	_, err := db.ExecContext(ctx, `INSERT INTO account_usage(account_id,window,used,quota,resets_at,sampled_at) VALUES(?,?,?,?,?,?)
-		ON CONFLICT(account_id,window) DO UPDATE SET used=excluded.used,quota=excluded.quota,resets_at=excluded.resets_at,sampled_at=excluded.sampled_at`,
-		accountID, window, used, nullQuota(quota), nullInt(resetsAt), Now())
+		ON CONFLICT(account_id,window) DO UPDATE SET used=excluded.used,quota=excluded.quota,resets_at=excluded.resets_at,sampled_at=excluded.sampled_at
+		WHERE used IS NOT excluded.used OR quota IS NOT excluded.quota OR resets_at IS NOT excluded.resets_at OR sampled_at<=excluded.sampled_at-?`,
+		accountID, window, used, nullQuota(quota), nullInt(resetsAt), now, usageRefresh.Milliseconds())
 	return err
 }
 

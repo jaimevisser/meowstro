@@ -143,7 +143,7 @@ A failed import on B (disk, bad sha) falls back to recap and says so in the note
   - **Poke forwarding.** A poke for a non-local, non-retired agent is sent to its owner (`POST /mesh/forward`, sync-node-local slice 6). It is held in a durable outbox while the owner is unreachable, so it is never dropped silently.
   - **Supervise tools across nodes.** A Purrvisor's tool call on a remote kitten is forwarded to the kitten's owner and answered from there.
   - **`land_work` on a remote kitten.** The kitten's branch is in A's replica. Before it merges, B fetches the branch from the kitten's owner (`/mesh/repo/{id}/bundle`, branch filter), so the merge and gate run on B's replica, where the Purrvisor lives.
-- Task rows and task output, terminal history, `event` rows, `vault_access`, `account_usage` samples (all node-local, or synced on their own terms).
+- Task rows and task output, terminal history, `event` rows, `vault_access`, `account_usage` samples (all node-local, or synced on their own terms; `account_usage` syncs by itself).
 - Ignored and secret-excluded files in the worktree (retained on A for `move.retain_days`, listed in the note), the scratch dir contents (`settings.scratch_dir` is node-local), and the running processes of detached tasks (stopped by `stop_tasks`, or the move is refused).
 - Memory logs need nothing. They sync through the memory repo, and the cat's new log lines on B go to a `-<node6>` file of B's.
 

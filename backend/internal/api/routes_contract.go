@@ -81,7 +81,7 @@ var routeIO = map[string]IO{
 	"GET /api/v1/logins/{id}":                            {Out: (*core.Login)(nil), Owner: ownNode},
 	"POST /api/v1/logins/{id}/input":                     {In: postLoginsInputRequest{}, Out: okResponse{}, Owner: ownNode},
 	"DELETE /api/v1/logins/{id}":                         {Out: okResponse{}, Owner: ownNode},
-	"GET /api/v1/usage":                                  {Out: []store.Usage(nil), Owner: ownNode},
+	"GET /api/v1/usage":                                  {Out: []store.Usage(nil), Owner: ownShared},
 	"GET /api/v1/usage/suggestions":                      {Out: []core.Suggestion(nil), Alt: suggestionsExplainResponse{}, Note: "?explain=1 answers alt_response", Owner: ownNode, Settings: []string{"balance.config"}},
 	"GET /api/v1/settings/balance":                       {Out: core.BalanceConfig{}, Owner: ownNode, Settings: []string{"balance.config"}},
 	"PUT /api/v1/settings/balance":                       {In: core.BalanceConfig{}, Out: core.BalanceConfig{}, Owner: ownNode, Settings: []string{"balance.config"}},

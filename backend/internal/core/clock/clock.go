@@ -2,8 +2,8 @@
 // (task wake-ups, ask timeouts, boop schedules, retries, grace periods). Production code uses Real(); tests
 // pass a *Fake to core.Config.Clock and move it with Advance instead of sleeping.
 //
-// Only code whose timing a test depends on goes through a Clock. Timestamps written to the store (store.Now)
-// and log times stay on the wall clock.
+// Only code whose timing a test depends on goes through a Clock. Timestamps written to the store (store.Now,
+// except usage samples: store.DB.Clock) and log times stay on the wall clock.
 package clock
 
 import "time"
