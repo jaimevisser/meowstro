@@ -57,6 +57,7 @@ type runner struct {
 	// notification being queued: the cat has a wake turn coming, so loopBusy holds for that window.
 	finishing int
 	cancel    context.CancelFunc
+	turn      uint64 // counts the turns started, so Cancel can tell the one it cancelled from a later one
 	compact   bool   // the running turn is a /compact: nothing rides along (TakeMidTurn)
 	after     string // slash command to run once the turn loop is idle (QueueSelfCommand)
 	// held are turns stopped by an account usage limit with no account to switch to; holdTimer runs them again
@@ -722,16 +723,20 @@ func (m *Manager) loop(agentID string, r *runner) {
 	defer m.Awake.Poke() // the loop is no longer busy (keepawake.go)
 	for {
 		r.mu.Lock()
-		if len(r.queue) == 0 {
-			r.running = false
+		if len(r.queue) == 0 && r.after != "" {
+			// running stays true: a message that arrives now is queued behind the command, never cancelled by it
 			cmd := r.after
 			r.after = ""
 			r.mu.Unlock()
-			if cmd != "" {
-				if a, err := m.DB.GetAgent(m.ctx, agentID); err == nil && a.EndedAt == 0 {
-					m.Send(m.ctx, agentID, cmd, "user") // after running=false: /new cancels and must not wait for this loop
-				}
+			if m.selfCmdHook != nil {
+				m.selfCmdHook()
 			}
+			m.runSelfCommand(agentID, cmd)
+			continue
+		}
+		if len(r.queue) == 0 {
+			r.running = false
+			r.mu.Unlock()
 			// the turn's own "idle" status update was judged while this loop still counted as busy (loopBusy):
 			// judge the idle boops again now that the loop really is idle
 			if m.ctx.Err() == nil {
@@ -798,6 +803,7 @@ func (m *Manager) loop(agentID string, r *runner) {
 		prompt := strings.Join(texts, "\n\n")
 		ctx, cancel := context.WithCancel(m.ctx) // one cancel context for the guard's reset and the prompt's turn
 		r.cancel = cancel
+		r.turn++
 		if act, a := m.contextGuardFor(m.ctx, agentID, batch); act != guardNone {
 			// between turns, never mid-turn: running stays true (loopBusy), the batch is held here (not in the
 			// queue, so nothing merges into it) and a /compact turn takes no mid-turn riders (r.compact)
@@ -838,6 +844,25 @@ func (m *Manager) loop(agentID string, r *runner) {
 	}
 }
 
+// runSelfCommand runs a queued "/new" or "/compact" (QueueSelfCommand) from inside the turn loop.
+func (m *Manager) runSelfCommand(agentID, cmd string) {
+	a, err := m.DB.GetAgent(m.ctx, agentID)
+	if err != nil || a.EndedAt != 0 || m.ctx.Err() != nil {
+		return
+	}
+	if cmd != "/new" {
+		m.Send(m.ctx, agentID, cmd, "user") // queued: this loop runs it next
+		return
+	}
+	// not through /new's handler: that cancels, and would wait for this very loop
+	m.addMessage(m.ctx, a, "user", []map[string]any{{"type": "text", "text": cmd}})
+	reply, err := m.freshSession(m.ctx, a)
+	if err != nil {
+		reply = "Error: " + err.Error()
+	}
+	m.SystemNote(m.ctx, a, reply)
+}
+
 // Cancel interrupts the agent's current turn and drops queued prompts. It is idempotent and always leaves a
 // "working" agent idle: with no turn running (nothing to report the cancel) the status is reset here, and a turn
 // that does not end within a few seconds of being cancelled is abandoned.
@@ -845,6 +870,7 @@ func (m *Manager) Cancel(agentID string) {
 	r := m.runnerFor(agentID)
 	r.mu.Lock()
 	wasRunning := r.running
+	turn := r.turn
 	var dropped []string
 	for _, q := range r.queue {
 		dropped = append(dropped, q.msgID)
@@ -858,13 +884,16 @@ func (m *Manager) Cancel(agentID string) {
 	}
 	r.mu.Unlock()
 	m.markDelivered(m.ctx, dropped, "dropped")
+	if m.cancelHook != nil {
+		m.cancelHook()
+	}
 	if wasRunning {
 		for i := 0; i < cancelWaitSteps; i++ {
 			r.mu.Lock()
-			running := r.running
+			running, next := r.running, r.turn != turn
 			r.mu.Unlock()
-			if !running {
-				return // the turn ended and set the status itself
+			if !running || next {
+				return // the turn ended and set the status itself; a next turn (a message sent since) is left alone
 			}
 			time.Sleep(50 * time.Millisecond)
 		}

@@ -196,11 +196,15 @@ type Manager struct {
 	cancel    context.CancelFunc
 	jobHook   func(stage, id string) // test seam: called while a job is promoted ("promoted") and before it starts ("prepared")
 	taskHook  func(stage, id string) // test seam: called when a task's row is finished, local or placed ("finished"), before its exit is told
-	jobMu     sync.Mutex
-	jobRuns   map[string]*jobRun
-	placed    map[string]*placedRun // origin side: drivers of placed tasks
-	placedMu  sync.Mutex
-	retryMu   sync.Mutex // serializes task retries (the unique retry_of index is the durable guard)
+	// test seams of the turn loop: selfCmdHook runs before the loop runs a queued self command, cancelHook after
+	// Cancel has cancelled the turn and before it waits for it to end
+	selfCmdHook, cancelHook func()
+
+	jobMu    sync.Mutex
+	jobRuns  map[string]*jobRun
+	placed   map[string]*placedRun // origin side: drivers of placed tasks
+	placedMu sync.Mutex
+	retryMu  sync.Mutex // serializes task retries (the unique retry_of index is the durable guard)
 	// PlacedGrace is how long an unreachable worker may stay silent before a placed task ends unknown.
 	placedGrace time.Duration
 	Notify      func(title, body string) // optional OS notification hook

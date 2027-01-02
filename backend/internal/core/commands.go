@@ -38,13 +38,8 @@ func init() {
 		}},
 		{"new", "", "Fresh session with the same worktree and context", "both", "node", func(m *Manager, ctx context.Context, a store.Agent, _ string) (string, string, error) {
 			m.Cancel(a.ID)
-			if _, err := m.DB.CreateSession(ctx, a.ID); err != nil {
-				return "", "", err
-			}
-			if a.ContextTokens != 0 || a.ContextWindow != 0 {
-				m.Bus.Publish("agent.updated", a.ID, a.ProjectID, events.AgentPatch{ContextTokens: events.Ptr[int64](0), ContextWindow: events.Ptr[int64](0)})
-			}
-			return "Started a new session.", "", nil
+			reply, err := m.freshSession(ctx, a)
+			return reply, "", err
 		}},
 		{"compact", "[focus]", "Summarize history to free context", "both", "provider", nil},
 		{"resume", "", "Pick a previous session", "both", "node", nil},
@@ -222,6 +217,17 @@ func (m *Manager) HandleCommand(ctx context.Context, a store.Agent, text string)
 		return true, nil
 	}
 	return false, nil // unknown: let the provider decide
+}
+
+// freshSession is /new without the cancel: the cat's next turn starts a new session.
+func (m *Manager) freshSession(ctx context.Context, a store.Agent) (string, error) {
+	if _, err := m.DB.CreateSession(ctx, a.ID); err != nil {
+		return "", err
+	}
+	if a.ContextTokens != 0 || a.ContextWindow != 0 {
+		m.Bus.Publish("agent.updated", a.ID, a.ProjectID, events.AgentPatch{ContextTokens: events.Ptr[int64](0), ContextWindow: events.Ptr[int64](0)})
+	}
+	return "Started a new session.", nil
 }
 
 func cmdHelp(m *Manager, ctx context.Context, a store.Agent, _ string) (string, string, error) {
