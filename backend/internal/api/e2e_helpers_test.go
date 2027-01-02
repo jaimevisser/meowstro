@@ -112,6 +112,9 @@ type envOpts struct {
 	version string
 	// meshLegacyV1 is core.Config.MeshLegacyV1: the node acts like one from before mesh slice R1 (signature v1 only).
 	meshLegacyV1 bool
+	// lookCLI is core.Config.LookCLI, the provider CLI lookup of the account readiness check. nil = every CLI is
+	// found, so a test's token accounts are ready whatever is installed on the machine running it.
+	lookCLI func(name string) string
 }
 
 func newEnvOpts(t *testing.T, o envOpts) *env {
@@ -147,6 +150,10 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 	ccfg.CatLoopLimit = o.catLoopLimit
 	ccfg.DeployHooks = o.deployHooks
 	ccfg.MeshLegacyV1 = o.meshLegacyV1
+	ccfg.LookCLI = o.lookCLI
+	if ccfg.LookCLI == nil {
+		ccfg.LookCLI = func(name string) string { return "/usr/local/bin/" + name }
+	}
 	if o.version != "" {
 		ccfg.Version = o.version
 	}

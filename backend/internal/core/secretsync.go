@@ -9,10 +9,7 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/events"
 	"log/slog"
 	"net/http"
-	"os"
-	"path/filepath"
 
-	"github.com/jaimevisser/meowstro/backend/internal/dirname"
 	"github.com/jaimevisser/meowstro/backend/internal/seal"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
@@ -267,22 +264,8 @@ func (m *Manager) applyEnvelope(ctx context.Context, from store.Node, senderKey 
 	return true, nil
 }
 
-// ensureAccountHome gives an account that arrived by sync a home on this node once its token is here.
+// ensureAccountHome runs the readiness check of an account whose token just arrived: it gets a home here and
+// turns ready (from token_pending), or cli_missing where its CLI is not installed.
 func (m *Manager) ensureAccountHome(ctx context.Context, accountID string) {
-	if m.DB.HasAccountNode(ctx, accountID, m.NodeID) {
-		return
-	}
-	a, err := m.DB.GetAccount(ctx, accountID)
-	if err != nil {
-		return
-	}
-	dir, err := dirname.Claim(m.Cfg.AccountsRoot(), dirname.Safe(a.Provider+"-"+a.Label, "account"), "")
-	if err != nil {
-		return
-	}
-	home := filepath.Join(dir, "home")
-	if os.MkdirAll(home, 0o700) != nil {
-		return
-	}
-	_ = m.DB.SetAccountNode(ctx, accountID, m.NodeID, home, "ready")
+	m.refreshAccountReadiness(ctx, accountID)
 }

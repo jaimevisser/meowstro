@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -652,3 +655,101 @@ func TestAutoSwitchOncePerTurn(t *testing.T) {
 		t.Fatalf("ended on %s, want claude-c", got)
 	}
 }
+
+// accountOn is the account's row for a node in a node's GET /accounts (nil when there is none).
+func accountOn(e *env, accountID, nodeID string) *store.AccountNode {
+	e.t.Helper()
+	var as []store.Account
+	e.must("GET", "/accounts", nil, &as)
+	for _, a := range as {
+		if a.ID == accountID {
+			for _, n := range a.Nodes {
+				if n.NodeID == nodeID {
+					return &n
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// Login once, slice 1: each node reports an account's readiness on itself (its own CLI and credentials) and the
+// rows reach every node. Stays serial: it blocks /mesh/secrets for a while with the process-wide transport override.
+func TestAccountReadinessPerNode(t *testing.T) {
+	slowTest(t)
+	var mu sync.Mutex
+	installed := map[string]bool{"claude": true} // B's CLIs
+	a := newEnv(t)
+	b := newEnvOpts(t, envOpts{lookCLI: func(name string) string {
+		mu.Lock()
+		defer mu.Unlock()
+		if installed[name] {
+			return "/opt/bin/" + name
+		}
+		return ""
+	}})
+	setCLI := func(name string, on bool) { mu.Lock(); installed[name] = on; mu.Unlock() }
+	pairAll(a, b)
+	bID := b.m.NodeID
+	want := func(e *env, acc, node, readiness, hint string) {
+		t.Helper()
+		n := accountOn(e, acc, node)
+		if n == nil || n.Readiness != readiness || !strings.Contains(n.Hint, hint) || (readiness == "ready") != (n.Hint == "") {
+			t.Fatalf("account %s on node %s as seen by %s: want %s (hint %q), got %+v", acc, node, e.m.NodeID, readiness, hint, n)
+		}
+	}
+
+	// the sealed token cannot reach B yet: its holder's /mesh/secrets fails
+	var blocked atomic.Bool
+	blocked.Store(true)
+	overrideTransport(t, func(next http.RoundTripper) http.RoundTripper {
+		return rtFunc(func(r *http.Request) (*http.Response, error) {
+			if blocked.Load() && strings.Contains(r.URL.Path, "/mesh/secrets") {
+				return &http.Response{StatusCode: 503, Status: "503 blocked", Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+			}
+			return next.RoundTrip(r)
+		})
+	})
+	var tok, login store.Account
+	a.must("POST", "/accounts", map[string]any{"provider": "claude", "label": "Claude token", "token": "sk-test-token"}, &tok)
+	a.must("POST", "/accounts", map[string]any{"provider": "grok", "label": "Grok login"}, &login)
+	want(a, tok.ID, a.m.NodeID, "ready", "")
+	want(a, login.ID, a.m.NodeID, "needs_sign_in", "Not signed in")
+
+	syncBoth(a, b)
+	want(b, tok.ID, bID, "token_pending", "has not reached")
+	if st := b.syncRun(); st.SecretsMissing != 1 {
+		t.Fatalf("secrets_missing on B: %d", st.SecretsMissing)
+	}
+	want(b, login.ID, bID, "cli_missing", provider.InstallHint("grok"))
+	syncBoth(a, b)
+	// B's rows sync to A (owned rows), so the app connected to A shows B's readiness too
+	want(a, tok.ID, bID, "token_pending", "")
+	want(a, login.ID, bID, "cli_missing", "grok CLI is not installed")
+
+	// the token arrives: ready on B, and A learns it
+	blocked.Store(false)
+	syncBoth(a, b)
+	syncBoth(a, b)
+	want(b, tok.ID, bID, "ready", "")
+	want(a, tok.ID, bID, "ready", "")
+
+	// the CLI goes away and comes back: the next check flips it, without a restart, and the login state returns
+	setCLI("claude", false)
+	want(b, tok.ID, bID, "cli_missing", provider.InstallHint("claude"))
+	var eb struct{ Error struct{ Message string } }
+	if code := b.do("POST", "/agents", map[string]any{"kind": "agent", "account_id": tok.ID}, &eb); code != 400 || !strings.Contains(eb.Error.Message, "not logged in on this node") {
+		t.Fatalf("spawn on an account whose CLI is missing: %d %+v", code, eb)
+	}
+	setCLI("claude", true)
+	want(b, tok.ID, bID, "ready", "")
+	setCLI("grok", true)
+	b.must("GET", "/providers", nil, nil) // the provider probe runs the check too
+	want(b, login.ID, bID, "needs_sign_in", "Not signed in on")
+	syncBoth(a, b)
+	want(a, login.ID, bID, "needs_sign_in", "")
+}
+
+type rtFunc func(*http.Request) (*http.Response, error)
+
+func (f rtFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

@@ -4,12 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 )
 
 // Validate checks the JSON encoding of v against s (resolving $refs in r): every key of an object must be a
-// declared property, every required property must be present, and values must have the declared JSON type. null
+// declared property, every required property must be present, and values must have the declared JSON type (and a listed value where the schema has an enum). null
 // passes anywhere (Go pointers, slices and maps). It returns the problems found, nil when v conforms.
 func (r *Registry) Validate(s *Schema, v any) []string {
 	b, err := json.Marshal(v)
@@ -42,8 +43,11 @@ func (r *Registry) validate(s *Schema, v any, path string, out *[]string) {
 	case "":
 		return
 	case "string":
-		if _, ok := v.(string); !ok {
+		str, ok := v.(string)
+		if !ok {
 			bad("string")
+		} else if len(s.Enum) > 0 && !slices.Contains(s.Enum, str) {
+			*out = append(*out, fmt.Sprintf("%s: %q is not one of %s", path, str, strings.Join(s.Enum, ", ")))
 		}
 	case "boolean":
 		if _, ok := v.(bool); !ok {

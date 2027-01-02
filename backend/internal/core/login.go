@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jaimevisser/meowstro/backend/internal/provider"
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
@@ -67,7 +68,7 @@ func (m *Manager) Providers() []ProviderInfo {
 func (m *Manager) providerCatalog(cl, gh, cp string) []ProviderInfo {
 	return []ProviderInfo{
 		{ID: "claude", Name: "Claude", Description: "Anthropic Claude Code (Pro, Max, Team or Enterprise)", Installed: cl != "", CLIPath: cl,
-			InstallHint: "Install with: brew install --cask claude-code  (or: npm i -g @anthropic-ai/claude-code)",
+			InstallHint: provider.InstallHint("claude"),
 			Methods: []LoginMethod{
 				{ID: "login", Name: "Sign in with browser", Description: "Signs in this node only.", Default: true},
 				{ID: "token", Name: "Long-lived token", Description: "One-year token that can be shared with other nodes (subscription plans only)."},
@@ -76,7 +77,7 @@ func (m *Manager) providerCatalog(cl, gh, cp string) []ProviderInfo {
 			Efforts:  []ModelInfo{{"", "Default"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}, {"max", "Max"}},
 			Contexts: []ModelInfo{{"", "Standard"}, {"1m", "1M tokens"}}},
 		{ID: "copilot", Name: "GitHub Copilot", Description: "GitHub Copilot CLI", Installed: cp != "" && gh != "", CLIPath: cp,
-			InstallHint: "Install with: brew install copilot-cli gh",
+			InstallHint: provider.InstallHint("copilot"),
 			Methods: []LoginMethod{
 				{ID: "device", Name: "GitHub device code", Description: "Enter a one-time code on github.com.", Default: true},
 				{ID: "copilot", Name: "Copilot CLI login", Description: "Uses copilot login --device-code."},
@@ -84,14 +85,14 @@ func (m *Manager) providerCatalog(cl, gh, cp string) []ProviderInfo {
 			Models:  cachedCopilotModels(),
 			Efforts: []ModelInfo{{"", "Default"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}}},
 		{ID: "agy", Name: "Google Antigravity", Description: "Google Antigravity CLI (agy), works with a free personal Google account", Installed: LookCLI("agy") != "", CLIPath: LookCLI("agy"),
-			InstallHint: "Install the Antigravity CLI (agy) from Google, then make sure it is on the PATH",
+			InstallHint: provider.InstallHint("agy"),
 			Methods: []LoginMethod{
 				{ID: "login", Name: "Sign in with Google", Description: "Runs agy login --no-browser; open the link and paste the code.", Default: true},
 			},
 			Models:  cachedAgyModels(),
 			Efforts: []ModelInfo{{"", "Default"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}, {"xhigh", "Extra high"}, {"max", "Max"}, {"none", "None"}}},
 		{ID: "grok", Name: "Grok Build", Description: "xAI Grok Build CLI (grok)", Installed: LookCLI("grok") != "", CLIPath: LookCLI("grok"),
-			InstallHint: "Install with: brew install --cask grok-build  (or: curl -fsSL https://x.ai/cli/unified/install.sh | bash, which links grok into ~/.local/bin)",
+			InstallHint: provider.InstallHint("grok"),
 			Methods: []LoginMethod{
 				{ID: "build", Name: "Sign in with Grok Build", Description: "Runs grok login --device-auth and picks \"Sign in with Grok Build\"; open the link and approve.", Default: true},
 				{ID: "grok", Name: "Sign in with Grok", Description: "Same, but picks \"Sign in with Grok\" (a grok.com account)."},

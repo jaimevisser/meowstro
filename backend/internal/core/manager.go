@@ -73,6 +73,9 @@ type Config struct {
 	// GitInfoHook is a test seam: it runs at the start of every git-info refresh (gitinfo.go) with the refresh's
 	// context, so a test can make one cat's git slow or blocked.
 	GitInfoHook func(ctx context.Context, agentID string)
+	// LookCLI finds a provider CLI for the account readiness check (RefreshAccountReadiness); nil is LookCLI. Tests
+	// pass one so the result does not depend on the CLIs installed on the machine.
+	LookCLI func(name string) string
 	// InstallRunner replaces running the fixed provider install command (tests; nil runs brew for real).
 	InstallRunner InstallRunner
 	// DeployHooks are the restart coordinator's test seams (installer, backup, gh auth check, pid probe); a nil
@@ -134,6 +137,8 @@ type Manager struct {
 	termLocks sync.Map
 
 	installs installState // running provider CLI installs
+
+	readyMu sync.Mutex // serialises RefreshAccountReadiness
 
 	// backlogLookup overrides how the authoritative backlog link of a work item is read (tests inject failures).
 	backlogLookup func(ctx context.Context, workID string) (store.BacklogItem, bool, error)
@@ -378,6 +383,7 @@ func (m *Manager) RefreshCapabilities() {
 		c.Docker.Detail = "each agent gets its own docker daemon (DOCKER_HOST)"
 	}
 	m.Caps = c
+	m.RefreshAccountReadiness(m.ctx) // a provider CLI may have been installed or removed since the last probe
 }
 
 func has(bin string) bool { return LookCLI(bin) != "" }
@@ -493,7 +499,7 @@ func (m *Manager) NewAccount(ctx context.Context, a store.Account, token string)
 		}
 	}
 	if a.Command == "" {
-		a.Command = map[string]string{"claude": "claude", "copilot": "copilot", "agy": "agy", "grok": "grok"}[a.Provider]
+		a.Command = provider.DefaultCommand(a.Provider)
 	}
 	if token != "" {
 		a.CredentialKind = "token"
@@ -527,6 +533,7 @@ func (m *Manager) NewAccount(ctx context.Context, a store.Account, token string)
 			return a, err
 		}
 	}
+	m.refreshAccountReadiness(ctx, a.ID) // a token account is ready only where its CLI is installed
 	m.Bus.Publish("account.updated", "", "", events.AccountUpdated{AccountID: a.ID})
 	return m.DB.GetAccount(ctx, a.ID)
 }

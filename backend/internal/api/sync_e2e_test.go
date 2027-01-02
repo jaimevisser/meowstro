@@ -58,8 +58,9 @@ func (e *env) start() {
 }
 
 type syncStatus struct {
-	NodeID string `json:"node_id"`
-	Peers  []struct {
+	NodeID         string `json:"node_id"`
+	SecretsMissing int    `json:"secrets_missing"`
+	Peers          []struct {
 		NodeID      string `json:"node_id"`
 		Name        string `json:"name"`
 		Status      string `json:"status"`
