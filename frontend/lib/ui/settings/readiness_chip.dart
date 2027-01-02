@@ -15,12 +15,23 @@ Color readinessColor(String readiness) => switch (readiness) {
 };
 
 /// One node's readiness for an account: "`node`: `readiness`", colour-coded, with the install hint or reason as tooltip.
+/// [meter] marks the account's meter node ("· meter"). With [action] the chip is a button ("Sign in on `node`", or
+/// "Use `node` as the usage meter") that calls [onTap].
 class ReadinessChip extends StatelessWidget {
   final AccountNode node;
-  const ReadinessChip(this.node, {super.key});
+  final bool meter;
+  final ChipAction? action;
+  final VoidCallback? onTap;
+  const ReadinessChip(this.node, {super.key, this.meter = false, this.action, this.onTap});
   @override
-  Widget build(BuildContext context) => Tooltip(
-        message: readinessTooltip(node),
-        child: Pill('${node.nodeName}: ${readinessText(node.readiness)}', dot: readinessColor(node.readiness)),
-      );
+  Widget build(BuildContext context) {
+    final text = '${node.nodeName}: ${readinessText(node.readiness)}${meter ? ' · meter' : ''}';
+    final a = action;
+    final tip = [readinessTooltip(node), if (meter) 'Usage meter: this node\'s browser login reads the meter for every node.', if (a != null) chipActionText(a, node.nodeName)].join('\n');
+    final pill = Pill(text, dot: readinessColor(node.readiness), icon: a == ChipAction.signIn ? Icons.login : null);
+    return Tooltip(
+      message: tip,
+      child: a == null || onTap == null ? pill : InkWell(key: ValueKey('chip-action-${node.nodeId}'), borderRadius: BorderRadius.circular(10), onTap: onTap, child: pill),
+    );
+  }
 }

@@ -186,6 +186,17 @@ func (s *Server) meshRoutes(p string) {
 		}
 		return writeJSON(w, meshSecretsResponse{NodeID: s.M.NodeID, Envelopes: es})
 	})
+	// the usage meter of a Claude account this node is the meter node of (core/meter.go); only signed peers
+	s.handle("GET "+p+"/mesh/usage/{account_id}", func(w http.ResponseWriter, r *http.Request) error {
+		if auth.PeerOf(r.Context()) == "" {
+			return core.ErrForbidden
+		}
+		u, err := s.M.MeterUsage(r.Context(), r.PathValue("account_id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, u)
+	})
 	// a write another node forwarded (mesh slice F2; forward.go)
 	s.handle("POST "+p+"/mesh/forward", s.meshForward)
 	s.handle("POST "+p+"/mesh/nudge", func(w http.ResponseWriter, r *http.Request) error {

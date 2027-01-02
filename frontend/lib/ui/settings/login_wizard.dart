@@ -29,9 +29,10 @@ final peerProvidersCatalogProvider = FutureProvider.autoDispose.family<List<Prov
 /// Login wizard dialog. Pass [accountId] (+ [provider]) to re-login an existing account, skipping the provider step.
 /// [nodeId] preselects the node to log in on (a paired peer's id; null = this node). On a peer every login call
 /// (`/providers`, `/logins*`, `/ws/pty`) goes to that node's own client (docs/ui/storyboard.md "Log in on").
+/// [method] forces the re-login's method ('login' = a Claude browser sign-in, which makes that node the meter node).
 class LoginWizardDialog extends ConsumerStatefulWidget {
-  final String? accountId, provider, accountLabel, nodeId;
-  const LoginWizardDialog({super.key, this.accountId, this.provider, this.accountLabel, this.nodeId});
+  final String? accountId, provider, accountLabel, nodeId, method;
+  const LoginWizardDialog({super.key, this.accountId, this.provider, this.accountLabel, this.nodeId, this.method});
   @override
   ConsumerState<LoginWizardDialog> createState() => _LoginWizardState();
 }
@@ -48,6 +49,10 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
   bool labelEdited = false;
   final paste = TextEditingController();
   String? startError;
+
+  // "Meter node: <node>" (Claude setup-token): after the token, a browser sign-in on the same node for the meter.
+  bool meter = true;
+  String? _meterAccount; // set while the meter sign-in runs (the token's account)
 
   Login? login;
   bool _local = false; // the 'Local model (Ollama)' option was chosen: no login, see LocalModelPanel
@@ -143,12 +148,15 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
       startError = null;
     });
     try {
-      final body = <String, dynamic>{
-        'provider': widget.provider ?? provider?.id,
-        if (!_relogin && label.text.trim().isNotEmpty) 'label': label.text.trim(),
-        if (methodId != null) 'method': methodId,
-        if (_relogin) 'account_id': widget.accountId,
-      };
+      final meterAcc = _meterAccount;
+      final body = meterAcc != null
+          ? <String, dynamic>{'provider': 'claude', 'account_id': meterAcc, 'method': 'login'}
+          : <String, dynamic>{
+              'provider': widget.provider ?? provider?.id,
+              if (!_relogin && label.text.trim().isNotEmpty) 'label': label.text.trim(),
+              'method': ?(widget.method ?? methodId),
+              if (_relogin) 'account_id': widget.accountId,
+            };
       final api = _api;
       final l = await api.startLogin(body);
       if (!mounted) {
@@ -187,6 +195,16 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
     setState(() => login = l);
     if (l.terminal) {
       _poll?.cancel();
+      if (l.state == 'done' && _meterAccount == null && _wantsMeter) {
+        // the token is in: now the browser sign-in that makes this node the meter node, on the same node
+        _meterAccount = l.accountId;
+        _sub?.cancel();
+        _loginApi = null;
+        login = null;
+        ref.invalidate(accountsProvider);
+        unawaited(_start());
+        return;
+      }
       if (l.state == 'done') {
         ref.invalidate(accountsProvider);
         ref.invalidate(usageProvider);
@@ -196,6 +214,9 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
     final key = autoOpenKey(l);
     if (key != null && _opened.add(key)) _openUrl(wizardView(l).url);
   }
+
+  /// Whether this new Claude account gets a meter node after its token.
+  bool get _wantsMeter => !_relogin && meter && offersMeter(provider?.id, methodId ?? provider?.defaultMethod?.id);
 
   Future<void> _openUrl(String url) async {
     try {
@@ -232,7 +253,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
       );
     }
     final title = _relogin ? 'Log in${widget.accountLabel != null ? ' · ${widget.accountLabel}' : ''}' : 'Add account';
-    final starting = _relogin && l == null && startError == null;
+    final starting = (_relogin || _meterAccount != null) && l == null && startError == null;
     return AlertDialog(
       title: Text(title),
       content: SizedBox(
@@ -240,14 +261,20 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             ?_nodePicker(l),
+            if (_meterAccount != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text('Token saved. Step 2: usage meter, browser sign-in on ${_nodeName(_peerId)}',
+                    key: const ValueKey('meter-step'), style: const TextStyle(color: C.dim, fontSize: 12)),
+              ),
             if (starting) const WizardSpin('Starting...')
-            else if (l == null && !(_relogin && startError != null))
+            else if (l == null && !((_relogin || _meterAccount != null) && startError != null))
               _providerStep()
             else if (v != null)
               _runStep(l!, v)
             else
               WizardErrorBox(startError ?? 'Could not start login'),
-            if (l == null && startError != null && !_relogin) Padding(padding: const EdgeInsets.only(top: 8), child: Text(startError!, style: const TextStyle(color: C.bad))),
+            if (l == null && startError != null && !_relogin && _meterAccount == null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(startError!, style: const TextStyle(color: C.bad))),
             if (l != null && l.ws.isNotEmpty) ...[
               const SizedBox(height: 8),
               InkWell(
@@ -265,11 +292,17 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
 
   List<Widget> _actions(Login? l, WizardView? v) {
     if (v?.step == WizardStep.done) return [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Done'))];
-    if (v?.step == WizardStep.failed || v?.step == WizardStep.cancelled || (l == null && startError != null && _relogin)) {
-      return [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')), FilledButton(onPressed: busy ? null : _retry, child: const Text('Retry'))];
+    if (v?.step == WizardStep.failed || v?.step == WizardStep.cancelled || (l == null && startError != null && (_relogin || _meterAccount != null))) {
+      return [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            // the account works on its token without a meter; skipping keeps it
+            child: Text(_meterAccount != null ? 'Skip the meter' : 'Cancel')),
+        FilledButton(onPressed: busy ? null : _retry, child: const Text('Retry')),
+      ];
     }
     final cancel = TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'));
-    if (l == null && !_relogin) {
+    if (l == null && !_relogin && _meterAccount == null) {
       final p = provider;
       return [cancel, if (p != null && p.installed) FilledButton(onPressed: busy ? null : _start, child: const Text('Continue'))];
     }
@@ -292,7 +325,7 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
     return LoginNodePicker(
       nodes: nodes,
       selectedId: selected,
-      enabled: !busy && (_relogin || !running),
+      enabled: !busy && _meterAccount == null && (_relogin || !running),
       resolving: _resolving,
       note: _nodeNote,
       status: status,
@@ -459,7 +492,28 @@ class _LoginWizardState extends ConsumerState<LoginWizardDialog> {
         ),
         if (showOthers) for (final m in others) tile(m),
       ],
+      if (offersMeter(p.id, cur)) _meterChoice(),
     ]));
+  }
+
+  /// "Meter node: `node`" (login once, slice 3): the node the login runs on also gets a browser sign-in for the meter.
+  Widget _meterChoice() {
+    final name = _nodeName(_peerId);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        CheckboxListTile(
+          key: const ValueKey('meter-node'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: meter,
+          onChanged: (v) => setState(() => meter = v ?? false),
+          title: Text('Meter node: $name'),
+          subtitle: Text(meter ? meterNote(name) : 'No usage meter: the meter falls back to per-turn cost.'),
+        ),
+      ]),
+    );
   }
 
   // ------------------------------------------------------------ step 2

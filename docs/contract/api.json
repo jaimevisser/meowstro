@@ -1667,6 +1667,18 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/mesh/usage/{account_id}",
+      "file": "routes_mesh.go",
+      "response": {
+        "$ref": "#/$defs/core.MeterReading"
+      },
+      "note": "signed peers only; 409 when this node is not the account's meter node",
+      "owner": {
+        "class": "mesh"
+      }
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/node/task-slots",
       "file": "agents.go",
       "response": {
@@ -3530,6 +3542,9 @@
         },
         "env": {},
         "settings": {},
+        "meter_node_id": {
+          "type": "string"
+        },
         "nodes": {
           "type": "array",
           "items": {
@@ -5359,6 +5374,62 @@
         "description",
         "updated_at",
         "used_by"
+      ]
+    },
+    "core.MeterReading": {
+      "type": "object",
+      "properties": {
+        "account_id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "live": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string"
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.MeterWindow"
+          }
+        }
+      },
+      "required": [
+        "account_id",
+        "node_id",
+        "live",
+        "windows"
+      ]
+    },
+    "core.MeterWindow": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "enum": [
+            "5h",
+            "week"
+          ]
+        },
+        "used": {
+          "type": "number"
+        },
+        "quota": {
+          "type": "number"
+        },
+        "resets_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "window",
+        "used",
+        "quota",
+        "resets_at"
       ]
     },
     "core.ModelInfo": {
@@ -7444,6 +7515,9 @@
         },
         "env": {},
         "settings": {},
+        "meter_node_id": {
+          "type": "string"
+        },
         "nodes": {
           "type": "array",
           "items": {

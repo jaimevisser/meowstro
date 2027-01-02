@@ -287,8 +287,10 @@ func TestSecretsSealedToEachNodeAndNeverInTheClear(t *testing.T) {
 			t.Fatalf("%s %s as a registered peer: %d", rt.method, rt.path, code)
 		}
 	}
-	// job routes: A is no worker, so these are refused (403/404 by design); only their bodies are recorded
+	// job routes: A is no worker, so these are refused (403/404 by design); usage: A is not the account's
+	// meter node (409); only their bodies are recorded
 	for _, rt := range []struct{ method, path string }{
+		{"GET", "/mesh/usage/" + f.acct.ID},
 		{"POST", "/mesh/jobs"},
 		{"GET", "/mesh/jobs/unknown"},
 		{"POST", "/mesh/jobs/unknown/cancel"},

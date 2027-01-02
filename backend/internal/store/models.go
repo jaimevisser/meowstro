@@ -98,8 +98,12 @@ type Account struct {
 	CredentialKind string          `json:"credential_kind"`
 	Env            json.RawMessage `json:"env,omitempty"`
 	Settings       json.RawMessage `json:"settings,omitempty"` // provider specific, e.g. ollama {model, idle_stop_secs}
-	Nodes          []AccountNode   `json:"nodes"`
-	CreatedAt      int64           `json:"created_at"`
+	// MeterNodeID is the Claude account's meter node: the one node with a browser login, which reads the usage meter
+	// (a setup-token cannot) and hands its readings to the other nodes, which run on the synced token. "" = none.
+	// Stored as settings.meter_node_id, so it syncs with the account (docs/providers.md "Credential portability").
+	MeterNodeID string        `json:"meter_node_id,omitempty"`
+	Nodes       []AccountNode `json:"nodes"`
+	CreatedAt   int64         `json:"created_at"`
 }
 
 type UsageWindow struct {
