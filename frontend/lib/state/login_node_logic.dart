@@ -19,13 +19,15 @@ String credentialFallbackText(String nodeName, Object e) {
   return 'Cannot log in on $nodeName: $why. Logging in on this node instead.';
 }
 
-/// The status of [accountId] on a node, from that node's own `GET /accounts` (account_node never syncs, so only the
-/// node itself knows). `null` = unknown (list not loaded); `'none'` = the account has no login there yet.
+/// The row of [accountId] for a node in a node's `GET /accounts`, null when there is none (or the list is not loaded).
+AccountNode? accountNodeOn(List<Account>? nodeAccounts, String accountId, String nodeId) =>
+    nodeAccounts?.where((a) => a.id == accountId).firstOrNull?.nodes.where((n) => n.nodeId == nodeId).firstOrNull;
+
+/// The status of [accountId] on a node, from that node's own `GET /accounts` (the freshest copy: the node runs its
+/// readiness check on that call). `null` = unknown (list not loaded); `'none'` = the account has no row there yet.
 String? accountStatusOn(List<Account>? nodeAccounts, String accountId, String nodeId) {
   if (nodeAccounts == null) return null;
-  final a = nodeAccounts.where((a) => a.id == accountId).firstOrNull;
-  final n = a?.nodes.where((n) => n.nodeId == nodeId).firstOrNull;
-  return n?.status ?? 'none';
+  return accountNodeOn(nodeAccounts, accountId, nodeId)?.status ?? 'none';
 }
 
 /// Words for an [accountStatusOn] value.
@@ -33,29 +35,43 @@ String accountStatusText(String status) => switch (status) {
   'ready' => 'logged in',
   'logged_out' => 'logged out',
   'error' => 'error',
+  'token_pending' => 'token not here yet',
+  'cli_missing' => 'CLI not installed',
   'none' => 'not logged in yet',
   _ => status,
 };
 
-/// The per-node status pills of an account card: the local list's rows, plus each reachable peer's own row for the
-/// account (it replaces a local one of the same node). A peer without a row adds nothing. [peers] maps node id →
-/// (name, that node's accounts), null when the peer could not be asked.
+/// The per-node readiness chips of an account card: the local list's rows (every node's, as they sync), each replaced
+/// by a reachable peer's own row for itself when it has one (fresher: the peer ran its check on that call). A peer
+/// without a row adds nothing. [peers] maps node id → (name, that node's accounts), null when the peer could not be asked.
 List<AccountNode> mergedAccountNodes(Account a, Map<String, (String, List<Account>?)> peers) {
   final out = <String, AccountNode>{for (final n in a.nodes) n.nodeId: n};
   peers.forEach((id, p) {
-    final s = accountStatusOn(p.$2, a.id, id);
-    if (s != null && s != 'none') out[id] = AccountNode(id, p.$1, s);
+    final n = accountNodeOn(p.$2, a.id, id);
+    if (n != null) out[id] = AccountNode(id, p.$1, n.status, readiness: n.readiness, hint: n.hint);
   });
   return out.values.toList();
 }
 
-/// Whether a status means "this node needs a login".
-bool needsLogin(String status) => status == 'logged_out';
+/// Whether a node's row means "this node needs a login" (not: its CLI is missing or its token is on the way).
+bool needsLogin(AccountNode n) => n.readiness == 'needs_sign_in';
+
+/// The chip text of a readiness value.
+String readinessText(String readiness) => switch (readiness) {
+  'ready' => 'ready',
+  'needs_sign_in' => 'needs sign-in',
+  'token_pending' => 'token pending',
+  'cli_missing' => 'CLI missing',
+  _ => readiness,
+};
+
+/// The chip tooltip: the node's hint (install hint or reason), or that it is ready.
+String readinessTooltip(AccountNode n) => n.hint.isNotEmpty ? n.hint : (n.readiness == 'ready' ? 'Ready on ${n.nodeName}' : readinessText(n.readiness));
 
 /// Where the account card's Log in opens the wizard: the first node that needs a login, this node first. `null` = no
 /// node needs one. [selfId] is this node's id.
 String? loginTargetNode(List<AccountNode> nodes, String selfId) {
-  final need = nodes.where((n) => needsLogin(n.status)).toList();
+  final need = nodes.where(needsLogin).toList();
   if (need.isEmpty) return null;
   return need.where((n) => n.nodeId == selfId).firstOrNull?.nodeId ?? need.first.nodeId;
 }

@@ -298,6 +298,15 @@ func TestSecretsSealedToEachNodeAndNeverInTheClear(t *testing.T) {
 		rec.bodies[rt.method+" "+rt.path] = append(rec.bodies[rt.method+" "+rt.path], body)
 		rec.mu.Unlock()
 	}
+	// forward: an envelope without an Idempotency-Key is refused (400); its body is recorded (the forwarded
+	// answers themselves are those of the agent-class write routes, none of which returns a secret)
+	if code, body := a.peerCall(b, "POST", "/mesh/forward", []byte(`{}`)); code != 400 {
+		t.Fatalf("bare forward envelope: %d %s", code, body)
+	} else {
+		rec.mu.Lock()
+		rec.bodies["POST /mesh/forward"] = append(rec.bodies["POST /mesh/forward"], body)
+		rec.mu.Unlock()
+	}
 	if code, body := a.peerCall(b, "POST", "/mesh/nudge", []byte(`{"node_id":"`+b.m.NodeID+`"}`)); code >= 300 {
 		t.Fatalf("nudge %d %s", code, body)
 	} else {

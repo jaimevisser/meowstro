@@ -162,7 +162,7 @@ func (s *Server) meshRoutes(p string) {
 		// A signed register is a pinned node re-announcing itself (once per process start, it heals one-sided pairs):
 		// v2 only, and only for its own id. A first registration still needs the pairing key (or the local token).
 		if auth.KindOf(r.Context()) == auth.KindPeer {
-			if !auth.SignedV2(r.Context()) {
+			if auth.SigVersionOf(r.Context()) < 2 {
 				return fmt.Errorf("%w: re-registration must be signed v2", core.ErrForbidden)
 			}
 			if auth.PeerOf(r.Context()) != in.NodeID {
@@ -186,6 +186,8 @@ func (s *Server) meshRoutes(p string) {
 		}
 		return writeJSON(w, meshSecretsResponse{NodeID: s.M.NodeID, Envelopes: es})
 	})
+	// a write another node forwarded (mesh slice F2; forward.go)
+	s.handle("POST "+p+"/mesh/forward", s.meshForward)
 	s.handle("POST "+p+"/mesh/nudge", func(w http.ResponseWriter, r *http.Request) error {
 		var in postMeshNudgeRequest
 		if err := bind(r, &in); err != nil {

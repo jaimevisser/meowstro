@@ -41,6 +41,7 @@ var routeIO = map[string]IO{
 	"POST /api/v1/mesh/jobs/{id}/cancel":                 {Out: store.Job{}, Owner: ownMesh},
 	"POST /api/v1/mesh/register":                         {In: postMeshRegisterRequest{}, Out: meshRegisterResponse{}, Owner: ownMesh},
 	"GET /api/v1/mesh/secrets":                           {Out: meshSecretsResponse{}, Owner: ownMesh},
+	"POST /api/v1/mesh/forward":                          {In: forwardEnvelope{}, Out: forwardResponse{}, Note: "signed v2 only; 409 not_owner (the replica_error body) when this node does not own it; the forwarded request's own answer travels inside the 200", Owner: ownMesh},
 	"POST /api/v1/mesh/nudge":                            {In: postMeshNudgeRequest{}, Note: "202, no body", Owner: ownMesh},
 	"GET /api/v1/sync/status":                            {Out: core.SyncStatusView{}, Owner: ownNode},
 	"POST /api/v1/sync/run":                              {Out: core.SyncStatusView{}, Owner: ownNode},

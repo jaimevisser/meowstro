@@ -114,6 +114,9 @@ type envOpts struct {
 	meshLegacyV1 bool
 	// loopbackOnly: the node advertises no URL in POST /mesh/register, like a node on the default --listen 127.0.0.1.
 	loopbackOnly bool
+	// lookCLI is core.Config.LookCLI, the provider CLI lookup of the account readiness check. nil = every CLI is
+	// found, so a test's token accounts are ready whatever is installed on the machine running it.
+	lookCLI func(name string) string
 }
 
 func newEnvOpts(t *testing.T, o envOpts) *env {
@@ -151,6 +154,10 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 	ccfg.MeshLegacyV1 = o.meshLegacyV1
 	if o.loopbackOnly {
 		ccfg.AdvertiseURL = ""
+	}
+	ccfg.LookCLI = o.lookCLI
+	if ccfg.LookCLI == nil {
+		ccfg.LookCLI = func(name string) string { return "/usr/local/bin/" + name }
 	}
 	if o.version != "" {
 		ccfg.Version = o.version

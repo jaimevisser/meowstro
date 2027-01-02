@@ -111,7 +111,9 @@ func TestOwnedQueueAndAssignmentReplicate(t *testing.T) {
 		t.Fatalf("account nodes on B: %+v", accs)
 	}
 
-	// every write to the replica queue, assignment or task answers 409 replica with the owner
+	// with A out of reach, every write to the replica queue, assignment or task answers 409 replica, owner offline
+	// (reachable, they are forwarded: forward_e2e_test.go)
+	b.block(a)
 	asg, task := sa[0].ID, ta[0].ID
 	for _, c := range []struct{ method, path string }{
 		{"POST", "/agents/" + pv.ID + "/work"}, {"POST", "/agents/" + pv.ID + "/work/pause"}, {"POST", "/agents/" + pv.ID + "/work/next"},
@@ -121,7 +123,7 @@ func TestOwnedQueueAndAssignmentReplicate(t *testing.T) {
 		{"POST", "/tasks/" + task + "/stop"}, {"POST", "/tasks/" + task + "/retry"},
 	} {
 		code, er := b.code(c.method, c.path, map[string]any{"text": "x", "reason": "x", "receipt": map[string]any{"outcome": "x"}})
-		if code != 409 || er.Error.Code != "replica" || er.Error.OwnerNode != a.m.NodeID {
+		if code != 409 || er.Error.Code != "replica" || er.Error.OwnerNode != a.m.NodeID || !er.Error.OwnerOffline {
 			t.Fatalf("%s %s on a replica: %d %+v", c.method, c.path, code, er)
 		}
 	}
@@ -132,6 +134,7 @@ func TestOwnedQueueAndAssignmentReplicate(t *testing.T) {
 	if n := b.count(`SELECT COUNT(*) FROM oplog WHERE origin=? AND tbl<>'project_replica'`, b.m.NodeID); n != 0 {
 		t.Fatalf("B wrote %d own ops", n)
 	}
+	b.unblock(a)
 
 	// the owner completes the active item: the next one is dispatched on A only, and B follows
 	a.must("POST", "/work/"+items[0].ID+"/complete", map[string]any{"receipt": map[string]any{"outcome": "done"}}, nil)

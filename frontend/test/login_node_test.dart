@@ -11,6 +11,7 @@ import 'package:meowstro/state/login_node_logic.dart';
 import 'package:meowstro/state/providers.dart';
 import 'package:meowstro/ui/settings/account_card.dart';
 import 'package:meowstro/ui/settings/login_wizard.dart';
+import 'package:meowstro/ui/theme.dart';
 
 const mac = MNode(id: 'N-mac', name: 'mac', isSelf: true, status: 'online');
 const deneb = MNode(id: 'N-deneb', name: 'deneb', url: 'http://deneb:7777', status: 'online');
@@ -153,6 +154,23 @@ void main() {
     expect(accountStatusText('none'), 'not logged in yet');
   });
 
+  test('readiness: derived for older nodes, and only needs_sign_in asks for a login', () {
+    expect(const AccountNode('N', 'n', 'logged_out').readiness, 'needs_sign_in');
+    expect(const AccountNode('N', 'n', 'error').readiness, 'needs_sign_in');
+    expect(const AccountNode('N', 'n', 'cli_missing').readiness, 'cli_missing');
+    expect(AccountNode.fromJson({'node_id': 'N', 'node_name': 'n', 'status': 'token_pending', 'readiness': 'token_pending', 'hint': 'wait'}).hint, 'wait');
+    expect(needsLogin(const AccountNode('N', 'n', 'cli_missing', readiness: 'cli_missing')), isFalse);
+    expect(loginTargetNode(const [AccountNode('N-deneb', 'deneb', 'cli_missing'), AccountNode('N-mac', 'mac', 'token_pending')], 'N-mac'), isNull);
+    expect(readinessTooltip(const AccountNode('N', 'deneb', 'ready')), 'Ready on deneb');
+    expect(readinessTooltip(const AccountNode('N', 'deneb', 'cli_missing', hint: 'brew install x')), 'brew install x');
+    // a peer's own row keeps its readiness and hint
+    const here = Account(id: 'A', provider: 'claude', label: 'c', nodes: [AccountNode('N-deneb', 'deneb', 'ready')]);
+    const onDeneb = Account(id: 'A', provider: 'claude', label: 'c', nodes: [AccountNode('N-deneb', 'deneb', 'cli_missing', readiness: 'cli_missing', hint: 'install it')]);
+    final merged = mergedAccountNodes(here, {'N-deneb': ('deneb', const [onDeneb])});
+    expect(merged.single.readiness, 'cli_missing');
+    expect(merged.single.hint, 'install it');
+  });
+
   testWidgets('a login on a peer goes through the peer\'s own client', (t) async {
     final local = FakeNode(
       'mac',
@@ -231,10 +249,32 @@ void main() {
     const onDeneb = Account(id: 'A', provider: 'claude', label: 'Claude · work', nodes: [AccountNode('N-deneb', 'deneb', 'logged_out')]);
     final peer = await open(t, local, peerAccounts: const [onDeneb], body: const AccountCard(here));
     expect(find.text('mac: ready'), findsOneWidget);
-    expect(find.text('deneb: logged_out'), findsOneWidget);
+    expect(find.text('deneb: needs sign-in'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('login-A')));
     await t.pumpAndSettle();
     expect(peer.calls, ['start claude A']);
     await close(t);
+  });
+
+  testWidgets('the account card shows one readiness chip per node, with the hint as tooltip', (t) async {
+    final local = FakeNode('mac', credential: const NodeCredential(url: 'http://deneb:7777', token: 'pair-key'));
+    // every node's row arrives by sync; deneb's own list has no row for it, so the synced one stays
+    const acc = Account(id: 'A', provider: 'claude', protocol: 'claude-headless', label: 'Claude · token', credentialKind: 'token', nodes: [
+      AccountNode('N-mac', 'mac', 'ready', readiness: 'ready'),
+      AccountNode('N-deneb', 'deneb', 'cli_missing', readiness: 'cli_missing', hint: 'The claude CLI is not installed on deneb. Install with: npm i -g x'),
+      AccountNode('N-relay', 'relay', 'token_pending', readiness: 'token_pending', hint: 'The token has not reached relay yet.'),
+    ]);
+    await open(t, local, body: const AccountCard(acc));
+    expect(find.text('mac: ready'), findsOneWidget);
+    expect(find.text('deneb: CLI missing'), findsOneWidget);
+    expect(find.text('relay: token pending'), findsOneWidget);
+    Color dot(String node) => t.widget<Icon>(find.descendant(of: find.byKey(ValueKey('readiness-A-$node')), matching: find.byIcon(Icons.circle))).color!;
+    expect(dot('N-mac'), C.ok);
+    expect(dot('N-deneb'), C.bad);
+    expect(dot('N-relay'), C.dim);
+    final tip = t.widget<Tooltip>(find.descendant(of: find.byKey(const ValueKey('readiness-A-N-deneb')), matching: find.byType(Tooltip)).first);
+    expect(tip.message, contains('npm i -g x'));
+    // a missing CLI or a pending token is not a login: no Log in button
+    expect(find.byKey(const ValueKey('login-A')), findsNothing);
   });
 }

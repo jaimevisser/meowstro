@@ -1,6 +1,10 @@
 package store
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/jaimevisser/meowstro/backend/internal/provider"
+)
 
 // JSON shapes follow docs/api.md.
 
@@ -36,8 +40,53 @@ type Node struct {
 type AccountNode struct {
 	NodeID   string `json:"node_id"`
 	NodeName string `json:"node_name"`
-	Status   string `json:"status"`
+	// Status is what the owning node stores: ready, logged_out and error are the login state; token_pending = a synced
+	// token account whose sealed token has not reached the node yet; cli_missing = the provider CLI is not installed
+	// there. Each node writes only its own rows (they sync as owned rows, docs/sync.md).
+	Status string `json:"status" enum:"ready,logged_out,error,token_pending,cli_missing"`
+	// Readiness is Status as the UI shows it (see Readiness).
+	Readiness string `json:"readiness" enum:"ready,needs_sign_in,token_pending,cli_missing"`
+	// Hint says what to do: the install hint for cli_missing, why for the other non-ready states, "" when ready.
+	Hint     string `json:"hint"`
 	HomePath string `json:"-"`
+}
+
+// Account node statuses (account_node.status). The first three are the login state the login flows write; the
+// readiness check (core.RefreshAccountReadiness) writes the last two.
+const (
+	AccountReady        = "ready"
+	AccountLoggedOut    = "logged_out"
+	AccountError        = "error"
+	AccountTokenPending = "token_pending"
+	AccountCLIMissing   = "cli_missing"
+)
+
+// Readiness maps an account_node status to the readiness the UI shows: ready, needs_sign_in (logged_out, error or
+// an unknown value), token_pending, cli_missing.
+func Readiness(status string) string {
+	switch status {
+	case AccountReady, AccountTokenPending, AccountCLIMissing:
+		return status
+	}
+	return "needs_sign_in"
+}
+
+// readinessHint is the AccountNode.Hint of a status on a node for an account of provider prov.
+func readinessHint(status, prov, node string) string {
+	switch status {
+	case AccountReady:
+		return ""
+	case AccountCLIMissing:
+		if h := provider.InstallHint(prov); h != "" {
+			return "The " + prov + " CLI is not installed on " + node + ". " + h
+		}
+		return "The " + prov + " CLI is not installed on " + node + "."
+	case AccountTokenPending:
+		return "The account's token has not reached " + node + " yet: a node that holds it has to come online."
+	case AccountError:
+		return "The last sign-in check on " + node + " failed: sign in again."
+	}
+	return "Not signed in on " + node + "."
 }
 
 type Account struct {

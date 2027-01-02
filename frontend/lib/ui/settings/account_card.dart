@@ -9,6 +9,7 @@ import 'package:meowstro/ui/common/widgets.dart';
 import 'package:meowstro/ui/settings/local_model_state_row.dart';
 import 'package:meowstro/ui/settings/login_wizard.dart';
 import 'package:meowstro/ui/settings/provider_defaults.dart';
+import 'package:meowstro/ui/settings/readiness_chip.dart';
 import 'package:meowstro/ui/theme.dart';
 
 class AccountCard extends ConsumerStatefulWidget {
@@ -47,7 +48,7 @@ class _AccountCardState extends ConsumerState<AccountCard> {
   @override
   Widget build(BuildContext context) {
     final a = widget.a;
-    // each paired peer's own view of this account (account_node never syncs); a peer we cannot ask adds nothing
+    // every node's row (account_node syncs), each replaced by a reachable peer's own fresher copy
     final peers = ref.watch(loginPeersProvider);
     final nodes = mergedAccountNodes(a, {for (final p in peers) p.id: (p.name, ref.watch(nodeAccountsProvider(p.id)).asData?.value)});
     final selfId = ref.watch(nodesProvider).asData?.value.where((n) => n.isSelf).firstOrNull?.id ?? '';
@@ -61,7 +62,7 @@ class _AccountCardState extends ConsumerState<AccountCard> {
           subtitle: Wrap(spacing: 6, children: [
             Pill(a.protocol),
             Pill(a.credentialKind == 'token' ? 'portable token' : 'interactive login'),
-            for (final n in nodes) Pill('${n.nodeName}: ${n.status}', dot: n.status == 'ready' ? C.ok : (n.status == 'error' ? C.bad : C.warn)),
+            for (final n in nodes) ReadinessChip(n, key: ValueKey('readiness-${a.id}-${n.nodeId}')),
           ]),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             if (target != null && canLogin)

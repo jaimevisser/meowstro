@@ -174,7 +174,7 @@ func (db *DB) SetAccountNode(ctx context.Context, accountID, nodeID, home, statu
 	return err
 }
 
-func (db *DB) accountNodes(ctx context.Context, accountID string) ([]AccountNode, error) {
+func (db *DB) accountNodes(ctx context.Context, accountID, prov string) ([]AccountNode, error) {
 	rows, err := db.QueryContext(ctx, `SELECT an.node_id,n.name,an.status,an.home_path FROM account_node an JOIN node n ON n.id=an.node_id WHERE an.account_id=? ORDER BY n.name`, accountID)
 	if err != nil {
 		return nil, err
@@ -186,6 +186,7 @@ func (db *DB) accountNodes(ctx context.Context, accountID string) ([]AccountNode
 		if err := rows.Scan(&x.NodeID, &x.NodeName, &x.Status, &x.HomePath); err != nil {
 			return nil, err
 		}
+		x.Readiness, x.Hint = Readiness(x.Status), readinessHint(x.Status, prov, x.NodeName)
 		out = append(out, x)
 	}
 	return out, rows.Err()
@@ -201,7 +202,7 @@ func (db *DB) GetAccount(ctx context.Context, id string) (Account, error) {
 	}
 	a.Env = json.RawMessage(env)
 	a.Settings = json.RawMessage(settings)
-	a.Nodes, err = db.accountNodes(ctx, id)
+	a.Nodes, err = db.accountNodes(ctx, id, a.Provider)
 	return a, err
 }
 

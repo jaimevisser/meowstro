@@ -142,7 +142,7 @@
   .scard .meta { color: var(--dim); font-size: 11.5px; margin: 2px 0; }
   .scard .btns { margin-top: 8px; display: flex; gap: 6px; }
   .chip { font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--panel2); border: 1px solid var(--line); margin-right: 4px; display: inline-block; }
-  .chip.ok { color: var(--ok); } .chip.off { color: var(--bad); } .chip.warn { color: var(--warn); }
+  .chip.ok { color: var(--ok); } .chip.off { color: var(--bad); } .chip.warn { color: var(--warn); } .chip.dim { color: var(--dim); }
   .form label { display: block; margin: 8px 0 3px; color: var(--dim); font-size: 11px; }
   .form input[type=text], .form select { width: 100%; padding: 6px 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; color: var(--text); font: inherit; }
   .form .opt { display: flex; gap: 8px; align-items: flex-start; margin: 4px 0; color: var(--text); font-size: 12px; }
@@ -574,9 +574,9 @@ function settingsHTML(){
   const acc=`
   <div style="display:flex;align-items:center"><div class="sh" style="flex:1">Provider accounts</div><button class="primary" data-wopen>＋ Add account</button></div>
   ${wizardHTML()}
-  ${accountCard('claude-personal','claude','personal','claude-headless','portable token','<span class="chip ok">lab-box: ready</span><span class="chip ok">macbook: ready</span>')}
-  ${accountCard('claude-work','claude','work','claude-headless','interactive login','<span class="chip ok">macbook: ready</span><span class="chip off">lab-box: logged_out</span>','<button class="primary" data-wopen="lab-box">Log in</button>')}
-  ${accountCard('copilot','copilot','personal','copilot-cli','portable token','<span class="chip ok">lab-box: ready</span>')}
+  ${accountCard('claude-personal','claude','personal','claude-headless','portable token','<span class="chip ok" title="Ready on lab-box">lab-box: ready</span><span class="chip ok" title="Ready on macbook">macbook: ready</span><span class="chip off" title="The claude CLI is not installed on nas. Install with: brew install --cask claude-code  (or: npm i -g @anthropic-ai/claude-code)">nas: CLI missing</span>')}
+  ${accountCard('claude-work','claude','work','claude-headless','interactive login','<span class="chip ok" title="Ready on macbook">macbook: ready</span><span class="chip warn" title="Not signed in on lab-box.">lab-box: needs sign-in</span>','<button class="primary" data-wopen="lab-box">Log in</button>')}
+  ${accountCard('copilot','copilot','personal','copilot-cli','portable token','<span class="chip ok" title="Ready on lab-box">lab-box: ready</span><span class="chip dim" title="The account's token has not reached macbook yet: a node that holds it has to come online.">macbook: token pending</span>')}
   <div class="sh" style="margin-top:18px">Balancing</div>
   <div class="meta" style="margin-bottom:8px">When an account is running out, idle cats are suggested a move to one with room. Thresholds are per node.</div>
   <div class="scard form"><label>Exhausted at %</label><input type="number" value="95"><label>Near at %</label><input type="number" value="90"><label>Horizon (hours)</label><input type="number" value="6"><label>Min headroom %</label><input type="number" value="50"><label title="A cat whose account hits its limit moves to the account with the most room and carries on; with no room it waits for the reset">Switch accounts on a usage limit</label><input type="checkbox" checked><div class="btns"><button class="primary">Save</button></div></div>

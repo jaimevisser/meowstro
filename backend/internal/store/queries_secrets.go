@@ -213,8 +213,9 @@ func (db *DB) ListSecretVersions(ctx context.Context) ([]SecretVersionRow, error
 	return out, rows.Err()
 }
 
-func (db *DB) HasAccountNode(ctx context.Context, accountID, nodeID string) bool {
+// HasAccountSecret reports whether nodeID holds a sealed token of the account.
+func (db *DB) HasAccountSecret(ctx context.Context, accountID, nodeID string) bool {
 	var n int
-	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM account_node WHERE account_id=? AND node_id=?`, accountID, nodeID).Scan(&n)
+	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM account_secret WHERE account_id=? AND node_id=?`, accountID, nodeID).Scan(&n)
 	return n > 0
 }

@@ -62,9 +62,14 @@ const (
 )
 
 type kindKey struct{}
+type subjectKey struct{}
 
 // KindOf is the credential kind the middleware established for r's context.
 func KindOf(ctx context.Context) Kind { k, _ := ctx.Value(kindKey{}).(Kind); return k }
+
+// SubjectOf is the subject of the caller: the OIDC "sub" claim ("" for the local token and the pairing key). A
+// forwarded request keeps the subject the entry node named.
+func SubjectOf(ctx context.Context) string { s, _ := ctx.Value(subjectKey{}).(string); return s }
 
 func New(cfg Config) *Authenticator {
 	return &Authenticator{cfg: cfg, pk: cfg.PairingKey, fails: map[string]*failure{}}
@@ -167,49 +172,52 @@ func (a *Authenticator) verifier(ctx context.Context) (*oidc.IDTokenVerifier, er
 func (a *Authenticator) Check(r *http.Request) bool { return a.Kind(r) != KindNone }
 
 // Kind classifies the request's credential (KindNone = invalid or missing).
-func (a *Authenticator) Kind(r *http.Request) Kind {
+func (a *Authenticator) Kind(r *http.Request) Kind { k, _ := a.classify(r); return k }
+
+// classify is Kind plus the subject of an OIDC token ("" for the other kinds).
+func (a *Authenticator) classify(r *http.Request) (Kind, string) {
 	tok := Token(r)
 	if tok == "" {
-		return KindNone
+		return KindNone, ""
 	}
 	if a.cfg.LocalToken != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(a.cfg.LocalToken)) == 1 {
-		return KindLocal
+		return KindLocal, ""
 	}
 	if pk := a.PairingKey(); pk != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(pk)) == 1 {
-		return KindPairing
+		return KindPairing, ""
 	}
-	if a.oidcOK(r, tok) {
-		return KindOIDC
+	if sub, ok := a.oidcOK(r, tok); ok {
+		return KindOIDC, sub
 	}
-	return KindNone
+	return KindNone, ""
 }
 
-func (a *Authenticator) oidcOK(r *http.Request, tok string) bool {
+func (a *Authenticator) oidcOK(r *http.Request, tok string) (string, bool) {
 	if a.cfg.OIDCIssuer != "" {
 		v, err := a.verifier(r.Context())
 		if err != nil {
-			return false
+			return "", false
 		}
 		idt, err := v.Verify(r.Context(), tok)
 		if err != nil {
-			return false
+			return "", false
 		}
 		if a.cfg.OIDCGroup == "" {
-			return true
+			return idt.Subject, true
 		}
 		var c struct {
 			Groups []string `json:"groups"`
 		}
 		if idt.Claims(&c) != nil {
-			return false
+			return "", false
 		}
 		for _, g := range c.Groups {
 			if g == a.cfg.OIDCGroup {
-				return true
+				return idt.Subject, true
 			}
 		}
 	}
-	return false
+	return "", false
 }
 
 func clientAddr(r *http.Request) string {
@@ -264,7 +272,7 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		if strings.HasPrefix(r.Header.Get("Authorization"), sigScheme) {
-			node, err := a.verifySigned(r, time.Now().UnixMilli())
+			node, ver, err := a.verifySigned(r, time.Now().UnixMilli())
 			if err != nil {
 				if err.status == http.StatusUnauthorized {
 					a.fail(addr)
@@ -277,19 +285,20 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 				http.Error(w, `{"error":{"code":"forbidden","message":"a node key only opens the peer routes"}}`, http.StatusForbidden)
 				return
 			}
-			ctx := context.WithValue(context.WithValue(r.Context(), kindKey{}, KindPeer), peerKey{}, node)
-			if strings.HasPrefix(r.Header.Get("Authorization"), sigScheme+"v=2,") {
-				ctx = context.WithValue(ctx, sigV2Key{}, true)
-			}
+			ctx := context.WithValue(context.WithValue(context.WithValue(r.Context(), kindKey{}, KindPeer), peerKey{}, node), sigVerKey{}, ver)
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
-		if k := a.Kind(r); k != KindNone {
+		if k, sub := a.classify(r); k != KindNone {
 			if k == KindPairing && !pairingAllowed(r.URL.Path) {
 				http.Error(w, `{"error":{"code":"forbidden","message":"the pairing key only introduces a node; peer routes need a registered node key"}}`, http.StatusForbidden)
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), kindKey{}, k)))
+			ctx := context.WithValue(r.Context(), kindKey{}, k)
+			if sub != "" {
+				ctx = context.WithValue(ctx, subjectKey{}, sub)
+			}
+			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
 		if Token(r) != "" {
