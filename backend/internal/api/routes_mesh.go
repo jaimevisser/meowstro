@@ -159,7 +159,17 @@ func (s *Server) meshRoutes(p string) {
 		if in.Identity == nil {
 			return fmt.Errorf("%w: identity required", core.ErrBadRequest)
 		}
-		if err := s.M.AcceptRegistration(r.Context(), in.NodeID, *in.Identity); err != nil {
+		// A signed register is a pinned node re-announcing itself (once per process start, it heals one-sided pairs):
+		// v2 only, and only for its own id. A first registration still needs the pairing key (or the local token).
+		if auth.KindOf(r.Context()) == auth.KindPeer {
+			if auth.SigVersionOf(r.Context()) < 2 {
+				return fmt.Errorf("%w: re-registration must be signed v2", core.ErrForbidden)
+			}
+			if auth.PeerOf(r.Context()) != in.NodeID {
+				return fmt.Errorf("%w: a node can only register itself", core.ErrForbidden)
+			}
+		}
+		if err := s.M.AcceptRegistration(r.Context(), in); err != nil {
 			return err
 		}
 		return writeJSON(w, meshRegisterResponse{OK: true, Identity: s.M.IdentityDoc()})

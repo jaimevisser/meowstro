@@ -226,7 +226,7 @@ func serve(o options, started func(addr string)) error {
 	if mcpBase == "" {
 		mcpBase = "http://127.0.0.1:" + port
 	}
-	m, err := core.New(core.Config{DataDir: o.data, NodeName: o.name, MCPBase: mcpBase, DockerMode: o.docker, Version: version,
+	m, err := core.New(core.Config{DataDir: o.data, NodeName: o.name, MCPBase: mcpBase, ListenAddr: o.listen, DockerMode: o.docker, Version: version,
 		StateDir: o.stateDir, AccountsDir: o.accountsDir, DefaultDir: o.defaultDir, Configurable: o.configurable, StorageError: o.storageErr, Restart: restartSelf, App: appControl(), Exit: os.Exit, StartBoops: true, WorktreeSweeper: true, KeepAwake: keepawake.Caffeinate(),
 		SecretHelper: selfExe()}, db, bus)
 	if err != nil {

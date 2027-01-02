@@ -36,11 +36,17 @@ import (
 
 // Config is node-level configuration.
 type Config struct {
-	DataDir    string
-	NodeName   string
-	MCPBase    string // base URL agents use to reach this node's MCP endpoint, e.g. http://127.0.0.1:7777
-	DockerMode string // none | host | isolated (explicit opt-in)
-	Version    string
+	DataDir  string
+	NodeName string
+	MCPBase  string // base URL agents use to reach this node's MCP endpoint, e.g. http://127.0.0.1:7777
+	// ListenAddr is the address the node's HTTP server listens on (--listen). POST /mesh/register sends it to the peer
+	// as this node's URL when it is a specific non-loopback address; else no URL is sent.
+	ListenAddr string
+	// AdvertiseURL overrides the URL sent in POST /mesh/register. For tests only (their nodes listen on loopback): it
+	// is not exposed as a flag or setting.
+	AdvertiseURL string
+	DockerMode   string // none | host | isolated (explicit opt-in)
+	Version      string
 
 	// LocalModelHost overrides the local model server address. For tests only: it is not exposed as a flag or setting,
 	// and the server's memory settings are never configurable.
@@ -180,15 +186,18 @@ type Manager struct {
 	ident    *seal.Identity // Ed25519 + X25519 node identity (docs/sync.md stage 4b)
 	kmu      sync.Mutex
 	keyBad   map[string]bool // peers whose advertised key differs from the pinned one
-	ctx      context.Context
-	cancel   context.CancelFunc
-	jobHook  func(stage, id string) // test seam: called while a job is promoted ("promoted") and before it starts ("prepared")
-	taskHook func(stage, id string) // test seam: called when a task's row is finished, local or placed ("finished"), before its exit is told
-	jobMu    sync.Mutex
-	jobRuns  map[string]*jobRun
-	placed   map[string]*placedRun // origin side: drivers of placed tasks
-	placedMu sync.Mutex
-	retryMu  sync.Mutex // serializes task retries (the unique retry_of index is the durable guard)
+	// announced: peers that accepted our registration since this process started (peers.go). A peer paired before it
+	// created node rows for registering nodes gets one signed re-registration, which heals a one-sided pair.
+	announced map[string]bool
+	ctx       context.Context
+	cancel    context.CancelFunc
+	jobHook   func(stage, id string) // test seam: called while a job is promoted ("promoted") and before it starts ("prepared")
+	taskHook  func(stage, id string) // test seam: called when a task's row is finished, local or placed ("finished"), before its exit is told
+	jobMu     sync.Mutex
+	jobRuns   map[string]*jobRun
+	placed    map[string]*placedRun // origin side: drivers of placed tasks
+	placedMu  sync.Mutex
+	retryMu   sync.Mutex // serializes task retries (the unique retry_of index is the durable guard)
 	// PlacedGrace is how long an unreachable worker may stay silent before a placed task ends unknown.
 	placedGrace time.Duration
 	Notify      func(title, body string) // optional OS notification hook
@@ -237,6 +246,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 		return nil, err
 	}
 	m.keyBad = map[string]bool{}
+	m.announced = map[string]bool{}
 	id, err := db.GetSetting(ctx, "node_id")
 	if errors.Is(err, store.ErrNotFound) {
 		id = store.NewID()

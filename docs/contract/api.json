@@ -1625,7 +1625,7 @@
       "path": "/api/v1/mesh/register",
       "file": "routes_mesh.go",
       "request": {
-        "$ref": "#/$defs/api.postMeshRegisterRequest"
+        "$ref": "#/$defs/core.Registration"
       },
       "response": {
         "$ref": "#/$defs/api.meshRegisterResponse"
@@ -3875,21 +3875,6 @@
         "node_id"
       ]
     },
-    "api.postMeshRegisterRequest": {
-      "type": "object",
-      "properties": {
-        "node_id": {
-          "type": "string"
-        },
-        "identity": {
-          "$ref": "#/$defs/core.IdentityDoc"
-        }
-      },
-      "required": [
-        "node_id",
-        "identity"
-      ]
-    },
     "api.postProjectsRequest": {
       "type": "object",
       "properties": {
@@ -5637,6 +5622,28 @@
         "efforts",
         "contexts",
         "defaults"
+      ]
+    },
+    "core.Registration": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "identity": {
+          "$ref": "#/$defs/core.IdentityDoc"
+        },
+        "url": {
+          "type": "string"
+        },
+        "capabilities": {}
+      },
+      "required": [
+        "node_id",
+        "identity"
       ]
     },
     "core.RemovedWorktree": {
