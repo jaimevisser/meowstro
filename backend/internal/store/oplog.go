@@ -183,14 +183,43 @@ var syncExcluded = map[string][]string{"attachment": {"data", "blob_state"}, "me
 	"backlog_item":  {"status", "claimed_by", "work_item_id", "claimed_at", "done_at", "claim_head"}, /* materialised on each node from backlog_claim */
 	"backlog_claim": {"lost"} /* node-local: whether this node handled its own lost claim */}
 
-// syncNotSynced classifies every other table, with the reason (checked by the drift test).
+// syncNotSynced classifies every other table. Each reason starts with `local:` (stays on its node), `secret:`,
+// `derived:` (rebuilt on each node) or `gone:` (dead table), so "not synced" is always a decision (checked by the
+// drift test).
 var syncNotSynced = map[string]string{
-	"node": "local: holds pairing keys (receivers create stubs)", "account_secret": "secret: travels only as an envelope sealed to each node (4b)",
-	"account_usage": "per node", "task_output": "node-local", "job": "node-local (worker side of a placed task)", "job_output": "node-local", "issue_sync": "node-local (the poller runs on the node that owns the project)", "issue_link": "node-local (belongs to backlog_item)", "backlog_claim_gone": "node-local (this node's claims whose backlog item was deleted, until the claimer is told)", "event": "node-local (decision 5)", "wakeup": "gone (boops)",
-	"git_credential_secret": "secret: travels only as an envelope sealed to each node (4b)", "vault_secret_value": "secret: sealed per node, travels only as a vault_secret envelope (4b)", "vault_access": "node-local (the access log of the node the cat fetched on)", "secret_envelope": "local: ciphertext sealed to one peer (4b)", "secret_version": "local", "knowledge_entry": "rebuilt locally from the memory repo",
-	"node_key": "local: pinned peer identities (4b)", "forward_request": "local: idempotency keys and audit trail of writes other nodes forwarded here (mesh F2)", "node_unpaired": "local: node ids the user removed here (no background re-pin)", "sync_peer": "local", "sync_state": "local", "oplog": "local", "crdt_clock": "local", "sync_cursor": "local", "sync_ack": "local", "sync_parked": "local", "sync_snapshot": "local", "sync_backfill": "local", "oplog_horizon": "local",
-	"schema_migrations": "local: which migration files this node's binary applied",
-	"deploy":            "node-local (a restart of this machine's app)", "deploy_request": "node-local (belongs to deploy)",
+	"node":                  "local: holds pairing keys (receivers create stubs)",
+	"node_key":              "local: pinned peer identities (4b)",
+	"node_unpaired":         "local: node ids the user removed here (no background re-pin)",
+	"account_secret":        "secret: travels only as an envelope sealed to each node (4b)",
+	"git_credential_secret": "secret: travels only as an envelope sealed to each node (4b)",
+	"vault_secret_value":    "secret: sealed per node, travels only as a vault_secret envelope (4b)",
+	"secret_envelope":       "secret: ciphertext sealed to one peer (4b)",
+	"secret_version":        "local: which sealed envelope versions this node has",
+	"account_usage":         "local: each node samples its own (shared in slice N2)",
+	"task_output":           "local: high-volume live buffer read by cursor on the task's node",
+	"job":                   "local: worker side of a placed task (the origin mirrors it into task)",
+	"job_output":            "local: worker side of a placed task (the origin mirrors it into task_output)",
+	"issue_sync":            "local: the poller runs on the node that owns the project (shared in slice N1)",
+	"issue_link":            "local: written by the poller (shared in slice N1)",
+	"vault_access":          "local: the access log of the node the cat fetched on (owned in slice N4)",
+	"deploy":                "local: a restart of this machine's app (owned in slice N3)",
+	"deploy_request":        "local: belongs to deploy (owned in slice N3)",
+	"backlog_claim_gone":    "local: this node's claims whose backlog item was deleted, until the claimer is told",
+	"event":                 "local: per-node UI notification stream (decision 5)",
+	"forward_request":       "local: idempotency keys and audit trail of writes other nodes forwarded here (mesh F2)",
+	"sync_peer":             "local: sync bookkeeping",
+	"sync_state":            "local: sync bookkeeping",
+	"oplog":                 "local: sync bookkeeping",
+	"oplog_horizon":         "local: sync bookkeeping",
+	"crdt_clock":            "local: sync bookkeeping",
+	"sync_cursor":           "local: sync bookkeeping",
+	"sync_ack":              "local: sync bookkeeping",
+	"sync_parked":           "local: sync bookkeeping",
+	"sync_snapshot":         "local: sync bookkeeping",
+	"sync_backfill":         "local: sync bookkeeping",
+	"schema_migrations":     "local: which migration files this node's binary applied",
+	"knowledge_entry":       "derived: index rebuilt from the memory repo",
+	"wakeup":                "gone: replaced by boops",
 }
 
 func quoteList(ss []string) string {

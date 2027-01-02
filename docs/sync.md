@@ -72,38 +72,38 @@ Not synced:
 | Table | Why |
 |---|---|
 | `account_secret` | secret: travels only as an envelope sealed to each node (4b) |
-| `account_usage` | per node |
-| `backlog_claim_gone` | node-local (this node's claims whose backlog item was deleted, until the claimer is told) |
-| `crdt_clock` | local |
-| `deploy` | node-local (a restart of this machine's app) |
-| `deploy_request` | node-local (belongs to deploy) |
-| `event` | node-local (decision 5) |
+| `account_usage` | local: each node samples its own (shared in slice N2) |
+| `backlog_claim_gone` | local: this node's claims whose backlog item was deleted, until the claimer is told |
+| `crdt_clock` | local: sync bookkeeping |
+| `deploy` | local: a restart of this machine's app (owned in slice N3) |
+| `deploy_request` | local: belongs to deploy (owned in slice N3) |
+| `event` | local: per-node UI notification stream (decision 5) |
 | `forward_request` | local: idempotency keys and audit trail of writes other nodes forwarded here (mesh F2) |
 | `git_credential_secret` | secret: travels only as an envelope sealed to each node (4b) |
-| `issue_link` | node-local (belongs to backlog_item) |
-| `issue_sync` | node-local (the poller runs on the node that owns the project) |
-| `job` | node-local (worker side of a placed task) |
-| `job_output` | node-local |
-| `knowledge_entry` | rebuilt locally from the memory repo |
+| `issue_link` | local: written by the poller (shared in slice N1) |
+| `issue_sync` | local: the poller runs on the node that owns the project (shared in slice N1) |
+| `job` | local: worker side of a placed task (the origin mirrors it into task) |
+| `job_output` | local: worker side of a placed task (the origin mirrors it into task_output) |
+| `knowledge_entry` | derived: index rebuilt from the memory repo |
 | `node` | local: holds pairing keys (receivers create stubs) |
 | `node_key` | local: pinned peer identities (4b) |
 | `node_unpaired` | local: node ids the user removed here (no background re-pin) |
-| `oplog` | local |
-| `oplog_horizon` | local |
+| `oplog` | local: sync bookkeeping |
+| `oplog_horizon` | local: sync bookkeeping |
 | `schema_migrations` | local: which migration files this node's binary applied |
-| `secret_envelope` | local: ciphertext sealed to one peer (4b) |
-| `secret_version` | local |
-| `sync_ack` | local |
-| `sync_backfill` | local |
-| `sync_cursor` | local |
-| `sync_parked` | local |
-| `sync_peer` | local |
-| `sync_snapshot` | local |
-| `sync_state` | local |
-| `task_output` | node-local |
-| `vault_access` | node-local (the access log of the node the cat fetched on) |
+| `secret_envelope` | secret: ciphertext sealed to one peer (4b) |
+| `secret_version` | local: which sealed envelope versions this node has |
+| `sync_ack` | local: sync bookkeeping |
+| `sync_backfill` | local: sync bookkeeping |
+| `sync_cursor` | local: sync bookkeeping |
+| `sync_parked` | local: sync bookkeeping |
+| `sync_peer` | local: sync bookkeeping |
+| `sync_snapshot` | local: sync bookkeeping |
+| `sync_state` | local: sync bookkeeping |
+| `task_output` | local: high-volume live buffer read by cursor on the task's node |
+| `vault_access` | local: the access log of the node the cat fetched on (owned in slice N4) |
 | `vault_secret_value` | secret: sealed per node, travels only as a vault_secret envelope (4b) |
-| `wakeup` | gone (boops) |
+| `wakeup` | gone: replaced by boops |
 <!-- END GENERATED -->
 
 ## Engine rules added for the node-local tables (slice 0)
