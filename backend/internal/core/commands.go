@@ -556,6 +556,7 @@ type mergeRequest struct {
 	Branches    []string `json:"branches,omitempty"`
 	ProjectID   string   `json:"project_id,omitempty"`
 	Check       string   `json:"check,omitempty"`
+	Fresh       bool     `json:"fresh,omitempty"`
 }
 
 func feedMergeRequest(f store.FeedItem) (mergeRequest, bool) {
@@ -659,6 +660,9 @@ func (m *Manager) RequestLandApproval(ctx context.Context, spec LandSpec, reques
 	}
 	names = append(names, spec.Branches...)
 	ref := map[string]any{"agents": spec.AgentIDs, "check": check, "requested_by": requester.ID, "action": "land"}
+	if spec.Fresh {
+		ref["fresh"] = true
+	}
 	if len(spec.Branches) > 0 {
 		ref["branches"], ref["project_id"] = spec.Branches, spec.ProjectID
 	}
@@ -692,7 +696,7 @@ func (m *Manager) finishLandRequest(ctx context.Context, r mergeRequest, answer 
 	if err != nil {
 		return
 	}
-	res, err := m.StartLand(ctx, req, LandSpec{AgentIDs: agents, Branches: r.Branches, ProjectID: r.ProjectID, Check: r.Check})
+	res, err := m.StartLand(ctx, req, LandSpec{AgentIDs: agents, Branches: r.Branches, ProjectID: r.ProjectID, Check: r.Check, Fresh: r.Fresh})
 	if err != nil {
 		m.Poke(r.RequestedBy, fmt.Sprintf("User approved landing, but it could not start: %v", err))
 		return
