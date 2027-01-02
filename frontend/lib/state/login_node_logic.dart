@@ -75,3 +75,32 @@ String? loginTargetNode(List<AccountNode> nodes, String selfId) {
   if (need.isEmpty) return null;
   return need.where((n) => n.nodeId == selfId).firstOrNull?.nodeId ?? need.first.nodeId;
 }
+
+/// What tapping a readiness chip does (login once, slices 2+3): [ChipAction.signIn] on a node that needs a sign-in
+/// ("Sign in on `node`": the wizard on that node), [ChipAction.meter] on a ready node of a Claude token account that is
+/// not its meter node ("Use `node` as the usage meter": a browser sign-in there), else nothing.
+enum ChipAction { signIn, meter }
+
+ChipAction? chipAction(Account a, AccountNode n) {
+  if (a.provider == 'ollama' || a.protocol == 'local-llm') return null;
+  if (needsLogin(n)) return ChipAction.signIn;
+  if (a.provider == 'claude' && a.credentialKind == 'token' && n.readiness == 'ready' && a.meterNodeId != n.nodeId) return ChipAction.meter;
+  return null;
+}
+
+/// The words of a [chipAction] on the node named [nodeName].
+String chipActionText(ChipAction action, String nodeName) => switch (action) {
+  ChipAction.signIn => 'Sign in on $nodeName',
+  ChipAction.meter => 'Use $nodeName as the usage meter (browser sign-in there)',
+};
+
+/// Whether [n] is the account's meter node.
+bool isMeterNode(Account a, AccountNode n) => a.meterNodeId.isNotEmpty && a.meterNodeId == n.nodeId;
+
+/// Whether the wizard offers "Meter node: `node`" for the chosen provider and method: a Claude setup-token cannot read
+/// the usage meter, so a browser sign-in on one node does it for all.
+bool offersMeter(String? provider, String? method) => provider == 'claude' && method == 'token';
+
+/// The line under the meter choice.
+String meterNote(String nodeName) =>
+    'After the token, sign in with the browser on $nodeName too: it reads the usage meter and shares it with the other nodes, which run on the token.';

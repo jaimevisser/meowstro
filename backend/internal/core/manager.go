@@ -623,6 +623,13 @@ func (m *Manager) AccountEnv(ctx context.Context, accountID string, withSecrets 
 				env = append(env, k+"="+string(v))
 			}
 		}
+		// the meter node runs on its browser login (meter.go), so the CLI keeps that login fresh for the meter; the
+		// synced setup-token stays the fallback while there is no browser login here
+		if m.isMeterHere(acc) {
+			if tok, _ := claudeBrowserToken(env); tok != "" {
+				env = withoutEnv(env, "CLAUDE_CODE_OAUTH_TOKEN")
+			}
+		}
 	}
 	return env, nil
 }

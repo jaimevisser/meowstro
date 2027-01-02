@@ -202,8 +202,20 @@ func (db *DB) GetAccount(ctx context.Context, id string) (Account, error) {
 	}
 	a.Env = json.RawMessage(env)
 	a.Settings = json.RawMessage(settings)
+	var meter struct {
+		Node string `json:"meter_node_id"`
+	}
+	if json.Unmarshal(a.Settings, &meter) == nil {
+		a.MeterNodeID = meter.Node
+	}
 	a.Nodes, err = db.accountNodes(ctx, id, a.Provider)
 	return a, err
+}
+
+// SetAccountMeterNode names the account's meter node (settings.meter_node_id), leaving its other settings alone.
+func (db *DB) SetAccountMeterNode(ctx context.Context, id, nodeID string) error {
+	_, err := db.ExecContext(ctx, `UPDATE provider_account SET settings=json_set(CASE WHEN json_valid(settings) THEN settings ELSE '{}' END,'$.meter_node_id',?) WHERE id=?`, nodeID, id)
+	return err
 }
 
 func (db *DB) ListAccounts(ctx context.Context) ([]Account, error) {

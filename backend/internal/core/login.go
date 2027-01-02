@@ -70,8 +70,8 @@ func (m *Manager) providerCatalog(cl, gh, cp string) []ProviderInfo {
 		{ID: "claude", Name: "Claude", Description: "Anthropic Claude Code (Pro, Max, Team or Enterprise)", Installed: cl != "", CLIPath: cl,
 			InstallHint: provider.InstallHint("claude"),
 			Methods: []LoginMethod{
-				{ID: "login", Name: "Sign in with browser", Description: "Signs in this node only.", Default: true},
-				{ID: "token", Name: "Long-lived token", Description: "One-year token that can be shared with other nodes (subscription plans only)."},
+				{ID: "token", Name: "Long-lived token", Description: "One-year token (claude setup-token) that syncs to every paired node, so each is ready without signing in again. Subscription plans only.", Default: true},
+				{ID: "login", Name: "Sign in with browser", Description: "Signs in this node only. This node becomes the account's usage meter."},
 			},
 			Models:   []ModelInfo{{"", "Default"}, {"opus", "Opus"}, {"sonnet", "Sonnet"}, {"haiku", "Haiku"}},
 			Efforts:  []ModelInfo{{"", "Default"}, {"low", "Low"}, {"medium", "Medium"}, {"high", "High"}, {"max", "Max"}},
@@ -171,6 +171,7 @@ func (m *Manager) StartLogin(ctx context.Context, provider, label, method, accou
 			info = &p
 		}
 	}
+	kind := ""
 	if accountID != "" {
 		acc, err := m.DB.GetAccount(ctx, accountID)
 		if err != nil {
@@ -178,6 +179,7 @@ func (m *Manager) StartLogin(ctx context.Context, provider, label, method, accou
 		}
 		provider = acc.Provider
 		label = acc.Label
+		kind = acc.CredentialKind
 		info = nil
 		for _, p := range m.Providers() {
 			if p.ID == provider {
@@ -188,6 +190,9 @@ func (m *Manager) StartLogin(ctx context.Context, provider, label, method, accou
 	}
 	if info == nil {
 		return nil, badf("unknown provider %q", provider)
+	}
+	if method == "" && accountID != "" && provider == "claude" && kind != "token" {
+		method = "login" // signing in again keeps a browser-login account on its browser login
 	}
 	if method == "" {
 		for _, mt := range info.Methods {
@@ -319,6 +324,9 @@ func (m *Manager) finishLogin(l *Login) {
 	}
 	if home, err := m.AccountHome(m.ctx, l.AccountID); err == nil {
 		_ = m.DB.SetAccountNode(m.ctx, l.AccountID, m.NodeID, home, "ready")
+	}
+	if l.Provider == "claude" && l.Method == "login" {
+		_ = m.SetMeterNode(m.ctx, l.AccountID) // the browser login reads the usage meter for every node
 	}
 	m.Bus.Publish("account.updated", "", "", events.AccountUpdated{AccountID: l.AccountID})
 	l.set(func() { l.State, l.Action, l.Step, l.Message = "done", nil, "Signed in", "Signed in as "+l.Label })
@@ -472,7 +480,16 @@ func (m *Manager) loginClaudeToken(ctx context.Context, l *Login) error {
 			if tok == "" {
 				return fmt.Errorf("claude setup-token finished (code %d) without printing a token", code)
 			}
-			return m.storeToken(ctx, l, "CLAUDE_CODE_OAUTH_TOKEN", tok)
+			if err := m.storeToken(ctx, l, "CLAUDE_CODE_OAUTH_TOKEN", tok); err != nil {
+				return err
+			}
+			// a browser-login account that gets a token keeps its browser login here as the usage meter
+			if acc, err := m.DB.GetAccount(ctx, l.AccountID); err == nil && acc.MeterNodeID == "" {
+				if b, _ := claudeBrowserToken(env); b != "" {
+					return m.SetMeterNode(ctx, l.AccountID)
+				}
+			}
+			return nil
 		}
 	}
 }
