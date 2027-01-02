@@ -117,9 +117,15 @@ type balState struct {
 	maxPct    float64
 	exhausted bool
 	near      bool
+	// expires is when the account's unused credits expire (unix ms); expWin is the window that says so. fresh means
+	// no such reset is known, so expires is one full length of the longest window from now.
+	expires int64
+	expWin  string
+	fresh   bool
 }
 
-func digest(acc BalAccount, u store.Usage, cfg BalanceConfig) (balState, string) {
+// digest reads an account's meters at now. A window whose reset has passed counts as unused.
+func digest(now int64, acc BalAccount, u store.Usage, cfg BalanceConfig) (balState, string) {
 	st := balState{acc: acc}
 	if u.Error != "" {
 		return st, "meter unavailable: " + u.Error
@@ -127,6 +133,9 @@ func digest(acc BalAccount, u store.Usage, cfg BalanceConfig) (balState, string)
 	var ws []store.UsageWindow
 	for _, w := range u.Windows {
 		if w.Quota > 0 {
+			if w.ResetsAt != 0 && w.ResetsAt <= now {
+				w.Used, w.Percent, w.ResetsAt = 0, 0, 0
+			}
 			ws = append(ws, w)
 		}
 	}
@@ -168,10 +177,32 @@ func digest(acc BalAccount, u store.Usage, cfg BalanceConfig) (balState, string)
 	st.known = true
 	st.exhausted = st.maxPct >= cfg.ExhaustedPct
 	st.near = st.maxPct >= cfg.NearPct
+	st.setExpiry(now)
 	if !all {
 		st.lens = nil // length unknown: rule 2 is not applied for this account
 	}
 	return st, ""
+}
+
+// setExpiry takes the reset of the longest window with a known one. The shortest window only counts when it is the
+// only one: a 5h reset says nothing about when a week's credits expire.
+func (s *balState) setExpiry(now int64) {
+	long := s.wins
+	if len(long) > 1 {
+		long = long[1:]
+	}
+	for i := len(long) - 1; i >= 0; i-- {
+		if long[i].ResetsAt > now {
+			s.expires, s.expWin = long[i].ResetsAt, long[i].Window
+			return
+		}
+	}
+	s.expWin, s.fresh = long[len(long)-1].Window, true
+	hours, ok := windowLen(s.expWin)
+	if !ok {
+		hours = 7 * 24
+	}
+	s.expires = now + int64(hours*3600000)
 }
 
 func (s balState) short() store.UsageWindow { return s.wins[0] }
@@ -187,18 +218,12 @@ func (s balState) headroom() float64 {
 	return h
 }
 
-// better orders two available accounts for the same cat: credits that expire first, then least spent on the
-// shortest window, then most headroom on the longer ones; a same-provider account wins a tie.
+// better orders two available accounts for the same cat: the one whose unused credits expire first (the reset of its
+// longest window, see setExpiry; the 5h rate window does not count), then least spent on the shortest window, then
+// most headroom on the longer ones; a same-provider account wins a tie, then the lower id.
 func better(a, b balState, home string) bool {
-	ra, rb := a.short().ResetsAt, b.short().ResetsAt
-	if ra == 0 {
-		ra = 1 << 62
-	}
-	if rb == 0 {
-		rb = 1 << 62
-	}
-	if ra != rb {
-		return ra < rb
+	if a.expires != b.expires {
+		return a.expires < b.expires
 	}
 	if a.short().Percent != b.short().Percent {
 		return a.short().Percent < b.short().Percent
@@ -222,6 +247,18 @@ func inHours(ms, now int64) string {
 	return fmt.Sprintf("%.0fh", d+0.0)
 }
 
+// expiry says when the account's unused credits expire ("week credits expire in 3d").
+func (s balState) expiry(now int64) string {
+	if s.fresh {
+		return s.expWin + " credits not started yet"
+	}
+	in := inHours(s.expires, now)
+	if d := float64(s.expires-now) / 86400000; d >= 2 {
+		in = fmt.Sprintf("%.0fd", d)
+	}
+	return s.expWin + " credits expire in " + in
+}
+
 // Suggest ranks the accounts and proposes moves for idle cats. now is unix ms. The result is sorted by agent name.
 func Suggest(now int64, cfg BalanceConfig, accounts []BalAccount, usage []store.Usage, cats []BalCat) ([]Suggestion, []Skipped) {
 	byUsage := map[string]store.Usage{}
@@ -235,7 +272,7 @@ func Suggest(now int64, cfg BalanceConfig, accounts []BalAccount, usage []store.
 			skipped = append(skipped, Skipped{a.ID, a.Label, "not ready on this node"})
 			continue
 		}
-		st, why := digest(a, byUsage[a.ID], cfg)
+		st, why := digest(now, a, byUsage[a.ID], cfg)
 		if why != "" {
 			skipped = append(skipped, Skipped{a.ID, a.Label, why})
 			continue
@@ -290,6 +327,9 @@ func Suggest(now int64, cfg BalanceConfig, accounts []BalAccount, usage []store.
 		if bestRule == "spent" {
 			s.FromPercent = from.maxPct
 			s.Reason = fmt.Sprintf("%s at %s used; %s has %s used on %s", worst(from).Window, pct(from.maxPct), best.acc.Label, pct(sw.Percent), sw.Window)
+			if !best.fresh {
+				s.Reason += ", " + best.expiry(now)
+			}
 		} else {
 			s.FromPercent = from.short().Percent
 			s.Reason = fmt.Sprintf("%s has %s used on %s, resetting in %s; %s only has the longer %s window (%s used)",
@@ -343,8 +383,8 @@ type SpawnChoice struct {
 
 // PickSpawnAccount chooses the account for a new cat that was given none. Candidates are ready accounts that can
 // serve wantModel (wantProvider is the provider wantModel is named for; "" when unknown). Order: accounts with enough
-// room (the shortest window has at least SpawnMinFreePct free, no window near exhausted) by nearest shortest-window
-// reset (use it or lose it, then `better`); else measured accounts that are not exhausted, most headroom first; else
+// room (the shortest window has at least SpawnMinFreePct free, no window near exhausted) ordered by `better`
+// (credits that expire first are used first); else measured accounts that are not exhausted, most headroom first; else
 // accounts without usable meters; else the least spent exhausted one. ok is false only when nothing is a candidate.
 func PickSpawnAccount(now int64, cfg BalanceConfig, accounts []BalAccount, usage []store.Usage, wantProvider, wantModel string) (SpawnChoice, bool) {
 	byUsage := map[string]store.Usage{}
@@ -377,7 +417,7 @@ func PickSpawnAccount(now int64, cfg BalanceConfig, accounts []BalAccount, usage
 				continue
 			}
 		}
-		st, why := digest(a, byUsage[a.ID], cfg)
+		st, why := digest(now, a, byUsage[a.ID], cfg)
 		c := cand{st, model, why}
 		switch {
 		case !st.known:
@@ -401,11 +441,7 @@ func PickSpawnAccount(now int64, cfg BalanceConfig, accounts []BalAccount, usage
 		sort.SliceStable(roomy, func(i, j int) bool { return better(roomy[i].st, roomy[j].st, wantProvider) })
 		st := roomy[0].st
 		sw := st.short()
-		when := "no reset time known"
-		if sw.ResetsAt > now {
-			when = "resetting in " + inHours(sw.ResetsAt, now)
-		}
-		why := fmt.Sprintf("%s has %s free on %s, %s", st.acc.Label, pct(100-sw.Percent), sw.Window, when)
+		why := fmt.Sprintf("%s: %s, %s free on %s", st.acc.Label, st.expiry(now), pct(100-sw.Percent), sw.Window)
 		if len(roomy) > 1 {
 			why += fmt.Sprintf(" (soonest of %d accounts with room)", len(roomy))
 		}
@@ -465,7 +501,7 @@ func PickSwitchAccount(now int64, cfg BalanceConfig, accounts []BalAccount, usag
 		}
 		for _, a := range cands {
 			if a.ID == c.AccountID {
-				if st, _ := digest(a, byUsage[a.ID], cfg); st.known && st.exhausted {
+				if st, _ := digest(now, a, byUsage[a.ID], cfg); st.known && st.exhausted {
 					ok = false // PickSpawnAccount falls back to the least spent one; here that means: no room
 				}
 			}

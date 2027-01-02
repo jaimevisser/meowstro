@@ -75,7 +75,7 @@ class _SpawnState extends ConsumerState<SpawnScreen> {
                   'Account',
                   Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     accountDropdown(accts, acct, (v) => setState(() { account = v ?? ''; model = effort = ctx = null; }), none: 'Automatic (recommended)'),
-                    if (acct == null) const Padding(padding: EdgeInsets.only(top: 4), child: Text('The account whose usage resets soonest and still has room.', style: TextStyle(color: C.dim, fontSize: 11.5))),
+                    if (acct == null) const Padding(padding: EdgeInsets.only(top: 4), child: Text('The account with the credits that expire soonest and still has room.', style: TextStyle(color: C.dim, fontSize: 11.5))),
                   ])),
               modelFields(info, kind, model: model, effort: effort, ctx: ctx, onModel: (v) => setState(() => model = v), onEffort: (v) => setState(() => effort = v), onCtx: (v) => setState(() => ctx = v)),
               toysSection(ref, kind, toyOverride, (v) => setState(() => toyOverride = v)),

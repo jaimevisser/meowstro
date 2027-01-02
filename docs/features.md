@@ -116,7 +116,7 @@ Legend: `[ ]` planned · `[~]` implemented but not fully verified (see notes) ·
 ### Switch a cat's account
 - [~] `PATCH /agents/{id} {account_id}` switches the provider account (idle cats only, new provider session, system note, recap of the recent conversation in the first turn, model reset if invalid for the new provider)
 - [~] Account chip next to the model chip on every cat, with a confirm dialog and a Stop-and-switch path
-- [x] Balancing suggestions: deterministic Go ranking (no LLM) proposes moving idle cats off nearly spent accounts, shortest usage windows emptied first; `GET /usage/suggestions`, `usage.suggestions` event, thresholds in `GET/PUT /settings/balance` (backend; UI by Pixel is a separate step)
+- [x] Balancing suggestions: deterministic Go ranking (no LLM) proposes moving idle cats off nearly spent accounts, credits that expire soonest used first; `GET /usage/suggestions`, `usage.suggestions` event, thresholds in `GET/PUT /settings/balance` (backend; UI by Pixel is a separate step)
 - [x] Cross-provider moves when the cat keeps the same model (model-equivalence table: Claude alias/id → Copilot `claude-<family>-<major>.<minor>`; `keep_model` on the PATCH)
 - [x] Automatic account at spawn: a new cat/kitten without an explicit account gets the account with the nearest usage reset that still has `spawn_min_free_pct` (default 25) free; the reason is returned (`account_choice`) and posted to the feed; the spawn dialog defaults to Automatic
 - [x] Purrvisor tools `usage_suggestions` and `switch_account` for its own kittens

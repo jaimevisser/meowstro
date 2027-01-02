@@ -180,7 +180,7 @@ func toolSpawnAgent(ctx context.Context, c *Call) (any, error) {
 	}
 	var acc store.Account
 	accountReason, accountQuiet := "", false
-	if a.Account == "" { // automatic: nearest usage reset among the accounts with room (core.PickSpawnAccount)
+	if a.Account == "" { // automatic: credits that expire soonest among the accounts with room (core.PickSpawnAccount)
 		from := ""
 		if pa, err := c.M.DB.GetAccount(ctx, c.Agent.AccountID); err == nil {
 			from = pa.Provider // a model id is named for the caller's provider
