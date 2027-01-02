@@ -238,9 +238,9 @@ func (f *secretFixture) check(t *testing.T, e *env, name string) {
 }
 
 func TestSecretsSealedToEachNodeAndNeverInTheClear(t *testing.T) {
-	var logBuf bytes.Buffer
+	logBuf := &lockedBuf{} // background goroutines (memsync after a mesh nudge) log while the test reads it
 	old := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	slog.SetDefault(slog.New(slog.NewTextHandler(logBuf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	defer slog.SetDefault(old)
 	rec := recordMesh(t)
 
