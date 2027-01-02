@@ -201,11 +201,12 @@ func kittenTools() []Tool {
 			}
 			return "merged", err
 		}},
-		{Name: "land_work", PurrvisorOnly: true, Description: "Merge agents/branches into local main if check (default scripts/gate.sh) passes. Never pushes.", Schema: `{"type":"object","properties":{"agents":{"type":"array","items":{"type":"string"}},"check":{"type":"string"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "land_work", PurrvisorOnly: true, Description: "Merge agents/branches into local main if check (default: chosen from diff) passes. Never pushes. Reuses a green run of it on an identical tree; fresh:true forces a run.", Schema: `{"type":"object","properties":{"agents":{"type":"array","items":{"type":"string"}},"check":{"type":"string"},"fresh":{"type":"boolean"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Agent  string // accepted, not advertised (budget): one name instead of agents
 				Agents []string
 				Check  string
+				Fresh  bool
 			}
 			if err := c.Bind(&a); err != nil {
 				return nil, err
@@ -218,7 +219,7 @@ func kittenTools() []Tool {
 				return nil, bad("name agents to land: children, yourself or branches")
 			}
 			var spec core.LandSpec
-			spec.Check = a.Check
+			spec.Check, spec.Fresh = a.Check, a.Fresh
 			for _, ref := range refs {
 				t, err := child(ctx, c, ref)
 				if c.Agent.WorktreePath != "" && (ref == c.Agent.ID || strings.EqualFold(ref, c.Agent.Name)) {

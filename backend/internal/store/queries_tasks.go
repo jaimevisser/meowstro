@@ -194,6 +194,36 @@ func (db *DB) ListTasks(ctx context.Context, agentID string) ([]Task, error) {
 	return out, rows.Err()
 }
 
+// CleanPassedTasks returns the newest finished local tasks that ran one of commands to exit 0 on a clean worktree
+// whose revision did not change (dirty_start = dirty_end = 0, head_start = head_end, git known): the node's own
+// record that a check passed on exactly that commit. land_work compares the commit's tree with the merge's.
+func (db *DB) CleanPassedTasks(ctx context.Context, commands []string, limit int) ([]Task, error) {
+	if len(commands) == 0 {
+		return nil, nil
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(commands)), ",")
+	args := make([]any, 0, len(commands)+1)
+	for _, c := range commands {
+		args = append(args, c)
+	}
+	args = append(args, limit)
+	rows, err := db.QueryContext(ctx, `SELECT `+taskCols+` FROM task WHERE state='exited' AND exit_code=0 AND node_id='' AND command IN (`+marks+`)
+		AND dirty_start=0 AND dirty_end=0 AND head_start<>'' AND head_start=head_end ORDER BY ended_at DESC LIMIT ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Task{}
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
 // RunningTasks returns running and queued tasks (used on startup to mark orphans failed).
 func (db *DB) RunningTasks(ctx context.Context) ([]Task, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+taskCols+` FROM task WHERE state IN ('running','queued') AND node_id='' AND `+LocalAgentSQL("task.agent_id"))
