@@ -102,6 +102,9 @@ func (m *Manager) checkRoot(a store.Agent) string {
 	return m.agentCwdPath(a)
 }
 
+// CheckRoot is checkRoot for callers outside the package (tests recording a check task the way the node does).
+func (m *Manager) CheckRoot(a store.Agent) string { return m.checkRoot(a) }
+
 // normalizeAssignment checks a spec without touching the store, so a bad one is refused before anything is created.
 // A check without a label is named by its position ("check 2"), never by its command.
 func normalizeAssignment(s AssignmentSpec) (AssignmentSpec, error) {

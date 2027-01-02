@@ -599,8 +599,14 @@ func TestLandWorkChoosesFrontendCheck(t *testing.T) {
 // reuseTask records a finished check task the way the node does (task row), on the given head.
 func (le *landEnv) reuseTask(command, head string, exit, dirtyStart, dirtyEnd int) string {
 	le.t.Helper()
+	return le.reuseTaskIn(le.m.CheckRoot(le.pv), command, head, exit, dirtyStart, dirtyEnd)
+}
+
+// reuseTaskIn is reuseTask with an explicit cwd.
+func (le *landEnv) reuseTaskIn(cwd, command, head string, exit, dirtyStart, dirtyEnd int) string {
+	le.t.Helper()
 	ctx := context.Background()
-	tk, err := le.m.DB.CreateTask(ctx, store.Task{AgentID: le.pv.ID, Name: "gate", Command: command, Cwd: le.repo, HeadStart: head, DirtyStart: dirtyStart})
+	tk, err := le.m.DB.CreateTask(ctx, store.Task{AgentID: le.pv.ID, Name: "gate", Command: command, Cwd: cwd, HeadStart: head, DirtyStart: dirtyStart})
 	if err != nil {
 		le.t.Fatal(err)
 	}
@@ -650,8 +656,10 @@ func TestLandWorkReusesGreenGateOnIdenticalTree(t *testing.T) {
 	le.reuseTask(check, tip("Kid3"), 1, 0, 0) // red
 	le.reuseTask(check, tip("Kid3"), 0, 1, 1) // dirty
 	le.reuseTask("echo other", tip("Kid3"), 0, 0, 0)
-	le.reuseTask("scripts/gate.sh backend", tip("Kid3"), 0, 0, 0) // narrower gate does not cover a different check
-	le.reuseTask(check, tip("Kid"), 0, 0, 0)                      // a different tree
+	le.reuseTask("scripts/gate.sh backend", tip("Kid3"), 0, 0, 0)                          // narrower gate does not cover a different check
+	le.reuseTask(check, tip("Kid"), 0, 0, 0)                                               // a different tree
+	le.reuseTaskIn(filepath.Join(le.m.CheckRoot(le.pv), "x"), check, tip("Kid3"), 0, 0, 0) // subdirectory cwd: forgeable
+	le.reuseTaskIn(le.repo, check, tip("Kid3"), 0, 0, 0)                                   // a land check runs in the temp worktree
 	if r := le.land(`{"agents":["Kid3"],"check":"` + check + `"}`); r.Status != "checking" {
 		t.Fatalf("miss must run the check: %+v", r)
 	}

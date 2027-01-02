@@ -468,6 +468,18 @@ func (m *Manager) reusableGate(ctx context.Context, repo, wt, merge, check strin
 		return "", "", ""
 	}
 	for _, t := range tasks {
+		// Only a run in the task agent's own worktree root counts. A task started with a subdirectory cwd could run
+		// a committed stand-in (x/scripts/gate.sh: exit 0) under the same command string. A land check runs in the
+		// temp land worktree but its head/dirty are recorded from the requester's worktree (StartTask), so its row
+		// says "passed on the Purrvisor's HEAD", a tree it never ran on; its cwd is not the agent root either.
+		a, err := m.DB.GetAgent(ctx, t.AgentID)
+		if err != nil {
+			continue
+		}
+		root := m.checkRoot(a)
+		if root == "" || t.Cwd == "" || filepath.Clean(t.Cwd) != filepath.Clean(root) {
+			continue
+		}
 		if got, err := gitx.Run(ctx, repo, "rev-parse", "--verify", t.HeadEnd+"^{tree}"); err == nil && got == want {
 			return t.ID, t.HeadEnd, want
 		}
