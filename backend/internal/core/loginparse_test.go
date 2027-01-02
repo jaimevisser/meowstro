@@ -3,6 +3,7 @@ package core
 import "testing"
 
 func TestExtractors(t *testing.T) {
+	t.Parallel()
 	gh := "\x1b[0;33m!\x1b[0m One-time code (\x1b[0;1;39m8B01-6E48\x1b[0m) copied to clipboard\r\n\x1b[0;1;39mOpen this URL\x1b[0m to continue in your web browser: https://github.com/login/device\r\n"
 	if c := ExtractDeviceCode(gh); c != "8B01-6E48" {
 		t.Fatal(c)

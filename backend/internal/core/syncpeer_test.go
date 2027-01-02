@@ -17,6 +17,7 @@ import (
 // waiting run). Before the fix the run returned with the failed round's partial data (TestOpsOfflineNodeCatchesUp,
 // TestOwnedOfflineNodeCatchesUpOnCatHistory).
 func TestSyncRunWaitsForItsOwnRoundAfterAFailedOne(t *testing.T) {
+	t.Parallel()
 	m := testManager(t)
 	t.Cleanup(m.Close)
 	var cursors atomic.Int32

@@ -76,6 +76,9 @@ type Config struct {
 	// LookCLI finds a provider CLI for the account readiness check (RefreshAccountReadiness); nil is LookCLI. Tests
 	// pass one so the result does not depend on the CLIs installed on the machine.
 	LookCLI func(name string) string
+	// DockerProbe is a test seam: it answers whether a docker daemon answers (the capabilities probe, RefreshCapabilities);
+	// nil runs `docker info` (dockerWorks). The test nodes pass one so each start skips that subprocess.
+	DockerProbe func() bool
 	// InstallRunner replaces running the fixed provider install command (tests; nil runs brew for real).
 	InstallRunner InstallRunner
 	// DeployHooks are the restart coordinator's test seams (installer, backup, gh auth check, pid probe); a nil
@@ -373,7 +376,7 @@ func (m *Manager) RefreshCapabilities() {
 	}
 	c.Docker.Mode = mode
 	switch {
-	case mode == "none" && has("docker") && dockerWorks():
+	case mode == "none" && m.dockerAvailable():
 		c.Docker.Detail = "docker available but not enabled for agents (use --docker=host|isolated)"
 	case mode == "none" && c.InContainer:
 		c.Docker.Detail = "running in a container; no docker for agents"
@@ -387,6 +390,15 @@ func (m *Manager) RefreshCapabilities() {
 }
 
 func has(bin string) bool { return LookCLI(bin) != "" }
+
+// dockerAvailable is the docker probe of RefreshCapabilities: Cfg.DockerProbe when set, else the docker CLI is found
+// and `docker info` succeeds.
+func (m *Manager) dockerAvailable() bool {
+	if m.Cfg.DockerProbe != nil {
+		return m.Cfg.DockerProbe()
+	}
+	return has("docker") && dockerWorks()
+}
 
 func dockerWorks() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

@@ -10,6 +10,7 @@ import (
 )
 
 func TestNextBoop(t *testing.T) {
+	t.Parallel()
 	loc := time.Local
 	at := func(y int, mo time.Month, d, h, mi int) time.Time { return time.Date(y, mo, d, h, mi, 0, 0, loc) }
 	now := at(2026, 12, 11, 10, 0) // a Friday
@@ -39,6 +40,7 @@ func TestNextBoop(t *testing.T) {
 }
 
 func TestParseSchedule(t *testing.T) {
+	t.Parallel()
 	bad := []string{`{"kind":"daily"}`, `{"kind":"daily","time":"25:00"}`, `{"kind":"weekly","time":"09:00"}`, `{"kind":"interval","every_mins":0}`, `{"kind":"once"}`, `{"kind":"x"}`}
 	for _, b := range bad {
 		if _, err := parseSchedule([]byte(b)); err == nil {
@@ -52,6 +54,7 @@ func TestParseSchedule(t *testing.T) {
 
 // An evaluation holding a snapshot taken before its boop was deleted must not re-arm it.
 func TestStaleWatchSnapshotNeverRearms(t *testing.T) {
+	t.Parallel()
 	m, db, kid, _ := newAssignmentFixture(t)
 	ctx := context.Background()
 	cfg, _ := json.Marshal(map[string]any{"agent": kid.ID, "tokens": 5})
@@ -71,6 +74,7 @@ func TestStaleWatchSnapshotNeverRearms(t *testing.T) {
 // A standing watch boop created while its condition already holds fires once, even when another evaluation (the
 // watched cat's own updates) judges it between the insert and the arming of its trip flag.
 func TestWatchBoopCreatedUnderEvaluationFiresOnce(t *testing.T) {
+	t.Parallel()
 	m, _, kid, parent := newAssignmentFixture(t)
 	ctx := context.Background()
 	stop := make(chan struct{})

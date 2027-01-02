@@ -40,6 +40,7 @@ func permute(es []ClaimEntry, f func([]ClaimEntry)) {
 }
 
 func TestResolveClaimsIsOrderFree(t *testing.T) {
+	t.Parallel()
 	// A and B claim from the same (empty) head; B's loser releases its claim and A's claim is finished; a cancel
 	// from C loses to A's claim too; an entry whose parent never arrived hangs off nothing.
 	es := []ClaimEntry{
@@ -144,6 +145,7 @@ func rematerialise(t *testing.T, db *DB, id string) claimRow {
 }
 
 func TestClaimLogLocalWritesMatchTheMaterialiser(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, _, item, ann, _ := claimWorld(t)
 	_, w, err := a.ClaimBacklog(ctx, item.ID, ann.ID)
@@ -202,6 +204,7 @@ func TestClaimLogLocalWritesMatchTheMaterialiser(t *testing.T) {
 }
 
 func TestClaimPartitionEarliestWins(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b, item, ann, bob := claimWorld(t)
 	// both claim while they cannot see each other; Ann first
@@ -275,6 +278,7 @@ func TestClaimPartitionEarliestWins(t *testing.T) {
 }
 
 func TestClaimArrivalOrderAndReplayGiveTheSameHead(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b, item, ann, bob := claimWorld(t)
 	_, wa, _ := a.ClaimBacklog(ctx, item.ID, ann.ID)
@@ -297,7 +301,7 @@ func TestClaimArrivalOrderAndReplayGiveTheSameHead(t *testing.T) {
 	}
 	heads := map[string]claimRow{}
 	for name, order := range map[string][][]Op{"ab": {fromA, fromB}, "ba": {fromB, fromA}, "ab-reversed": {reversed(fromA), reversed(fromB)}} {
-		db, err := Open(filepath.Join(t.TempDir(), name+".db"))
+		db, err := openTest(filepath.Join(t.TempDir(), name+".db"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -330,6 +334,7 @@ func TestClaimArrivalOrderAndReplayGiveTheSameHead(t *testing.T) {
 }
 
 func TestClaimLogRejectsForgedEntries(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b, item, ann, _ := claimWorld(t)
 	_, _, err := a.ClaimBacklog(ctx, item.ID, ann.ID)
@@ -382,9 +387,10 @@ func TestClaimLogRejectsForgedEntries(t *testing.T) {
 }
 
 func TestClaimLogSeededByTheMigration(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "m.db")
-	db, err := Open(path)
+	db, err := openTest(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +425,7 @@ func TestClaimLogSeededByTheMigration(t *testing.T) {
 		want[id] = c
 	}
 	db.Close()
-	if db, err = Open(path); err != nil { // runs 202701011600
+	if db, err = openTest(path); err != nil { // runs 202701011600
 		t.Fatal(err)
 	}
 	defer db.Close()
@@ -462,6 +468,7 @@ func claimColsOf2(t *testing.T, db *DB, id string) claimRow {
 // records B's live claim (backlog_claim_gone), which HandleGoneClaim settles once: the queued work item is cancelled
 // without the hold, naming the deleting node.
 func TestClaimOfADeletedItem(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b, item, _, bob := claimWorld(t)
 	if err := a.DeleteBacklog(ctx, item.ID); err != nil {

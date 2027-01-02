@@ -9,6 +9,7 @@ import (
 )
 
 func TestMergeMoveDirNeverOverwrites(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	src, dst := filepath.Join(root, "old"), filepath.Join(root, "new")
 	w := func(p, s string) {
@@ -53,6 +54,7 @@ func TestMergeMoveDirNeverOverwrites(t *testing.T) {
 }
 
 func TestProviderMemoryDirKeysOnGitCommonRoot(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	run := func(dir string, args ...string) {
 		t.Helper()

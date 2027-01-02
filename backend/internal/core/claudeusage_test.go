@@ -7,6 +7,7 @@ import (
 )
 
 func TestClaudeOAuthToken(t *testing.T) {
+	t.Parallel()
 	if got := claudeOAuthToken([]string{"CLAUDE_CODE_OAUTH_TOKEN=sk-ant-x", "CLAUDE_CONFIG_DIR=/nope"}); got != "sk-ant-x" {
 		t.Fatalf("env token: %q", got)
 	}

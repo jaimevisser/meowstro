@@ -6,6 +6,7 @@ import (
 )
 
 func TestToolStatsWindowAndPairing(t *testing.T) {
+	t.Parallel()
 	db, n, a, p := setup(t)
 	ctx := context.Background()
 	kitten, err := db.CreateAgent(ctx, Agent{Name: "Biscuit", Kind: "agent", ProjectID: p.ID, NodeID: n.ID, AccountID: a.ID})

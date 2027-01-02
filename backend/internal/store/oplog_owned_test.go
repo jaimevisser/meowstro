@@ -37,6 +37,7 @@ func ownedWorld(t *testing.T, a *DB) (proj Project, ag Agent, sess Session) {
 }
 
 func TestOwnedCaptureIsPointerAndPrunesOlderOps(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a := syncDB(t, "NODEA")
 	_, ag, _ := ownedWorld(t, a)
@@ -71,6 +72,7 @@ func TestOwnedCaptureIsPointerAndPrunesOlderOps(t *testing.T) {
 }
 
 func TestOwnedReplicatesAndTranscriptMatches(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b := syncDB(t, "NODEA"), syncDB(t, "NODEB")
 	proj, ag, sess := ownedWorld(t, a)
@@ -146,6 +148,7 @@ func mustParked(db *DB) []ParkedOp {
 }
 
 func TestOwnedRejectsOpsFromANonOwner(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b := syncDB(t, "NODEA"), syncDB(t, "NODEB")
 	_, ag, sess := ownedWorld(t, a)
@@ -184,6 +187,7 @@ func TestOwnedRejectsOpsFromANonOwner(t *testing.T) {
 }
 
 func TestOwnedOrderingAcrossOriginsParksAndRecovers(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b := syncDB(t, "NODEA"), syncDB(t, "NODEB")
 	_, ag, sess := ownedWorld(t, a)
@@ -224,6 +228,7 @@ func TestOwnedOrderingAcrossOriginsParksAndRecovers(t *testing.T) {
 }
 
 func TestOwnedHistoryDays(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b := syncDB(t, "NODEA"), syncDB(t, "NODEB")
 	_, _, sess := ownedWorld(t, a)
@@ -243,6 +248,7 @@ func TestOwnedHistoryDays(t *testing.T) {
 }
 
 func TestOwnedBackfillAddsNewTablesOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a := syncDB(t, "NODEA")
 	ownedWorld(t, a)
@@ -266,6 +272,7 @@ func TestOwnedBackfillAddsNewTablesOnly(t *testing.T) {
 }
 
 func TestBlobFillVerifiesSHA(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b := syncDB(t, "NODEA"), syncDB(t, "NODEB")
 	id, _ := a.PutAttachment(ctx, "image/png", []byte("real bytes"))
@@ -293,6 +300,7 @@ func TestBlobFillVerifiesSHA(t *testing.T) {
 
 // A relays what it owns through B to C (A and C are not paired): B serves A's ops from its own replica rows.
 func TestOwnedRelaysThroughAReplica(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b, c := syncDB(t, "NODEA"), syncDB(t, "NODEB"), syncDB(t, "NODEC")
 	_, ag, sess := ownedWorld(t, a)
@@ -316,6 +324,7 @@ func TestOwnedRelaysThroughAReplica(t *testing.T) {
 
 // Decision 6: nothing secret leaves the node, also not through a free-form column.
 func TestSyncStripsSecretsFromSharedRows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b := syncDB(t, "NODEA"), syncDB(t, "NODEB")
 	acc, _ := a.CreateAccount(ctx, Account{Provider: "fake", Protocol: "fake", Label: "f", Command: "true", Env: json.RawMessage(`{"ANTHROPIC_API_KEY":"sk-SECRET-1","MEOWSTRO_QUOTA_5H":"5"}`)})

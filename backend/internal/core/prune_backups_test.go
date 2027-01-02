@@ -32,6 +32,7 @@ func countBackups(t *testing.T, dir string) int {
 }
 
 func TestCleanStartPrunesBackups(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	db, err := storetest.Open(filepath.Join(dir, "m.db"))
 	if err != nil {
@@ -54,6 +55,7 @@ func TestCleanStartPrunesBackups(t *testing.T) {
 }
 
 func TestFailedStartKeepsBackups(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	db, err := storetest.Open(filepath.Join(dir, "m.db"))
 	if err != nil {

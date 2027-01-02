@@ -7,6 +7,7 @@ import (
 )
 
 func TestAssignmentReplacesActiveAndPersists(t *testing.T) {
+	t.Parallel()
 	db, n, a, p := setup(t)
 	ctx := context.Background()
 	kit, err := db.CreateAgent(ctx, Agent{Name: "Biscuit", Kind: "agent", ProjectID: p.ID, NodeID: n.ID, AccountID: a.ID})
@@ -45,6 +46,7 @@ func TestAssignmentReplacesActiveAndPersists(t *testing.T) {
 }
 
 func TestTaskBindingRoundTrip(t *testing.T) {
+	t.Parallel()
 	db, n, a, p := setup(t)
 	ctx := context.Background()
 	kit, _ := db.CreateAgent(ctx, Agent{Name: "Biscuit", Kind: "agent", ProjectID: p.ID, NodeID: n.ID, AccountID: a.ID})
@@ -69,9 +71,10 @@ func TestTaskBindingRoundTrip(t *testing.T) {
 
 // The active assignment and the bound runs live in SQLite: a restarted node reads the same verification inputs.
 func TestAssignmentSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "meowstro.db")
 	ctx := context.Background()
-	db, err := Open(path)
+	db, err := openTest(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +94,7 @@ func TestAssignmentSurvivesRestart(t *testing.T) {
 	}
 	db.Close()
 
-	db, err = Open(path)
+	db, err = openTest(path)
 	if err != nil {
 		t.Fatal(err)
 	}

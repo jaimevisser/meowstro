@@ -28,6 +28,7 @@ var rawEvents = map[string]bool{"message.delta": true, "task.output": true}
 // TestOutboundOnlyThroughSink: a write of cat/user text that bypasses the sink must opt out explicitly with an
 // `outbound:raw <reason>` comment on the line or the line above. New paths are masked by default this way.
 func TestOutboundOnlyThroughSink(t *testing.T) {
+	t.Parallel()
 	var bad []string
 	for _, root := range []string{".", "../api", "../mcp"} {
 		filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -103,6 +104,7 @@ func isStoreExpr(x ast.Expr) bool {
 // value is in no table (search index, transcript, task output, feed) and no published event (message.delta,
 // task.output, feed.created, message.created), and that the MCP sink and the issue-comment mask replace it.
 func TestOutboundSinkMasksEveryPath(t *testing.T) {
+	t.Parallel()
 	m := testManager(t)
 	ctx := context.Background()
 	const val = "OUTBOUND-SECRET-VALUE-7c1d9e"

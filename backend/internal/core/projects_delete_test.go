@@ -10,6 +10,7 @@ import (
 )
 
 func TestRemoveOwnedRefusesPathsOutsideRoot(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	root := filepath.Join(base, "work")
 	outside := filepath.Join(base, "keep")
@@ -47,6 +48,7 @@ func TestRemoveOwnedRefusesPathsOutsideRoot(t *testing.T) {
 }
 
 func TestDeleteProjectRefusesBadIDs(t *testing.T) {
+	t.Parallel()
 	m := testManager(t)
 	for _, id := range []string{"", ".", "..", "../x", "a/b"} {
 		if err := m.DeleteProject(context.Background(), id); err != store.ErrNotFound {

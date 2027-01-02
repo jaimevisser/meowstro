@@ -137,6 +137,7 @@ func rejected(db *DB) map[string]string {
 // A put that names NODEC as the owner of a row A owns (its cat, or node_id for agent/worktree) is rejected on the
 // replica and on the true owner alike, and the row keeps its owner and content.
 func TestOwnedRejectsHostileRehomePut(t *testing.T) {
+	t.Parallel()
 	w := newRehomeWorld(t)
 	var forged []Op
 	for _, tbl := range rehomeTables {
@@ -177,6 +178,7 @@ func TestOwnedRejectsHostileRehomePut(t *testing.T) {
 
 // A delete from NODEC of a row A owns is rejected and the row stays, on the replica and on the owner.
 func TestOwnedRejectsHostileDelete(t *testing.T) {
+	t.Parallel()
 	w := newRehomeWorld(t)
 	var dels []Op
 	for _, tbl := range rehomeTables {
@@ -207,6 +209,7 @@ func TestOwnedRejectsHostileDelete(t *testing.T) {
 // NODEC's own rows are untouched. The owner cannot give a row away with a plain put either (cross-node transfer
 // is a delete plus a new row on the new owner).
 func TestOwnedTrueOwnerPutStillApplies(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	w := newRehomeWorld(t)
 	a, b := w.a, w.b
@@ -259,6 +262,7 @@ func TestOwnedTrueOwnerPutStillApplies(t *testing.T) {
 // When the owner cannot be resolved, nothing is written: an unknown cat parks the op (retried, then judged once the
 // cat arrives), and a row that names no owner at all is rejected.
 func TestOwnedUnknownOwnerFailsClosed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	w := newRehomeWorld(t)
 	b := w.b

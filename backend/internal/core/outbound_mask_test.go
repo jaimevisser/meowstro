@@ -36,6 +36,7 @@ func maskTestCat(t *testing.T) (*Manager, store.Agent, store.Project) {
 
 // A value that straddles the 8000-char cut of a stored tool result: masked before the cut, so not even its start stays.
 func TestToolResultMaskedBeforeCut(t *testing.T) {
+	t.Parallel()
 	m, a, _ := maskTestCat(t)
 	text := strings.Repeat("x", toolResultMax-10) + maskTestVal + " tail"
 	m.addToolResult(context.Background(), a, text)
@@ -51,6 +52,7 @@ func TestToolResultMaskedBeforeCut(t *testing.T) {
 
 // Live terminal output: a whole value, a value split over two reads, and output that only looks like a start.
 func TestPTYOutMasksWholeAndSplit(t *testing.T) {
+	t.Parallel()
 	m, a, _ := maskTestCat(t)
 	ctx := context.Background()
 	const marker = "‹secret:GAP_KEY›"
@@ -88,6 +90,7 @@ func TestPTYOutMasksWholeAndSplit(t *testing.T) {
 
 // A mid-turn rider reaches the provider masked, as its stored row is.
 func TestMidTurnRiderMasked(t *testing.T) {
+	t.Parallel()
 	m, a, _ := maskTestCat(t)
 	r := m.runnerFor(a.ID)
 	r.mu.Lock()

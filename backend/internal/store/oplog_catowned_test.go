@@ -29,6 +29,7 @@ func str(t *testing.T, db *DB, q string, args ...any) string {
 }
 
 func TestCatOwnedTablesReplicate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b := syncDB(t, "NODEA"), syncDB(t, "NODEB")
 	_, ag, _ := ownedWorld(t, a)

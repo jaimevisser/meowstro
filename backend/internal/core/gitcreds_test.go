@@ -16,6 +16,7 @@ import (
 
 // The credential helper supplies the token to git, and nothing is written to config or URLs.
 func TestCredEnvHelper(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
 	}

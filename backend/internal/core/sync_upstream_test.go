@@ -13,6 +13,7 @@ import (
 // SyncProject on a project with a git upstream: the replica's unpushed main and local-only branches survive, a
 // behind branch is fast-forwarded, and a replica made with the old mirror refspec is migrated at node start.
 func TestSyncProjectKeepsLocalWork(t *testing.T) {
+	t.Parallel()
 	m := testManager(t)
 	ctx := context.Background()
 	git := func(dir string, args ...string) string {

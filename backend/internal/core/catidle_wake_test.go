@@ -12,6 +12,7 @@ import (
 // A cat_idle boop judged after a task's row is finished but before its exit notification is queued must not fire:
 // the cat has a wake turn coming. The hook runs the evaluation exactly in that window (TasksRunning already 0).
 func TestCatIdleQuietWhileTaskExitIsTold(t *testing.T) {
+	t.Parallel()
 	m, db, kid, parent := newAssignmentFixture(t)
 	defer m.Close()
 	ctx := context.Background()
@@ -71,6 +72,7 @@ func TestCatIdleQuietWhileTaskExitIsTold(t *testing.T) {
 // The same window for a task placed on a worker: the origin finishes the row when the worker reports the end, and
 // a watch evaluation before the cat's wake is queued must not see an idle cat.
 func TestCatIdleQuietWhilePlacedTaskExitIsTold(t *testing.T) {
+	t.Parallel()
 	m, db, kid, parent := newAssignmentFixture(t)
 	defer m.Close()
 	ctx := context.Background()

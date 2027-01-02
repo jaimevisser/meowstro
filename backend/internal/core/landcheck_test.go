@@ -3,6 +3,7 @@ package core
 import "testing"
 
 func TestChooseCheck(t *testing.T) {
+	t.Parallel()
 	const full, fe, be = "scripts/gate.sh", "scripts/gate.sh frontend", "scripts/gate.sh backend"
 	for _, c := range []struct {
 		name  string

@@ -16,6 +16,7 @@ func agyUsageWith(remaining string) string {
 }
 
 func TestParseAgyUsageCanned(t *testing.T) {
+	t.Parallel()
 	got, err := ParseAgyUsage([]byte(agyUsageCanned))
 	if err != nil {
 		t.Fatal(err)
@@ -30,6 +31,7 @@ func TestParseAgyUsageCanned(t *testing.T) {
 }
 
 func TestParseAgyUsageQuarterRemaining(t *testing.T) {
+	t.Parallel()
 	got, err := ParseAgyUsage([]byte(agyUsageWith("0.25")))
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +42,7 @@ func TestParseAgyUsageQuarterRemaining(t *testing.T) {
 }
 
 func TestParseAgyUsageMalformed(t *testing.T) {
+	t.Parallel()
 	// Not JSON at all.
 	if _, err := ParseAgyUsage([]byte("usage: unknown flag")); err == nil {
 		t.Fatal("non-JSON output must be an error")
@@ -62,6 +65,7 @@ func TestParseAgyUsageMalformed(t *testing.T) {
 }
 
 func TestParseAgyUsageNotSuccess(t *testing.T) {
+	t.Parallel()
 	_, err := ParseAgyUsage([]byte(`{"status":"ERROR","response":"quota service unavailable"}`))
 	if err == nil || err.Error() != `agy usage status "ERROR": quota service unavailable` {
 		t.Fatalf("got %v", err)
@@ -73,6 +77,7 @@ func TestParseAgyUsageNotSuccess(t *testing.T) {
 }
 
 func TestParseAgyUsageHighestUsedPerWindow(t *testing.T) {
+	t.Parallel()
 	out := `{"status":"SUCCESS","command":{"data":{"groups":[` +
 		`{"buckets":[{"window":"weekly","remaining_fraction":0.5,"reset_time":"2026-12-22T07:58:52Z"}]},` +
 		`{"buckets":[{"window":"weekly","remaining_fraction":0.2,"reset_time":"2026-12-22T07:58:52Z"},` +
@@ -87,6 +92,7 @@ func TestParseAgyUsageHighestUsedPerWindow(t *testing.T) {
 }
 
 func TestStoreAgyUsageWritesWindows(t *testing.T) {
+	t.Parallel()
 	m := testManager(t)
 	ctx := context.Background()
 	acc, err := m.NewAccount(ctx, store.Account{Provider: "agy", Label: "agy usage test"}, "")

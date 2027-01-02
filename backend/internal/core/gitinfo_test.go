@@ -17,6 +17,7 @@ import (
 // InvalidateGit, falls back to the last good values (marked stale, no revision) when a reader stops waiting, and
 // starts nothing once the node is closing.
 func TestGitInfoSingleFlightInvalidateAndStale(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	db, err := storetest.Open(filepath.Join(dir, "m.db"))
 	if err != nil {
@@ -26,7 +27,7 @@ func TestGitInfoSingleFlightInvalidateAndStale(t *testing.T) {
 	var calls atomic.Int32
 	var gate atomic.Pointer[chan struct{}] // non-nil: refreshes block until it is closed
 	entered := make(chan struct{}, 8)
-	m, err := New(Config{DataDir: dir, NodeName: "test", Version: "test", GitInfoHook: func(ctx context.Context, _ string) {
+	m, err := New(Config{DataDir: dir, NodeName: "test", Version: "test", DockerProbe: noDocker, GitInfoHook: func(ctx context.Context, _ string) {
 		calls.Add(1)
 		entered <- struct{}{}
 		if g := gate.Load(); g != nil {

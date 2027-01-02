@@ -8,3 +8,5 @@
 # flutter
 frontend/.dart_tool/
 frontend/build/
+# compiled Go test binaries
+*.test

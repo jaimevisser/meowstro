@@ -9,6 +9,7 @@ import (
 // A mid-turn message is claimed by exactly one of many concurrent tool calls, and only mid-turn-eligible prompts
 // are taken; the rest stay queued for the turn loop.
 func TestTakeMidTurnExactlyOnce(t *testing.T) {
+	t.Parallel()
 	m, cat, _ := maskTestCat(t) // a real cat: the rider is masked with its vault, and not taken without it
 	r := m.runnerFor(cat.ID)
 	r.mu.Lock()
@@ -43,6 +44,7 @@ func TestTakeMidTurnExactlyOnce(t *testing.T) {
 
 // No running turn (or no runner at all): nothing is taken.
 func TestTakeMidTurnNeedsARunningTurn(t *testing.T) {
+	t.Parallel()
 	m := testManager(t)
 	if got := m.TakeMidTurn(context.Background(), "nobody"); got != nil {
 		t.Fatalf("got %q", got)

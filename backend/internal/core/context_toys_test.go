@@ -17,6 +17,7 @@ func toysOn(names ...string) func(context.Context, store.Agent) map[string]bool 
 }
 
 func TestInstructionsFollowTheEffectiveToys(t *testing.T) {
+	t.Parallel()
 	full := []string{"task_start", "task_output", "post_purr", "screenshot", "checkpoint", "search", "builtin_shell", "terminal_send",
 		"spawn_agent", "list_toys", "list_models", "message_agent", "read_agent_transcript", "merge_agent_work", "list_agents", "compact_self", "new_self", "push_branch"}
 	tests := []struct {
@@ -50,6 +51,7 @@ func TestInstructionsFollowTheEffectiveToys(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			m := testManager(t)
 			m.ToolsOn = toysOn(tc.toys...)
 			layers := m.nodeLayers(context.Background(), store.Agent{Kind: tc.kind})
@@ -73,6 +75,7 @@ func TestInstructionsFollowTheEffectiveToys(t *testing.T) {
 
 // The context preview (AgentContext) uses the same resolver as the session context.
 func TestContextPreviewIsToyAware(t *testing.T) {
+	t.Parallel()
 	m := testManager(t)
 	ctx := context.Background()
 	acc, err := m.DB.CreateAccount(ctx, store.Account{Provider: "fake", Protocol: "fake", Label: "f", Command: "true"})

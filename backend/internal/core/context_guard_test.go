@@ -3,6 +3,7 @@ package core
 import "testing"
 
 func TestContextGuardAction(t *testing.T) {
+	t.Parallel()
 	plain := []queuedPrompt{{text: "hello"}, {text: "more"}}
 	asg := []queuedPrompt{{text: "brief", asgID: "A1"}}
 	work := []queuedPrompt{{text: "[meowstro notification] work", workID: "W1"}}

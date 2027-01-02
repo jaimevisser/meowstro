@@ -10,6 +10,7 @@ import (
 // Deleting a project must leave no row pointing at it: every table with a project_id column (except the
 // append-only event log) is checked, and foreign_key_check must come back clean.
 func TestDeleteProjectLeavesNoOrphans(t *testing.T) {
+	t.Parallel()
 	db, n, acc, p := setup(t)
 	ctx := context.Background()
 	other, err := db.CreateProject(ctx, Project{Name: "other"})

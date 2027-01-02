@@ -22,6 +22,7 @@ func fakeGrokBin(t *testing.T, stdout, stderr string, code string) string {
 }
 
 func TestParseGrokUsage(t *testing.T) {
+	t.Parallel()
 	// the object documented in the CLI's user guide (17-sessions.md)
 	w, err := ParseGrokUsage([]byte(`{"status":"ok","plan":"Pro","period":"weekly","usedPercent":42.5,"resetsAt":"2026-06-08T00:00:00Z","payAsYouGo":{"mode":"disabled"},"partialFailure":null}`))
 	if err != nil || w.Window != "week" || w.Used != 42.5 || w.ResetsAt == 0 {
@@ -50,6 +51,7 @@ func TestParseGrokUsage(t *testing.T) {
 }
 
 func TestGrokUsageWindowFromBinary(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	ok := fakeGrokBin(t, `{"status":"ok","period":"weekly","usedPercent":30,"resetsAt":"2026-06-08T00:00:00Z"}`, "", "0")
 	if w, err := grokUsageWindow(ctx, ok, nil); err != nil || w.Used != 30 {
@@ -67,6 +69,7 @@ func TestGrokUsageWindowFromBinary(t *testing.T) {
 }
 
 func TestGrokLoggedInFromWhoami(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	// verified signed-out reply: exit 0 either way, isAuthenticated says which
 	out := fakeGrokBin(t, `{"status":"unauthenticated","isAuthenticated":false,"hasAccessToken":false,"hasRefreshToken":false,"message":"Not logged in"}`, "", "0")
@@ -83,6 +86,7 @@ func TestGrokLoggedInFromWhoami(t *testing.T) {
 }
 
 func TestParseGrokModels(t *testing.T) {
+	t.Parallel()
 	// verified signed-out output: only the placeholder default
 	if got := ParseGrokModels("You are not authenticated.\n\nDefault model: default\n\nAvailable models:\n  * default (default)\n"); len(got) != 0 {
 		t.Fatalf("signed out: %+v", got)
@@ -126,6 +130,7 @@ func TestGrokAccountEnv(t *testing.T) {
 }
 
 func TestInstallCommandOnlyWithRunnerOrBrew(t *testing.T) {
+	t.Parallel()
 	m := &Manager{}
 	for id, want := range map[string]string{
 		"grok": "brew install --cask grok-build", "claude": "brew install --cask claude-code",

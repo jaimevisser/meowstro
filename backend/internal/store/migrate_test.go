@@ -130,6 +130,7 @@ func schemaDump(t *testing.T, db *DB) string {
 // The naming guard that replaces the old contiguity test: 0001..0036 are frozen, everything newer is
 // YYYYMMDDHHMM_slug.sql with a real date, and no two files share a prefix.
 func TestMigrationNames(t *testing.T) {
+	t.Parallel()
 	files, err := readMigrations(migrationFiles())
 	if err != nil {
 		t.Fatal(err)
@@ -165,6 +166,7 @@ func TestMigrationNames(t *testing.T) {
 }
 
 func TestMigrateFreshInstall(t *testing.T) {
+	t.Parallel()
 	db, _ := rawDB(t)
 	files, _ := readMigrations(migrationFiles())
 	applied, err := db.migrate(migrationFiles())
@@ -190,6 +192,7 @@ func TestMigrateFreshInstall(t *testing.T) {
 
 // A real schema-36 database (built by the positional migrator) upgrades without re-running anything.
 func TestMigrateUpgradeFromSchema36(t *testing.T) {
+	t.Parallel()
 	db, path := rawDB(t)
 	legacyMigrate(t, db, legacyFiles(t))
 	if v := userVersion(t, db); v != legacyMigrations {
@@ -241,6 +244,7 @@ func TestMigrateUpgradeFromSchema36(t *testing.T) {
 
 // Two branches each add a dated migration; a node that ran either branch first converges on the merge.
 func TestMigrateBranchesConvergeInAnyOrder(t *testing.T) {
+	t.Parallel()
 	base := legacyFiles(t)
 	a := map[string]string{"202612301000_branch_a.sql": `CREATE TABLE branch_a (id TEXT PRIMARY KEY);`}
 	b := map[string]string{"202612301100_branch_b.sql": `ALTER TABLE project ADD COLUMN branch_b TEXT NOT NULL DEFAULT '';`}
@@ -275,6 +279,7 @@ func TestMigrateBranchesConvergeInAnyOrder(t *testing.T) {
 }
 
 func TestMigrateDetectsEditedMigration(t *testing.T) {
+	t.Parallel()
 	base := legacyFiles(t)
 	a := map[string]string{"202612301000_branch_a.sql": `CREATE TABLE branch_a (id TEXT PRIMARY KEY);`}
 	db, _ := rawDB(t)
@@ -297,6 +302,7 @@ func TestMigrateDetectsEditedMigration(t *testing.T) {
 
 // A positional database from a build with more numbered migrations than this one must not be guessed at.
 func TestMigrateRefusesNewerPositionalVersion(t *testing.T) {
+	t.Parallel()
 	db, _ := rawDB(t)
 	if _, err := db.Exec(`PRAGMA user_version = 40`); err != nil {
 		t.Fatal(err)

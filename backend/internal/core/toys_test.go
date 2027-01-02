@@ -19,7 +19,7 @@ func testManager(t *testing.T) *Manager {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := New(Config{DataDir: dir, NodeName: "test", Version: "test"}, db, events.New(db))
+	m, err := New(Config{DataDir: dir, NodeName: "test", Version: "test", DockerProbe: noDocker}, db, events.New(db))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,6 +36,7 @@ func sorted(m map[string]bool) string {
 }
 
 func TestEnabledToysIsAnAllowList(t *testing.T) {
+	t.Parallel()
 	m := testManager(t)
 	ctx := context.Background()
 	catalog := []string{"whoami", "ask_user", "terminal_send", "terminal_read", "canvas_add", "builtin_shell"}
@@ -68,6 +69,7 @@ func TestEnabledToysIsAnAllowList(t *testing.T) {
 }
 
 func TestValidateModelChoice(t *testing.T) {
+	t.Parallel()
 	m := testManager(t)
 	for _, c := range []struct {
 		provider, model, effort, ctx string

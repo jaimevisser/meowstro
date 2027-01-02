@@ -29,6 +29,7 @@ func claimCode(err error) string {
 }
 
 func TestBacklogClaimRulesAndTriggers(t *testing.T) {
+	t.Parallel()
 	db, n, a, p := setup(t)
 	ctx := context.Background()
 	other, _ := db.CreateProject(ctx, Project{Name: "other"})
@@ -130,6 +131,7 @@ func TestBacklogClaimRulesAndTriggers(t *testing.T) {
 }
 
 func TestBacklogCycles(t *testing.T) {
+	t.Parallel()
 	db, _, _, p := setup(t)
 	ctx := context.Background()
 	other, _ := db.CreateProject(ctx, Project{Name: "other"})
@@ -169,6 +171,7 @@ func TestBacklogCycles(t *testing.T) {
 }
 
 func TestBacklogParallelClaims(t *testing.T) {
+	t.Parallel()
 	db, n, a, p := setup(t)
 	ctx := context.Background()
 	it, _ := db.AddBacklog(ctx, BacklogItem{ProjectID: p.ID, Text: "race", Intent: "do", CreatedBy: "user"})
@@ -205,8 +208,9 @@ func TestBacklogParallelClaims(t *testing.T) {
 }
 
 func TestBacklogSurvivesReopen(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "b.db")
-	db, err := Open(path)
+	db, err := openTest(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +227,7 @@ func TestBacklogSurvivesReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
-	if db, err = Open(path); err != nil {
+	if db, err = openTest(path); err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
@@ -245,6 +249,7 @@ func TestBacklogSurvivesReopen(t *testing.T) {
 }
 
 func TestBacklogNoNewDepsOnClaimedOrDone(t *testing.T) {
+	t.Parallel()
 	db, n, a, p := setup(t)
 	ctx := context.Background()
 	ann := pv(t, db, n, a, "Ann", p.ID)
@@ -275,6 +280,7 @@ func TestBacklogNoNewDepsOnClaimedOrDone(t *testing.T) {
 // A busy Purrvisor may still claim Anyone items (no occupancy rule): working or waiting status, queued or active
 // personal work, running or queued heavy tasks. The claimed item queues behind the active one; next offers Anyone items.
 func TestBacklogClaimWhileBusy(t *testing.T) {
+	t.Parallel()
 	db, n, a, p := setup(t)
 	ctx := context.Background()
 	add := func() BacklogItem {
@@ -320,6 +326,7 @@ func TestBacklogClaimWhileBusy(t *testing.T) {
 }
 
 func TestBacklogMove(t *testing.T) {
+	t.Parallel()
 	db, _, _, p := setup(t)
 	ctx := context.Background()
 	other, _ := db.CreateProject(ctx, Project{Name: "other"})

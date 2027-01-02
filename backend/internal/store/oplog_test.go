@@ -11,7 +11,7 @@ import (
 
 func syncDB(t *testing.T, origin string) *DB {
 	t.Helper()
-	db, err := Open(filepath.Join(t.TempDir(), "n.db")) // two :memory: databases would share one
+	db, err := openTest(filepath.Join(t.TempDir(), "n.db")) // two :memory: databases would share one
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +51,7 @@ func projName(t *testing.T, db *DB, id string) string {
 }
 
 func TestOplogCaptureAndApply(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b := syncDB(t, "NODEA"), syncDB(t, "NODEB")
 	p, err := a.CreateProject(ctx, Project{Name: "p"})
@@ -84,6 +85,7 @@ func TestOplogCaptureAndApply(t *testing.T) {
 }
 
 func TestOplogColumnLWW(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b := syncDB(t, "NODEA"), syncDB(t, "NODEB")
 	p, _ := a.CreateProject(ctx, Project{Name: "p"})
@@ -107,6 +109,7 @@ func TestOplogColumnLWW(t *testing.T) {
 }
 
 func TestOplogDeleteWinsAndResurrects(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b := syncDB(t, "NODEA"), syncDB(t, "NODEB")
 	p, _ := a.CreateProject(ctx, Project{Name: "p"})
@@ -150,6 +153,7 @@ func TestOplogDeleteWinsAndResurrects(t *testing.T) {
 }
 
 func TestOplogFKOrderAndParking(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b := syncDB(t, "NODEA"), syncDB(t, "NODEB")
 	p, _ := a.CreateProject(ctx, Project{Name: "p"})
@@ -191,6 +195,7 @@ func TestOplogFKOrderAndParking(t *testing.T) {
 }
 
 func TestOplogClockSkewQuarantine(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	b := syncDB(t, "NODEB")
 	future := fmt.Sprintf("%013d-0000-NODEA", Now()+3600*1000)
@@ -214,6 +219,7 @@ func TestOplogClockSkewQuarantine(t *testing.T) {
 }
 
 func TestOplogHLCFollowsRemote(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	b := syncDB(t, "NODEB")
 	ahead := fmt.Sprintf("%013d-0007-NODEA", Now()+60*1000) // a minute ahead is allowed
@@ -226,8 +232,9 @@ func TestOplogHLCFollowsRemote(t *testing.T) {
 }
 
 func TestOplogBackfillAndRegistryHash(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	db, _ := Open(":memory:")
+	db, _ := openTest(filepath.Join(t.TempDir(), "m.db"))
 	defer db.Close()
 	db.CreateProject(ctx, Project{Name: "old"})
 	db.SetSetting(ctx, "node_id", "secret-ish")
@@ -246,6 +253,7 @@ func TestOplogBackfillAndRegistryHash(t *testing.T) {
 
 // Decision 6: nothing secret enters the oplog, and a peer cannot push it in.
 func TestOplogSecretsNeverSync(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, b := syncDB(t, "NODEA"), syncDB(t, "NODEB")
 	self, _ := a.CreateAccount(ctx, Account{Provider: "fake", Protocol: "fake", Label: "f", Command: "true"})
@@ -302,7 +310,8 @@ func TestOplogSecretsNeverSync(t *testing.T) {
 
 // Every table is classified and every column of a synced table is registered: adding either forces a decision.
 func TestSyncRegistryCoversSchema(t *testing.T) {
-	db, _ := Open(":memory:")
+	t.Parallel()
+	db, _ := openTest(filepath.Join(t.TempDir(), "m.db"))
 	defer db.Close()
 	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'knowledge_fts%' AND name NOT LIKE 'search_index%'`)
 	if err != nil {
@@ -354,6 +363,7 @@ func TestSyncRegistryCoversSchema(t *testing.T) {
 }
 
 func TestOplogCompaction(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a := syncDB(t, "NODEA")
 	a.CreateProject(ctx, Project{Name: "p"})

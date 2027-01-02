@@ -47,7 +47,7 @@ func newSweepFixture(t *testing.T) *sweepFixture {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(time.Now())
-	m, err := New(Config{DataDir: data, NodeName: "test", Version: "test", Clock: clk}, db, events.New(db))
+	m, err := New(Config{DataDir: data, NodeName: "test", Version: "test", Clock: clk, DockerProbe: noDocker}, db, events.New(db))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,6 +137,7 @@ func (f *sweepFixture) reasons() map[string]WorktreeStatus {
 func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
 func TestWorktreeSweepRemovesOnlyMergedCleanArchivedIdle(t *testing.T) {
+	t.Parallel()
 	f := newSweepFixture(t)
 
 	merged, mergedWT := f.cat("Merged", "agent") // landed, archived, clean, with an ignored build folder
@@ -276,6 +277,7 @@ func TestWorktreeSweepRemovesOnlyMergedCleanArchivedIdle(t *testing.T) {
 }
 
 func TestWorktreeSweepGraceSettingAndActivity(t *testing.T) {
+	t.Parallel()
 	f := newSweepFixture(t)
 	a, wt := f.cat("Late", "agent")
 	f.archive(a)
@@ -299,6 +301,7 @@ func TestWorktreeSweepGraceSettingAndActivity(t *testing.T) {
 }
 
 func TestWorktreeSweepOrphanRowAndInsideDir(t *testing.T) {
+	t.Parallel()
 	f := newSweepFixture(t)
 	// a worktree row whose agent row does not exist: reported, kept
 	path := filepath.Join(f.data, "work", "p", "ghost")
@@ -329,6 +332,7 @@ func TestWorktreeSweepOrphanRowAndInsideDir(t *testing.T) {
 }
 
 func TestIsBuildCache(t *testing.T) {
+	t.Parallel()
 	for p, want := range map[string]bool{
 		"frontend/build/": true, "frontend/.dart_tool/": true, "a/node_modules/": true, ".DS_Store": true, "x/y.log": true,
 		"macos/Flutter/ephemeral/": true, ".env": false, "data/m.db": false, ".claude/settings.local.json": false,
