@@ -18,6 +18,7 @@ import (
 )
 
 func TestAssessAssignmentTransitions(t *testing.T) {
+	t.Parallel()
 	const root = "/wt"
 	zero, one := 0, 1
 	code := store.Assignment{ID: "A", Kind: "code", Checks: []store.AssignmentCheck{{Label: "test", Command: "go test ./..."}}}
@@ -85,7 +86,7 @@ func newAssignmentFixture(t *testing.T) (*Manager, *store.DB, store.Agent, store
 	}
 	t.Cleanup(func() { db.Close() })
 	ctx := context.Background()
-	m, err := New(Config{DataDir: dir, NodeName: "test", Version: "test"}, db, events.New(db))
+	m, err := New(Config{DataDir: dir, NodeName: "test", Version: "test", DockerProbe: noDocker}, db, events.New(db))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +107,7 @@ func newAssignmentFixture(t *testing.T) (*Manager, *store.DB, store.Agent, store
 
 // A report lands on the assignment active when its turn started, even if a newer one was opened mid-turn.
 func TestReportLandsOnTurnStartAssignment(t *testing.T) {
+	t.Parallel()
 	m, db, kid, _ := newAssignmentFixture(t)
 	ctx := context.Background()
 	a, err := db.CreateAssignment(ctx, store.Assignment{AgentID: kid.ID, Goal: "A", Kind: "research"})
@@ -136,6 +138,7 @@ func TestReportLandsOnTurnStartAssignment(t *testing.T) {
 
 // Between turns, runs and reports bind to the active assignment; during a turn, to the one it started with.
 func TestTurnBindingFollowsTheTurn(t *testing.T) {
+	t.Parallel()
 	m, _, kid, _ := newAssignmentFixture(t)
 	ctx := context.Background()
 	a, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "A"})
@@ -158,6 +161,7 @@ func TestTurnBindingFollowsTheTurn(t *testing.T) {
 
 // A message that fails before delivery leaves the cat's assignment as it was; a delivered one opens its own.
 func TestUndeliveredMessageKeepsAssignment(t *testing.T) {
+	t.Parallel()
 	m, db, kid, parent := newAssignmentFixture(t)
 	ctx := context.Background()
 	a, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "A"})
@@ -190,6 +194,7 @@ func TestUndeliveredMessageKeepsAssignment(t *testing.T) {
 // A report's verification is that of the assignment it landed on. Once a newer one is active it is marked superseded
 // and shows its own checks, never the newer assignment's verdict.
 func TestReportVerificationStaysOnItsAssignment(t *testing.T) {
+	t.Parallel()
 	m, _, kid, _ := newAssignmentFixture(t)
 	ctx := context.Background()
 	a, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "A", Checks: []store.AssignmentCheck{{Command: "go test ./..."}}})
@@ -224,6 +229,7 @@ func TestReportVerificationStaysOnItsAssignment(t *testing.T) {
 }
 
 func TestCheckLabelIsPositional(t *testing.T) {
+	t.Parallel()
 	s, err := normalizeAssignment(AssignmentSpec{Goal: "g", Checks: []store.AssignmentCheck{{Command: "go test ./..."}, {Label: "vet", Command: "go vet ./..."}}})
 	if err != nil {
 		t.Fatal(err)
@@ -239,6 +245,7 @@ func TestCheckLabelIsPositional(t *testing.T) {
 // Plain work is sent as its text alone; structured work carries the exact checks and the root they run in, and a
 // goal is never repeated.
 func TestDeliveredTextBrief(t *testing.T) {
+	t.Parallel()
 	plain := store.Assignment{Seq: 1, Goal: "fix the bug", Kind: "code"}
 	if got := deliveredText(plain, "/wt", "fix the bug"); got != "fix the bug" {
 		t.Fatalf("plain task delivered %q", got)
@@ -279,6 +286,7 @@ func TestDeliveredTextBrief(t *testing.T) {
 
 // Structured prompts never merge with each other or with plain ones; plain prompts queued together do.
 func TestTakeBatchKeepsBriefsApart(t *testing.T) {
+	t.Parallel()
 	q := []queuedPrompt{{text: "p1"}, {text: "p2"}, {text: "brief A", asgID: "A"}, {text: "brief B", asgID: "B"}, {text: "p3"}}
 	batch, rest := takeBatch(q)
 	if len(batch) != 2 || batch[0].text != "p1" || batch[1].text != "p2" || len(rest) != 3 {
@@ -296,6 +304,7 @@ func TestTakeBatchKeepsBriefsApart(t *testing.T) {
 
 // list_agents does not look at git or tasks for work whose verdict does not depend on them.
 func TestVerificationSummaryShortCircuits(t *testing.T) {
+	t.Parallel()
 	m, db, kid, _ := newAssignmentFixture(t)
 	ctx := context.Background()
 	if _, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "no checks"}); err != nil {
@@ -324,6 +333,7 @@ func TestVerificationSummaryShortCircuits(t *testing.T) {
 
 // An invalid assignment is refused before the agent is created: no orphan kitten.
 func TestSpawnRefusesBadAssignmentBeforeCreating(t *testing.T) {
+	t.Parallel()
 	m, db, kid, _ := newAssignmentFixture(t)
 	ctx := context.Background()
 	before, _ := db.ListAgents(ctx, "", "", false)
@@ -339,6 +349,7 @@ func TestSpawnRefusesBadAssignmentBeforeCreating(t *testing.T) {
 
 // Recording a report and ending a run bound to an assignment both publish assignment.updated for it.
 func TestAssignmentChangesArePublished(t *testing.T) {
+	t.Parallel()
 	m, _, kid, _ := newAssignmentFixture(t)
 	ctx := context.Background()
 	a, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "A"})
@@ -374,6 +385,7 @@ func TestAssignmentChangesArePublished(t *testing.T) {
 // The verification of a superseded assignment is its own: its report, its checks, marked superseded. Another cat's
 // assignment is not found.
 func TestAssignmentVerificationOfSupersededAndForeign(t *testing.T) {
+	t.Parallel()
 	m, _, kid, parent := newAssignmentFixture(t)
 	ctx := context.Background()
 	a, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "A", Checks: []store.AssignmentCheck{{Command: "go test ./..."}}})
@@ -400,6 +412,7 @@ func TestAssignmentVerificationOfSupersededAndForeign(t *testing.T) {
 }
 
 func TestAdviseReuse(t *testing.T) {
+	t.Parallel()
 	const window = 200_000
 	cases := map[string]struct {
 		in     reuseInput
@@ -434,6 +447,7 @@ func TestAdviseReuse(t *testing.T) {
 }
 
 func TestEscalationFor(t *testing.T) {
+	t.Parallel()
 	const root = "/wt"
 	zero, one := 0, 1
 	checks := []store.AssignmentCheck{{Label: "test", Command: "go test"}}
@@ -479,6 +493,7 @@ func TestEscalationFor(t *testing.T) {
 
 // Plain assignments (no declared checks) never escalate on repeated reports: nothing was ever going to pass.
 func TestPlainReportsDoNotEscalate(t *testing.T) {
+	t.Parallel()
 	m, db, kid, parent := newAssignmentFixture(t)
 	ctx := context.Background()
 	if _, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "just do it"}); err != nil {
@@ -497,6 +512,7 @@ func TestPlainReportsDoNotEscalate(t *testing.T) {
 
 // Send-backs count consecutive unverified code reports, reset on a verified one, and escalate to the Purrvisor once.
 func TestReportsEscalateOnce(t *testing.T) {
+	t.Parallel()
 	m, db, kid, parent := newAssignmentFixture(t)
 	ctx := context.Background()
 	if _, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "fix", Checks: []store.AssignmentCheck{{Command: "go test"}}}); err != nil {
@@ -521,6 +537,7 @@ func TestReportsEscalateOnce(t *testing.T) {
 }
 
 func TestMissingCheckIsNotFailed(t *testing.T) {
+	t.Parallel()
 	zero := 0
 	asg := store.Assignment{ID: "A", Kind: "code", Checks: []store.AssignmentCheck{{Label: "Brief regression", Command: "go test -run Secret ./..."}}}
 	// a green task on a clean commit, but not the declared command
@@ -545,6 +562,7 @@ func ptr(s string) *string { return &s }
 // A task started in the cat's own worktree, by default or by naming that directory (".", absolute, trailing
 // slash), binds to the declared check; it is never "missing". A subdirectory is a different cwd and does not.
 func TestTaskInWorktreeBindsToDeclaredCheck(t *testing.T) {
+	t.Parallel()
 	m, db, kid, _ := newAssignmentFixture(t)
 	ctx := context.Background()
 	proj, err := db.CreateProject(ctx, store.Project{Name: "p"})
@@ -618,6 +636,7 @@ func waitTaskEvent(t *testing.T, evs <-chan store.Event, taskID string) {
 
 // A /compact runs alone: it is never merged with the plain prompts around it.
 func TestTakeBatchRunsCompactAlone(t *testing.T) {
+	t.Parallel()
 	q := []queuedPrompt{{text: "p1"}, {text: "/compact"}, {text: "p2"}, {text: "p3"}}
 	for i, want := range []int{1, 1, 2} {
 		var batch []queuedPrompt

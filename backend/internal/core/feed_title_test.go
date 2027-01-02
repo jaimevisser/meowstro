@@ -6,6 +6,7 @@ import (
 )
 
 func TestCleanTitle(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("word ", 30)
 	tests := []struct{ in, want string }{
 		{"Plain title", "Plain title"},

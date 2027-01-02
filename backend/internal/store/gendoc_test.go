@@ -7,6 +7,7 @@ import (
 )
 
 func TestSchemaDocFresh(t *testing.T) {
+	t.Parallel()
 	body, err := SchemaDoc()
 	if err != nil {
 		t.Fatal(err)
@@ -17,6 +18,7 @@ func TestSchemaDocFresh(t *testing.T) {
 }
 
 func TestSyncDocFresh(t *testing.T) {
+	t.Parallel()
 	if err := docgen.Check("docs/sync.md", "sync-tables", SyncDoc()); err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -34,7 +35,7 @@ func newGateEnv(t *testing.T, clk ...clock.Clock) *gateEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	cfg := Config{DataDir: dir, NodeName: "test", Version: "test"}
+	cfg := Config{DataDir: dir, NodeName: "test", Version: "test", DockerProbe: noDocker}
 	if len(clk) > 0 {
 		cfg.Clock = clk[0]
 	}
@@ -126,6 +127,7 @@ func waitFor(t *testing.T, what string, f func() bool) {
 }
 
 func TestBacklogGateAccessLostWhilePending(t *testing.T) {
+	t.Parallel()
 	g := newGateEnv(t)
 	ctx := context.Background()
 	r := g.busy(g.m)
@@ -157,6 +159,7 @@ func TestBacklogGateAccessLostWhilePending(t *testing.T) {
 }
 
 func TestBacklogGateUserHoldKept(t *testing.T) {
+	t.Parallel()
 	g := newGateEnv(t)
 	ctx := context.Background()
 	r := g.busy(g.m)
@@ -176,17 +179,19 @@ func TestBacklogGateUserHoldKept(t *testing.T) {
 }
 
 func TestBacklogGateRecoveryAfterRestart(t *testing.T) {
+	t.Parallel()
 	g := newGateEnv(t)
 	ctx := context.Background()
 	g.busy(g.m) // the item stays active and unacknowledged (dispatch_pending)
 	b1, w1 := g.claimNamed(g.q.ID, "secondary job")
 	g.dropAccess()
 	// restart: a new manager on the same database recovers the pending dispatch
-	m2, err := New(Config{DataDir: g.dir, NodeName: "test", Version: "test"}, g.db, events.New(g.db))
+	m2, err := New(Config{DataDir: g.dir, NodeName: "test", Version: "test", DockerProbe: noDocker}, g.db, events.New(g.db))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer m2.Close()
+	var closeM2 sync.Once
+	defer closeM2.Do(m2.Close)
 	m2.ResumeQueues()
 	waitFor(t, "cancelled on recovery", func() bool { return g.work(w1.ID).State == "cancelled" })
 	if g.providerSaw(w1.ID) != 0 {
@@ -195,6 +200,9 @@ func TestBacklogGateRecoveryAfterRestart(t *testing.T) {
 	if b, _ := g.db.GetBacklog(ctx, b1.ID); b.Status != "open" {
 		t.Fatalf("backlog item: %+v", b)
 	}
+	// the restarted manager must be gone before the second part: left running, it owns the same agent with an
+	// idle runner and can start a turn on the next item before RedeliverWork on g.m sees it
+	closeM2.Do(m2.Close)
 	// redelivery by hand takes the same path
 	g.restoreAccess()
 	g.busy(g.m)
@@ -216,6 +224,7 @@ func (g *gateEnv) restoreAccess() {
 }
 
 func TestBacklogGateLookupErrorFailsClosed(t *testing.T) {
+	t.Parallel()
 	clk := clock.NewFake(time.Now())
 	g := newGateEnv(t, clk)
 	retry := func() { // the failed lookup armed its retry timer: fire it
@@ -252,6 +261,7 @@ func TestBacklogGateLookupErrorFailsClosed(t *testing.T) {
 }
 
 func TestBacklogGatePatchedSourceRefCannotBypass(t *testing.T) {
+	t.Parallel()
 	g := newGateEnv(t)
 	ctx := context.Background()
 	r := g.busy(g.m)
@@ -269,6 +279,7 @@ func TestBacklogGatePatchedSourceRefCannotBypass(t *testing.T) {
 }
 
 func TestBacklogGatePromptUsesAuthoritativeProject(t *testing.T) {
+	t.Parallel()
 	g := newGateEnv(t)
 	ctx := context.Background()
 	r := g.busy(g.m)
@@ -293,6 +304,7 @@ func TestBacklogGatePromptUsesAuthoritativeProject(t *testing.T) {
 // The lost verdict reached through dispatchWork itself (complete → advance → dispatch → deliver → lose → dispatch)
 // must not deadlock on the dispatch mutex.
 func TestBacklogGateLostViaDispatchPath(t *testing.T) {
+	t.Parallel()
 	g := newGateEnv(t)
 	ctx := context.Background()
 	_, wa := g.claimNamed(g.p.ID, "first job") // dispatched at once

@@ -7,6 +7,7 @@ import (
 )
 
 func TestEffectiveModel(t *testing.T) {
+	t.Parallel()
 	mk := func(s string) store.Agent { return store.Agent{Settings: []byte(s)} }
 	if got := effectiveModel(mk(`{"model":"sonnet","context_size":"1m"}`)); got != "sonnet[1m]" {
 		t.Fatal(got)
@@ -20,6 +21,7 @@ func TestEffectiveModel(t *testing.T) {
 }
 
 func TestExcludedNativeTools(t *testing.T) {
+	t.Parallel()
 	got := ExcludedNativeTools(map[string]bool{"builtin_shell": true, "builtin_todo": true}, "copilot")
 	if len(got) != 5 || got[0] != "bash" {
 		t.Fatalf("copilot exclusions: %v", got) // todo is Claude only

@@ -11,6 +11,7 @@ import (
 
 // A recorded account limit is deleted once its reset has passed; a live one stays.
 func TestLimitedUntilPrunesExpired(t *testing.T) {
+	t.Parallel()
 	clk := clock.NewFake(time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC))
 	g := newGateEnv(t, clk)
 	ctx := context.Background()

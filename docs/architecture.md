@@ -91,6 +91,8 @@ Tests pass a `*clock.Fake` (`clock.NewFake(start)`): it only moves on `Advance`/
 
 `Config.MeshDialer` (nil = dial directly) opens the connections of every peer call (`mesh.Deps.Dialer`). The api e2e tests pass a `meshtest.Net` dialer (`testNet` in `e2e_helpers_test.go`, nodes named by listen address, so parallel tests share it); `e.block(o)` cuts a pair both ways, open connections included, while both HTTP servers stay up. `Config.MeshWrapTransport` wraps that transport (`mesh.Deps.WrapTransport`): the e2e nodes put `meshTap` in front of it, which records `/mesh/` responses (`recordMesh`) and takes the process-wide fault injection of `overrideTransport` (tests using it stay serial).
 
+`Config.DockerProbe` (nil = run `docker info`) answers the docker probe of `RefreshCapabilities`. The test nodes (the api e2e `newEnvOpts`, most core test managers) pass one that says no, so a node start does not run that subprocess; the core managers of `restart_test.go` and `prune_backups_test.go` leave it nil, so the real probe still runs.
+
 `Config.CatLoopLimit` (0 = the default of 12, the `CatLoopLimit` constant) is how many messages two cats may exchange without outside input before the pair is paused. Only tests set it (the loop-guard e2e tests use a small one to keep their chains short); there is no setting or API for it.
 
 ## Janitor

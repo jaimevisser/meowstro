@@ -9,7 +9,7 @@ import (
 
 func setup(t *testing.T) (*DB, Node, Account, Project) {
 	t.Helper()
-	db, err := Open(":memory:")
+	db, err := openTest(filepath.Join(t.TempDir(), "m.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,6 +31,7 @@ func setup(t *testing.T) (*DB, Node, Account, Project) {
 }
 
 func TestAgentMessagesFeed(t *testing.T) {
+	t.Parallel()
 	db, n, a, p := setup(t)
 	ctx := context.Background()
 	ag, err := db.CreateAgent(ctx, Agent{Name: "Biscuit", Kind: "agent", ProjectID: p.ID, NodeID: n.ID, AccountID: a.ID})
@@ -72,6 +73,7 @@ func TestAgentMessagesFeed(t *testing.T) {
 }
 
 func TestCanvasTasksSearchUsage(t *testing.T) {
+	t.Parallel()
 	db, n, a, p := setup(t)
 	ctx := context.Background()
 	it, _ := db.CreateCanvasItem(ctx, CanvasItem{ProjectID: p.ID, Type: "note", W: 10, H: 10})
@@ -125,6 +127,7 @@ func TestCanvasTasksSearchUsage(t *testing.T) {
 }
 
 func TestCatMessages(t *testing.T) {
+	t.Parallel()
 	db, n, acc, p := setup(t)
 	ctx := context.Background()
 	mk := func(name, kind string) Agent {
@@ -170,8 +173,9 @@ func TestCatMessages(t *testing.T) {
 }
 
 func TestCatPairsAndCC(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "m.db")
-	db, err := Open(path)
+	db, err := openTest(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +219,7 @@ func TestCatPairsAndCC(t *testing.T) {
 	db.PauseCatPair(ctx, x.ID, y.ID, feed.ID)
 	db.ResetCatPairs(ctx, x.ID, "")
 	db.Close()
-	db, err = Open(path)
+	db, err = openTest(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,8 +256,9 @@ func TestCatPairsAndCC(t *testing.T) {
 }
 
 func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "m.db")
-	db, err := Open(path)
+	db, err := openTest(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +368,7 @@ func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
 		}
 	}
 	db.Close()
-	db, err = Open(path) // runs 0009
+	db, err = openTest(path) // runs 0009
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,6 +399,7 @@ func TestMigrationTurnsPendingWakeupsIntoOnceBoops(t *testing.T) {
 
 // A turn without a context size (a compact reports none) keeps the session's known context instead of zeroing it.
 func TestTurnUsageKeepsContextWhenUnknown(t *testing.T) {
+	t.Parallel()
 	db, n, acc, _ := setup(t)
 	ctx := context.Background()
 	a, err := db.CreateAgent(ctx, Agent{Name: "c", Kind: "agent", NodeID: n.ID, AccountID: acc.ID})
@@ -414,6 +420,7 @@ func TestTurnUsageKeepsContextWhenUnknown(t *testing.T) {
 }
 
 func TestTurnUsagePrune(t *testing.T) {
+	t.Parallel()
 	db, n, acc, _ := setup(t)
 	ctx := context.Background()
 	a, err := db.CreateAgent(ctx, Agent{Name: "c", Kind: "agent", NodeID: n.ID, AccountID: acc.ID})
@@ -438,8 +445,9 @@ func TestTurnUsagePrune(t *testing.T) {
 
 // A task has one replacement: repeated, stale and post-reopen attempts get the same row back; nothing new is written.
 func TestCreateRetryTaskIsDurableAndSingle(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "m.db")
-	db, err := Open(path)
+	db, err := openTest(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +473,7 @@ func TestCreateRetryTaskIsDurableAndSingle(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err = Open(path) // reopened store: the link persisted
+	db, err = openTest(path) // reopened store: the link persisted
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -489,6 +497,7 @@ func TestCreateRetryTaskIsDurableAndSingle(t *testing.T) {
 }
 
 func TestWeightedTokens(t *testing.T) {
+	t.Parallel()
 	db, n, acc, _ := setup(t)
 	ctx := context.Background()
 	a, err := db.CreateAgent(ctx, Agent{Name: "c", Kind: "agent", NodeID: n.ID, AccountID: acc.ID})

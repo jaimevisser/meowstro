@@ -7,6 +7,7 @@ import (
 )
 
 func TestCanMessage(t *testing.T) {
+	t.Parallel()
 	pv1 := store.Agent{ID: "pv1", Kind: "purrvisor", ProjectIDs: []string{"p1", "p2"}}
 	pv2 := store.Agent{ID: "pv2", Kind: "purrvisor", ProjectIDs: []string{"p3"}}
 	k1 := store.Agent{ID: "k1", Kind: "agent", ParentID: "pv1", ProjectID: "p1", ProjectIDs: []string{}}
@@ -48,6 +49,7 @@ func TestCanMessage(t *testing.T) {
 }
 
 func TestRelation(t *testing.T) {
+	t.Parallel()
 	pv := store.Agent{ID: "pv", Kind: "purrvisor", ProjectIDs: []string{"p1"}}
 	k1 := store.Agent{ID: "k1", ParentID: "pv", ProjectID: "p1"}
 	k2 := store.Agent{ID: "k2", ParentID: "pv", ProjectID: "p1"}
@@ -64,6 +66,7 @@ func TestRelation(t *testing.T) {
 }
 
 func TestCatLoopLimitDefault(t *testing.T) {
+	t.Parallel()
 	m := &Manager{}
 	if got := m.catLoopLimit(); got != CatLoopLimit {
 		t.Fatalf("default limit %d, want %d", got, CatLoopLimit)

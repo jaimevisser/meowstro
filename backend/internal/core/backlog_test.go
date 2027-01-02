@@ -13,6 +13,7 @@ import (
 )
 
 func TestBacklogServiceRules(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	db, err := storetest.Open(filepath.Join(dir, "m.db"))
 	if err != nil {
@@ -21,7 +22,7 @@ func TestBacklogServiceRules(t *testing.T) {
 	defer db.Close()
 	ctx := context.Background()
 	bus := events.New(db)
-	m, err := New(Config{DataDir: dir, NodeName: "test", Version: "test"}, db, bus)
+	m, err := New(Config{DataDir: dir, NodeName: "test", Version: "test", DockerProbe: noDocker}, db, bus)
 	if err != nil {
 		t.Fatal(err)
 	}

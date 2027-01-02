@@ -82,6 +82,7 @@ func (u *unpairRace) gone(t *testing.T) {
 // A poll that listed the peer before DELETE /nodes/{id} neither re-pins its key from the /info answer nor re-creates
 // the row (peers.go: PinNodeKey, then UpsertNode).
 func TestPollAfterUnpairDoesNotRestoreThePeer(t *testing.T) {
+	t.Parallel()
 	u := newUnpairRace(t, true)
 	u.a.pollPeers()
 	u.gone(t)
@@ -89,6 +90,7 @@ func TestPollAfterUnpairDoesNotRestoreThePeer(t *testing.T) {
 
 // Same, on the path of a peer that is not registered yet: RegisterWithPeer fetches /info, pins and registers.
 func TestRegisterAfterUnpairDoesNotRestoreThePeer(t *testing.T) {
+	t.Parallel()
 	u := newUnpairRace(t, false)
 	u.a.pollPeers()
 	u.gone(t)
@@ -100,6 +102,7 @@ func TestRegisterAfterUnpairDoesNotRestoreThePeer(t *testing.T) {
 // A removed node that registers itself again with the pairing key (POST /mesh/register, which it does on its own
 // poll once our 401 tells it we forgot it) is refused.
 func TestRemovedNodeCannotRegisterItselfBack(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a, peer := testManager(t), testManager(t)
 	t.Cleanup(a.Close)

@@ -11,6 +11,7 @@ import (
 // Concurrent callers for one card (a cat's terminal_send and the user opening it) must get the same
 // shell: before EnsureCanvasTerminal was serialised each could start its own, splitting the terminal.
 func TestEnsureCanvasTerminalStartsOneShell(t *testing.T) {
+	t.Parallel()
 	m := testManager(t)
 	ctx := context.Background()
 	p, err := m.CreateProject(ctx, "p1", "none", "")

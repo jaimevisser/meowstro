@@ -10,6 +10,7 @@ import (
 )
 
 func TestObservedChecks(t *testing.T) {
+	t.Parallel()
 	code := 3
 	tasks := []store.Task{
 		{ID: "old", Name: "lint", State: "exited", ExitCode: &code, StartedAt: 100},

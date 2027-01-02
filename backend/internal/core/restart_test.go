@@ -13,6 +13,7 @@ import (
 
 // An agent left "working" by a node restart has no process any more: starting the node resets it.
 func TestRestartResetsWorkingAgents(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	db, err := storetest.Open(filepath.Join(dir, "m.db"))
 	if err != nil {

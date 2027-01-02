@@ -64,6 +64,7 @@ func waitTask(t *testing.T, db *store.DB, id string, ok func(store.Task) bool) s
 
 // A task that cannot start must not strand the tasks queued behind it, and its cat hears about it.
 func TestPumpHeavyFailedStartDoesNotStrandQueue(t *testing.T) {
+	t.Parallel()
 	m, db, kid, wt := queueFixture(t)
 	ctx := context.Background()
 	holder, err := m.StartTask(ctx, kid.ID, TaskSpec{Command: "sleep 30", Heavy: true})
@@ -98,6 +99,7 @@ func TestPumpHeavyFailedStartDoesNotStrandQueue(t *testing.T) {
 
 // Stopping a queued task that is being promoted at that moment never reports success while the process lives on.
 func TestStopTaskRacingPromotion(t *testing.T) {
+	t.Parallel()
 	m, db, kid, _ := queueFixture(t)
 	ctx := context.Background()
 	for i := 0; i < 25; i++ {
@@ -121,14 +123,13 @@ func TestStopTaskRacingPromotion(t *testing.T) {
 			t.Fatalf("round %d: state %s", i, got.State)
 		}
 		waitTask(t, db, holder.ID, func(x store.Task) bool { return x.State != "running" })
-		if _, running, _ := m.hq.positions(); running != 0 {
-			time.Sleep(100 * time.Millisecond)
-		}
+		waitFor(t, "the heavy slot is free again", func() bool { _, running, _ := m.hq.positions(); return running == 0 })
 	}
 }
 
 // An assignment check is heavy; its revision is the one it starts at, not the one it was queued at.
 func TestQueuedCheckTaskRecordsStartRevision(t *testing.T) {
+	t.Parallel()
 	m, db, kid, wt := queueFixture(t)
 	ctx := context.Background()
 	if _, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "g", Checks: []store.AssignmentCheck{{Label: "ok", Command: "true"}}}); err != nil {

@@ -22,6 +22,7 @@ func acct(id, provider string, models ...string) BalAccount {
 }
 
 func TestEquivalentModel(t *testing.T) {
+	t.Parallel()
 	cp := []string{"claude-haiku-4.5", "claude-sonnet-4.5", "claude-sonnet-4", "gpt-5"}
 	tests := []struct {
 		name, from, model, to string
@@ -54,6 +55,7 @@ func TestEquivalentModel(t *testing.T) {
 }
 
 func TestWindowLen(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]float64{"5h": 5, "7d": 168, "week": 168, "month": 720, "daily": 24, "1.5h": 1.5} {
 		if got, ok := windowLen(in); !ok || got != want {
 			t.Errorf("%s: %v %v", in, got, ok)
@@ -67,6 +69,7 @@ func TestWindowLen(t *testing.T) {
 }
 
 func TestSuggest(t *testing.T) {
+	t.Parallel()
 	now := int64(1_000_000_000_000)
 	cfg := DefaultBalanceConfig()
 	idle := func(id, acc, model string) BalCat {
@@ -161,6 +164,7 @@ func TestSuggest(t *testing.T) {
 }
 
 func TestSuggestUsesRankOrder(t *testing.T) {
+	t.Parallel()
 	now := int64(1_000_000_000_000)
 	acs := []BalAccount{acct("a", "claude"), acct("late", "claude"), acct("soon", "claude")}
 	us := []store.Usage{use("a", win("5h", 99, now+hr)), use("late", win("5h", 5, now+4*hr)), use("soon", win("5h", 50, now+hr))}
@@ -171,6 +175,7 @@ func TestSuggestUsesRankOrder(t *testing.T) {
 }
 
 func TestBalanceConfigValidate(t *testing.T) {
+	t.Parallel()
 	ok := DefaultBalanceConfig()
 	if ok.Validate() != nil {
 		t.Fatal("defaults must be valid")
@@ -193,6 +198,7 @@ func TestBalanceConfigValidate(t *testing.T) {
 }
 
 func TestPickSpawnAccount(t *testing.T) {
+	t.Parallel()
 	const now = int64(1_000_000_000)
 	cfg := DefaultBalanceConfig() // spawn_min_free_pct 25
 	cl := []string{"opus", "sonnet", "haiku"}
@@ -297,6 +303,7 @@ func TestPickPrefersCreditsExpiringSoonest(t *testing.T) {
 }
 
 func TestBalanceConfigSpawnMinFree(t *testing.T) {
+	t.Parallel()
 	c := DefaultBalanceConfig()
 	if c.SpawnMinFreePct != 25 || c.Validate() != nil {
 		t.Fatalf("%+v", c)
@@ -310,6 +317,7 @@ func TestBalanceConfigSpawnMinFree(t *testing.T) {
 }
 
 func TestPickSwitchAccount(t *testing.T) {
+	t.Parallel()
 	const now = int64(1_000_000_000)
 	cfg := DefaultBalanceConfig()
 	cl := []string{"opus", "sonnet", "haiku"}

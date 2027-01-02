@@ -11,6 +11,7 @@ import (
 )
 
 func TestVaultNeverOverridesEnvAndReservesProviderPrefixes(t *testing.T) {
+	t.Parallel()
 	m := testManager(t)
 	ctx := context.Background()
 	p, err := m.DB.CreateProject(ctx, store.Project{Name: "p"})

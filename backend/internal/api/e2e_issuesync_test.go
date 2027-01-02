@@ -20,6 +20,45 @@ import (
 	"github.com/jaimevisser/meowstro/backend/internal/store"
 )
 
+// The git hosts of the parallel issue-sync tests: core.GitAPIBase is a process global, so TestMain points it, once,
+// at one shared server (trackerHost) that hands each call to the fakeTracker registered for its token. A test that
+// calls serveTracker picks a token no other test uses and can run in parallel; the serial tests that set
+// core.GitAPIBase themselves (and put it back) still do, since no parallel test runs while a serial one does.
+var trackerRoutes = struct {
+	sync.Mutex
+	m map[string]http.Handler
+}{m: map[string]http.Handler{}}
+
+// trackerHost answers every git API call of the node under test by token (401 for a token nobody registered).
+func trackerHost() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tok := r.Header.Get("PRIVATE-TOKEN")
+		if b, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+			tok = b
+		}
+		trackerRoutes.Lock()
+		h := trackerRoutes.m[tok]
+		trackerRoutes.Unlock()
+		if h == nil {
+			w.WriteHeader(401)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// serveTracker makes f the git host for token (unique per test) until the test ends.
+func serveTracker(t *testing.T, f *fakeTracker, token string) {
+	t.Helper()
+	trackerRoutes.Lock()
+	defer trackerRoutes.Unlock()
+	if trackerRoutes.m[token] != nil {
+		t.Fatalf("token %q is already served by another test", token)
+	}
+	trackerRoutes.m[token] = f.handler(token)
+	t.Cleanup(func() { trackerRoutes.Lock(); delete(trackerRoutes.m, token); trackerRoutes.Unlock() })
+}
+
 // fakeTracker is a small GitHub and GitLab for issue sync (GitAPIBase points at it).
 type fakeTracker struct {
 	mu        sync.Mutex
@@ -497,6 +536,7 @@ func TestIssueSyncGitHub(t *testing.T) {
 }
 
 func TestIssueSyncGitLab(t *testing.T) {
+	t.Parallel()
 	const tok = "glpat-ISSUESECRET77"
 	f := &fakeTracker{gitlab: true, labelName: "meowstro", perms: map[string]string{"7": "30", "8": "10"}}
 	f.issues = []map[string]any{
@@ -504,11 +544,7 @@ func TestIssueSyncGitLab(t *testing.T) {
 		issue(2, "guest labelled", "b", "8"),     // guest (10): refused
 		issue(3, "stranger labelled", "b", "99"), // not a member: 404 -> refused
 	}
-	srv := httptest.NewServer(f.handler(tok))
-	defer srv.Close()
-	oldBase := core.GitAPIBase
-	core.GitAPIBase = func(kind, host string) string { return srv.URL }
-	defer func() { core.GitAPIBase = oldBase }()
+	serveTracker(t, f, tok)
 
 	e := newEnv(t)
 	var cred store.GitCredential
@@ -563,12 +599,8 @@ func authored(m map[string]any, by string) map[string]any { m["_author"] = by; r
 // issueEnv starts a fake GitHub and a project wired to it, with issue sync on.
 func issueEnv(t *testing.T, f *fakeTracker) (e *env, proj store.Project, base string, items func() []store.BacklogItem) {
 	t.Helper()
-	const tok = "ghp_FIXESSECRET11"
-	srv := httptest.NewServer(f.handler(tok))
-	t.Cleanup(srv.Close)
-	oldBase := core.GitAPIBase
-	core.GitAPIBase = func(kind, host string) string { return srv.URL }
-	t.Cleanup(func() { core.GitAPIBase = oldBase })
+	tok := "ghp_FIXESSECRET11_" + t.Name() // one token per test: it picks this test's tracker on the shared host
+	serveTracker(t, f, tok)
 	e = newEnv(t)
 	var cred store.GitCredential
 	e.must("POST", "/git-credentials", map[string]any{"kind": "github", "label": "gh", "token": tok}, &cred)
@@ -599,6 +631,7 @@ func itemOf(items []store.BacklogItem, n int64) *store.BacklogItem {
 // A full page of 100 that includes pull requests must not look like a short page (which would end the listing and
 // make later-page issues look closed).
 func TestIssueSyncFullPageWithPRsDoesNotClose(t *testing.T) {
+	t.Parallel()
 	f := &fakeTracker{perms: map[string]string{"bob": "triage"}, labelName: "meowstro"}
 	for n := 1; n <= 99; n++ {
 		f.issues = append(f.issues, issue(n, fmt.Sprintf("i%d", n), "b", "bob"))
@@ -621,6 +654,7 @@ func TestIssueSyncFullPageWithPRsDoesNotClose(t *testing.T) {
 
 // Hitting the page cap means the list is incomplete: nothing may be closed and the status says so.
 func TestIssueSyncPageCapClosesNothing(t *testing.T) {
+	t.Parallel()
 	f := &fakeTracker{perms: map[string]string{"bob": "triage"}, labelName: "meowstro"}
 	for n := 1; n <= 1005; n++ {
 		f.issues = append(f.issues, issue(n, fmt.Sprintf("i%d", n), "b", "bob"))
@@ -660,6 +694,7 @@ func TestIssueSyncPageCapClosesNothing(t *testing.T) {
 
 // The label was approved by a triager; a later edit by an outside author must not replace the approved text.
 func TestIssueSyncEditAfterApproval(t *testing.T) {
+	t.Parallel()
 	f := &fakeTracker{perms: map[string]string{"bob": "triage", "mallory": "read", "alice": "write"}, labelName: "meowstro"}
 	a := issue(1, "Outsider issue", "original ask", "bob")
 	a["_author"] = "mallory"
@@ -694,6 +729,7 @@ func TestIssueSyncEditAfterApproval(t *testing.T) {
 
 // The comments may land on a public issue: vault values in the receipt outcome are replaced before posting.
 func TestIssueSyncCommentRedactsVault(t *testing.T) {
+	t.Parallel()
 	const secret = "VAULT-OUTCOME-SECRET-7788aa"
 	f := &fakeTracker{perms: map[string]string{"bob": "triage"}, labelName: "meowstro"}
 	f.issues = []map[string]any{issue(1, "Fix it", "b", "bob")}

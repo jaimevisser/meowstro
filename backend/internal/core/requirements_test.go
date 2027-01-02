@@ -18,6 +18,7 @@ func checkReq(label string) store.Requirement {
 }
 
 func TestNormalizeRejectsBadRequirements(t *testing.T) {
+	t.Parallel()
 	checks := []store.AssignmentCheck{{Label: "unit", Command: "go test"}}
 	for name, tc := range map[string]struct {
 		reqs []store.Requirement
@@ -47,6 +48,7 @@ func TestNormalizeRejectsBadRequirements(t *testing.T) {
 
 // Nothing is created for a spec that is refused: no agent, no assignment.
 func TestSpawnWithBadRequirementsCreatesNothing(t *testing.T) {
+	t.Parallel()
 	m, db, _, _ := newAssignmentFixture(t)
 	ctx := context.Background()
 	before, _ := db.ListAgents(ctx, "", "", false)
@@ -60,6 +62,7 @@ func TestSpawnWithBadRequirementsCreatesNothing(t *testing.T) {
 }
 
 func TestPlainSpawnOpensChecklessAssignment(t *testing.T) {
+	t.Parallel()
 	as, err := spawnAssignment(SpawnSpec{Task: "fix the bug"})
 	if err != nil || as == nil || as.Goal != "fix the bug" || as.Kind != "code" || len(as.Checks) != 0 || len(as.Requirements) != 0 {
 		t.Fatalf("plain spawn: %+v %v", as, err)
@@ -71,6 +74,7 @@ func completionOf(asg store.Assignment, rev Revision, tasks []store.Task) Verifi
 }
 
 func TestCompletionDerivation(t *testing.T) {
+	t.Parallel()
 	zero := 0
 	clean2 := Revision{Head: "h2", OK: true}
 	pass := func(head string) store.Task {
@@ -133,6 +137,7 @@ func with(a store.Assignment, submission int, rep *store.AssignmentReport, revie
 
 // A legacy non-code assignment that lists checks keeps them informational: no requirement, no imperative in the brief.
 func TestLegacyNonCodeChecksAreInformational(t *testing.T) {
+	t.Parallel()
 	asg := store.Assignment{ID: "A", Seq: 1, Kind: "research", Goal: "survey", Checks: []store.AssignmentCheck{{Label: "x", Command: "go test ./..."}}}
 	v := completionOf(asg, Revision{Head: "h", OK: true}, nil)
 	if len(v.Checks) != 1 || !v.Checks[0].Informational || len(v.Completion.Requirements) != 1 || v.Completion.Requirements[0].Type != "supervisor_review" {
@@ -150,6 +155,7 @@ func TestLegacyNonCodeChecksAreInformational(t *testing.T) {
 }
 
 func TestBriefListsRequirementsAndPendingReview(t *testing.T) {
+	t.Parallel()
 	asg := store.Assignment{ID: "A", Seq: 2, Kind: "general", Goal: "invoice", Constraints: "no PII", Deliverables: []string{"pdf"},
 		Checks: []store.AssignmentCheck{{Label: "unit", Command: "go test"}}, Requirements: []store.Requirement{checkReq("unit"), reviewReq()}}
 	b := assignmentBrief(asg, "/wt")
@@ -163,6 +169,7 @@ func TestBriefListsRequirementsAndPendingReview(t *testing.T) {
 // Decisions name the assignment and submission; a stale pair, a closed assignment and self review are refused, and a
 // return holds completion until the cat submits again.
 func TestReviewAssignmentLifecycle(t *testing.T) {
+	t.Parallel()
 	m, db, kid, parent := newAssignmentFixture(t)
 	ctx := context.Background()
 	asg, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "proposal", Kind: "general", Requirements: []store.Requirement{reviewReq()}})
@@ -242,6 +249,7 @@ func TestReviewAssignmentLifecycle(t *testing.T) {
 
 // Legacy ack is refused on an assignment that declares requirements; explicit reviews are the only path there.
 func TestAckRefusedWithRequirements(t *testing.T) {
+	t.Parallel()
 	m, _, kid, _ := newAssignmentFixture(t)
 	ctx := context.Background()
 	asg, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "p", Kind: "general", Requirements: []store.Requirement{reviewReq()}})
@@ -255,6 +263,7 @@ func TestAckRefusedWithRequirements(t *testing.T) {
 
 // Ack belongs to legacy review/research only: never to the default general assignment, and never over a return.
 func TestAckOnlyForLegacyReviewResearch(t *testing.T) {
+	t.Parallel()
 	m, _, kid, parent := newAssignmentFixture(t)
 	ctx := context.Background()
 	gen, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "p", Kind: "general"})
@@ -297,6 +306,7 @@ func TestAckOnlyForLegacyReviewResearch(t *testing.T) {
 
 // completion.path tells the UI which buttons apply.
 func TestCompletionPath(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		asg  store.Assignment
 		path string
@@ -317,6 +327,7 @@ func TestCompletionPath(t *testing.T) {
 // A return on one requirement closes the whole submission across review types: a peer's decision on another requirement
 // of it is refused in the same transaction, and a repeat of the return changes nothing and says so.
 func TestReturnClosesAcrossReviewTypes(t *testing.T) {
+	t.Parallel()
 	c := g2Fixture(t)
 	ctx := context.Background()
 	asg, err := c.m.OpenAssignment(ctx, c.kid, AssignmentSpec{Goal: "g", Kind: "general", Requirements: []store.Requirement{
@@ -357,6 +368,7 @@ func TestReturnClosesAcrossReviewTypes(t *testing.T) {
 // A return on any requirement closes the whole submission, a repeat is reported unchanged by the transaction itself,
 // and the next submission reopens every requirement.
 func TestReturnClosesWholeSubmission(t *testing.T) {
+	t.Parallel()
 	m, db, kid, parent := newAssignmentFixture(t)
 	ctx := context.Background()
 	asg, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "p", Kind: "general", Requirements: []store.Requirement{
@@ -404,6 +416,7 @@ func TestReturnClosesWholeSubmission(t *testing.T) {
 // A return whose message cannot be delivered is still saved, and says so; a retry only returns the stored decision
 // and never claims the cat was told.
 func TestReturnDeliveryFailureIsExplicit(t *testing.T) {
+	t.Parallel()
 	m, _, kid, _ := newAssignmentFixture(t)
 	ctx := context.Background()
 	asg, err := m.OpenAssignment(ctx, kid, AssignmentSpec{Goal: "p", Kind: "general"})
@@ -436,6 +449,7 @@ func TestReturnDeliveryFailureIsExplicit(t *testing.T) {
 // A peer's return closes the submission for every review type: the supervisor's approval and the user's sign-off of other
 // requirements are refused, a repeat of the return is a no-op, and no decision crosses between types.
 func TestPeerReturnClosesSupervisorAndSignOff(t *testing.T) {
+	t.Parallel()
 	c := g2Fixture(t)
 	ctx := context.Background()
 	asg, err := c.m.OpenAssignment(ctx, c.kid, AssignmentSpec{Goal: "g", Kind: "general", Requirements: []store.Requirement{
@@ -518,6 +532,7 @@ func peerReq(reviewer string) []store.Requirement {
 // A peer decision names the assignment and submission; self, wrong, outside, stale and closed are refused, and the
 // same refusals hold over REST, where a peer review is never decided.
 func TestPeerReviewRefusals(t *testing.T) {
+	t.Parallel()
 	c := g2Fixture(t)
 	ctx := context.Background()
 	for name, ref := range map[string]string{"unknown reviewer": "Nobody", "assignee names itself": "Asg", "reviewer of another project": "Out"} {
@@ -571,6 +586,7 @@ func TestPeerReviewRefusals(t *testing.T) {
 // A return holds completion until the cat submits again; the old review then counts as stale and the peer must decide the
 // new submission.
 func TestPeerReturnThenResubmit(t *testing.T) {
+	t.Parallel()
 	c := g2Fixture(t)
 	ctx := context.Background()
 	asg, err := c.m.OpenAssignment(ctx, c.kid, AssignmentSpec{Goal: "g", Kind: "general", Requirements: peerReq("Rev")})
@@ -610,6 +626,7 @@ func TestPeerReturnThenResubmit(t *testing.T) {
 // A human sign-off is the user's alone and grants nothing: no agent may give it, it replaces no supervisor review, and
 // the cat gets no merge permission or approval from it.
 func TestSignOffGrantsNoAction(t *testing.T) {
+	t.Parallel()
 	c := g2Fixture(t)
 	ctx := context.Background()
 	asg, err := c.m.OpenAssignment(ctx, c.kid, AssignmentSpec{Goal: "g", Kind: "general", Requirements: []store.Requirement{
@@ -654,6 +671,7 @@ func TestSignOffGrantsNoAction(t *testing.T) {
 // Evidence is a claim: any well-formed reference satisfies it, nothing is fetched or checked, and each submission
 // carries its own claims.
 func TestEvidenceIsClaimedNotChecked(t *testing.T) {
+	t.Parallel()
 	c := g2Fixture(t)
 	ctx := context.Background()
 	for name, bad := range map[string]store.AssignmentEvidence{"unknown kind": {Kind: "video", Ref: "x"}, "empty ref": {Kind: "file", Ref: "  "}} {
@@ -698,6 +716,7 @@ func TestEvidenceIsClaimedNotChecked(t *testing.T) {
 // Checks, supervisor, peer and sign-off requirements together: verified only when all four hold, every pending one
 // named by the derived completion, and the brief names each requirement.
 func TestHybridRequirementsReconcile(t *testing.T) {
+	t.Parallel()
 	checks := []store.AssignmentCheck{{Label: "unit", Command: "go test"}}
 	reqs := []store.Requirement{checkReq("unit"), {ID: "ev", Type: "evidence", Label: "Invoice refs"},
 		{ID: "pr", Type: "peer_review", Label: "Peer review by Rev", Params: map[string]any{"reviewer": "R1"}},
@@ -752,6 +771,7 @@ func TestHybridRequirementsReconcile(t *testing.T) {
 
 // Only required checks are ordered in the brief and only they count toward escalation.
 func TestExplicitSubsetOfChecks(t *testing.T) {
+	t.Parallel()
 	asg := store.Assignment{ID: "A", Seq: 1, Kind: "code", Goal: "g",
 		Checks:       []store.AssignmentCheck{{Label: "unit", Command: "go test"}, {Label: "lint", Command: "golangci-lint run"}},
 		Requirements: []store.Requirement{checkReq("unit")}}
@@ -781,6 +801,7 @@ func TestExplicitSubsetOfChecks(t *testing.T) {
 
 // Legacy default requirements bind by position, so two checks sharing a label stay distinct.
 func TestLegacyDuplicateLabelsStayDistinct(t *testing.T) {
+	t.Parallel()
 	root := "/wt"
 	zero := 0
 	asg := store.Assignment{ID: "A", Kind: "code", Checks: []store.AssignmentCheck{{Label: "check", Command: "go test"}, {Label: "check", Command: "go vet"}}}
@@ -796,6 +817,7 @@ func TestLegacyDuplicateLabelsStayDistinct(t *testing.T) {
 
 // A code assignment without declared requirements still derives its checks, as before G2.
 func TestCodeDefaultsUnchanged(t *testing.T) {
+	t.Parallel()
 	reqs, explicit := effectiveRequirements(store.Assignment{Kind: "code", Checks: []store.AssignmentCheck{{Label: "unit", Command: "go test"}}})
 	if explicit || len(reqs) != 1 || reqs[0].Type != "check" || reqs[0].Params["check"] != "unit" {
 		t.Fatalf("code defaults: %+v explicit=%v", reqs, explicit)
@@ -804,6 +826,7 @@ func TestCodeDefaultsUnchanged(t *testing.T) {
 
 // A peer reviewer that is not a cat of the project refuses the spawn before any cat exists.
 func TestSpawnRefusesUnknownPeerReviewer(t *testing.T) {
+	t.Parallel()
 	c := g2Fixture(t)
 	ctx := context.Background()
 	before, _ := c.db.ListAgents(ctx, "", "", false)
@@ -825,6 +848,7 @@ func withEvidence(a store.Assignment, ev ...store.AssignmentEvidence) store.Assi
 // Evidence alone is a claim nobody checked: its submission is satisfied, but the verdict is unverified with a reason.
 // A reviewer or a passing check gives the verdict its meaning.
 func TestEvidenceOnlyIsUnverified(t *testing.T) {
+	t.Parallel()
 	ev := []store.AssignmentEvidence{{Kind: "note", Ref: "phoned the client"}}
 	rep := &store.AssignmentReport{Summary: "done", Head: ""}
 	evReq := store.Requirement{ID: "ev", Type: "evidence", Label: "ev"}
@@ -854,6 +878,7 @@ func TestEvidenceOnlyIsUnverified(t *testing.T) {
 // With checks, evidence binds to the clean HEAD that was submitted, as a review does: evidence for another HEAD, a
 // dirty tree, or a resubmission without claims never satisfies the requirement.
 func TestEvidenceBindsToSubmittedHead(t *testing.T) {
+	t.Parallel()
 	ev := []store.AssignmentEvidence{{Kind: "file", Ref: "invoice.pdf"}}
 	zero := 0
 	clean := Revision{Head: "h2", OK: true}
@@ -898,6 +923,7 @@ func TestEvidenceBindsToSubmittedHead(t *testing.T) {
 // The brief states what each requirement needs and who satisfies it, for every mix; passing checks verify only when
 // they are the whole set.
 func TestBriefStatesEachMix(t *testing.T) {
+	t.Parallel()
 	checks := []store.AssignmentCheck{{Label: "unit", Command: "go test"}}
 	evReq := store.Requirement{ID: "ev", Type: "evidence", Label: "Invoice refs"}
 	peerReq := store.Requirement{ID: "pr", Type: "peer_review", Label: "Peer review by Rev"}
@@ -954,6 +980,7 @@ func TestBriefStatesEachMix(t *testing.T) {
 // A reviewer name shared by several cats of the project is refused with their ids, never resolved to the first; an id
 // always works, and a cat of another project with the same name does not make the name ambiguous.
 func TestAmbiguousReviewerNameRefused(t *testing.T) {
+	t.Parallel()
 	c := g2Fixture(t)
 	ctx := context.Background()
 	reqs := peerReq("Rev")
@@ -982,6 +1009,7 @@ func TestAmbiguousReviewerNameRefused(t *testing.T) {
 
 // The peer reviewer's view of a submission is bounded, labelled as data, and shows what was claimed, not commands.
 func TestPeerReviewRequestIsBoundedData(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("x", 5000)
 	asg := store.Assignment{ID: "A", Seq: 3, Submission: 2, Goal: "invoice", Acceptance: long, Deliverables: []string{"pdf", long},
 		Checks:   []store.AssignmentCheck{{Label: "unit", Command: "rm -rf /tmp/never"}},

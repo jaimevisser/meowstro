@@ -11,7 +11,7 @@ import (
 
 // Sync slice 0 (docs/design/sync-node-local-state.md): composite keys in LWW mode, the AfterApply hook, and the
 // applying guard of app triggers. No real table uses composite LWW keys yet, so the tests register test-only
-// tables for their duration (store tests are not parallel, so swapping the global registry is safe here).
+// tables for their duration (these tests stay serial, and Go runs parallel tests only after every serial one, so swapping the global registry is safe here).
 
 const compositeDDL = `
 CREATE TABLE zz_pair (a TEXT NOT NULL, b TEXT NOT NULL, v TEXT, w INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (a, b));
@@ -33,7 +33,7 @@ var (
 // compositeDB opens a node whose schema has the test tables (they must exist before the triggers are generated).
 func compositeDB(t *testing.T, origin string) *DB {
 	t.Helper()
-	db, err := Open(filepath.Join(t.TempDir(), "n.db"))
+	db, err := openTest(filepath.Join(t.TempDir(), "n.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

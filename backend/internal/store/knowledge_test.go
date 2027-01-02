@@ -8,7 +8,8 @@ import (
 )
 
 func TestKnowledgePaging(t *testing.T) {
-	db, err := Open(filepath.Join(t.TempDir(), "k.db"))
+	t.Parallel()
+	db, err := openTest(filepath.Join(t.TempDir(), "k.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

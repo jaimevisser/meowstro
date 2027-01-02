@@ -6,6 +6,7 @@ import (
 )
 
 func TestDefaultKittenModel(t *testing.T) {
+	t.Parallel()
 	m := testManager(t)
 	cases := []struct {
 		provider, kind, text, want string

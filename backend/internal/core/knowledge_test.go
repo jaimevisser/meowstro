@@ -7,6 +7,7 @@ import (
 )
 
 func TestParseLogFile(t *testing.T) {
+	t.Parallel()
 	content := "junk\n09:05 > [Gearbox] first [x] one\n\n23:59 > [User] second\n9:5 > [Bad] no\n"
 	es := parseLogFile("projects/meow/log/2026-12-18-gearbox.md", content)
 	if len(es) != 2 {
@@ -31,6 +32,7 @@ func TestParseLogFile(t *testing.T) {
 }
 
 func TestCleanLogText(t *testing.T) {
+	t.Parallel()
 	if s, tr := cleanLogText("  a\nb\t c  "); s != "a b c" || tr {
 		t.Fatalf("%q %v", s, tr)
 	}
@@ -44,6 +46,7 @@ func TestCleanLogText(t *testing.T) {
 }
 
 func TestManualHelpers(t *testing.T) {
+	t.Parallel()
 	if d := manualDescription("\n## Use when x\nmore"); d != "Use when x" {
 		t.Fatal(d)
 	}

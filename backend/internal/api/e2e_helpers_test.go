@@ -156,6 +156,7 @@ func newEnvOpts(t *testing.T, o envOpts) *env {
 		ccfg.AdvertiseURL = ""
 	}
 	ccfg.LookCLI = o.lookCLI
+	ccfg.DockerProbe = func() bool { return false } // skips `docker info` on every start; core tests cover the real probe
 	if ccfg.LookCLI == nil {
 		ccfg.LookCLI = func(name string) string { return "/usr/local/bin/" + name }
 	}
@@ -508,7 +509,11 @@ func TestMain(m *testing.M) {
 			evMu.Unlock()
 		}
 	}
+	// the git hosts of the issue-sync tests (e2e_issuesync_test.go): one shared fake, routed by token
+	hosts := httptest.NewServer(trackerHost())
+	core.GitAPIBase = func(kind, host string) string { return hosts.URL }
 	code := m.Run()
+	hosts.Close()
 	problems := api.IOProblems()
 	evMu.Lock()
 	for p := range evProblems {

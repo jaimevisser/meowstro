@@ -11,6 +11,7 @@ func ids(es []*queuedTask) string {
 }
 
 func TestSlotQueueRoundRobinAndLimit(t *testing.T) {
+	t.Parallel()
 	var q slotQueue
 	// cat A queued three, cat B one after them: B must not wait behind all of A
 	for _, e := range []*queuedTask{{taskID: "a1", agentID: "A"}, {taskID: "a2", agentID: "A"}, {taskID: "a3", agentID: "A"}, {taskID: "b1", agentID: "B"}} {
@@ -42,6 +43,7 @@ func TestSlotQueueRoundRobinAndLimit(t *testing.T) {
 }
 
 func TestSlotQueueRemove(t *testing.T) {
+	t.Parallel()
 	var q slotQueue
 	q.add(&queuedTask{taskID: "x", agentID: "A"})
 	if !q.remove("x") || q.remove("x") {

@@ -11,6 +11,7 @@ import (
 // The title migration backfills existing rows from the first non-blank line of the text (trimmed, <= 80 chars)
 // and leaves the text unchanged.
 func TestBacklogTitleBackfill(t *testing.T) {
+	t.Parallel()
 	db, _, _, p := setup(t)
 	ctx := context.Background()
 	long := strings.Repeat("é", 100)
@@ -47,6 +48,7 @@ func TestBacklogTitleBackfill(t *testing.T) {
 }
 
 func TestBacklogWorkText(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ title, text, want string }{
 		{"Fix the door", "", "Fix the door"},
 		{"Fix the door", "  \n", "Fix the door"},
@@ -63,6 +65,7 @@ func TestBacklogWorkText(t *testing.T) {
 // ReleaseBacklog: the claimed item reopens with its priority, deps and addressee; its work item is cancelled without
 // the hold, also when it was active; open items are refused. MoveBacklog with release does the same and places it.
 func TestBacklogRelease(t *testing.T) {
+	t.Parallel()
 	db, n, a, p := setup(t)
 	ctx := context.Background()
 	ann := pv(t, db, n, a, "Ann", p.ID)

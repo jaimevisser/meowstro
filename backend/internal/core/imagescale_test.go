@@ -20,6 +20,7 @@ func gradient(w, h int) *image.RGBA {
 }
 
 func TestDownscaleImage(t *testing.T) {
+	t.Parallel()
 	var pb, jb bytes.Buffer
 	png.Encode(&pb, gradient(400, 200))
 	jpeg.Encode(&jb, gradient(200, 500), nil)
