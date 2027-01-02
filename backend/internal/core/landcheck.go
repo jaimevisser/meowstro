@@ -10,8 +10,7 @@ import (
 //
 //	frontend/ (+ docs) only      scripts/gate.sh frontend
 //	backend/ (+ docs) only       scripts/gate.sh backend
-//	docs only                    scripts/gate.sh backend (gate.sh has no docs mode; the backend run holds the
-//	                             gendocs staleness tests and gofmt)
+//	docs only                    scripts/gate.sh docs (just the generated-docs and contract staleness tests)
 //	both sides, scripts/, docs/contract/api.json, anything else, or no paths: the full scripts/gate.sh
 func chooseCheck(paths []string) (check, reason string) {
 	var fe, be, docs bool
@@ -38,7 +37,7 @@ func chooseCheck(paths []string) (check, reason string) {
 	case be:
 		return DefaultLandCheck + " backend", "only backend/ and docs changed: backend gate"
 	case docs:
-		return DefaultLandCheck + " backend", "docs only (gate.sh has no docs mode): backend gate catches stale generated docs"
+		return DefaultLandCheck + " docs", "docs only: docs gate (generated docs and contract are current)"
 	}
 	return DefaultLandCheck, "no changed paths found: full gate"
 }

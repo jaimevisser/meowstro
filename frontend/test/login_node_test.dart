@@ -21,6 +21,13 @@ const claude = ProviderInfo(
   name: 'Claude',
   methods: [LoginMethod(id: 'login', name: 'Browser', isDefault: true)],
 );
+// the real catalog's order since login once slice 3: the setup-token is the default
+const claudeToken = ProviderInfo(
+  id: 'claude',
+  name: 'Claude',
+  installed: true,
+  methods: [LoginMethod(id: 'token', name: 'Long-lived token', isDefault: true), LoginMethod(id: 'login', name: 'Sign in with browser')],
+);
 
 /// A node behind the real client type; records every login call. [credential] answers `GET /nodes/{id}/credential`.
 class FakeNode extends ApiClient {
@@ -49,7 +56,7 @@ class FakeNode extends ApiClient {
   Future<List<Account>> accounts() async => accountList;
   @override
   Future<Login> startLogin(Map<String, dynamic> body) async {
-    calls.add('start ${body['provider']} ${body['account_id'] ?? ''}'.trim());
+    calls.add('start ${body['provider']} ${body['account_id'] ?? ''} ${body['method'] ?? ''}'.trim().replaceAll(RegExp(' +'), ' '));
     return next;
   }
 
@@ -61,7 +68,14 @@ class FakeNode extends ApiClient {
   Future<void> cancelLogin(String id) async => calls.add('cancel $id');
 }
 
-Future<FakeNode> open(WidgetTester t, FakeNode local, {Widget dialog = const LoginWizardDialog(), List<Account> peerAccounts = const [], Widget? body}) async {
+Future<FakeNode> open(
+  WidgetTester t,
+  FakeNode local, {
+  Widget dialog = const LoginWizardDialog(),
+  List<Account> peerAccounts = const [],
+  Widget? body,
+  ProviderInfo catalog = claude,
+}) async {
   t.view.physicalSize = const Size(900, 900);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -76,7 +90,7 @@ Future<FakeNode> open(WidgetTester t, FakeNode local, {Widget dialog = const Log
         eventStreamProvider.overrideWithValue(ev.stream),
         nodesProvider.overrideWith((_) async => const [mac, deneb, relay]),
         accountsProvider.overrideWith((_) async => local.accountList),
-        providersCatalogProvider.overrideWith((_) async => [claude]),
+        providersCatalogProvider.overrideWith((_) async => [catalog]),
         peerClientFactoryProvider.overrideWithValue((url, token) {
           built.add('$url $token');
           return peer;
@@ -276,5 +290,117 @@ void main() {
     expect(tip.message, contains('npm i -g x'));
     // a missing CLI or a pending token is not a login: no Log in button
     expect(find.byKey(const ValueKey('login-A')), findsNothing);
+  });
+
+  test('chip actions: sign in where needed, meter on a ready node of a Claude token account', () {
+    const tok = Account(id: 'A', provider: 'claude', label: 'c', credentialKind: 'token', meterNodeId: 'N-mac');
+    const login = Account(id: 'B', provider: 'grok', label: 'g', credentialKind: 'login');
+    const ready = AccountNode('N-deneb', 'deneb', 'ready');
+    const meterRow = AccountNode('N-mac', 'mac', 'ready');
+    const out = AccountNode('N-deneb', 'deneb', 'logged_out');
+    expect(chipAction(login, out), ChipAction.signIn);
+    expect(chipAction(login, ready), isNull);
+    expect(chipAction(tok, ready), ChipAction.meter);
+    expect(chipAction(tok, meterRow), isNull); // already the meter
+    expect(chipAction(tok, const AccountNode('N-deneb', 'deneb', 'cli_missing')), isNull);
+    expect(chipAction(const Account(id: 'O', provider: 'ollama', label: 'o'), out), isNull);
+    expect(chipActionText(ChipAction.signIn, 'deneb'), 'Sign in on deneb');
+    expect(isMeterNode(tok, meterRow), isTrue);
+    expect(isMeterNode(tok, ready), isFalse);
+    expect(offersMeter('claude', 'token'), isTrue);
+    expect(offersMeter('claude', 'login'), isFalse);
+    expect(offersMeter('copilot', 'device'), isFalse);
+    expect(Account.fromJson({'id': 'A', 'meter_node_id': 'N-mac'}).meterNodeId, 'N-mac');
+  });
+
+  testWidgets('a needs-sign-in chip signs in on that node through its own client', (t) async {
+    final local = FakeNode('mac', credential: const NodeCredential(url: 'http://deneb:7777', token: 'pair-key'));
+    const acc = Account(id: 'A', provider: 'grok', protocol: 'grok', label: 'Grok', credentialKind: 'login', nodes: [
+      AccountNode('N-mac', 'mac', 'ready', readiness: 'ready'),
+      AccountNode('N-deneb', 'deneb', 'logged_out', readiness: 'needs_sign_in'),
+    ]);
+    final peer = await open(t, local, body: const AccountCard(acc));
+    expect(find.byKey(const ValueKey('chip-action-N-mac')), findsNothing);
+    final tip = t.widget<Tooltip>(find.descendant(of: find.byKey(const ValueKey('readiness-A-N-deneb')), matching: find.byType(Tooltip)).first);
+    expect(tip.message, contains('Sign in on deneb'));
+    await t.tap(find.byKey(const ValueKey('chip-action-N-deneb')));
+    await t.pumpAndSettle();
+    expect(local.calls, ['credential N-deneb']); // only the credential comes from this node
+    expect(peer.calls, ['start grok A']);
+    await close(t);
+  });
+
+  testWidgets('the meter chip of a Claude token account starts a browser sign-in on that node', (t) async {
+    final local = FakeNode('mac', credential: const NodeCredential(url: 'http://deneb:7777', token: 'pair-key'));
+    const acc = Account(id: 'A', provider: 'claude', protocol: 'claude-headless', label: 'Claude', credentialKind: 'token', meterNodeId: 'N-mac', nodes: [
+      AccountNode('N-mac', 'mac', 'ready', readiness: 'ready'),
+      AccountNode('N-deneb', 'deneb', 'ready', readiness: 'ready'),
+    ]);
+    final peer = await open(t, local, body: const AccountCard(acc));
+    expect(find.text('mac: ready · meter'), findsOneWidget);
+    expect(find.byKey(const ValueKey('chip-action-N-mac')), findsNothing);
+    await t.tap(find.byKey(const ValueKey('chip-action-N-deneb')));
+    await t.pumpAndSettle();
+    expect(peer.calls, ['start claude A login']);
+    await close(t);
+  });
+
+  testWidgets('a new Claude account: token by default, then the meter sign-in on the same node', (t) async {
+    final local = FakeNode('mac');
+    await open(t, local, catalog: claudeToken);
+    await t.tap(find.text('Claude'));
+    await t.pumpAndSettle();
+    expect(find.text('Meter node: this node'), findsOneWidget);
+    await t.tap(find.text('Continue'));
+    await t.pumpAndSettle();
+    expect(local.calls, ['start claude']); // the default method (the token)
+    local.next = const Login(id: 'L1', state: 'done', accountId: 'A-new', label: 'Claude');
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    expect(local.calls, ['start claude', 'start claude A-new login']);
+    expect(find.text('Signed in'), findsOneWidget);
+    await t.tap(find.text('Done'));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('no meter: the token alone, and the meter step offers a skip when it fails', (t) async {
+    final local = FakeNode('mac');
+    await open(t, local, catalog: claudeToken);
+    await t.tap(find.text('Claude'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('meter-node')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('No usage meter'), findsOneWidget);
+    await t.tap(find.text('Continue'));
+    await t.pumpAndSettle();
+    local.next = const Login(id: 'L1', state: 'done', accountId: 'A-new', label: 'Claude');
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    expect(local.calls, ['start claude']);
+    expect(find.text('Signed in'), findsOneWidget);
+    await t.tap(find.text('Done'));
+    await t.pumpAndSettle();
+
+    // with the meter: a failed browser sign-in can be retried or skipped (the token already works)
+    final again = FakeNode('mac');
+    await open(t, again, catalog: claudeToken);
+    await t.tap(find.text('Claude'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Continue'));
+    await t.pumpAndSettle();
+    again.next = const Login(id: 'L1', state: 'done', accountId: 'A-new', label: 'Claude');
+    await t.pump(const Duration(seconds: 2));
+    again.next = const Login(id: 'L2', state: 'failed', error: 'closed', accountId: 'A-new');
+    await t.pumpAndSettle();
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    expect(again.calls, ['start claude', 'start claude A-new login']);
+    expect(find.byKey(const ValueKey('meter-step')), findsOneWidget);
+    expect(find.text('Skip the meter'), findsOneWidget);
+    await t.tap(find.text('Retry'));
+    await t.pumpAndSettle();
+    expect(again.calls.last, 'start claude A-new login');
+    await t.tap(find.text('Skip the meter'));
+    await t.pumpAndSettle();
   });
 }

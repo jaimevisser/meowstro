@@ -4,7 +4,7 @@ import "testing"
 
 func TestChooseCheck(t *testing.T) {
 	t.Parallel()
-	const full, fe, be = "scripts/gate.sh", "scripts/gate.sh frontend", "scripts/gate.sh backend"
+	const full, fe, be, docs = "scripts/gate.sh", "scripts/gate.sh frontend", "scripts/gate.sh backend", "scripts/gate.sh docs"
 	for _, c := range []struct {
 		name  string
 		paths []string
@@ -14,8 +14,9 @@ func TestChooseCheck(t *testing.T) {
 		{"frontend plus docs", []string{"frontend/lib/a.dart", "docs/ui/storyboard.md", "AGENTS.md"}, fe},
 		{"backend only", []string{"backend/internal/core/x.go"}, be},
 		{"backend plus docs", []string{"backend/x.go", "docs/api.md"}, be},
-		{"docs only", []string{"docs/roadmap.md"}, be},
-		{"root markdown only", []string{"AGENTS.md"}, be},
+		{"docs only", []string{"docs/roadmap.md"}, docs},
+		{"root markdown only", []string{"AGENTS.md"}, docs},
+		{"generated docs only", []string{"docs/api.md", "docs/mcp-tools.md"}, docs},
 		{"both sides", []string{"frontend/a.dart", "backend/a.go"}, full},
 		{"contract json", []string{"docs/contract/api.json"}, full},
 		{"contract json with frontend", []string{"frontend/a.dart", "docs/contract/api.json"}, full},

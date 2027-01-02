@@ -78,7 +78,15 @@ func (m *Manager) UpdateAccount(ctx context.Context, id string, label, command *
 		return err
 	}
 	if len(settings) > 0 {
-		return m.DB.SetAccountSettings(ctx, id, settings)
+		prev, _ := m.DB.GetAccount(ctx, id)
+		if err := m.DB.SetAccountSettings(ctx, id, settings); err != nil {
+			return err
+		}
+		var in map[string]json.RawMessage
+		_ = json.Unmarshal(settings, &in)
+		if _, set := in["meter_node_id"]; !set && prev.MeterNodeID != "" {
+			return m.DB.SetAccountMeterNode(ctx, id, prev.MeterNodeID) // settings edits never drop the meter node
+		}
 	}
 	return nil
 }

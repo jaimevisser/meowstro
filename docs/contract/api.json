@@ -1625,7 +1625,7 @@
       "path": "/api/v1/mesh/register",
       "file": "routes_mesh.go",
       "request": {
-        "$ref": "#/$defs/api.postMeshRegisterRequest"
+        "$ref": "#/$defs/core.Registration"
       },
       "response": {
         "$ref": "#/$defs/api.meshRegisterResponse"
@@ -1661,6 +1661,18 @@
       "response": {
         "$ref": "#/$defs/api.meshSnapshotPage"
       },
+      "owner": {
+        "class": "mesh"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mesh/usage/{account_id}",
+      "file": "routes_mesh.go",
+      "response": {
+        "$ref": "#/$defs/core.MeterReading"
+      },
+      "note": "signed peers only; 409 when this node is not the account's meter node",
       "owner": {
         "class": "mesh"
       }
@@ -3530,6 +3542,9 @@
         },
         "env": {},
         "settings": {},
+        "meter_node_id": {
+          "type": "string"
+        },
         "nodes": {
           "type": "array",
           "items": {
@@ -3873,21 +3888,6 @@
       },
       "required": [
         "node_id"
-      ]
-    },
-    "api.postMeshRegisterRequest": {
-      "type": "object",
-      "properties": {
-        "node_id": {
-          "type": "string"
-        },
-        "identity": {
-          "$ref": "#/$defs/core.IdentityDoc"
-        }
-      },
-      "required": [
-        "node_id",
-        "identity"
       ]
     },
     "api.postProjectsRequest": {
@@ -5376,6 +5376,62 @@
         "used_by"
       ]
     },
+    "core.MeterReading": {
+      "type": "object",
+      "properties": {
+        "account_id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "live": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "string"
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/core.MeterWindow"
+          }
+        }
+      },
+      "required": [
+        "account_id",
+        "node_id",
+        "live",
+        "windows"
+      ]
+    },
+    "core.MeterWindow": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "enum": [
+            "5h",
+            "week"
+          ]
+        },
+        "used": {
+          "type": "number"
+        },
+        "quota": {
+          "type": "number"
+        },
+        "resets_at": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "window",
+        "used",
+        "quota",
+        "resets_at"
+      ]
+    },
     "core.ModelInfo": {
       "type": "object",
       "properties": {
@@ -5637,6 +5693,28 @@
         "efforts",
         "contexts",
         "defaults"
+      ]
+    },
+    "core.Registration": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "identity": {
+          "$ref": "#/$defs/core.IdentityDoc"
+        },
+        "url": {
+          "type": "string"
+        },
+        "capabilities": {}
+      },
+      "required": [
+        "node_id",
+        "identity"
       ]
     },
     "core.RemovedWorktree": {
@@ -7437,6 +7515,9 @@
         },
         "env": {},
         "settings": {},
+        "meter_node_id": {
+          "type": "string"
+        },
         "nodes": {
           "type": "array",
           "items": {

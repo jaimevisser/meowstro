@@ -7,6 +7,9 @@
 #   scripts/gate.sh             # everything (the gate before reporting done; land_work runs it too)
 #   scripts/gate.sh backend     # Go steps only
 #   scripts/gate.sh frontend    # Flutter steps only
+#   scripts/gate.sh docs        # docs-only landings (~1 min): just the tests that check the generated docs and the
+#                               # contract are current (no gofmt, vet, -race, flutter); the full gate is still
+#                               # needed when docs/contract/api.json changes
 #   scripts/gate.sh quick       # while working (a few minutes): gofmt, go vet, go test -race -short (skips the
 #                               # slowest e2e tests, see slowTest in backend/internal/api), flutter analyze
 #
@@ -22,7 +25,7 @@ fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 what=${1:-all}
-case $what in all|backend|frontend|quick) ;; *) echo "usage: $0 [all|backend|frontend|quick]" >&2; exit 2;; esac
+case $what in all|backend|frontend|quick|docs) ;; *) echo "usage: $0 [all|backend|frontend|quick|docs]" >&2; exit 2;; esac
 
 failed=()
 step() { # step <name> <dir> <cmd...>
@@ -55,12 +58,21 @@ go_test() {
 	go test "${args[@]}" ${GATE_GO_FLAGS:-} ./...
 }
 
-if [ "$what" != frontend ]; then
+# Freshness tests of the generated docs: api.md routes + contract/api.json (internal/api), mcp-tools.md (internal/mcp),
+# data-model.md + sync.md (internal/store). No markdown or link checker exists in the repo.
+docs_test() {
+	go test -count=1 -timeout "${GATE_GO_TIMEOUT:-20m}" -run 'TestRoutesDocFresh|TestContractFresh|TestToolsDocFresh|TestSchemaDocFresh|TestSyncDocFresh' \
+		./internal/api/ ./internal/mcp/ ./internal/store/
+}
+
+if [ "$what" = docs ]; then
+	step "docs freshness" backend docs_test
+elif [ "$what" != frontend ]; then
 	step "gofmt -l" backend gofmt_clean
 	step "go vet" backend go vet ./...
 	step "go test -race" backend go_test
 fi
-if [ "$what" != backend ]; then
+if [ "$what" != backend ] && [ "$what" != docs ]; then
 	step "flutter analyze" frontend flutter analyze
 	[ "$what" != quick ] && step "flutter test" frontend flutter test
 fi

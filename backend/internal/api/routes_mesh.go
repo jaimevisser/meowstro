@@ -159,7 +159,17 @@ func (s *Server) meshRoutes(p string) {
 		if in.Identity == nil {
 			return fmt.Errorf("%w: identity required", core.ErrBadRequest)
 		}
-		if err := s.M.AcceptRegistration(r.Context(), in.NodeID, *in.Identity); err != nil {
+		// A signed register is a pinned node re-announcing itself (once per process start, it heals one-sided pairs):
+		// v2 only, and only for its own id. A first registration still needs the pairing key (or the local token).
+		if auth.KindOf(r.Context()) == auth.KindPeer {
+			if auth.SigVersionOf(r.Context()) < 2 {
+				return fmt.Errorf("%w: re-registration must be signed v2", core.ErrForbidden)
+			}
+			if auth.PeerOf(r.Context()) != in.NodeID {
+				return fmt.Errorf("%w: a node can only register itself", core.ErrForbidden)
+			}
+		}
+		if err := s.M.AcceptRegistration(r.Context(), in); err != nil {
 			return err
 		}
 		return writeJSON(w, meshRegisterResponse{OK: true, Identity: s.M.IdentityDoc()})
@@ -175,6 +185,17 @@ func (s *Server) meshRoutes(p string) {
 			return err
 		}
 		return writeJSON(w, meshSecretsResponse{NodeID: s.M.NodeID, Envelopes: es})
+	})
+	// the usage meter of a Claude account this node is the meter node of (core/meter.go); only signed peers
+	s.handle("GET "+p+"/mesh/usage/{account_id}", func(w http.ResponseWriter, r *http.Request) error {
+		if auth.PeerOf(r.Context()) == "" {
+			return core.ErrForbidden
+		}
+		u, err := s.M.MeterUsage(r.Context(), r.PathValue("account_id"))
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, u)
 	})
 	// a write another node forwarded (mesh slice F2; forward.go)
 	s.handle("POST "+p+"/mesh/forward", s.meshForward)

@@ -42,8 +42,9 @@ class _AccountCardState extends ConsumerState<AccountCard> {
     ref.invalidate(usageProvider);
   }
 
-  void _login(BuildContext context, String? nodeId) => showDialog<void>(
-      context: context, builder: (_) => LoginWizardDialog(accountId: widget.a.id, provider: widget.a.provider, accountLabel: widget.a.label, nodeId: nodeId));
+  void _login(BuildContext context, String? nodeId, {String? method}) => showDialog<void>(
+      context: context,
+      builder: (_) => LoginWizardDialog(accountId: widget.a.id, provider: widget.a.provider, accountLabel: widget.a.label, nodeId: nodeId, method: method));
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +63,20 @@ class _AccountCardState extends ConsumerState<AccountCard> {
           subtitle: Wrap(spacing: 6, children: [
             Pill(a.protocol),
             Pill(a.credentialKind == 'token' ? 'portable token' : 'interactive login'),
-            for (final n in nodes) ReadinessChip(n, key: ValueKey('readiness-${a.id}-${n.nodeId}')),
+            for (final n in nodes)
+              ReadinessChip(
+                n,
+                key: ValueKey('readiness-${a.id}-${n.nodeId}'),
+                meter: isMeterNode(a, n),
+                action: chipAction(a, n),
+                // "Sign in on <node>" runs the wizard on that node (a peer through its own client); the meter action
+                // is a browser sign-in there
+                onTap: switch (chipAction(a, n)) {
+                  ChipAction.signIn => () => _login(context, n.nodeId == selfId ? null : n.nodeId),
+                  ChipAction.meter => () => _login(context, n.nodeId == selfId ? null : n.nodeId, method: 'login'),
+                  null => null,
+                },
+              ),
           ]),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             if (target != null && canLogin)

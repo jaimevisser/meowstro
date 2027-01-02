@@ -753,3 +753,88 @@ func TestAccountReadinessPerNode(t *testing.T) {
 type rtFunc func(*http.Request) (*http.Response, error)
 
 func (f rtFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// accountByID is the account in a node's GET /accounts (zero when it is not there).
+func accountByID(e *env, id string) store.Account {
+	e.t.Helper()
+	var as []store.Account
+	e.must("GET", "/accounts", nil, &as)
+	for _, a := range as {
+		if a.ID == id {
+			return a
+		}
+	}
+	return store.Account{}
+}
+
+// Login once, slice 3: a Claude account runs on the synced setup-token everywhere, and its meter node (the one node
+// with a browser login) hands its live usage to the other nodes over GET /mesh/usage/{account_id}.
+func TestClaudeMeterNode(t *testing.T) {
+	t.Parallel()
+	a, b := newEnv(t), newEnv(t)
+	pairAll(a, b)
+	ctx := context.Background()
+	var acc store.Account
+	a.must("POST", "/accounts", map[string]any{"provider": "claude", "label": "Claude token", "token": "sk-test-token"}, &acc)
+
+	// no meter node yet: nobody answers for it
+	if code, body := a.peerCall(b, "GET", "/mesh/usage/"+acc.ID, nil); code != 409 {
+		t.Fatalf("usage from a node that is not the meter: %d %s", code, body)
+	}
+	if err := a.m.SetMeterNode(ctx, acc.ID); err != nil {
+		t.Fatal(err)
+	}
+	// a settings edit from the app leaves the meter node alone
+	a.must("PATCH", "/accounts/"+acc.ID, map[string]any{"settings": map[string]any{"notify": true}}, nil)
+	if got := accountByID(a, acc.ID); got.MeterNodeID != a.m.NodeID {
+		t.Fatalf("meter node after a settings edit: %q", got.MeterNodeID)
+	}
+
+	// the meter node has no live reading yet: B is told why and keeps no numbers
+	var r core.MeterReading
+	code, body := a.peerCall(b, "GET", "/mesh/usage/"+acc.ID, nil)
+	if code != 200 || json.Unmarshal([]byte(body), &r) != nil || r.Live || r.AccountID != acc.ID {
+		t.Fatalf("reading without a live meter: %d %s", code, body)
+	}
+	// only signed peers may ask
+	if code := a.do("GET", "/mesh/usage/"+acc.ID, nil, nil); code != 401 && code != 403 {
+		t.Fatalf("unsigned usage call: %d", code)
+	}
+
+	syncBoth(a, b)
+	if onB := accountByID(b, acc.ID); onB.MeterNodeID != a.m.NodeID {
+		t.Fatalf("meter node on B: %q", onB.MeterNodeID)
+	}
+	if err := b.m.RefreshClaudeUsage(ctx, acc.ID); err == nil || !strings.Contains(err.Error(), "has no reading") {
+		t.Fatalf("pull without a live reading: %v", err)
+	}
+
+	// A reads its meter: B copies the windows
+	resets := store.Now() + 3_600_000
+	a.m.DB.PutUsage(ctx, acc.ID, "5h", 42, 100, resets)
+	a.m.DB.PutUsage(ctx, acc.ID, "week", 7, 100, 0)
+	a.m.SetLiveUsageForTest(acc.ID)
+	if err := b.m.RefreshClaudeUsage(ctx, acc.ID); err != nil {
+		t.Fatalf("pull from the meter node: %v", err)
+	}
+	var us []store.Usage
+	b.must("GET", "/usage", nil, &us)
+	seen := map[string]store.UsageWindow{}
+	for _, u := range us {
+		if u.AccountID == acc.ID {
+			for _, w := range u.Windows {
+				seen[w.Window] = w
+			}
+		}
+	}
+	if w := seen["5h"]; w.Used != 42 || w.Quota != 100 || w.ResetsAt != resets {
+		t.Fatalf("5h window on B: %+v (all %+v)", w, seen)
+	}
+	if w := seen["week"]; w.Used != 7 {
+		t.Fatalf("week window on B: %+v", w)
+	}
+	// B is not the meter: it does not answer for the account
+	if code, _ := b.peerCall(a, "GET", "/mesh/usage/"+acc.ID, nil); code != 409 {
+		t.Fatalf("usage from B: %d", code)
+	}
+}

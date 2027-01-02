@@ -2182,7 +2182,7 @@
       "name": "stop_agent"
     },
     {
-      "description": "Merge agents/branches into local main if check (default scripts/gate.sh) passes. Never pushes.",
+      "description": "Merge agents/branches into local main if check (default: chosen from diff) passes. Never pushes. Reuses a green run of it on an identical tree; fresh:true forces a run.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2194,6 +2194,9 @@
           },
           "check": {
             "type": "string"
+          },
+          "fresh": {
+            "type": "boolean"
           }
         }
       },
@@ -2663,7 +2666,7 @@ peer_review_assignment false false {"type":"object","properties":{"assignment":{
 read_agent_transcript true false {"type":"object","properties":{"agent":{"type":"string"},"before":{"type":"integer","description":"older than this seq"},"since_seq":{"type":"integer","description":"after this seq"},"limit":{"type":"integer","description":"default 30"},"full":{"type":"boolean","description":"untruncated tool results"}},"required":["agent"]}
 stop_agent true false {"type":"object","properties":{"agent":{"type":"string"},"archive":{"type":"boolean"}},"required":["agent"]}
 merge_agent_work true true {"type":"object","properties":{"agent":{"type":"string"}},"required":["agent"]}
-land_work true false {"type":"object","properties":{"agents":{"type":"array","items":{"type":"string"}},"check":{"type":"string"}}}
+land_work true false {"type":"object","properties":{"agents":{"type":"array","items":{"type":"string"}},"check":{"type":"string"},"fresh":{"type":"boolean"}}}
 add_project true false {"type":"object","properties":{"name":{"type":"string"},"upstream_url":{"type":"string"}},"required":["upstream_url"]}
 local_llm false false {"type":"object","properties":{"prompt":{"type":"string"},"system":{"type":"string"},"max_tokens":{"type":"integer","description":"default 512, max 2048"}},"required":["prompt"]}
 send_message false false {"type":"object","properties":{"to":{"type":"string","description":"cat name or id"},"text":{"type":"string"},"kind":{"type":"string","enum":["note","answer","prompt"]},"reply_to":{"type":"string","description":"id of the cat message you are replying to"},"attachments":{"type":"array","items":{"type":"string"},"description":"image attachment ids"}},"required":["to","text"]}

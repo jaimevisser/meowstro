@@ -595,3 +595,80 @@ func TestLandWorkChoosesFrontendCheck(t *testing.T) {
 		return strings.Contains(out, "gate-args:frontend")
 	})
 }
+
+// reuseTask records a finished check task the way the node does (task row), on the given head.
+func (le *landEnv) reuseTask(command, head string, exit, dirtyStart, dirtyEnd int) string {
+	le.t.Helper()
+	return le.reuseTaskIn(le.m.CheckRoot(le.pv), command, head, exit, dirtyStart, dirtyEnd)
+}
+
+// reuseTaskIn is reuseTask with an explicit cwd.
+func (le *landEnv) reuseTaskIn(cwd, command, head string, exit, dirtyStart, dirtyEnd int) string {
+	le.t.Helper()
+	ctx := context.Background()
+	tk, err := le.m.DB.CreateTask(ctx, store.Task{AgentID: le.pv.ID, Name: "gate", Command: command, Cwd: cwd, HeadStart: head, DirtyStart: dirtyStart})
+	if err != nil {
+		le.t.Fatal(err)
+	}
+	le.m.DB.SetTaskEndRevision(ctx, tk.ID, head, dirtyEnd)
+	le.m.DB.FinishTask(ctx, tk.ID, "exited", &exit)
+	return tk.ID
+}
+
+// A green check the node already recorded on a tree identical to the merge's is reused: main fast-forwards at once,
+// no check task starts, and the note names the task. Misses (other tree, dirty, red, other command, narrower gate)
+// and fresh:true run the check.
+func TestLandWorkReusesGreenGateOnIdenticalTree(t *testing.T) {
+	t.Parallel()
+	le := newLandEnv(t, true, "Kid", "Kid2", "Kid3", "Kid4")
+	// tip merges main into the kitten first (as a kitten does before its full gate), so its tree is the merge's.
+	tip := func(k string) string {
+		le.git(le.kids[k].WorktreePath, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "--no-edit", "main")
+		return le.git(le.kids[k].WorktreePath, "rev-parse", "HEAD")
+	}
+	const check = "echo reuse-check"
+
+	// hit: Kid's tip tree equals the --no-ff merge tree (main has not moved)
+	le.commit("Kid", "a.txt", "a\n")
+	id := le.reuseTask(check, tip("Kid"), 0, 0, 0)
+	r := le.land(`{"agents":["Kid"],"check":"` + check + `"}`)
+	if r.Status != "landed" || r.TaskID != "" || r.MergeSHA == "" || le.main() != r.MergeSHA || !le.mainHas("a.txt") {
+		t.Fatalf("reuse hit: %+v", r)
+	}
+	var raw struct{ Note string }
+	eventually(t, "reply note", func() bool {
+		rs := le.toolResults(le.pv.ID)
+		return json.Unmarshal([]byte(rs[len(rs)-1]), &raw) == nil && raw.Note != ""
+	})
+	if !strings.Contains(raw.Note, "check reused: task "+id+" passed "+check+" on an identical tree") {
+		t.Fatalf("note: %s", raw.Note)
+	}
+
+	// the full gate covers a narrower chosen check
+	le.commit("Kid2", "b.txt", "b\n")
+	le.reuseTask("scripts/gate.sh", tip("Kid2"), 0, 0, 0)
+	if r := le.land(`{"agents":["Kid2"],"check":"echo other"}`); r.Status != "landed" {
+		t.Fatalf("full gate must cover a narrower check: %+v", r)
+	}
+
+	// misses: each needs a real run ("checking")
+	le.commit("Kid3", "c.txt", "c\n")
+	le.reuseTask(check, tip("Kid3"), 1, 0, 0) // red
+	le.reuseTask(check, tip("Kid3"), 0, 1, 1) // dirty
+	le.reuseTask("echo other", tip("Kid3"), 0, 0, 0)
+	le.reuseTask("scripts/gate.sh backend", tip("Kid3"), 0, 0, 0)                          // narrower gate does not cover a different check
+	le.reuseTask(check, tip("Kid"), 0, 0, 0)                                               // a different tree
+	le.reuseTaskIn(filepath.Join(le.m.CheckRoot(le.pv), "x"), check, tip("Kid3"), 0, 0, 0) // subdirectory cwd: forgeable
+	le.reuseTaskIn(le.repo, check, tip("Kid3"), 0, 0, 0)                                   // a land check runs in the temp worktree
+	if r := le.land(`{"agents":["Kid3"],"check":"` + check + `"}`); r.Status != "checking" {
+		t.Fatalf("miss must run the check: %+v", r)
+	}
+	le.waitTold("land_work: landed")
+
+	// fresh forces a run even on a hit
+	le.commit("Kid4", "d.txt", "d\n")
+	le.reuseTask(check, tip("Kid4"), 0, 0, 0)
+	if r := le.land(`{"agents":["Kid4"],"check":"` + check + `","fresh":true}`); r.Status != "checking" {
+		t.Fatalf("fresh must run the check: %+v", r)
+	}
+}

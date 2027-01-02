@@ -34,6 +34,7 @@ func (m *Manager) pollPeers() {
 		if err == nil && resp.StatusCode == http.StatusUnauthorized {
 			resp.Body.Close()
 			m.DB.ClearNodeKeyRegSent(ctx, n.ID) // the peer forgot us (reinstalled?): introduce ourselves again
+			m.setAnnounced(n.ID, false)
 			err = errUnauthorizedPeer
 		}
 		if err != nil {
@@ -64,6 +65,9 @@ func (m *Manager) pollPeers() {
 		if was != "online" {
 			m.Bus.Publish("node.status", "", "", events.NodeStatus{NodeID: n.ID, Status: "online"})
 		}
+		if !m.isAnnounced(n.ID) {
+			m.announce(ctx, n) // heals a pair made before registration created the node row on the peer
+		}
 		m.maybePull(n, was != "online")
 	}
 }
@@ -72,3 +76,10 @@ var errUnauthorizedPeer = errors.New("peer rejected our credentials")
 
 // PollPeersForTest runs one peer poll (the scheduler runs it every 30 s).
 func (m *Manager) PollPeersForTest() { m.pollPeers() }
+
+// ForgetAnnouncementsForTest makes the next poll re-register with every peer, as after a restart.
+func (m *Manager) ForgetAnnouncementsForTest() {
+	m.kmu.Lock()
+	defer m.kmu.Unlock()
+	m.announced = map[string]bool{}
+}

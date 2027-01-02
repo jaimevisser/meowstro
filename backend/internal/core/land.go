@@ -23,10 +23,11 @@ type LandSpec struct {
 	Branches  []string
 	ProjectID string
 	Check     string
+	Fresh     bool // always run the check: do not reuse a gate the node already passed on an identical tree
 }
 
 // LandResult is what StartLand reports at once. The check's outcome arrives later as a poke to the requester.
-// Status: checking (the check task runs), queued (it waits for a heavy slot, QueuePosition is its 1-based place),
+// Status: landed (a green check on an identical tree was reused, nothing ran), checking (the check task runs), queued (it waits for a heavy slot, QueuePosition is its 1-based place),
 // conflict (nothing started) or nothing_to_land.
 type LandResult struct {
 	Status        string   `json:"status"`
@@ -257,6 +258,19 @@ func (m *Manager) StartLand(ctx context.Context, requester store.Agent, spec Lan
 	}
 	run := &landRun{requester: requester.ID, repo: repo, tmp: tmp, wt: wtPath, branch: branch, base: base, merge: merge, check: check, reason: res.CheckReason, chosen: chosen}
 	run.setItems(merged)
+	if !spec.Fresh {
+		if id, head, tree := m.reusableGate(ctx, repo, wtPath, merge, check); id != "" {
+			text, landed := m.fastForwardLand(ctx, run, fmt.Sprintf("check reused: task %s passed %s on an identical tree %s (commit %s)", id, check, short(tree), short(head)))
+			gitx.RemoveWorktree(ctx, repo, wtPath)
+			os.RemoveAll(tmp)
+			res.Note = text
+			res.Status = "landed"
+			if !landed {
+				res.Status = "moved"
+			}
+			return res, nil
+		}
+	}
 	no := false
 	t, err := m.StartTask(ctx, requester.ID, TaskSpec{Name: "land " + truncate(landing[0].label, 18), Command: check, Heavy: true,
 		WakeOn: WakeOn{Exit: &no}, land: run})
@@ -388,10 +402,6 @@ func (m *Manager) finishLand(taskID, state string, code int) {
 		return lastLines(StripANSI(string(out)), 40)
 	}
 	var text string
-	remerged := ""
-	if r.movedFrom != "" {
-		remerged = fmt.Sprintf(" (re-merged onto %s at start: it moved from %s while the check was queued)", r.branch, short(r.movedFrom))
-	}
 	switch {
 	case r.abort != "":
 		text = r.abort
@@ -401,32 +411,80 @@ func (m *Manager) finishLand(taskID, state string, code int) {
 		text = fmt.Sprintf("land_work: check %q FAILED (exit %d) on merge %s of %s: nothing landed, %s untouched at %s. Check chosen: %s.\nLast output:\n%s\n(task_output task_id=%s for more.)",
 			r.check, code, short(r.merge), what, r.branch, short(r.base), r.reason, tail(), taskID)
 	default:
-		cur, _ := gitx.Run(ctx, r.repo, "rev-parse", "--verify", "refs/heads/"+r.branch)
-		moved := cur != r.base
-		if !moved {
-			// compare-and-swap: refused if the branch moved since the check above
-			_, err := gitx.Run(ctx, r.repo, "update-ref", "-m", "land_work: "+what, "refs/heads/"+r.branch, r.merge, r.base)
-			if err != nil {
-				cur, _ = gitx.Run(ctx, r.repo, "rev-parse", "--verify", "refs/heads/"+r.branch)
-				moved = true
-			}
-		}
-		if moved {
-			text = fmt.Sprintf("land_work: check %q passed on merge %s of %s, but %s moved during the check (was %s, now %s): nothing landed. Re-run land_work.",
-				r.check, short(r.merge), what, r.branch, short(r.base), short(cur))
-			break
-		}
-		text = fmt.Sprintf("land_work: landed %s. %s fast-forwarded %s..%s (merge %s)%s. Check %q passed (exit 0; chosen: %s). Not pushed to any remote.",
-			what, r.branch, short(r.base), short(r.merge), r.merge, remerged, r.check, r.reason)
-		for _, a := range r.agents {
-			m.InvalidateGit(a.ID)
-			m.SystemNote(ctx, a, fmt.Sprintf("Landed into %s at %s (check %q passed).", r.branch, short(r.merge), r.check))
-			m.Bus.Publish("agent.updated", a.ID, a.ProjectID, events.AgentPatch{Merged: events.Ptr(true)})
-		}
+		text, _ = m.fastForwardLand(ctx, r, fmt.Sprintf("Check %q passed (exit 0; chosen: %s)", r.check, r.reason))
 	}
 	gitx.RemoveWorktree(ctx, r.repo, r.wt)
 	os.RemoveAll(r.tmp)
 	m.Poke(r.requester, text)
+}
+
+// fastForwardLand moves the default branch from r.base to r.merge (compare-and-swap, never pushed) and tells the
+// landed cats. checked says why it may (the check that passed, or the reused one). It returns the text for the
+// requester and whether the branch moved.
+func (m *Manager) fastForwardLand(ctx context.Context, r *landRun, checked string) (string, bool) {
+	what := strings.Join(r.labels, ", ")
+	remerged := ""
+	if r.movedFrom != "" {
+		remerged = fmt.Sprintf(" (re-merged onto %s at start: it moved from %s while the check was queued)", r.branch, short(r.movedFrom))
+	}
+	cur, _ := gitx.Run(ctx, r.repo, "rev-parse", "--verify", "refs/heads/"+r.branch)
+	moved := cur != r.base
+	if !moved {
+		// compare-and-swap: refused if the branch moved since the check above
+		_, err := gitx.Run(ctx, r.repo, "update-ref", "-m", "land_work: "+what, "refs/heads/"+r.branch, r.merge, r.base)
+		if err != nil {
+			cur, _ = gitx.Run(ctx, r.repo, "rev-parse", "--verify", "refs/heads/"+r.branch)
+			moved = true
+		}
+	}
+	if moved {
+		return fmt.Sprintf("land_work: %s on merge %s of %s, but %s moved during the check (was %s, now %s): nothing landed. Re-run land_work.",
+			checked, short(r.merge), what, r.branch, short(r.base), short(cur)), false
+	}
+	for _, a := range r.agents {
+		m.InvalidateGit(a.ID)
+		m.SystemNote(ctx, a, fmt.Sprintf("Landed into %s at %s (%s).", r.branch, short(r.merge), checked))
+		m.Bus.Publish("agent.updated", a.ID, a.ProjectID, events.AgentPatch{Merged: events.Ptr(true)})
+	}
+	return fmt.Sprintf("land_work: landed %s. %s fast-forwarded %s..%s (merge %s)%s. %s. Not pushed to any remote.",
+		what, r.branch, short(r.base), short(r.merge), r.merge, remerged, checked), true
+}
+
+// reusableGate looks for a check the node itself already ran green on a tree identical to the merge's: a finished
+// task row (exit 0, clean worktree at start and end, head unchanged) whose command is check or the full gate (which
+// covers backend, frontend and docs), and whose head commit has the merge commit's tree. Only the task table is
+// trusted, never a file. It returns the task id, its head and the tree, or "" when nothing qualifies.
+func (m *Manager) reusableGate(ctx context.Context, repo, wt, merge, check string) (id, head, tree string) {
+	cmds := []string{check}
+	if check != DefaultLandCheck {
+		cmds = append(cmds, DefaultLandCheck)
+	}
+	tasks, err := m.DB.CleanPassedTasks(ctx, cmds, 50)
+	if err != nil || len(tasks) == 0 {
+		return "", "", ""
+	}
+	want, err := gitx.Run(ctx, wt, "rev-parse", merge+"^{tree}")
+	if err != nil {
+		return "", "", ""
+	}
+	for _, t := range tasks {
+		// Only a run in the task agent's own worktree root counts. A task started with a subdirectory cwd could run
+		// a committed stand-in (x/scripts/gate.sh: exit 0) under the same command string. A land check runs in the
+		// temp land worktree but its head/dirty are recorded from the requester's worktree (StartTask), so its row
+		// says "passed on the Purrvisor's HEAD", a tree it never ran on; its cwd is not the agent root either.
+		a, err := m.DB.GetAgent(ctx, t.AgentID)
+		if err != nil {
+			continue
+		}
+		root := m.checkRoot(a)
+		if root == "" || t.Cwd == "" || filepath.Clean(t.Cwd) != filepath.Clean(root) {
+			continue
+		}
+		if got, err := gitx.Run(ctx, repo, "rev-parse", "--verify", t.HeadEnd+"^{tree}"); err == nil && got == want {
+			return t.ID, t.HeadEnd, want
+		}
+	}
+	return "", "", ""
 }
 
 func short(sha string) string {

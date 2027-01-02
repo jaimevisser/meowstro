@@ -23,8 +23,21 @@ class AccountNode {
 
 class Account {
   final String id, provider, protocol, label, command, credentialKind;
+
+  /// The Claude account's meter node: the one node with a browser login, which reads the usage meter for every node
+  /// ('' = none; docs/providers.md "Credential portability").
+  final String meterNodeId;
   final List<AccountNode> nodes;
-  const Account({required this.id, required this.provider, this.protocol = '', required this.label, this.command = '', this.credentialKind = 'token', this.nodes = const []});
+  const Account({
+    required this.id,
+    required this.provider,
+    this.protocol = '',
+    required this.label,
+    this.command = '',
+    this.credentialKind = 'token',
+    this.meterNodeId = '',
+    this.nodes = const [],
+  });
   factory Account.fromJson(Json j) => Account(
         id: jStr(j['id']),
         provider: jStr(j['provider']),
@@ -32,6 +45,7 @@ class Account {
         label: jStr(j['label']),
         command: jStr(j['command']),
         credentialKind: jStr(j['credential_kind'], 'token'),
+        meterNodeId: jStr(j['meter_node_id']),
         nodes: jList(j['nodes'], AccountNode.fromJson),
       );
 }
