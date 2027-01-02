@@ -79,7 +79,7 @@ Every tool the server registers, in `tools/list` order, with its registry area (
 | `read_agent_transcript` | P | kittens | A child's chat, oldest first; last 30 by default. Page with before (seq). Tool results cut to 500 chars unless full. |
 | `stop_agent` | P | kittens | archive=true retires a child (frees its cap slot); else only cancels its current work. |
 | `merge_agent_work` | P | kittens | (hidden) Ungated merge of a child's (or your own) branch into the default branch (asks the user unless can_merge); prefer land_work. |
-| `land_work` | P | kittens | Merge agents/branches into local main if check (default: chosen from the diff, scripts/gate.sh when unsure) passes. Never pushes. Skips the run (status landed, note says "check reused") when this node already passed that check, or the full scripts/gate.sh, green on a clean worktree whose tree equals the merge's; fresh:true always runs it. |
+| `land_work` | P | kittens | Merge agents/branches into local main if check (default: chosen from diff) passes. Never pushes. Reuses a green run of it on an identical tree; fresh:true forces a run. |
 | `add_project` | P | kittens | Propose adding a project (always asks the user first). |
 | `local_llm` | A | cats | Ask the small local model (free, slow, 4B): summarize, tag, extract, draft. Not for code or tools. |
 | `send_message` | A | cats | Message a cat by name or id (reach rules: find_cats can_message). kind: note (default) or answer (reply_to). Peers trading 12 unprompted messages are paused. |

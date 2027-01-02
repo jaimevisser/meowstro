@@ -201,7 +201,7 @@ func kittenTools() []Tool {
 			}
 			return "merged", err
 		}},
-		{Name: "land_work", PurrvisorOnly: true, Description: "Merge agents/branches into local main if check (default: chosen from the diff, scripts/gate.sh when unsure) passes. Never pushes. Skips the run (status landed, note says \"check reused\") when this node already passed that check, or the full scripts/gate.sh, green on a clean worktree whose tree equals the merge's; fresh:true always runs it.", Schema: `{"type":"object","properties":{"agents":{"type":"array","items":{"type":"string"}},"check":{"type":"string"},"fresh":{"type":"boolean"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
+		{Name: "land_work", PurrvisorOnly: true, Description: "Merge agents/branches into local main if check (default: chosen from diff) passes. Never pushes. Reuses a green run of it on an identical tree; fresh:true forces a run.", Schema: `{"type":"object","properties":{"agents":{"type":"array","items":{"type":"string"}},"check":{"type":"string"},"fresh":{"type":"boolean"}}}`, Run: func(ctx context.Context, c *Call) (any, error) {
 			var a struct {
 				Agent  string // accepted, not advertised (budget): one name instead of agents
 				Agents []string
