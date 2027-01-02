@@ -254,6 +254,54 @@ func TestPickSpawnAccount(t *testing.T) {
 	}
 }
 
+func TestPickPrefersCreditsExpiringSoonest(t *testing.T) {
+	const now = int64(1_000_000_000_000)
+	const day = 24 * hr
+	cfg := DefaultBalanceConfig()
+	accs := []BalAccount{acct("Jaime", "claude"), acct("HTI", "claude")}
+	jaime := use("Jaime", win("5h", 7, now+5*hr), win("week", 1, now+7*day))
+	tests := []struct {
+		name   string
+		usage  []store.Usage
+		wantID string
+		reason string
+	}{
+		{"unused 5h without reset", []store.Usage{jaime, use("HTI", win("5h", 0, 0), win("week", 49, now+3*day))},
+			"HTI", "HTI: week credits expire in 3d, 100% free on 5h"},
+		{"5h reset in the past counts as unused", []store.Usage{jaime, use("HTI", win("5h", 90, now-hr), win("week", 49, now+3*day))},
+			"HTI", "HTI: week credits expire in 3d, 100% free on 5h"},
+		{"fresher 5h loses to the sooner week", []store.Usage{use("Jaime", win("5h", 0, now+hr), win("week", 1, now+7*day)),
+			use("HTI", win("5h", 60, now+4*hr), win("week", 49, now+3*day))}, "HTI", ""},
+		{"week not started does not borrow the 5h reset", []store.Usage{use("Jaime", win("5h", 7, now+hr), win("week", 0, 0)),
+			use("HTI", win("5h", 0, 0), win("week", 49, now+3*day))}, "HTI", ""},
+		{"near exhausted is still skipped", []store.Usage{jaime, use("HTI", win("5h", 0, 0), win("week", 92, now+3*day))},
+			"Jaime", ""},
+		{"month only account ordered by its month", []store.Usage{jaime, use("HTI", win("month", 40, now+2*day))},
+			"HTI", "month credits expire in 2d"},
+		{"month only account expiring later", []store.Usage{jaime, use("HTI", win("month", 40, now+20*day))},
+			"Jaime", "week credits expire in 7d"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			spawn, _ := PickSpawnAccount(now, cfg, accs, tc.usage, "", "")
+			if spawn.AccountID != tc.wantID || !strings.Contains(spawn.Reason, tc.reason) {
+				t.Errorf("spawn: got %+v, want %q reason~%q", spawn, tc.wantID, tc.reason)
+			}
+			from := acct("full", "claude")
+			sw, _ := PickSwitchAccount(now, cfg, accs, tc.usage, from, "", nil)
+			if sw.AccountID != tc.wantID {
+				t.Errorf("switch: got %+v, want %q", sw, tc.wantID)
+			}
+			moves, _ := Suggest(now, cfg, append([]BalAccount{from}, accs...),
+				append([]store.Usage{use("full", win("5h", 99, now+hr))}, tc.usage...),
+				[]BalCat{{ID: "c", Name: "c", AccountID: "full", Status: "idle"}})
+			if len(moves) != 1 || moves[0].ToAccountID != tc.wantID {
+				t.Errorf("suggest: got %+v, want %q", moves, tc.wantID)
+			}
+		})
+	}
+}
+
 func TestBalanceConfigSpawnMinFree(t *testing.T) {
 	t.Parallel()
 	c := DefaultBalanceConfig()

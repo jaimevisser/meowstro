@@ -94,7 +94,7 @@ class _BalanceSectionState extends ConsumerState<BalanceSection> {
       const Text('Balancing', style: TextStyle(fontWeight: FontWeight.w600)),
       const SizedBox(height: 4),
       const Text(
-        'When an account is running out, idle cats are suggested a move to one with room. A new cat without a chosen account gets the account that resets soonest and has at least "New cat min free" left. Thresholds are per node. Percentages are of a usage window.',
+        'When an account is running out, idle cats are suggested a move to one with room. A new cat without a chosen account gets the account with the credits that expire soonest and has at least "New cat min free" left. Thresholds are per node. Percentages are of a usage window.',
         style: TextStyle(color: C.dim, fontSize: 12),
       ),
       const SizedBox(height: 12),
