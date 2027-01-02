@@ -8,6 +8,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jaimevisser/meowstro/backend/internal/core/clock"
 	"github.com/oklog/ulid/v2"
 	_ "modernc.org/sqlite"
 )
@@ -21,6 +22,8 @@ var ErrNotFound = errors.New("not found")
 // DB wraps *sql.DB.
 type DB struct {
 	*sql.DB
+	// Clock stamps the rows whose age the node acts on (usage samples); nil is the wall clock.
+	Clock clock.Clock
 }
 
 // Open opens (creating if needed) the database at path and applies migrations.
@@ -52,7 +55,7 @@ func openRaw(path string) (*DB, error) {
 	// SQLite is a single-writer database; one connection avoids "database is locked"
 	// and makes :memory: databases coherent.
 	sdb.SetMaxOpenConns(1)
-	return &DB{sdb}, nil
+	return &DB{DB: sdb}, nil
 }
 
 // NewID returns a new ULID.

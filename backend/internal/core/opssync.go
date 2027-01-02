@@ -237,6 +237,12 @@ func (m *Manager) publishChanges(ctx context.Context, chs []store.Change) {
 				}
 				m.Bus.Publish("task.updated", t.AgentID, pid, events.TaskUpdate{TaskID: t.ID, State: t.State, ExitCode: t.ExitCode, NodeID: t.NodeID})
 			}
+		case "account_usage":
+			accID, _, _ := strings.Cut(c.PK, "/")
+			if !seen["u"+accID] {
+				seen["u"+accID] = true
+				m.Bus.Publish("usage.updated", "", "", events.UsageUpdated{AccountID: accID})
+			}
 		case "account_node":
 			accID, _, _ := strings.Cut(c.PK, "/")
 			if !seen["n"+accID] {

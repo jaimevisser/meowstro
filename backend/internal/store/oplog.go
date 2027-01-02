@@ -43,6 +43,9 @@ type syncTable struct {
 	// AppendOnly (owned): rows are deleted only by the cascade of a parent whose own delete op carries them, so no
 	// delete op is captured (a cascade on one node would otherwise send deletes of rows other nodes own).
 	AppendOnly bool
+	// WholeRow (LWW, composite key): an update sends every column, not only the changed ones, so concurrent writes
+	// are never mixed: the newest row wins as a whole.
+	WholeRow bool
 	// BeforePut runs in the apply transaction before a replica upserts a received row (cols = its decoded columns).
 	// It clears a stale local row that would clash with a unique index the owner keeps (the clashing row's own later
 	// op then restores it), or refuses the row: an error wrapping errNotOwner parks the op as rejected (never
@@ -102,6 +105,10 @@ var syncTables = []syncTable{
 	{Name: "setting", PK: "key", Cols: []string{"value"}, Filter: "%s.key IN (" + quoteList(SyncedSettingKeys) + ")"},
 	// the non-secret half of an account: replica agents point at it (the login stays in account_node, secrets never sync)
 	{Name: "provider_account", PK: "id", Cols: []string{"provider", "protocol", "label", "credential_kind", "command", "created_at", "settings"}}, // env never syncs: it is free-form and may hold a secret (decision 6)
+
+	// quota belongs to the provider account, so every node shows the newest sample; the per-account limit marker
+	// (a setting) stays local
+	{Name: "account_usage", PK: "account_id", PKCols: []string{"account_id", "window"}, Cols: []string{"used", "quota", "resets_at", "sampled_at"}, WholeRow: true},
 
 	// the non-secret half of an MCP server; env and headers travel as sealed envelopes (stage 4b)
 	{Name: "mcp_server", PK: "name", Cols: []string{"type", "command", "args", "url", "description", "updated_at"},
@@ -183,14 +190,42 @@ var syncExcluded = map[string][]string{"attachment": {"data", "blob_state"}, "me
 	"backlog_item":  {"status", "claimed_by", "work_item_id", "claimed_at", "done_at", "claim_head"}, /* materialised on each node from backlog_claim */
 	"backlog_claim": {"lost"} /* node-local: whether this node handled its own lost claim */}
 
-// syncNotSynced classifies every other table, with the reason (checked by the drift test).
+// syncNotSynced classifies every other table. Each reason starts with `local:` (stays on its node), `secret:`,
+// `derived:` (rebuilt on each node) or `gone:` (dead table), so "not synced" is always a decision (checked by the
+// drift test).
 var syncNotSynced = map[string]string{
-	"node": "local: holds pairing keys (receivers create stubs)", "account_secret": "secret: travels only as an envelope sealed to each node (4b)",
-	"account_usage": "per node", "task_output": "node-local", "job": "node-local (worker side of a placed task)", "job_output": "node-local", "issue_sync": "node-local (the poller runs on the node that owns the project)", "issue_link": "node-local (belongs to backlog_item)", "backlog_claim_gone": "node-local (this node's claims whose backlog item was deleted, until the claimer is told)", "event": "node-local (decision 5)", "wakeup": "gone (boops)",
-	"git_credential_secret": "secret: travels only as an envelope sealed to each node (4b)", "vault_secret_value": "secret: sealed per node, travels only as a vault_secret envelope (4b)", "vault_access": "node-local (the access log of the node the cat fetched on)", "secret_envelope": "local: ciphertext sealed to one peer (4b)", "secret_version": "local", "knowledge_entry": "rebuilt locally from the memory repo",
-	"node_key": "local: pinned peer identities (4b)", "forward_request": "local: idempotency keys and audit trail of writes other nodes forwarded here (mesh F2)", "node_unpaired": "local: node ids the user removed here (no background re-pin)", "sync_peer": "local", "sync_state": "local", "oplog": "local", "crdt_clock": "local", "sync_cursor": "local", "sync_ack": "local", "sync_parked": "local", "sync_snapshot": "local", "sync_backfill": "local", "oplog_horizon": "local",
-	"schema_migrations": "local: which migration files this node's binary applied",
-	"deploy":            "node-local (a restart of this machine's app)", "deploy_request": "node-local (belongs to deploy)",
+	"node":                  "local: holds pairing keys (receivers create stubs)",
+	"node_key":              "local: pinned peer identities (4b)",
+	"node_unpaired":         "local: node ids the user removed here (no background re-pin)",
+	"account_secret":        "secret: travels only as an envelope sealed to each node (4b)",
+	"git_credential_secret": "secret: travels only as an envelope sealed to each node (4b)",
+	"vault_secret_value":    "secret: sealed per node, travels only as a vault_secret envelope (4b)",
+	"secret_envelope":       "secret: ciphertext sealed to one peer (4b)",
+	"secret_version":        "local: which sealed envelope versions this node has",
+	"task_output":           "local: high-volume live buffer read by cursor on the task's node",
+	"job":                   "local: worker side of a placed task (the origin mirrors it into task)",
+	"job_output":            "local: worker side of a placed task (the origin mirrors it into task_output)",
+	"issue_sync":            "local: the poller runs on the node that owns the project (shared in slice N1)",
+	"issue_link":            "local: written by the poller (shared in slice N1)",
+	"vault_access":          "local: the access log of the node the cat fetched on (owned in slice N4)",
+	"deploy":                "local: a restart of this machine's app (owned in slice N3)",
+	"deploy_request":        "local: belongs to deploy (owned in slice N3)",
+	"backlog_claim_gone":    "local: this node's claims whose backlog item was deleted, until the claimer is told",
+	"event":                 "local: per-node UI notification stream (decision 5)",
+	"forward_request":       "local: idempotency keys and audit trail of writes other nodes forwarded here (mesh F2)",
+	"sync_peer":             "local: sync bookkeeping",
+	"sync_state":            "local: sync bookkeeping",
+	"oplog":                 "local: sync bookkeeping",
+	"oplog_horizon":         "local: sync bookkeeping",
+	"crdt_clock":            "local: sync bookkeeping",
+	"sync_cursor":           "local: sync bookkeeping",
+	"sync_ack":              "local: sync bookkeeping",
+	"sync_parked":           "local: sync bookkeeping",
+	"sync_snapshot":         "local: sync bookkeeping",
+	"sync_backfill":         "local: sync bookkeeping",
+	"schema_migrations":     "local: which migration files this node's binary applied",
+	"knowledge_entry":       "derived: index rebuilt from the memory repo",
+	"wakeup":                "gone: replaced by boops",
 }
 
 func quoteList(ss []string) string {
@@ -298,7 +333,10 @@ func (t *syncTable) triggers() []string {
 	selects := make([]string, len(t.Cols))
 	for i, c := range t.Cols {
 		changed[i] = "OLD." + c + " IS NOT NEW." + c
-		selects[i] = "SELECT '" + c + "' k, " + t.val("NEW", c) + " v WHERE OLD." + c + " IS NOT NEW." + c
+		selects[i] = "SELECT '" + c + "' k, " + t.val("NEW", c) + " v"
+		if !t.WholeRow {
+			selects[i] += " WHERE OLD." + c + " IS NOT NEW." + c
+		}
 	}
 	guard := "(SELECT applying FROM sync_state)=0"
 	n := t.Name
@@ -361,6 +399,9 @@ func registryHash() string {
 		fmt.Fprint(h, t.Name, t.PK, t.Cols, t.Filter, t.hasProject, t.Owned, t.PKCols, t.Redact)
 		if t.AppendOnly {
 			fmt.Fprint(h, "append-only")
+		}
+		if t.WholeRow {
+			fmt.Fprint(h, "whole-row")
 		}
 	}
 	fmt.Fprint(h, hlcBump, "v2")

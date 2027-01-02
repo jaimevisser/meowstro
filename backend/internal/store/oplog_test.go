@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -358,6 +359,12 @@ func TestSyncRegistryCoversSchema(t *testing.T) {
 			if !seen[c] {
 				t.Errorf("registry lists %s.%s which does not exist", n, c)
 			}
+		}
+	}
+	reason := regexp.MustCompile(`^(local|secret|derived|gone): \S`)
+	for n, why := range syncNotSynced {
+		if !reason.MatchString(why) {
+			t.Errorf("syncNotSynced[%q] = %q: start it with local:, secret:, derived: or gone:", n, why)
 		}
 	}
 }

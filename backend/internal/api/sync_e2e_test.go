@@ -23,14 +23,19 @@ func startNodes(t *testing.T, n int) []*env {
 	for i := range es {
 		es[i] = newEnv(t)
 	}
+	pairNodes(es...)
+	return es
+}
+
+func pairNodes(es ...*env) {
 	for _, a := range es {
 		for _, b := range es {
 			if a != b {
+				a.t.Helper()
 				a.must("POST", "/nodes", map[string]string{"url": b.url, "key": b.tok}, nil)
 			}
 		}
 	}
-	return es
 }
 
 // stop takes the node's HTTP server down (it keeps running, like a peer that is unreachable); start brings it back on

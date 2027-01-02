@@ -242,6 +242,7 @@ func New(cfg Config, db *store.DB, bus *events.Bus) (*Manager, error) {
 			return nil, err
 		}
 	}
+	db.Clock = cfg.Clock
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{Cfg: cfg, DB: db, Bus: bus, runners: map[string]*runner{}, tokens: map[string]string{}, agentTok: map[string]string{},
 		waiters: map[string]chan string{}, ptys: map[string]*PTY{}, ptyMask: map[string]ShellMask{}, ctx: ctx, cancel: cancel, clk: clock.Or(cfg.Clock)}

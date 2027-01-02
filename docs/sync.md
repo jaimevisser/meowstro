@@ -22,7 +22,7 @@
 | Owned, append-mostly | `session`, `message`, `turn_usage`, `cat_message`, `cat_message_cc`, `cat_pair`, `feed_attachment`, `project_replica` (no `repo_path`), `worktree` (no `path`), `agent` runtime cols (`status`, `context_tokens`, `ended_at` ...), a cat's `work_queue`, `work_item`, `assignment`, `assignment_review`, `task` (metadata), and `account_node` (login status, no `home_path`) | the agent's owner node (`agent.node_id`) | same oplog in *pointer* mode, apply only from the owner, no clock | 3 |
 | Blobs | `attachment` by sha256 | owner | on-demand + background fetch | 3 |
 | Shared backlog | `backlog_item` (content), `backlog_dep`, `backlog_claim` (the claim log, owned per entry) | any node; a claim on the claimer's node | LWW for content and edges; the claim status is materialised from the log on each node | slice 2 |
-| Not synced | see stage 4; plan to sync issue sync, usage and deploys: [design/sync-node-local-state.md](design/sync-node-local-state.md) | | | 4 |
+| Not synced | see stage 4; plan to sync issue sync and deploys: [design/sync-node-local-state.md](design/sync-node-local-state.md) | | | 4 |
 
 ## Table registry
 
@@ -42,6 +42,7 @@ Synced (oplog registry, apply order):
 | `vault_secret` | shared (LWW) | `id` |  |
 | `setting` | shared (LWW) | `key` | rows: `setting.key IN ('general_context','attribution_email','agent_defaults','toy_defaults','primary_node_id')` |
 | `provider_account` | shared (LWW) | `id` | not synced: `env` |
+| `account_usage` | shared (LWW) | `account_id`, `window` |  |
 | `mcp_server` | shared (LWW) | `name` | not synced: `env`, `headers`; redacted: `url` |
 | `agent` | owned (pointer) | `id` | redacted: `settings` |
 | `agent_project` | owned (pointer) | `agent_id`, `project_id` |  |
@@ -72,38 +73,37 @@ Not synced:
 | Table | Why |
 |---|---|
 | `account_secret` | secret: travels only as an envelope sealed to each node (4b) |
-| `account_usage` | per node |
-| `backlog_claim_gone` | node-local (this node's claims whose backlog item was deleted, until the claimer is told) |
-| `crdt_clock` | local |
-| `deploy` | node-local (a restart of this machine's app) |
-| `deploy_request` | node-local (belongs to deploy) |
-| `event` | node-local (decision 5) |
+| `backlog_claim_gone` | local: this node's claims whose backlog item was deleted, until the claimer is told |
+| `crdt_clock` | local: sync bookkeeping |
+| `deploy` | local: a restart of this machine's app (owned in slice N3) |
+| `deploy_request` | local: belongs to deploy (owned in slice N3) |
+| `event` | local: per-node UI notification stream (decision 5) |
 | `forward_request` | local: idempotency keys and audit trail of writes other nodes forwarded here (mesh F2) |
 | `git_credential_secret` | secret: travels only as an envelope sealed to each node (4b) |
-| `issue_link` | node-local (belongs to backlog_item) |
-| `issue_sync` | node-local (the poller runs on the node that owns the project) |
-| `job` | node-local (worker side of a placed task) |
-| `job_output` | node-local |
-| `knowledge_entry` | rebuilt locally from the memory repo |
+| `issue_link` | local: written by the poller (shared in slice N1) |
+| `issue_sync` | local: the poller runs on the node that owns the project (shared in slice N1) |
+| `job` | local: worker side of a placed task (the origin mirrors it into task) |
+| `job_output` | local: worker side of a placed task (the origin mirrors it into task_output) |
+| `knowledge_entry` | derived: index rebuilt from the memory repo |
 | `node` | local: holds pairing keys (receivers create stubs) |
 | `node_key` | local: pinned peer identities (4b) |
 | `node_unpaired` | local: node ids the user removed here (no background re-pin) |
-| `oplog` | local |
-| `oplog_horizon` | local |
+| `oplog` | local: sync bookkeeping |
+| `oplog_horizon` | local: sync bookkeeping |
 | `schema_migrations` | local: which migration files this node's binary applied |
-| `secret_envelope` | local: ciphertext sealed to one peer (4b) |
-| `secret_version` | local |
-| `sync_ack` | local |
-| `sync_backfill` | local |
-| `sync_cursor` | local |
-| `sync_parked` | local |
-| `sync_peer` | local |
-| `sync_snapshot` | local |
-| `sync_state` | local |
-| `task_output` | node-local |
-| `vault_access` | node-local (the access log of the node the cat fetched on) |
+| `secret_envelope` | secret: ciphertext sealed to one peer (4b) |
+| `secret_version` | local: which sealed envelope versions this node has |
+| `sync_ack` | local: sync bookkeeping |
+| `sync_backfill` | local: sync bookkeeping |
+| `sync_cursor` | local: sync bookkeeping |
+| `sync_parked` | local: sync bookkeeping |
+| `sync_peer` | local: sync bookkeeping |
+| `sync_snapshot` | local: sync bookkeeping |
+| `sync_state` | local: sync bookkeeping |
+| `task_output` | local: high-volume live buffer read by cursor on the task's node |
+| `vault_access` | local: the access log of the node the cat fetched on (owned in slice N4) |
 | `vault_secret_value` | secret: sealed per node, travels only as a vault_secret envelope (4b) |
-| `wakeup` | gone (boops) |
+| `wakeup` | gone: replaced by boops |
 <!-- END GENERATED -->
 
 ## Engine rules added for the node-local tables (slice 0)
@@ -145,6 +145,16 @@ The backlog syncs: `backlog_item` content merges per column (LWW), `backlog_dep`
   - Why not option (a), refusing the delete and turning it into a `cancel` entry: the deleting node has already removed the row and its tombstone wins LWW, so turning a replicated delete into a cancel would mean resurrecting the item on that node, which is a soft-delete column and a change to the LWW engine. Letting the delete win needs no engine change, and the only node with work to do is the one that owns the work item. A user who wants to keep the history cancels instead of deleting.
 - **Seeding.** The migration seeds the log from the existing columns: a `claim` entry per claimed or done item with a claimer (`<item>-claim`), a `done` entry per done item (`<item>-done`, the claim's child when there is one) and a `cancel` root per cancelled item (`<item>-cancel`), with this node's id and hlcs built from `claimed_at` / `done_at` / `created_at`. `SyncInstall` gives entries written before the node knew its id (no origin, no self node) that id. The existing rows reach peers through the usual `sync_backfill` (e2e: `TestBacklogClaimLogSeededOnUpgrade` takes a node's database back to before the log, restarts it and pairs a new node).
 - **Events.** Applied backlog rows publish `backlog.updated` once per project and page.
+
+## Account usage (slice N2)
+
+`account_usage` is shared LWW on `(account_id, window)`: quota belongs to the provider account, so any node that samples writes, and every node shows the newest sample (`GET /usage` is route class `shared`; the account switcher and balancing suggestions read the same rows).
+
+- **A sample wins as a whole.** The table sets `syncTable.WholeRow`: an update op carries `used`, `quota`, `resets_at` and `sampled_at` even when only some changed, so two concurrent samples are never mixed.
+- **Skip unchanged.** `PutUsage` writes nothing when `used`, `quota` and `resets_at` equal the stored values and the stored `sampled_at` is less than 5 minutes old (on the node's clock).
+- **Deletes.** Deleting a window is an LWW delete; a later sample is a newer insert and brings it back. Deleting an account cascades to its windows. Nothing else removes windows today.
+- **Events.** Applied rows publish `usage.updated` once per account and page.
+- **Local.** The account-limit marker (`accounts.limited.<account>` setting) and the meter error (`GET /usage` `error`) stay per node. The per-turn cost fallback (no live meter) adds to the synced row, so turns on two nodes at once can lose an increment.
 
 ## Wire protocol shared by stages 2-4
 
@@ -214,7 +224,7 @@ Replaces the table lists below where they differ. Same oplog engine as stage 2; 
 | lww (stage 2 engine) | `project`, `canvas_item`, `canvas_edge`, `git_credential`, `setting` (whitelist), **new: `provider_account`** (non-secret columns: provider, protocol, label, credential_kind, command, env, settings) | any node | per-column LWW; secrets stay out (`account_secret`, `account_node` are never synced) |
 | owned (pointer mode) | `agent`, `agent_project`, `worktree` (no `path`), `project_replica` (no `repo_path`), `session`, `message`, `turn_usage`, `cat_message`, `cat_message_cc`, `cat_pair`, `feed_item`, `feed_attachment`, `boop`, `attachment` (metadata) | the node that owns the agent: `agent.node_id`; `worktree`/`project_replica`: the row's `node_id`; `attachment`: its origin | op carries `(tbl, pk)` only; the serving node inlines the current row; the receiver upserts, no clock; **rejected unless `op.origin` is the owner** (counted in `/sync/status`, parked as `rejected`) |
 | node stub | `node` | none | never synced; when an op references a node id we do not know, the receiver inserts a stub row (`id`, name `node <id8>`, no url, no token) so the FKs hold; the name is refreshed from `/mesh/cursors.node_name` |
-| not synced | `account_node`, `account_secret`, `account_usage`, `mcp_server`, `git_credential_secret`, `vault_secret_value`, `vault_access`, `task`, `task_output`, `event`, `knowledge_*`, `search_index` | | |
+| not synced | `account_node`, `account_secret`, `account_usage` (synced since slice N2), `mcp_server`, `git_credential_secret`, `vault_secret_value`, `vault_access`, `task`, `task_output`, `event`, `knowledge_*`, `search_index` | | |
 
 Why `provider_account` is shared: `agent.account_id` is a FK; a replica agent needs its account row to display "claude · personal". Only the logical, non-secret row syncs; whether a node can *use* the account is still `account_node` (local login).
 
@@ -256,7 +266,7 @@ Why `provider_account` is shared: `agent.account_id` is a FK; a replica agent ne
 - *Repo replicas.* Clone from the first online peer whose `project_replica` row exists; `remote origin` is added when the project has an upstream URL. Refresh is only for projects without an upstream (`upstream_kind none`); others keep `SyncProject`. Diverged branches are listed in `/sync/status.repos`.
 - *Not built:* the background blob fetcher has no token bucket (max 2 parallel, 25 MiB cap, 40 per round), no rate limit on backfill, no `POST /mesh/forward`, no `/mesh/spawn`, no owner-side nudge on blob arrival; `agent_project` ordering (`pos`) is replicated but a replica never uses it for work; `GET /agents/{id}/changes|diff` of a replica answer 400.
 
-**Not in this stage:** forwarding a write to the owner (`POST /mesh/forward`), failover/leases, snapshot/late join (stage 4), sealed secrets (4b). `event`, `account_usage` and `task*` stay per node.
+**Not in this stage:** forwarding a write to the owner (`POST /mesh/forward`), failover/leases, snapshot/late join (stage 4), sealed secrets (4b). `event` and `task*` stay per node (`account_usage` too, until [slice N2](#account-usage-slice-n2)).
 
 **Commits:** (1) this plan; (2) contract (`api.md`, `data-model.md`) + migration 0020; (3) pointer mode in the store + ownership + stubs + tests; (4) serving/pulling wiring, node-local guards, replica 409s; (5) blobs; (6) repo bundles; (7) e2e + handoff.
 
@@ -264,7 +274,7 @@ Why `provider_account` is shared: `agent.account_id` is a FK; a replica agent ne
 
 - Same oplog in **pointer mode**: triggers on `session`, `message`, `turn_usage`, `cat_message*`, `cat_pair`, `feed_attachment`, `project_replica`, `worktree`, runtime columns of `agent` log only `(tbl, pk, put)`; the sender inlines the current row (so an updated `session.ended_at` is re-sent, an immutable `message` is sent once; no payload duplication in `oplog`, ~80 bytes per op).
 - **Ownership rule:** apply a pointer-mode op only if its `origin` equals the owner of the agent the row belongs to (`agent.node_id`; for `project_replica`/`worktree` the row's `node_id`). Otherwise reject (counted in status). Applied as `INSERT ... ON CONFLICT DO UPDATE` (no clock). Replicas are **read-only**: the API refuses write calls (`409 replica`, `owner_node` in the error) on agents owned elsewhere, except those the owner can be asked to do (see `POST /mesh/spawn`, later); `agent.node_id` + a new `replica: true` flag in the API drive the UI.
-- **Not replicated:** `event` (per-node UI stream and audit; ids are node-local autoincrements; **open question**), `task`/`task_output` (terminal buffers, node-local), `message.delta` (transient), `account_usage` (per node: each node sees its own provider windows).
+- **Not replicated:** `event` (per-node UI stream and audit; ids are node-local autoincrements; **open question**), `task`/`task_output` (terminal buffers, node-local), `message.delta` (transient), `account_usage` (synced since [slice N2](#account-usage-slice-n2)).
 - **message.seq** is per owner; replicas keep the owner's `(session_id, seq)`. Ownership never moves under a live session (failover starts a *new* session on the new owner, see below), so no seq collision.
 - **Blobs:** `attachment(sha256, mime, bytes)` rows are owned-mode metadata; a replica row with `blob_state = 'remote'` has no bytes until fetched: lazily on first view (`GET /mesh/blob/{sha}` from the owner, or any peer that has it) plus a background fetcher (max 2 parallel, 8 MiB each, skip > 25 MiB until viewed). Verified by sha256 before insert. Migration 0020 adds `attachment.blob_state` (`local|remote`).
 - **Volume and limits:** messages store tool results capped at 8000 chars, so a heavy day is a few MB. Backfill rate limit 2 MiB/s per peer (token bucket), batches 1 MiB / 500 ops, per-peer concurrency 1. `turn_usage` keeps its 90-day prune locally and independently (pruning does not emit `del` ops: pruning is a local retention decision; replicas that never saw old rows do not fetch them below the retention horizon). Setting `sync.history_days` (default 0 = everything) lets a small node (laptop) skip older transcripts.

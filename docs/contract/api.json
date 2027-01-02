@@ -2651,7 +2651,7 @@
         }
       },
       "owner": {
-        "class": "node"
+        "class": "shared"
       }
     },
     {
